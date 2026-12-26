@@ -1,6 +1,6 @@
 import { rowsText } from '../../lib/runs/hours';
 import { windowsOf } from './hours-windows';
-import { clockText, daysSummary, minutesOf, pickedDays, stopWindow } from './schedule-window';
+import { clockText, daysSummary, minutesOf, pickedDays } from './schedule-window';
 
 export type AssistInfo = {
   ready: boolean;
@@ -26,10 +26,9 @@ export function showValue(key: string, value: unknown, start?: unknown): string 
   if (key === 'schedule.days' && Array.isArray(value)) return daysSummary(pickedDays(value));
   if (timeKeys.has(key) || key === 'schedule.start') {
     if (value === '') return 'none';
-    if (typeof value === 'string' && minutesOf(value) !== null) {
-      const next = timeKeys.has(key) && stopWindow(start, value)?.nextDay;
-      return `${clockText(minutesOf(value) as number)}${next ? ' (+1)' : ''}`;
-    }
+    const minutes = minutesOf(value);
+    // A stop or a cutoff before the start is on the next day.
+    if (minutes !== null) return `${clockText(minutes)}${timeKeys.has(key) && minutes < (minutesOf(start) ?? 0) ? ' (+1)' : ''}`;
   }
   if (typeof value === 'boolean') return value ? 'on' : 'off';
   if (Array.isArray(value)) return value.length ? value.join(', ') : 'none';

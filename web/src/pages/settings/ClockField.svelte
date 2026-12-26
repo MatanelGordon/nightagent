@@ -1,38 +1,58 @@
 <script lang="ts">
-  import { minutesOf, stopWindow, timeFromInput, timeInputValue } from './schedule-window';
+  // A time of day as text on the 24-hour clock. The time input of a browser shows AM/PM and a clock where the
+  // rest of the app writes 18:30.
+  import { tick } from 'svelte';
+  import { clockText, minutesOf, timeOf } from './schedule-window';
 
   export let id: string;
-  export let invalid = false;
   export let key: string;
-  /** The label of the setting, for the Clear button. */
-  export let label = 'the time';
+  /** The name for a screen reader, where no label stands beside the field. */
+  export let label: string | undefined = undefined;
   export let value: string;
-  /** The Start time, to say whether this time is on the next day. Leave out for Start itself. */
-  export let start: unknown = undefined;
   export let locked = false;
-  /** Whether an empty time is allowed, as for Stop after and the cutoff. */
+  /** Whether an empty time is allowed, as for End and the cutoff. */
   export let optional = false;
-  export let verb = 'Stops';
-  export let length = true;
-  export let emptyNote = 'No time is set.';
+  /** Save refused the time. */
+  export let invalid = false;
+  /** Inside one border with another time: the field has none, and the form shows `problem` where `note` says. */
+  export let bare = false;
+  export let note = `${id}-note`;
+  /** What is wrong with the text, '' for a time. A form reads it with bind:problem. */
+  export let problem = '';
+  /** Gets the time as HH:MM, or the text as it is when it is not a time. */
   export let oninput: (text: string) => void = () => undefined;
 
-  $: shown = timeInputValue(value);
-  $: invalid = value !== '' && minutesOf(value) === null;
-  $: span = start === undefined || invalid ? null : stopWindow(start, value, { verb, length });
-  function typed(event: Event & { currentTarget: HTMLInputElement }) { oninput(timeFromInput(event.currentTarget.value)); }
+  // typed is the text as somebody wrote it: while they write, and afterwards for as long as it is not a time.
+  let typed: string | null = null;
+  let writing = false, ours = false;
+  // A value from elsewhere, as after Discard, replaces what was typed.
+  $: fresh(value);
+  function fresh(_: string) { if (!ours) typed = null; }
+  $: text = typed ?? timeOf(value) ?? value;
+  $: problem = writing ? '' : text.trim() === '' ? (optional ? '' : 'Write a time, like 18:30.') : timeOf(text) === null ? `“${text.trim()}” is not a time. Write it like 18:30.` : '';
+
+  async function say(next: string) {
+    typed = next;
+    ours = true;
+    oninput(timeOf(next) ?? next.trim());
+    await tick();
+    ours = false;
+  }
+  function settle() {
+    writing = false;
+    if (typed !== null && (timeOf(typed) !== null || optional && typed.trim() === '')) typed = null;
+  }
+  function keys(event: KeyboardEvent) {
+    if (event.key === 'Enter') return settle();
+    const step = ({ ArrowUp: 30, ArrowDown: -30 } as Record<string, number>)[event.key];
+    if (!step) return;
+    event.preventDefault();
+    if (!locked) void say(clockText(((minutesOf(timeOf(text)) ?? 0) + step + 1440) % 1440));
+  }
 </script>
 
-<div class="mt-1 flex flex-wrap items-center gap-2">
-  <input {id} aria-invalid={invalid ? 'true' : undefined} data-key={key} class="input w-[132px] font-mono" type="time" step="60" value={shown} readonly={locked} aria-readonly={locked} aria-describedby={`${id}-note`} on:input={typed}>
-  {#if span?.nextDay}<span data-next-day title="The next day" class="rounded-full border border-accent/50 bg-accent/10 px-2 py-0.5 font-mono text-[12px] font-semibold text-accent">+1<span class="sr-only"> (the next day)</span></span>{/if}
-  {#if optional && value !== '' && !locked}<button type="button" class="btn-quiet" data-clear aria-label={`Clear ${label}`} on:click={() => oninput('')}>Clear</button>{/if}
-</div>
-{#if invalid || value === '' || span}
-  <p id={`${id}-note`} class={`help mt-1 ${span?.same && length || invalid ? 'text-warn' : ''}`} data-note>
-    {#if invalid}“{value}” is not a time on the 24-hour clock. Pick a time{optional ? ' or clear it' : ''}.
-    {:else if value === ''}{optional ? emptyNote : 'Pick a time.'}
-    {:else if span}{span.text}
-    {/if}
-  </p>
-{/if}
+<input {id} data-key={key} aria-label={label} type="text" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="11" value={text}
+  class={bare ? 'h-6 w-[58px] rounded-[4px] bg-transparent text-center font-mono text-[13px] text-fg focus:bg-ink-700 focus:outline-none read-only:text-muted aria-invalid:text-bad max-tab:h-9 max-tab:w-[60px]' : 'input mt-1 w-[88px] font-mono'}
+  readonly={locked} aria-readonly={locked} aria-invalid={invalid || problem ? 'true' : undefined} aria-describedby={invalid || problem ? note : undefined}
+  on:focus={(event) => event.currentTarget.select()} on:input={(event) => { writing = true; void say(event.currentTarget.value); }} on:blur={settle} on:keydown={keys}>
+{#if problem && !bare}<p id={note} class="mt-1 break-words text-[12px] text-bad" data-note>{problem}</p>{/if}

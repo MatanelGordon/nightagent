@@ -8,7 +8,7 @@
   export let start: StartState | undefined;
   export let onclose: () => void;
   export let onkeep: () => void;
-  /** What taking the change back is called: the weekdays of Simple, or the rows that are saved. */
+  /** What taking the change back is called: the weekdays of the one line, or the rows that are saved. */
   export let keep = 'Keep the weekdays';
   // onsave goes on with the save, once nothing waits any more.
   export let onsave: () => Promise<void>;

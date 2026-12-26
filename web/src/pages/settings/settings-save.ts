@@ -6,8 +6,8 @@ import type { StartState } from '../../lib/runs';
 import type { SettingsValues } from './metadata';
 
 type Saved = { values: SettingsValues; etag: string };
-// The working hours are one decision in four settings: the rows of Advanced, and the days, the start and the
-// stop of Simple. Two tabs never share them out, or hours would be saved that nobody chose.
+// The working hours are one decision in four settings: the rows, and the days, the start and the stop that one
+// line is. Two tabs never share them out, or hours would be saved that nobody chose.
 export const hoursKeys = ['schedule.windows', 'schedule.days', 'schedule.start', 'schedule.stop_after'];
 // One question of a conflict, about one setting or about the four of the working hours.
 // hidden: the service does not show the value, so nobody can compare or show it here.

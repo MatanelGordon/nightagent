@@ -13,11 +13,12 @@ const sunToThu = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'];
 const owner = ['Sun-Thu 18:30-07:30', 'Fri-Sat 00:00-23:00'];
 const ownerWords = 'Sun–Thu 18:30–07:30, Fri–Sat 00:00–23:00';
 
-// service is a NightAgent whose Simple hours are Sun–Thu 17:00–07:30. elsewhere saves as another tab does.
+// service is a NightAgent whose hours are Sun–Thu 17:00–07:30, as the three simple settings. elsewhere saves as another tab does.
 function service(schedule: Record<string, unknown> = {}, environment: Record<string, string> = {}) {
   const state = {
     values: {
       schedule: { windows: [] as string[], days: sunToThu, start: '17:00', stop_after: '07:30', timezone: 'UTC', ...schedule },
+      chains: { max_parallel_chains: 2 },
       budget: { max_retries: 3 }
     } as SettingsValues,
     tag: 1,
@@ -56,248 +57,258 @@ function service(schedule: Record<string, unknown> = {}, environment: Record<str
   return { state, elsewhere };
 }
 
-const choice = async (name: string) => within(await screen.findByRole('group', { name: 'Hours' })).getByRole('button', { name });
-const row = (number: number) => screen.getByRole('group', { name: `Hours ${number}` });
-const pressed = (group: HTMLElement) => within(group).queryAllByRole('button', { pressed: true }).map((item) => item.getAttribute('data-day')).filter(Boolean);
-const setTime = (group: HTMLElement, name: string, value: string) => fireEvent.input(within(group).getByLabelText(name), { target: { value } });
+const lines = () => [...document.querySelectorAll<HTMLElement>('[data-row]')];
+const line = (number: number) => lines()[number - 1];
+// The form is there once the settings are read.
+const form = async () => { await screen.findByRole('img'); return document.querySelector('[data-key="schedule.windows"]') as HTMLElement; };
+const names = () => lines().map((item) => item.getAttribute('aria-label'));
+const pressed = (number: number) => within(line(number)).queryAllByRole('button', { pressed: true }).map((item) => item.getAttribute('data-day'));
+const time = (number: number, name: string) => within(line(number)).getByLabelText(name) as HTMLInputElement;
+const setTime = async (number: number, name: string, value: string) => {
+  await fireEvent.input(time(number, name), { target: { value } });
+  await fireEvent.blur(time(number, name));
+};
+const add = () => screen.getByRole('button', { name: 'Other days, other hours' });
 const bar = () => screen.getByRole('region', { name: 'Unsaved changes' });
+const noBar = () => expect(screen.queryByRole('region', { name: 'Unsaved changes' })).toBeNull();
 const save = () => fireEvent.click(within(bar()).getByRole('button', { name: 'Save' }));
 const saved = () => screen.findByText('Settings saved.');
 const conflict = () => screen.findByRole('alertdialog', { name: 'These settings changed in another tab or program' });
-const simpleFields = () => ['setting-schedule-days', 'setting-schedule-start', 'setting-schedule-stop_after'].map((id) => document.getElementById(id));
 
 beforeEach(() => get(notices).forEach((notice) => dismiss(notice.id)));
 afterEach(() => { vi.unstubAllGlobals(); window.location.hash = ''; });
 
-describe('Working hours with rows', () => {
-  it('opens on Simple while there are no rows, with the choice above Runs on, Start and Stop after', async () => {
+describe('Working hours', () => {
+  it('is one form without labels: the strip, the line of the three settings, and the time zone on the add line', async () => {
     service();
     render(SettingsPage);
-    expect(await choice('Simple')).toHaveAttribute('aria-pressed', 'true');
-    expect(await choice('Advanced')).toHaveAttribute('aria-pressed', 'false');
-    const [days, start, stop] = simpleFields();
-    expect(days).toHaveAttribute('data-key', 'schedule.days');
-    expect(start).toHaveValue('17:00');
-    expect(stop).toHaveValue('07:30');
-    const form = document.querySelector('[data-key="schedule.windows"]') as HTMLElement;
-    expect(form.compareDocumentPosition(days as HTMLElement) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // The form names itself: the label of the setting is for the assistant.
-    expect(screen.queryByText('Advanced hours')).toBeNull();
-    expect(screen.queryByRole('group', { name: 'Hours 1' })).toBeNull();
-    expect(screen.queryByRole('region', { name: 'Unsaved changes' })).toBeNull();
+    const root = await form();
+    expect(screen.getByText('When prompts start by themselves.', { selector: 'p' })).toBeVisible();
+    expect(names()).toEqual(['Sun–Thu 17:00–07:30']);
+    expect(pressed(1)).toEqual(sunToThu);
+    expect(time(1, 'Start')).toHaveValue('17:00');
+    expect(time(1, 'End')).toHaveValue('07:30');
+    expect(root).toContainElement(screen.getByLabelText('Time zone'));
+    expect(screen.getByLabelText('Time zone')).toHaveValue('UTC');
+    // The four settings and the time zone have no field of their own below, and no label or info button.
+    for (const gone of ['Hours by day', 'Weekdays', 'Start', 'End', 'Time zone', 'Hours', 'Locked']) expect(screen.queryByText(gone)).toBeNull();
+    expect(document.querySelectorAll('[data-key^="schedule."]')).toHaveLength(5);
+    for (const name of ['Start', 'End', 'Time zone', 'Weekdays', 'Hours by day']) expect(screen.queryByRole('button', { name: `About ${name}` })).toBeNull();
+    expect(root.compareDocumentPosition(screen.getByLabelText('Prompts at once')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    noBar();
   });
 
-  it('opens on Advanced while there are rows, and hides Runs on, Start and Stop after of Simple', async () => {
+  it('shows the rows of a file as lines', async () => {
     service({ windows: owner });
     render(SettingsPage);
-    expect(await choice('Advanced')).toHaveAttribute('aria-pressed', 'true');
-    expect(pressed(row(1))).toEqual(sunToThu);
-    expect(pressed(row(2))).toEqual(['Friday', 'Saturday']);
-    expect(document.querySelector('[data-hours-words]')).toHaveTextContent(ownerWords);
-    expect(simpleFields()).toEqual([null, null, null]);
-    expect(screen.getByLabelText('Time zone')).toBeVisible();
-    expect(screen.queryByRole('region', { name: 'Unsaved changes' })).toBeNull();
+    await form();
+    expect(names()).toEqual(['Sun–Thu 18:30–07:30', 'Fri–Sat 00:00–23:00']);
+    expect(pressed(2)).toEqual(['Friday', 'Saturday']);
+    noBar();
   });
 
-  it('saves the rows of the owner as the one changed setting, in three clicks and three times', async () => {
+  it('saves the hours of the owner from the default ones as the rows alone, in one click and three times', async () => {
     const user = userEvent.setup();
     const { state } = service();
     render(SettingsPage);
-    await user.click(await choice('Advanced'));
-    expect(simpleFields()).toEqual([null, null, null]);
-    expect(pressed(row(1))).toEqual(sunToThu);
-    await setTime(row(1), 'Start', '18:30');
-    await user.click(screen.getByRole('button', { name: 'Add hours' }));
-    expect(row(2)).toHaveFocus();
-    expect(pressed(row(2))).toEqual(['Friday', 'Saturday']);
-    await setTime(row(2), 'Start', '00:00');
-    await setTime(row(2), 'Stop after', '23:00');
-    expect(document.querySelector('[data-hours-words]')).toHaveTextContent(ownerWords);
+    await form();
+    await setTime(1, 'Start', '18:30');
+    await user.click(add());
+    expect(line(2)).toHaveFocus();
+    expect(pressed(2)).toEqual(['Friday', 'Saturday']);
+    await setTime(2, 'Start', '00:00');
+    await setTime(2, 'End', '23:00');
+    expect(names()).toEqual(['Sun–Thu 18:30–07:30', 'Fri–Sat 00:00–23:00']);
+    // The Start of the one line is not shown any more, so it is neither counted nor sent.
     expect(bar()).toHaveTextContent('1 change');
     await save();
     await saved();
     expect(state.puts).toEqual([{ body: { schedule: { windows: owner } }, tag: '"1"' }]);
-    expect(await choice('Advanced')).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.queryByRole('region', { name: 'Unsaved changes' })).toBeNull();
+    expect(names()).toEqual(['Sun–Thu 18:30–07:30', 'Fri–Sat 00:00–23:00']);
+    noBar();
   });
 
-  it('counts no change when Advanced is chosen and Simple again, and Discard goes back to the form in force', async () => {
+  it('saves one line as the three settings and no rows, after a line is removed', async () => {
+    const user = userEvent.setup();
+    const { state } = service({ windows: owner });
+    render(SettingsPage);
+    await form();
+    await user.click(screen.getByRole('button', { name: 'Remove Sun–Thu 18:30–07:30' }));
+    expect(add()).toHaveFocus();
+    expect(names()).toEqual(['Fri–Sat 00:00–23:00']);
+    expect(bar()).toHaveTextContent('4 changes');
+    await save();
+    await saved();
+    expect(state.puts).toEqual([{ body: { schedule: { windows: [], days: ['Friday', 'Saturday'], start: '00:00', stop_after: '23:00' } }, tag: '"1"' }]);
+    expect(names()).toEqual(['Fri–Sat 00:00–23:00']);
+  });
+
+  it('leaves a file with one row as it is until somebody changes it', async () => {
+    const user = userEvent.setup();
+    const { state } = service({ windows: ['Fri-Sat 00:00-23:00'] });
+    render(SettingsPage);
+    await form();
+    expect(names()).toEqual(['Fri–Sat 00:00–23:00']);
+    noBar();
+    await user.click(within(line(1)).getByRole('button', { name: 'Thursday' }));
+    await save();
+    await saved();
+    expect(state.values.schedule).toMatchObject({ windows: [], days: ['Thursday', 'Friday', 'Saturday'], start: '00:00', stop_after: '23:00' });
+  });
+
+  it('counts no change when a line is added and removed again, and Discard goes back to what is saved', async () => {
     const user = userEvent.setup();
     service();
     render(SettingsPage);
-    await user.click(await choice('Advanced'));
+    await form();
+    await user.click(add());
     expect(bar()).toHaveTextContent('1 change');
-    await user.click(await choice('Simple'));
-    expect(screen.queryByRole('region', { name: 'Unsaved changes' })).toBeNull();
-    expect(simpleFields()[1]).toHaveValue('17:00');
-    await user.click(await choice('Advanced'));
-    await setTime(row(1), 'Start', '18:30');
+    await user.click(screen.getByRole('button', { name: 'Remove Fri–Sat 17:00–07:30' }));
+    noBar();
+    await user.click(add());
+    await setTime(1, 'Start', '18:30');
     await user.click(within(bar()).getByRole('button', { name: 'Discard' }));
-    expect(await choice('Simple')).toHaveAttribute('aria-pressed', 'true');
-    expect(simpleFields()[1]).toHaveValue('17:00');
-    expect(screen.queryByRole('group', { name: 'Hours 1' })).toBeNull();
+    expect(names()).toEqual(['Sun–Thu 17:00–07:30']);
+    expect(time(1, 'Start')).toHaveValue('17:00');
   });
 
-  it('removes a row with the focus on Add hours afterwards', async () => {
-    const user = userEvent.setup();
-    const { state } = service({ windows: owner });
+  it('never saves another time in the place of one that is not a time', async () => {
+    const { state } = service();
+    state.refuse = 'schedule.windows: row 1: pick a stop time';
     render(SettingsPage);
-    await user.click(within(await screen.findByRole('group', { name: 'Hours 1' })).getByRole('button', { name: 'Remove hours 1' }));
-    expect(screen.getByRole('button', { name: 'Add hours' })).toHaveFocus();
-    expect(pressed(row(1))).toEqual(['Friday', 'Saturday']);
+    await form();
+    await setTime(1, 'End', '26:00');
     await save();
-    await saved();
-    expect(state.puts.at(-1)?.body).toEqual({ schedule: { windows: ['Fri-Sat 00:00-23:00'] } });
+    await waitFor(() => expect(state.puts).toEqual([{ body: { schedule: { windows: ['Sun-Thu 17:00-'] } }, tag: '"1"' }]));
+    await waitFor(() => expect(document.querySelector('[data-key="schedule.windows"]')).toHaveFocus());
+    expect(time(1, 'End')).toHaveValue('26:00');
+    // The line says what is wrong with the text, which is more than the row that Save refused.
+    expect(within(line(1)).getByRole('alert')).toHaveTextContent(/^“26:00” is not a time\. Write it like 18:30\.$/);
+    expect(state.values.schedule).toMatchObject({ windows: [], stop_after: '07:30' });
   });
 
-  it('asks which row Simple keeps, and saves Simple with that row and no rows', async () => {
-    const user = userEvent.setup();
-    const { state } = service({ windows: owner });
-    render(SettingsPage);
-    await user.click(await choice('Simple'));
-    const dialog = screen.getByRole('alertdialog', { name: 'Switch to Simple?' });
-    expect(dialog.querySelector('[data-lost]')).toHaveTextContent('Removed when you save: Fri–Sat 00:00–23:00.');
-    await user.click(within(dialog).getByRole('button', { name: 'Stay in Advanced' }));
-    expect(screen.queryByRole('region', { name: 'Unsaved changes' })).toBeNull();
-    expect(await choice('Advanced')).toHaveAttribute('aria-pressed', 'true');
-
-    await user.click(await choice('Simple'));
-    await user.click(within(screen.getByRole('alertdialog', { name: 'Switch to Simple?' })).getByRole('button', { name: 'Switch to Simple' }));
-    expect(await choice('Simple')).toHaveAttribute('aria-pressed', 'true');
-    const [days, start, stop] = simpleFields();
-    expect(pressed(days as HTMLElement)).toEqual(sunToThu);
-    expect(start).toHaveValue('18:30');
-    expect(stop).toHaveValue('07:30');
-    expect(bar()).toHaveTextContent('2 changes');
-    await save();
-    await saved();
-    expect(state.puts).toEqual([{ body: { schedule: { windows: [], start: '18:30' } }, tag: '"1"' }]);
-    // Discard had brought every row back until Save was pressed; now Simple is in force.
-    expect(await choice('Simple')).toHaveAttribute('aria-pressed', 'true');
-  });
-
-  it('puts what Save refuses at its row as a sentence, with the focus on the form', async () => {
+  it('puts what Save refuses about a row under its line as a sentence, with the focus on the form', async () => {
     const user = userEvent.setup();
     const { state } = service({ windows: owner });
     state.refuse = 'schedule.windows: row 2: pick at least one day';
     render(SettingsPage);
-    const second = await screen.findByRole('group', { name: 'Hours 2' });
-    await user.click(within(second).getByRole('button', { name: 'Friday' }));
-    await user.click(within(second).getByRole('button', { name: 'Saturday' }));
+    await form();
+    await user.click(within(line(2)).getByRole('button', { name: 'Friday' }));
+    await user.click(within(line(2)).getByRole('button', { name: 'Saturday' }));
     await save();
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent(/^Pick at least one day\.$/);
-    expect(row(2)).toContainElement(alert);
-    expect(row(2)).toHaveAttribute('aria-invalid', 'true');
+    expect(line(2)).toContainElement(alert);
+    expect(line(2)).toHaveAttribute('aria-invalid', 'true');
     expect(document.querySelector('[data-key="schedule.windows"]')).toHaveFocus();
     expect(document.body).not.toHaveTextContent('schedule.windows: row 2');
     expect(state.puts).toEqual([{ body: { schedule: { windows: ['Sun-Thu 18:30-07:30', ' 00:00-23:00'] } }, tag: '"1"' }]);
     expect(bar()).toHaveTextContent('1 change');
     // The next edit of the rows takes the sentence away.
-    await user.click(within(row(2)).getByRole('button', { name: 'Friday' }));
+    await user.click(within(line(2)).getByRole('button', { name: 'Friday' }));
     expect(screen.queryByRole('alert')).toBeNull();
-    expect(row(2)).not.toHaveAttribute('aria-invalid');
+    expect(line(2)).not.toHaveAttribute('aria-invalid');
   });
 
-  it('says so in a notice when Save refuses a setting of Simple that Advanced does not show', async () => {
-    const { state } = service();
+  it('says so in a notice when Save refuses one of the three settings while the rows have no field for it', async () => {
+    const user = userEvent.setup();
+    const { state } = service({ windows: owner });
     state.refuse = 'schedule.start: use a 24-hour time such as 17:00';
     render(SettingsPage);
-    await fireEvent.input(await screen.findByLabelText('Start'), { target: { value: '' } });
-    await userEvent.setup().click(await choice('Advanced'));
+    await form();
+    await user.click(within(line(1)).getByRole('button', { name: 'Thursday' }));
     await save();
     await waitFor(() => expect(get(notices).find(({ key }) => key === 'action:settings-save')).toMatchObject({
       tone: 'error', text: 'The settings were not saved. Try again.', detail: state.refuse
     }));
-    expect(state.puts.at(-1)?.body).toEqual({ schedule: { windows: ['Sun-Thu -07:30'] } });
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('neither counts nor sends what Simple left unsaved while rows count, and has it again in Simple', async () => {
+  it('neither counts nor sends what the one line left unsaved while rows count, and has it again as one line', async () => {
     const user = userEvent.setup();
     const { state } = service();
     render(SettingsPage);
-    await fireEvent.input(await screen.findByLabelText('Start'), { target: { value: '' } });
-    await user.click(await choice('Advanced'));
+    await form();
+    await setTime(1, 'End', '08:00');
     expect(bar()).toHaveTextContent('1 change');
-    await user.click(await choice('Simple'));
-    expect(simpleFields()[1]).toHaveValue('');
-    expect(bar()).toHaveTextContent('1 change');
-    await user.click(await choice('Advanced'));
-    await setTime(row(1), 'Start', '18:30');
+    await user.click(add());
     expect(bar()).toHaveTextContent('1 change');
     await save();
     await saved();
-    expect(state.puts).toEqual([{ body: { schedule: { windows: ['Sun-Thu 18:30-07:30'] } }, tag: '"1"' }]);
-    expect(screen.queryByRole('region', { name: 'Unsaved changes' })).toBeNull();
-    // Simple takes the row that was saved, not the Start that waited.
-    await user.click(await choice('Simple'));
-    expect(simpleFields()[1]).toHaveValue('18:30');
+    expect(state.puts).toEqual([{ body: { schedule: { windows: ['Sun-Thu 17:00-08:00', 'Fri-Sat 17:00-08:00'] } }, tag: '"1"' }]);
+    noBar();
+    await user.click(screen.getByRole('button', { name: 'Remove Fri–Sat 17:00–08:00' }));
+    expect(time(1, 'End')).toHaveValue('08:00');
+    expect(bar()).toHaveTextContent('2 changes');
+    await save();
+    await waitFor(() => expect(state.puts.at(-1)?.body).toEqual({ schedule: { windows: [], stop_after: '08:00' } }));
   });
 
-  it('locks both choices when the environment holds the hours, and says which variable', async () => {
+  it('is read-only when the environment holds the rows, and says which variable', async () => {
     const user = userEvent.setup();
-    service({}, { 'schedule.windows': 'NIGHTAGENT_SCHEDULE_DAYS', 'schedule.days': 'NIGHTAGENT_SCHEDULE_DAYS' });
-    render(SettingsPage);
-    expect(await choice('Simple')).toBeDisabled();
-    expect(await choice('Advanced')).toBeDisabled();
-    expect(await choice('Simple')).toHaveAttribute('aria-pressed', 'true');
-    const form = document.querySelector('[data-key="schedule.windows"]') as HTMLElement;
-    expect(form.parentElement).toHaveTextContent('Set by NIGHTAGENT_SCHEDULE_DAYS');
-    await user.click(await choice('Advanced'));
-    expect(screen.queryByRole('group', { name: 'Hours 1' })).toBeNull();
-    expect(screen.queryByRole('region', { name: 'Unsaved changes' })).toBeNull();
-  });
-
-  it('shows rows that the environment sets, and lets nothing of them change', async () => {
     service({ windows: owner }, { 'schedule.windows': 'NIGHTAGENT_SCHEDULE_WINDOWS' });
     render(SettingsPage);
-    expect(await choice('Advanced')).toBeDisabled();
-    expect(pressed(row(1))).toEqual(sunToThu);
-    expect(within(row(1)).getByLabelText('Start')).toHaveAttribute('readonly');
-    expect(screen.queryByRole('button', { name: 'Add hours' })).toBeNull();
-    expect(screen.queryByRole('button', { name: /^Remove hours/ })).toBeNull();
-    expect(screen.getByText('NIGHTAGENT_SCHEDULE_WINDOWS')).toBeVisible();
+    await form();
+    expect(pressed(1)).toEqual(sunToThu);
+    expect(time(1, 'Start')).toHaveAttribute('readonly');
+    expect(screen.queryByRole('button', { name: 'Other days, other hours' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Remove/ })).toBeNull();
+    expect(screen.getAllByText('NIGHTAGENT_SCHEDULE_WINDOWS')).toHaveLength(1);
+    await user.click(within(line(1)).getByRole('button', { name: 'Friday' }));
+    noBar();
+  });
+
+  it('keeps one line as a row when the environment holds one of the three settings', async () => {
+    const user = userEvent.setup();
+    const { state } = service({}, { 'schedule.days': 'NIGHTAGENT_SCHEDULE_DAYS' });
+    render(SettingsPage);
+    await form();
+    expect(screen.getByText('NIGHTAGENT_SCHEDULE_DAYS')).toBeVisible();
+    await user.click(within(line(1)).getByRole('button', { name: 'Friday' }));
+    await save();
+    await saved();
+    expect(state.puts).toEqual([{ body: { schedule: { windows: ['Sun-Fri 17:00-07:30'] } }, tag: '"1"' }]);
   });
 
   it('puts all four settings back with Keep the saved hours, when prompts wait and the change leaves no hours', async () => {
     const user = userEvent.setup();
-    const { state } = service({ windows: ['Sun-Thu 18:30-07:30'], days: [] });
+    const { state } = service({ windows: owner });
     state.queued = ['one.md'];
     render(SettingsPage);
-    await user.click(await choice('Simple'));
+    await form();
+    await user.click(screen.getByRole('button', { name: 'Remove Fri–Sat 00:00–23:00' }));
+    for (const name of sunToThu) await user.click(within(line(1)).getByRole('button', { name }));
+    expect(within(line(1)).getByText('No day picked: nothing starts by itself.')).toBeVisible();
     expect(bar()).toHaveTextContent('3 changes');
-    for (const name of sunToThu) await user.click(screen.getByRole('button', { name }));
-    expect(bar()).toHaveTextContent('2 changes');
     await save();
     const dialog = await screen.findByRole('alertdialog', { name: 'Save without a weekday?' });
     expect(within(dialog).queryByRole('button', { name: 'Keep the weekdays' })).toBeNull();
     await user.click(within(dialog).getByRole('button', { name: 'Keep the saved hours' }));
-    expect(await choice('Advanced')).toHaveAttribute('aria-pressed', 'true');
-    expect(pressed(row(1))).toEqual(sunToThu);
-    expect(screen.queryByRole('region', { name: 'Unsaved changes' })).toBeNull();
-    expect(state.values.schedule.windows).toEqual(['Sun-Thu 18:30-07:30']);
+    expect(names()).toEqual(['Sun–Thu 18:30–07:30', 'Fri–Sat 00:00–23:00']);
+    noBar();
+    expect(state.values.schedule.windows).toEqual(owner);
   });
 
-  it('keeps an edit of Start with Keep the weekdays while Simple is in force', async () => {
+  it('keeps an edit of Start with Keep the weekdays while there are no rows', async () => {
     const user = userEvent.setup();
     const { state } = service();
     state.queued = ['one.md'];
     render(SettingsPage);
-    await fireEvent.input(await screen.findByLabelText('Start'), { target: { value: '21:00' } });
-    for (const name of sunToThu) await user.click(screen.getByRole('button', { name }));
+    await form();
+    await setTime(1, 'Start', '21:00');
+    for (const name of sunToThu) await user.click(within(line(1)).getByRole('button', { name }));
     await save();
     await user.click(within(await screen.findByRole('alertdialog', { name: 'Save without a weekday?' })).getByRole('button', { name: 'Keep the weekdays' }));
-    expect(pressed(simpleFields()[0] as HTMLElement)).toEqual(sunToThu);
-    expect(simpleFields()[1]).toHaveValue('21:00');
-    expect(await choice('Simple')).toHaveAttribute('aria-pressed', 'true');
+    expect(names()).toEqual(['Sun–Thu 21:00–07:30']);
     expect(bar()).toHaveTextContent('1 change');
   });
 
-  it('asks about the working hours as one, and says them in words: Simple as its row, its times also without a weekday', async () => {
+  it('asks about the working hours as one, and says them in words: one line as its row, its times also without a weekday', async () => {
     const user = userEvent.setup();
     const { elsewhere, state } = service({ windows: owner });
     render(SettingsPage);
-    await user.click(within(await screen.findByRole('group', { name: 'Hours 1' })).getByRole('button', { name: 'Remove hours 1' }));
+    await form();
+    await user.click(screen.getByRole('button', { name: 'Remove Sun–Thu 18:30–07:30' }));
     elsewhere({ schedule: { windows: [], days: [] } });
     await save();
     expect(within(await conflict()).getByRole('listitem')).toHaveTextContent('Working hours Latest No weekday, 17:00–07:30 Mine Fri–Sat 00:00–23:00');
@@ -307,21 +318,18 @@ describe('Working hours with rows', () => {
     const dialog = await conflict();
     expect(within(dialog).getByRole('listitem')).toHaveTextContent('Working hours Latest Sun–Thu 17:00–07:30 Mine Fri–Sat 00:00–23:00');
     await user.click(within(dialog).getByRole('button', { name: 'Use the latest version' }));
-    expect(await choice('Simple')).toHaveAttribute('aria-pressed', 'true');
-    expect(simpleFields()[1]).toHaveValue('17:00');
+    await waitFor(() => expect(names()).toEqual(['Sun–Thu 17:00–07:30']));
     expect(state.puts).toHaveLength(2);
   });
 
-  // Two tabs read the rows of the owner. The other one went to Simple with the first row and saved; this one
-  // goes to Simple with the second row.
+  // Two tabs read the rows of the owner. The other one kept the first row alone and saved; this one keeps
+  // the second.
   async function secondRowAfterFirst() {
     const user = userEvent.setup();
     const { elsewhere, state } = service({ windows: owner });
     render(SettingsPage);
-    await user.click(await choice('Simple'));
-    const question = screen.getByRole('alertdialog', { name: 'Switch to Simple?' });
-    await user.click(within(question).getByRole('radio', { name: 'Fri–Sat 00:00–23:00' }));
-    await user.click(within(question).getByRole('button', { name: 'Switch to Simple' }));
+    await form();
+    await user.click(screen.getByRole('button', { name: 'Remove Sun–Thu 18:30–07:30' }));
     elsewhere({ schedule: { windows: [], start: '18:30' } });
     await save();
     const dialog = await conflict();
@@ -334,11 +342,8 @@ describe('Working hours with rows', () => {
     const { user, state, dialog } = await secondRowAfterFirst();
     await user.click(within(dialog).getByRole('button', { name: 'Use the latest version' }));
     expect(await screen.findByText('The form shows the latest settings. Nothing was saved.')).toBeVisible();
-    const [days, start, stop] = simpleFields();
-    expect(pressed(days as HTMLElement)).toEqual(sunToThu);
-    expect(start).toHaveValue('18:30');
-    expect(stop).toHaveValue('07:30');
-    expect(screen.queryByRole('region', { name: 'Unsaved changes' })).toBeNull();
+    expect(names()).toEqual(['Sun–Thu 18:30–07:30']);
+    noBar();
     expect(state.puts).toHaveLength(1);
     expect(state.values.schedule).toMatchObject({ windows: [], days: sunToThu, start: '18:30', stop_after: '07:30' });
   });
@@ -355,7 +360,8 @@ describe('Working hours with rows', () => {
     const user = userEvent.setup();
     const { elsewhere, state } = service();
     render(SettingsPage);
-    await fireEvent.input(await screen.findByLabelText('Stop after'), { target: { value: '08:00' } });
+    await form();
+    await setTime(1, 'End', '08:00');
     elsewhere({ schedule: { start: '18:30' } });
     await save();
     const dialog = await conflict();
@@ -372,9 +378,10 @@ describe('the setting schedule.windows', () => {
   it('comes first in Working hours and has a name and a help for the assistant', () => {
     const values = { schedule: { days: [], start: '', stop_after: '', timezone: '', windows: [] } };
     expect(keysFor(values, 'schedule')).toEqual(['schedule.windows', 'schedule.days', 'schedule.start', 'schedule.stop_after', 'schedule.timezone']);
-    expect(labelFor('schedule.windows')).toBe('Advanced hours');
+    expect(labelFor('schedule.windows')).toBe('Hours by day');
+    expect(['schedule.days', 'schedule.start', 'schedule.stop_after'].map(labelFor)).toEqual(['Weekdays', 'Start', 'End']);
     expect(describeFor('schedule.windows')).toBe(
-      'Advanced hours. Rows of days with their own start and stop. While there is at least one, they are the working hours, and Runs on, Start and Stop after are kept and not used.'
+      'Hours by day. Rows of days with their own start and end, for hours that differ by day. While there is at least one, they are the working hours, and Weekdays, Start and End are kept and not used.'
     );
   });
 

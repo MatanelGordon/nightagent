@@ -241,7 +241,7 @@ async function exercise({context, host, app, api}) {
     await fits(page);
   };
   const noWeekday = role(page, 'alertdialog', 'Save without a weekday?');
-  const selectedDay = role(page, 'group', 'Runs on').locator('[data-day][aria-pressed=true]');
+  const selectedDay = role(page, 'group', 'Days').locator('[data-day][aria-pressed=true]');
   const removeDay = async () => {
     await selectedDay.click();
     await button(page, 'Save').click();

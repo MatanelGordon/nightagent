@@ -14,7 +14,7 @@ const json = (body: unknown, status = 200) => Response.json(body, { status });
 function service(queued: string[] = []) {
   const state = {
     values: {
-      schedule: { days: ['Monday'], start: '22:30', stop_after: '06:00' },
+      schedule: { windows: [], days: ['Monday'], start: '22:30', stop_after: '06:00' },
       budget: { max_retries: 3 },
       server: { username: 'night', password: mask }
     } as SettingsValues,
@@ -149,7 +149,7 @@ describe('Settings saved in two tabs', () => {
     const { state, elsewhere, puts } = service();
     render(SettingsPage);
     await type('Start', '21:00');
-    await type('Stop after', '04:00');
+    await type('End', '04:00');
     const start = await field('Start');
     elsewhere({ budget: { max_retries: 4 } });
     state.beforePut = () => { void fireEvent.input(start, { target: { value: puts().length === 1 ? '20:00' : '21:00' } }); };
@@ -193,7 +193,7 @@ describe('Settings saved in two tabs', () => {
     await type('Start', '21:00');
     await fireEvent.click(await weekday('Monday'));
     await fireEvent.click(await weekday('Friday'));
-    await type('Stop after', '');
+    await type('End', '');
     await openTab('Budget & retries');
     await type('Max retries', '5');
     await openTab('Server');
@@ -210,8 +210,8 @@ describe('Settings saved in two tabs', () => {
 
     await press(dialog, 'Keep mine');
     await saved();
-    expect(puts().at(-1)).toMatchObject({ body: { schedule: { start: '21:00', days: ['Friday'], stop_after: '' }, budget: { max_retries: 5 }, server: { username: '' } }, tag: '"2"' });
-    expect(state.values).toMatchObject({ schedule: { start: '21:00', days: ['Friday'], stop_after: '' }, budget: { max_retries: 5 }, server: { username: '' } });
+    expect(puts().at(-1)).toMatchObject({ body: { schedule: { start: '21:00', days: ['Friday'], stop_after: '21:00' }, budget: { max_retries: 5 }, server: { username: '' } }, tag: '"2"' });
+    expect(state.values).toMatchObject({ schedule: { start: '21:00', days: ['Friday'], stop_after: '21:00' }, budget: { max_retries: 5 }, server: { username: '' } });
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
@@ -219,7 +219,7 @@ describe('Settings saved in two tabs', () => {
     const { state, elsewhere, puts } = service();
     render(SettingsPage);
     await type('Start', '21:00');
-    const stop = await field('Stop after');
+    const stop = await field('End');
     elsewhere({ schedule: { start: '20:00', stop_after: '05:00' } });
     state.beforePut = () => { void fireEvent.input(stop, { target: { value: '04:00' } }); };
     await save();

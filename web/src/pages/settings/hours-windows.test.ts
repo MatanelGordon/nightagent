@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { rowText, rowsText } from '../../lib/runs/hours';
 import {
-  dayBars, formatWindow, maxRows, nextRow, parseWindow, rowFromSimple, rowProblem, rowsInForce, simpleFromRow, stretchesText, windowsOf, type Row
+  formatWindow, lengthText, maxRows, nextRow, parseWindow, rowFromSimple, rowProblem, rowsInForce, simpleFromRow, stretchesText, weekBars, windowsOf, type Row
 } from './hours-windows';
 import { weekdays } from './schedule-window';
 
@@ -16,8 +16,8 @@ const readable = written.filter((item) => item.row !== undefined);
 
 const rows = (...texts: string[]): Row[] => texts.map(parseWindow);
 const owner = rows('Sun-Thu 18:30-07:30', 'Fri-Sat 00:00-23:00');
-const evening: [number, number] = [18 * 60 + 30, 24 * 60];
-const morning: [number, number] = [0, 7 * 60 + 30];
+// at is a minute of the week: the day, Sunday as 0, and the time.
+const at = (day: number, hours: number, minutes = 0) => (day * 24 + hours) * 60 + minutes;
 
 describe('a row of working hours as text', () => {
   it('has rows to read and rows that only Go refuses in the shared file', () => {
@@ -110,8 +110,9 @@ describe('Simple and a row', () => {
 
 describe('the week of the rows', () => {
   it('runs Thursday night into Friday and opens Monday morning from Sunday’s row', () => {
-    expect(dayBars(owner)).toEqual([
-      [evening], [morning, evening], [morning, evening], [morning, evening], [morning, evening], [[0, 23 * 60]], [[0, 23 * 60]]
+    expect(weekBars(owner)).toEqual([
+      [at(0, 18, 30), at(1, 7, 30)], [at(1, 18, 30), at(2, 7, 30)], [at(2, 18, 30), at(3, 7, 30)], [at(3, 18, 30), at(4, 7, 30)],
+      [at(4, 18, 30), at(5, 23)], [at(6, 0), at(6, 23)]
     ]);
     expect(stretchesText(owner)).toBe(
       'Open: Sun 18:30 to Mon 07:30; Mon 18:30 to Tue 07:30; Tue 18:30 to Wed 07:30; Wed 18:30 to Thu 07:30; Thu 18:30 to Fri 23:00; Sat 00:00 to 23:00.'
@@ -120,7 +121,7 @@ describe('the week of the rows', () => {
 
   it('runs a row of Saturday over the end of the week into Sunday', () => {
     const night = rows('Sat 22:00-06:00');
-    expect(dayBars(night)).toEqual([[[0, 6 * 60]], [], [], [], [], [], [[22 * 60, 24 * 60]]]);
+    expect(weekBars(night)).toEqual([[0, at(0, 6)], [at(6, 22), at(7, 0)]]);
     expect(stretchesText(night)).toBe('Open: Sat 22:00 to Sun 06:00.');
     // Sunday morning joins what Saturday night left open.
     expect(stretchesText(rows('Sun 05:00-09:00', 'Sat 22:00-06:00', 'Wed 10:00-12:00'))).toBe('Open: Wed 10:00 to 12:00; Sat 22:00 to Sun 09:00.');
@@ -130,30 +131,40 @@ describe('the week of the rows', () => {
     expect(stretchesText(rows('Mon 08:00-12:00', 'Mon 12:00-18:00'))).toBe('Open: Mon 08:00 to 18:00.');
     expect(stretchesText(rows('Mon 00:00-23:00', 'Mon 10:00-12:00'))).toBe('Open: Mon 00:00 to 23:00.');
     expect(stretchesText(rows('Mon 08:00-10:00', 'Mon 14:00-16:00'))).toBe('Open: Mon 08:00 to 10:00; Mon 14:00 to 16:00.');
-    expect(dayBars(rows('Mon 14:00-16:00', 'Mon 08:00-10:00'))[1]).toEqual([[8 * 60, 10 * 60], [14 * 60, 16 * 60]]);
+    expect(weekBars(rows('Mon 14:00-16:00', 'Mon 08:00-10:00'))).toEqual([[at(1, 8), at(1, 10)], [at(1, 14), at(1, 16)]]);
     expect(stretchesText(rows('Fri-Sat 09:00-09:00'))).toBe('Open: Fri 09:00 to Sun 09:00.');
     expect(stretchesText(rows('Mon 20:00-00:00'))).toBe('Open: Mon 20:00 to Tue 00:00.');
   });
 
   it('says when the whole week is open, also from rows that only touch', () => {
-    const whole = weekdays.map(() => [[0, 24 * 60]]);
-    expect(dayBars(rows('Every day 09:00-09:00'))).toEqual(whole);
+    const whole = [[0, at(7, 0)]];
+    expect(weekBars(rows('Every day 09:00-09:00'))).toEqual(whole);
     expect(stretchesText(rows('Every day 09:00-09:00'))).toBe('Open all week.');
     const touching = rows('Mon-Fri 06:00-18:00', 'Mon-Fri 18:00-06:00', 'Sat-Sun 06:00-06:00');
-    expect(dayBars(touching)).toEqual(whole);
+    expect(weekBars(touching)).toEqual(whole);
     expect(stretchesText(touching)).toBe('Open all week.');
     // One minute is closed, so the week is one stretch that ends on the day it began.
     expect(stretchesText(rows('Mon-Sat 09:00-09:00', 'Sun 09:00-08:59'))).toBe('Open: Mon 09:00 to Mon 08:59.');
   });
 
   it('is never open without a finished row', () => {
-    const none = weekdays.map(() => []);
-    expect(dayBars([])).toEqual(none);
+    expect(weekBars([])).toEqual([]);
     expect(stretchesText([])).toBe('Never open.');
     const unfinished: Row[] = [{ days: [], start: '18:30', stop: '07:30' }, { days: ['Monday'], start: '', stop: '07:30' }, { days: ['Monday'], start: '18:30', stop: '' }];
-    expect(dayBars(unfinished)).toEqual(none);
+    expect(weekBars(unfinished)).toEqual([]);
     expect(stretchesText(unfinished)).toBe('Never open.');
     expect(stretchesText([...unfinished, ...rows('Tue 07:00-08:00')])).toBe('Open: Tue 07:00 to 08:00.');
+  });
+});
+
+describe('how long a row is open', () => {
+  it('says the hours, and that they end on the next day', () => {
+    expect(rows('Sun-Thu 18:30-07:30', 'Fri-Sat 00:00-23:00', 'Mon 17:00-07:30', 'Mon 09:00-09:00', 'Mon 20:00-00:00', 'Mon 08:00-08:45').map(lengthText))
+      .toEqual(['13h, to the next day', '23h', '14h 30m, to the next day', '24h', '4h, to the next day', '45m']);
+  });
+
+  it('says nothing while a time is missing', () => {
+    expect([{ days: [], start: '', stop: '07:30' }, { days: [], start: '18:30', stop: '' }].map(lengthText)).toEqual(['', '']);
   });
 });
 

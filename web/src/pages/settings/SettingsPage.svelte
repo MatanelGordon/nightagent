@@ -9,7 +9,7 @@
   import RunNow from '../../lib/runs/RunNow.svelte';
   import NoWeekdayLeft from './NoWeekdayLeft.svelte';
   import SettingsConflict from './SettingsConflict.svelte';
-  import { clone, same, saveSettings, valueIn, withValues, type SaveQuestion } from './settings-save';
+  import { clone, hoursKeys, same, saveSettings, valueIn, withValues, type SaveQuestion } from './settings-save';
   import Button from '../../lib/ui/Button.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
   import { guardLeave } from '../../lib/ui/leave-guard';
@@ -28,7 +28,6 @@
   import HoursForm from './HoursForm.svelte';
   import { windowsOf } from './hours-windows';
   import SettingsAssistant from './SettingsAssistant.svelte';
-  import WeekdayPicker from './WeekdayPicker.svelte';
 
   type Preset = { name: string; command: string[]; resume_command: string[]; resume_args: string[]; unattended?: string };
   type SettingsResponse = { values: SettingsValues; environment: Record<string, string>; harness_presets: Preset[]; restart_required?: boolean; etag: string };
@@ -101,27 +100,23 @@
     changed = next;
     message = '';
   }
-  // The settings that are a time of day, and what each says next to Start.
-  const clockKeys = new Map<string, { after?: boolean; optional?: boolean; verb?: string; length?: boolean; empty?: string }>([
-    ['schedule.start', {}],
-    ['schedule.stop_after', { after: true, optional: true, verb: 'Stops', length: true, empty: 'No stop time is set, so working hours last 24 hours.' }],
-    ['budget.cutoff', { after: true, optional: true, verb: 'Gives up', length: false, empty: 'No cutoff is set.' }]
-  ]);
   // Picking the same days as were saved is no change, even when the saved list was in another order.
   function setDays(key: string, next: unknown[]) {
     const before = valueIn(saved, key);
     const same = samePicks(pickedDays(next), pickedDays(before)) && JSON.stringify(otherEntries(next)) === JSON.stringify(otherEntries(before));
     setValue(key, same ? clone(before) : daysValue(pickedDays(next), otherEntries(next)));
   }
-  // The settings of Simple. While schedule.windows has rows, the rows are the working hours and these are not
-  // shown. What was changed in them and not saved waits in the form for Simple: it is not counted and not sent.
-  const simpleKeys = ['schedule.days', 'schedule.start', 'schedule.stop_after'];
+  // The form of the working hours shows its settings itself. One line of it is the three simple ones. While
+  // schedule.windows has rows, the rows are the working hours: what was changed in the three and not saved is
+  // not shown, not counted and not sent.
+  const [, ...simpleKeys] = hoursKeys;
+  const hoursFormKeys = [...hoursKeys, 'schedule.timezone'];
   const waits = (key: string, values: SettingsValues) => simpleKeys.includes(key) && windowsOf(values.schedule).length > 0;
   const pendingOf = (keys: Set<string>, values: SettingsValues) => [...keys].filter((key) => !waits(key, values));
   $: pending = pendingOf(changed, draft);
   // The same for a function, which may run before the line above did.
   const unsaved = () => pendingOf(changed, draft);
-  $: shownKeys = plainKeysFor(draft, section).filter((key) => !waits(key, draft));
+  $: shownKeys = plainKeysFor(draft, section).filter((key) => key === hoursKeys[0] || !hoursFormKeys.includes(key));
   function isList(key: string, value: unknown) { return Array.isArray(value) || key === 'budget.exit_codes'; }
   function shown(value: unknown, key: string) {
     if (isList(key, value)) {
@@ -234,7 +229,7 @@
         show(target.id);
         await tick();
       }
-      // A setting of Simple has no field while there are rows, so the notice says what no field can.
+      // One of the three simple settings has no field while there are rows, so the notice says what no field can.
       const field = named && target ? document.querySelector<HTMLElement>(`[data-key="${named}"]`) : null;
       if (field) field.focus();
       else notify({ tone: 'error', text: 'The settings were not saved. Try again.', detail: problem, key: 'action:settings-save' });
@@ -249,10 +244,10 @@
     show('schedule');
   }
   // The rows and the weekdays decide whether there are working hours, so they go back to what was saved. With
-  // rows again nothing shows Start and Stop after of Simple, so those go back too; in Simple their edits stay.
+  // rows again nothing shows the times of the one line, so those go back too; without rows their edits stay.
   function keepSchedule() {
     question = null;
-    const keys = windowsOf(saved.schedule).length ? ['schedule.windows', ...simpleKeys] : ['schedule.windows', 'schedule.days'];
+    const keys = windowsOf(saved.schedule).length ? hoursKeys : ['schedule.windows', 'schedule.days'];
     for (const key of keys) if (valueIn(saved, key) !== undefined) setValue(key, clone(valueIn(saved, key)));
   }
   // settle puts what is kept of the form on top of the latest settings and goes on with the save.
@@ -384,16 +379,15 @@
             {#if section === 'harness' && data.harness_presets.length}<div class="mt-5"><span class="label">Fill in a harness</span><div class="mt-1 flex flex-wrap gap-2">{#each data.harness_presets as preset}<button type="button" class="btn" on:click={() => applyPreset(preset)}>{preset.name}</button>{/each}</div></div>{/if}
             <div class="mt-6 grid gap-5 desk:grid-cols-2">{#each shownKeys as key}
               {@const value = valueIn(draft, key)}{@const savedValue = valueIn(saved, key)}{@const locked = !!data.environment[key] || key === 'recurring.scripts_enabled'}{@const help = helpFor(key)}
-              <div class:desk:col-span-2={isList(key, savedValue) || String(key).includes('pattern') || key === 'assistant.prompt'} class="min-w-0">{#if key === 'schedule.windows'}<HoursForm schedule={draft.schedule} {locked} error={fieldError?.key === key ? fieldError.text : ''} onset={(name, next) => name === 'schedule.days' ? setDays(name, next as unknown[]) : setValue(name, next)} />
-                {:else}{#if key === 'schedule.days' && Array.isArray(savedValue)}<div class="flex min-h-6 items-center gap-1 desk:h-8"><span class="label" id="setting-schedule-days-label">{labelFor(key)}</span>{#if locked}<span class="ml-auto text-[11px] text-faint">Locked</span>{/if}</div>{:else}<SettingFieldLabel id={`setting-${key.replace('.', '-')}`} label={labelFor(key)} {help}>{#if locked}<span class="ml-auto text-[11px] text-faint">Locked</span>{/if}</SettingFieldLabel>{/if}
+              <div class:desk:col-span-2={isList(key, savedValue) || String(key).includes('pattern') || key === 'assistant.prompt'} class="min-w-0">{#if key === hoursKeys[0]}<HoursForm schedule={draft.schedule} environment={data.environment} error={fieldError && hoursFormKeys.includes(fieldError.key) ? fieldError : null} onset={(name, next) => name === 'schedule.days' ? setDays(name, next as unknown[]) : setValue(name, next)} />
+                {:else}<SettingFieldLabel id={`setting-${key.replace('.', '-')}`} label={labelFor(key)} {help}>{#if locked}<span class="ml-auto text-[11px] text-faint">Locked</span>{/if}</SettingFieldLabel>
                 {#if key === 'folders.schedule_by_name'}<button id={`setting-${key.replace('.', '-')}`} data-key={key} type="button" role="switch" aria-checked={value === true} aria-label={labelFor(key)} aria-invalid={fieldError?.key === key ? 'true' : undefined} disabled={locked} class="group -ml-1.5 mt-1 inline-grid h-9 w-11 place-items-center rounded-ctl disabled:cursor-not-allowed disabled:opacity-50" on:click={() => inputValue(key, '', value !== true)}><span class="flex h-[18px] w-8 items-center rounded-full border border-line-strong bg-ink-700 p-[2px] group-aria-checked:border-accent/50 group-aria-checked:bg-accent/25"><span class="size-3 rounded-full bg-faint transition-transform group-aria-checked:translate-x-[14px] group-aria-checked:bg-accent"></span></span></button>
-                {:else if key === 'schedule.days' && Array.isArray(savedValue)}<WeekdayPicker invalid={fieldError?.key === key} id="setting-schedule-days" labelledby="setting-schedule-days-label" value={value} disabled={locked} onchange={(next) => setDays(key, next)} />
                 {:else if key === 'assistant.prompt' && typeof savedValue === 'string'}<AssistantPrompt invalid={fieldError?.key === key} id={`setting-${key.replace('.', '-')}`} value={String(value ?? '')} shipped={assist ? assist.default_prompt : null} max={assist?.prompt_chars ?? 20000} {locked} oninput={(text) => inputValue(key, text)} />
-                {:else if clockKeys.has(key) && typeof savedValue === 'string'}{@const clock = clockKeys.get(key)}<ClockField invalid={fieldError?.key === key} id={`setting-${key.replace('.', '-')}`} {key} label={labelFor(key)} value={shown(value, key)} start={clock?.after ? valueIn(draft, 'schedule.start') : undefined} optional={!!clock?.optional} verb={clock?.verb} length={!!clock?.length} emptyNote={clock?.empty} {locked} oninput={(text) => inputValue(key, text)} />
+                {:else if key === 'budget.cutoff' && typeof savedValue === 'string'}<ClockField optional invalid={fieldError?.key === key} id={`setting-${key.replace('.', '-')}`} {key} value={shown(value, key)} {locked} oninput={(text) => inputValue(key, text)} />
                 {:else if typeof savedValue === 'boolean'}<input id={`setting-${key.replace('.', '-')}`} data-key={key} type="checkbox" checked={value === true} aria-invalid={fieldError?.key === key ? 'true' : undefined} disabled={locked} class="mt-2 size-5" on:change={(event) => inputValue(key, '', event.currentTarget.checked)}>
                 {:else}<input id={`setting-${key.replace('.', '-')}`} data-key={key} class="input mt-1 font-mono" type={key === 'report.token' || key === 'server.password' ? 'password' : typeof savedValue === 'number' ? 'number' : 'text'} value={shown(value, key)} readonly={locked} aria-readonly={locked} aria-invalid={fieldError?.key === key ? 'true' : undefined} on:input={(event) => inputValue(key, event.currentTarget.value)}>{/if}
-                {#if fieldError?.key === key}<p id={`setting-${key.replace('.', '-')}-error`} class="mt-1 break-words text-[12px] text-bad" role="alert">{fieldError.text}</p>{/if}{/if}
-                {#if data.environment[key]}<p class="help mt-1">Set by <span class="font-mono">{data.environment[key]}</span></p>{/if}
+                {#if fieldError?.key === key}<p id={`setting-${key.replace('.', '-')}-error`} class="mt-1 break-words text-[12px] text-bad" role="alert">{fieldError.text}</p>{/if}
+                {#if data.environment[key]}<p class="help mt-1">Set by <span class="font-mono">{data.environment[key]}</span></p>{/if}{/if}
               </div>
             {/each}</div>
             {#if section === 'schedule'}<div class="mt-7 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-5"><p class="text-[13px] text-muted">Starts every prompt of the chain now instead of waiting for working hours. Unsaved changes here don’t apply.</p><div class="flex flex-wrap items-center justify-end gap-x-3 gap-y-1"><RunNow state={start} onstarted={openRun} /></div></div>{/if}

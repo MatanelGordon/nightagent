@@ -1,7 +1,8 @@
-// Advanced working hours: rows of "these days, these hours". A row is text in schedule.windows
-// ("Sun-Thu 18:30-07:30"); the form reads each into a Row and writes it back in the one exact form.
+// The lines of the working hours: "these days, these hours". Several are text in schedule.windows
+// ("Sun-Thu 18:30-07:30"), read into a Row each and written back in the one exact form. One line alone is
+// schedule.days, start and stop_after, called Simple here.
 // testdata/schedule-windows.json says how a row may be written; the Go tests read the same file.
-import { clockText, dayRange, dayRuns, daysValue, minutesOf, pickedDays, samePicks, shortDay, weekdays, type Weekday } from './schedule-window';
+import { clockText, dayRange, dayRuns, daysValue, durationText, minutesOf, pickedDays, samePicks, shortDay, weekdays, type Weekday } from './schedule-window';
 
 export type Row = { days: Weekday[]; start: string; stop: string };
 export const maxRows = 14;
@@ -103,14 +104,18 @@ function stretches(rows: Row[]): Span[] {
   return joined.length === 1 && joined[0][1] - joined[0][0] >= WEEK ? [[0, WEEK]] : joined;
 }
 
-/** For each weekday, Sunday first, the open parts as [from, to] in minutes of that day. */
-export function dayBars(rows: Row[]): [number, number][][] {
-  // What runs over the end of the week is also its beginning.
-  const parts = stretches(rows).flatMap(([from, to]): Span[] => to > WEEK ? [[from, WEEK], [0, to - WEEK]] : [[from, to]]);
-  return weekdays.map((_, day) => parts
-    .map(([from, to]): Span => [Math.max(from - day * DAY, 0), Math.min(to - day * DAY, DAY)])
-    .filter(([from, to]) => from < to)
-    .sort((left, right) => left[0] - right[0]));
+/** The open parts of one week as [from, to] in minutes from Sunday 00:00, in order. What runs over the end of
+    the week is also its beginning. */
+export function weekBars(rows: Row[]): [number, number][] {
+  return stretches(rows).flatMap(([from, to]): Span[] => to > WEEK ? [[0, to - WEEK], [from, WEEK]] : [[from, to]])
+    .sort((left, right) => left[0] - right[0]);
+}
+
+/** How long a row is open: "13h, to the next day", "23h", "24h". '' while a time is missing. */
+export function lengthText(row: Row): string {
+  const from = minutesOf(row.start), to = minutesOf(row.stop);
+  if (from === null || to === null) return '';
+  return to > from ? durationText(to - from) : to === from ? '24h' : `${durationText(to - from + DAY)}, to the next day`;
 }
 
 /** "Open: Sun 18:30 to Mon 07:30; Thu 18:30 to Fri 23:00." "Open all week." "Never open." */

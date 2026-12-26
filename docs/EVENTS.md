@@ -344,7 +344,7 @@ What to do:
 - when `cause` is `attempt`: Read the last lines, then look at the failed commands of this step.
 - when `cause` is `cutoff`: The usage limit did not end before the cutoff. Rerun the step later.
 - when `cause` is `result_not_saved`: Free space on the share, then rerun the step.
-- when `cause` is `stop_time`: Set Stop after later under Settings › Working hours, then rerun the step.
+- when `cause` is `stop_time`: Set a later end under Settings › Working hours, then rerun the step.
 
 | Field | Meaning |
 |---|---|

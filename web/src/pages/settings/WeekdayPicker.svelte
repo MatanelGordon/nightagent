@@ -1,57 +1,59 @@
 <script lang="ts">
-  import { dayPresets, daysSummary, daysValue, otherEntries, pickedDays, samePicks, weekdays, type Weekday } from './schedule-window';
+  // The seven days of one line of hours. A press on a day gives it the other state, and the days that the
+  // pointer is dragged over get the same one.
+  import { weekdays, type Weekday } from './schedule-window';
 
-  export let id: string;
-  export let invalid = false;
-  export let labelledby: string;
-  export let value: unknown;
-  export let disabled = false;
   /** The setting the days belong to: schedule.days, or the days of a row of schedule.windows. */
-  export let key = 'schedule.days';
-  /** Whether the line that says the days in words follows. */
-  export let summary = true;
-  /** The warning while no day is picked. */
-  export let none = 'Without a weekday there are no working hours. You can still start a run by hand.';
-  export let onchange: (value: unknown[]) => void = () => undefined;
+  export let key: string;
+  export let value: readonly Weekday[];
+  export let disabled = false;
+  export let invalid = false;
+  /** The id of the words that say what Save refused. */
+  export let note: string | undefined = undefined;
+  export let onpick: (days: Weekday[], on: boolean) => void;
 
-  $: picked = pickedDays(value);
-  $: others = otherEntries(value);
+  // While the pointer is down: the state it gives, and the day it pressed until that day has it. A finger that
+  // scrolls the page is taken away before it gave anything.
+  let drag: { on: boolean; from: Weekday | null } | null = null;
 
-  function emit(next: readonly Weekday[], keepOthers = true) {
-    if (!disabled) onchange(daysValue(next, keepOthers ? others : []));
+  function give(days: Weekday[], on: boolean) {
+    const change = days.filter((day) => value.includes(day) !== on);
+    if (!disabled && change.length) onpick(change, on);
   }
-  function toggle(day: Weekday) { emit(picked.includes(day) ? picked.filter((item) => item !== day) : [...picked, day]); }
+  function down(event: PointerEvent & { currentTarget: HTMLElement }, day: Weekday) {
+    if (disabled || event.button !== 0) return;
+    // A finger holds the button it touched. Let go, so that the days it moves over hear of it.
+    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+    drag = { on: !value.includes(day), from: day };
+  }
+  function over(day: Weekday) {
+    if (!drag || drag.from === day) return;
+    give(drag.from ? [drag.from, day] : [day], drag.on);
+    drag.from = null;
+  }
+  function up() {
+    if (drag?.from) give([drag.from], drag.on);
+    drag = null;
+  }
+  // A click that no pointer made comes from a key or a screen reader.
+  function click(event: MouseEvent, day: Weekday) { if (event.detail === 0) give([day], !value.includes(day)); }
   function move(event: KeyboardEvent, index: number) {
     const to = ({ ArrowRight: index + 1, ArrowDown: index + 1, ArrowLeft: index - 1, ArrowUp: index - 1, Home: 0, End: 6 } as Record<string, number>)[event.key];
     if (to === undefined) return;
     event.preventDefault();
-    const chips = (event.currentTarget as HTMLElement).parentElement?.querySelectorAll<HTMLElement>('[data-day]');
-    chips?.[Math.max(0, Math.min(6, to))]?.focus();
+    const days = (event.currentTarget as HTMLElement).parentElement?.querySelectorAll<HTMLElement>('[data-day]');
+    days?.[Math.max(0, Math.min(6, to))]?.focus();
   }
 </script>
 
-<!-- svelte-ignore a11y_role_supports_aria_props (The group is the single schedule.days field. Link its error for readers that ignore aria-invalid on groups.) -->
-<div role="group" aria-describedby={invalid ? `${id}-error` : undefined} {id} aria-invalid={invalid ? 'true' : undefined} data-key={key} tabindex="-1" aria-labelledby={labelledby} aria-disabled={disabled} class="mt-1 rounded-ctl">
-  <div class="days">
-    {#each weekdays as day, index}
-      <button type="button" data-day={day} aria-label={day} title={day} aria-pressed={picked.includes(day)} aria-disabled={disabled}
-        class="day grid select-none place-items-center rounded-full border border-line-strong bg-ink-950 text-[13px] font-medium text-muted hover:border-accent/50 hover:text-fg aria-pressed:border-accent aria-pressed:bg-accent aria-pressed:text-accent-ink aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
-        on:click={() => toggle(day)} on:keydown={(event) => move(event, index)}>{day[0]}</button>
-    {/each}
-  </div>
-  <div class="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Quick choices">
-    {#each dayPresets as preset}
-      <button type="button" class="chip h-8 max-tab:min-h-11 aria-disabled:cursor-not-allowed aria-disabled:opacity-60" aria-pressed={samePicks(picked, preset.days) && !others.length} aria-disabled={disabled} on:click={() => emit(preset.days, false)}>{preset.label}</button>
-    {/each}
-  </div>
-  {#if summary}<p class="mt-2 text-[13px] text-fg" data-summary aria-live="polite">{daysSummary(picked)}</p>{/if}
-  {#if !picked.length}<p class="help mt-1 text-warn" data-none>{none}</p>{/if}
-  {#if others.length}<p class="help mt-1 text-warn" data-others>Not a weekday: {others.map(String).join(', ')}. Saving is refused until a quick choice replaces it.</p>{/if}
-</div>
+<svelte:window on:pointerup={up} on:pointercancel={() => drag = null} />
 
-<style>
-  /* About 36px on a screen with a mouse; 44px under a finger, shrinking only when the row would not fit. */
-  .days { --chip: 36px; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; max-width: calc(7 * var(--chip) + 6 * 6px); }
-  .day { width: 100%; aspect-ratio: 1; }
-  @media (pointer: coarse) { .days { --chip: 44px; } }
-</style>
+<!-- svelte-ignore a11y_role_supports_aria_props (The group is the days of one line. Its error is linked for readers that ignore aria-invalid on groups.) -->
+<div role="group" aria-label="Days" data-key={key} tabindex="-1" aria-invalid={invalid ? 'true' : undefined} aria-describedby={invalid ? note : undefined} aria-disabled={disabled}
+  class="flex touch-pan-y select-none gap-0.5 rounded-ctl max-tab:w-full max-tab:gap-1">
+  {#each weekdays as day, index}
+    <button type="button" data-day={day} aria-label={day} title={day} aria-pressed={value.includes(day)} aria-disabled={disabled}
+      class="grid size-[30px] place-items-center rounded-ctl text-[13px] font-medium text-muted hover:bg-ink-700 hover:text-fg aria-pressed:bg-accent/16 aria-pressed:font-semibold aria-pressed:text-accent aria-pressed:hover:bg-accent/24 aria-disabled:cursor-not-allowed aria-disabled:opacity-60 max-tab:h-11 max-tab:w-auto max-tab:flex-1"
+      on:pointerdown={(event) => down(event, day)} on:pointerover={() => over(day)} on:click={(event) => click(event, day)} on:keydown={(event) => move(event, index)}>{day[0]}</button>
+  {/each}
+</div>
