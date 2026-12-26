@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dayPresets, daysSummary, daysValue, durationText, minutesOf, otherEntries, pickedDays, stopWindow, timeFromInput, timeInputValue, weekdays } from './schedule-window';
+import { dayPresets, dayRuns, daysSummary, daysValue, durationText, minutesOf, otherEntries, pickedDays, stopWindow, timeFromInput, timeInputValue, weekdays } from './schedule-window';
 
 describe('stopWindow', () => {
   it('marks a stop earlier than the start as the next day', () => {
@@ -76,6 +76,15 @@ describe('weekday picks', () => {
     expect(byId['sun-thu'].days).toEqual(['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday']);
     expect(byId.weekdays.days).toEqual(['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday']);
     expect(byId.weekend.days).toEqual(['Sunday', 'Saturday']);
+  });
+
+  it('finds the runs of days that follow each other, also over the end of the week', () => {
+    expect(dayRuns([])).toEqual([]);
+    expect(dayRuns([...weekdays])).toEqual([[...weekdays]]);
+    expect(dayRuns(['Monday'])).toEqual([['Monday']]);
+    expect(dayRuns(['Sunday', 'Saturday'])).toEqual([['Saturday', 'Sunday']]);
+    expect(dayRuns(['Sunday', 'Monday', 'Wednesday', 'Saturday'])).toEqual([['Wednesday'], ['Saturday', 'Sunday', 'Monday']]);
+    expect(dayRuns(['Sunday', 'Tuesday', 'Wednesday', 'Thursday'])).toEqual([['Sunday'], ['Tuesday', 'Wednesday', 'Thursday']]);
   });
 
   it('summarises the days', () => {

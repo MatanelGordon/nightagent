@@ -1,0 +1,29 @@
+{
+  "about": "One row of schedule.windows in every way it may be written. The Go tests and the tests of the page read this file, so both read a row alike. text: as written. row: as NightAgent stores and shows it. days, start, stop: what it means. words: as a page says it. error: why Save refuses it, as the text after 'schedule.windows: row N: '.",
+  "rows": [
+    {"text": "Sun-Thu 18:30-07:30", "row": "Sun-Thu 18:30-07:30", "days": ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday"], "start": "18:30", "stop": "07:30", "words": "Sun–Thu 18:30–07:30"},
+    {"text": "Fri-Sat 00:00-23:00", "row": "Fri-Sat 00:00-23:00", "days": ["Friday", "Saturday"], "start": "00:00", "stop": "23:00", "words": "Fri–Sat 00:00–23:00"},
+    {"text": "sunday-thursday 18:30–7:30", "row": "Sun-Thu 18:30-07:30", "days": ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday"], "start": "18:30", "stop": "07:30", "words": "Sun–Thu 18:30–07:30"},
+    {"text": "Friday, Saturday 00:00 - 23:00", "row": "Fri-Sat 00:00-23:00", "days": ["Friday", "Saturday"], "start": "00:00", "stop": "23:00", "words": "Fri–Sat 00:00–23:00"},
+    {"text": "Mon,Wed,Fri 09:00-17:00", "row": "Mon,Wed,Fri 09:00-17:00", "days": ["Monday", "Wednesday", "Friday"], "start": "09:00", "stop": "17:00", "words": "Mon,Wed,Fri 09:00–17:00"},
+    {"text": "Sat,Sun 10:00-12:00", "row": "Sat-Sun 10:00-12:00", "days": ["Sunday", "Saturday"], "start": "10:00", "stop": "12:00", "words": "Sat–Sun 10:00–12:00"},
+    {"text": "Fri-Mon 22:00-06:00", "row": "Fri-Mon 22:00-06:00", "days": ["Sunday", "Monday", "Friday", "Saturday"], "start": "22:00", "stop": "06:00", "words": "Fri–Mon 22:00–06:00"},
+    {"text": "every day 09:00-09:00", "row": "Every day 09:00-09:00", "days": ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"], "start": "09:00", "stop": "09:00", "words": "Every day 24 hours from 09:00"},
+    {"text": "Sun-Sat 00:00-00:00", "row": "Every day 00:00-00:00", "days": ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"], "start": "00:00", "stop": "00:00", "words": "Every day 24 hours from 00:00"},
+    {"text": "Mon, Mon-Tue,Thu 8:05-8:10", "row": "Mon-Tue,Thu 08:05-08:10", "days": ["Monday", "Tuesday", "Thursday"], "start": "08:05", "stop": "08:10", "words": "Mon–Tue,Thu 08:05–08:10"},
+    {"text": "Sun,Mon,Wed,Sat 01:00-02:00", "row": "Wed,Sat-Mon 01:00-02:00", "days": ["Sunday", "Monday", "Wednesday", "Saturday"], "start": "01:00", "stop": "02:00", "words": "Wed,Sat–Mon 01:00–02:00"},
+    {"text": "Thurs 23:59-00:00", "row": "Thu 23:59-00:00", "days": ["Thursday"], "start": "23:59", "stop": "00:00", "words": "Thu 23:59–00:00"},
+    {"text": "  TUE   07:00-08:00  ", "row": "Tue 07:00-08:00", "days": ["Tuesday"], "start": "07:00", "stop": "08:00", "words": "Tue 07:00–08:00"},
+    {"text": "", "error": "write it as days and hours, such as \"Sun-Thu 18:30-07:30\""},
+    {"text": "Sun-Thu", "error": "write it as days and hours, such as \"Sun-Thu 18:30-07:30\""},
+    {"text": "18:30-07:30", "error": "pick at least one day"},
+    {"text": "Sun-Thu -07:30", "error": "pick a start time"},
+    {"text": "Sun-Thu 18:30-", "error": "pick a stop time"},
+    {"text": "Sun-Thu 25:00-07:30", "error": "\"25:00\" is not a time such as 07:30"},
+    {"text": "Sun-Thu 18:30-07:60", "error": "\"07:60\" is not a time such as 07:30"},
+    {"text": "Mon-Fri 9-17", "error": "\"9\" is not a time such as 07:30"},
+    {"text": "Sunn 18:30-07:30", "error": "\"Sunn\" is not a day such as Sun"},
+    {"text": "Su 18:30-07:30", "error": "\"Su\" is not a day such as Sun"},
+    {"text": "Mon-Funday 18:30-07:30", "error": "\"Funday\" is not a day such as Sun"}
+  ]
+}

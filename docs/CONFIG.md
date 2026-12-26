@@ -11,13 +11,25 @@ Every YAML key can be overridden with `NIGHTAGENT_<SECTION>_<KEY>`. For example,
 
 The Settings page groups related values and shows an "i" when a setting needs an explanation. **Save settings** saves the changes in all sections.
 
-Settings that another tab or program saved in the meantime are kept. If the same setting changed there and here, the page shows both values and asks which one to keep. NightAgent checks the chain when it saves, including when it retries after a conflict. If removing the last weekday would leave prompts of the chain without working hours, the weekdays stay in place. Choose **Run now**, **Keep the weekdays** or **Move to drafts**.
+Settings that another tab or program saved in the meantime are kept. If the same setting changed there and here, the page shows both values and asks which one to keep. NightAgent checks the chain when it saves, including when it retries after a conflict. If removing the last weekday would leave prompts of the chain without working hours, the weekdays stay in place. Choose **Run now**, **Keep the weekdays** or **Move to drafts**. The same is asked when a change from **Advanced** to **Simple** without a weekday would leave none: only Simple can have no working hours. The middle choice is then **Keep the saved hours**, which brings the rows back.
 
-The page masks secrets, displays environment overrides as read-only, and writes YAML through a synced temporary file and atomic rename. The save preserves settings, while YAML comments remain in the example file. Listener address, port, base path, and folder paths other than `folders.context` take effect at restart. Other edits apply to subsequent operations. On each chosen day, working hours begin at `schedule.start` and end at `schedule.stop_after`. After that NightAgent starts no attempts, including retries. Attempts already running can finish. Times use `schedule.timezone`. If the stop time is earlier than the start time, the working hours cross midnight. See [When a prompt runs](#when-a-prompt-runs).
+The page masks secrets, displays environment overrides as read-only, and writes YAML through a synced temporary file and atomic rename. The save preserves settings, while YAML comments remain in the example file. Listener address, port, base path, and folder paths other than `folders.context` take effect at restart. Other edits apply to subsequent operations. On each chosen day, working hours begin at `schedule.start` and end at `schedule.stop_after`. After that NightAgent starts no attempts, including retries. Attempts already running can finish. Times use `schedule.timezone`. If the stop time is earlier than the start time, the working hours cross midnight. With rows in `schedule.windows`, each row has its own days and times. See [When a prompt runs](#when-a-prompt-runs) and [Different hours on different days](#different-hours-on-different-days).
 
 On the Settings page, **Working hours** shows **Runs on** as seven weekday buttons, Sunday first, with the quick choices Every day, Sun-Thu, Weekdays and Weekend, and shows **Start**, **Stop after** and the budget **Cutoff** as time inputs, so a phone opens its own time picker (the display follows the device's 12 or 24-hour setting, the saved value is always `HH:MM`). **Stop after** and **Cutoff** may be cleared: without a stop time the working hours last 24 hours, and without a cutoff none is set. After **Stop after** the page shows a **+1** when the stop is on the day after the start, with the length of the working hours. The values are saved as before: `days` is a list of English weekday names, and `stop_after` is plain `HH:MM`. With no day picked, there are no working hours.
 
-Settings › Working hours also has **Run now**, which starts every prompt of the chain at once instead of waiting for working hours. Such a run stops at the next `schedule.stop_after` that lies ahead and uses the next occurrence of the cutoff time. A prompt that **Run now instead** or **Run now** starts by itself, from Add a prompt, Run again or the Waiting tab, has no stop time and no cutoff. Running processes keep the configuration they started with.
+Above them, **Hours** is the choice between **Simple** and **Advanced**. Simple is the form just described: the same hours on every chosen day. Advanced has rows for different hours on different days, each with its own **Runs on**, **Start** and **Stop after**. The form that is shown is the one that counts when you save, and the page opens on the form in force: Advanced when `schedule.windows` has rows, otherwise Simple.
+
+- Choosing **Advanced** makes one row from what Simple says. Until you save, **Discard** or a click on **Simple** takes it back.
+- **Add hours** adds a row with the days that no row has yet and the times of the row above. When every day is taken, the new row has no day and says "Pick at least one day." With 14 rows the button is off and says "14 is the most."
+- **Remove** takes a row away. The last row has none, because Advanced always has hours. To have no working hours, use Simple without a weekday.
+- Under the rows the page says them in one sentence, such as `Sun–Thu 18:30–07:30, Fri–Sat 00:00–23:00`, and draws the week as seven bars. The bars show where the hours of one row run into those of another. Nobody draws on them.
+- Choosing **Simple** with one row keeps that row, and nothing is asked. With several rows the page asks **Switch to Simple?**, because Simple has one set of hours: choose the hours it keeps. The dialog names every row that is removed when you save. **Stay in Advanced** changes nothing, and until you save, **Discard** brings every row back.
+- A row that Save refuses gets the reason beside it, for example "Pick at least one day."
+- While an environment variable decides the hours, both choices are off and the page names the variable.
+
+To enter "Sunday to Thursday 18:30 to 07:30, Friday and Saturday 00:00 to 23:00" from the default hours: choose **Advanced**, set **Start** of the first row to 18:30, press **Add hours**, set **Start** of the second row to 00:00 and its **Stop after** to 23:00, then **Save**.
+
+Settings › Working hours also has **Run now**, which starts every prompt of the chain at once instead of waiting for working hours. Such a run stops at the next `schedule.stop_after` that lies ahead, or with rows when the working hours close, and uses the next occurrence of the cutoff time. A prompt that **Run now instead** or **Run now** starts by itself, from Add a prompt, Run again or the Waiting tab, has no stop time and no cutoff. Running processes keep the configuration they started with.
 
 ## Sources
 
@@ -242,13 +254,14 @@ When running by name is on, the default name layout is `<step>[chain][-slug].md`
 
 Two things decide it: the **working hours** and the **chain**.
 
-The working hours run from `schedule.start` on each day of `schedule.days` until the next `schedule.stop_after`. The stop time may be past midnight, on the following day; left empty, the hours last 24 hours. **Settings › Working hours** edits the three values.
+The working hours run from `schedule.start` on each day of `schedule.days` until the next `schedule.stop_after`. The stop time may be past midnight, on the following day; left empty, the hours last 24 hours. **Settings › Working hours** edits the three values. This is the **Simple** form. In the **Advanced** form `schedule.windows` holds rows, each with its own days and times, see [Different hours on different days](#different-hours-on-different-days).
 
 | Setting | Example | Effect |
 | --- | --- | --- |
 | `schedule.days` | `[Sunday, Monday]` | The days on which working hours open. `[]` means there are none. |
 | `schedule.start` | `'17:00'` | When they open, in `schedule.timezone`. |
 | `schedule.stop_after` | `'07:30'` | When they close. Nothing new begins after it, and an attempt that is running can finish. |
+| `schedule.windows` | `[Sun-Thu 18:30-07:30, Fri-Sat 00:00-23:00]` | Rows of days with their own start and stop. While there is at least one, the rows are the working hours, and the three settings above are kept and not used. `[]`, the default, means that the three above count. |
 
 The chain is every prompt that was added, in order. It never closes: there is no nightly run that collects it. One rule starts it. **When a prompt in the chain can run, it runs:**
 
@@ -281,13 +294,63 @@ Each start takes everything in the chain that can run at that moment into one ru
 
 A draft is a waiting file that no start takes. It is never in the chain, and nothing runs it until you press **Run now** or **Add to the chain…** beside it on **Prompts › Waiting**. Where files run by their names, a draft gets a name that does not fit: `1a-plan.md` becomes `plan.md`. A file whose name fits can run by name. If a start would skip it for now, **Waiting** says so. It is still eligible once the problem clears.
 
-Without a weekday in `schedule.days` there are no working hours, and nothing starts a prompt of the chain by itself. **Add prompt** and **Add all by name** then refuse and say so: choose **Run now instead** or **Keep as a draft**, or choose a weekday. If NightAgent could not save its state, restart it before starting a run. The Logs page has the details.
+Without a weekday in `schedule.days`, and without a row in `schedule.windows`, there are no working hours, and nothing starts a prompt of the chain by itself. **Add prompt** and **Add all by name** then refuse and say so: choose **Run now instead** or **Keep as a draft**, or choose a weekday. If NightAgent could not save its state, restart it before starting a run. The Logs page has the details.
 
 If the chain still holds prompts that nothing will run, for example after a change in the settings file, **Prompts** says so on every tab, with the reason and three ways out: **Run now**, **Open settings** and **Move to drafts**. Moving several prompts loses the order between them.
 
 **Move to drafts** leaves unchanged originals in their sources under their existing names. For example, if the source runs by name, `1a-plan.md` can still run at the next start. NightAgent saves the other copies of the chain as drafts in the Inbox.
 
 Working hours can also pass while NightAgent is not running. **Prompts** then says which ones, and the chain goes on in the next working hours. After a restart inside working hours nothing is missed: the chain just goes on.
+
+### Different hours on different days
+
+`schedule.windows` gives each group of days its own hours, for example Sunday to Thursday from 18:30 to 07:30, and Friday and Saturday from 00:00 to 23:00. It is a list of rows. A row is days, a space, a start, a hyphen and a stop:
+
+```yaml
+schedule:
+  timezone: Asia/Jerusalem
+  days: [Sunday, Monday, Tuesday, Wednesday, Thursday] # Simple: kept, not used while there are rows
+  start: '17:00'
+  stop_after: '07:30'
+  windows: # Advanced: one row each
+    - Sun-Thu 18:30-07:30
+    - Fri-Sat 00:00-23:00
+```
+
+- Days are `Sun`, `Mon`, `Tue`, `Wed`, `Thu`, `Fri` and `Sat`. Write a range (`Sun-Thu`), a list (`Mon,Wed,Fri`), both together, or `Every day`. A range may run over the end of the week: `Fri-Mon`.
+- Times are on the 24-hour clock, `HH:MM`, in `schedule.timezone`.
+- A stop that is not later than the start is on the next day. The same time twice is 24 hours.
+- The day of a row is the day on which it starts: Thursday's hours of `Sun-Thu 18:30-07:30` close on Friday at 07:30.
+- There are at most 14 rows.
+
+NightAgent reads a row kindly and stores it exactly. It reads full names, any case, `7:30`, extra spaces and an en dash, and it shows and saves the one form above: `sunday-thursday 18:30–7:30` becomes `Sun-Thu 18:30-07:30`. A file that was written by hand stays as it is until Settings saves that key. A row that cannot be read is refused with its number and the reason, for example `schedule.windows: row 2: pick at least one day`.
+
+**Which form counts.** While `schedule.windows` has at least one row, the rows are the working hours, and `schedule.days`, `schedule.start` and `schedule.stop_after` are kept as they are and not used. With no row, those three are the hours, as before. Saving one form does not rewrite the other. Only a switch of the form on the Settings page does, and the page shows what changes. A settings file without `windows` is read as before, and saving Settings while there are no rows writes no `windows` key.
+
+**Environment.** `NIGHTAGENT_SCHEDULE_WINDOWS='[Sun-Thu 18:30-07:30, Fri-Sat 00:00-23:00]'` sets the rows and goes before everything else. `NIGHTAGENT_SCHEDULE_DAYS`, `NIGHTAGENT_SCHEDULE_START` and `NIGHTAGENT_SCHEDULE_STOP_AFTER` keep their meaning: they decide the hours. While one of them is set and `NIGHTAGENT_SCHEDULE_WINDOWS` is not, the rows of the file are not used, Settings shows **Simple** with both choices locked, and the Settings assistant does not propose rows.
+
+**Rows together.** The working hours are open while any row holds. An opening is the moment a row starts on one of its days.
+
+| Rows | What happens |
+| --- | --- |
+| `Sun-Thu 18:30-07:30` and `Fri-Sat 00:00-23:00` | Open without a gap from Thursday 18:30 to Friday 23:00. A run that starts on Thursday at 20:00 has one stop time, Friday 23:00. Nothing stops at 07:30 or at 00:00. |
+| Two rows that touch: `Mon 08:00-12:00` and `Mon 12:00-18:00` | Open from 08:00 to 18:00. |
+| A row inside another: `Mon 00:00-23:00` and `Mon 10:00-12:00` | Open from 00:00 to 23:00. The inner row closes nothing. |
+| The same day in two rows: `Mon 08:00-10:00` and `Mon 14:00-16:00` | Two stretches, closed between them. |
+| The whole week open | Open, with no closing time: runs of the chain have no stop time. |
+| Saturday to Sunday: `Sat 22:00-06:00` | The week has no end: Saturday's hours close on Sunday at 06:00. |
+| 24 hours: `Fri 09:00-09:00` | Friday 09:00 to Saturday 09:00. With Saturday chosen too, the hours run on. |
+| A night in which the clocks change | A time that the clock skips opens at the first minute after it. A time that comes twice counts the first time. The night is an hour shorter or longer. |
+
+With rows, the words of [When a prompt runs](#when-a-prompt-runs) mean this:
+
+- **When the hours close.** Rows that overlap or touch make one stretch, and the hours close at its end. That one time is the stop time of a run of the chain. The steps that made no attempt then go back to the front of the chain and start again at the next opening.
+- **The first start of the working hours** is the first start after an opening. Each row opens once on each of its days, also while other hours are open: in the example Friday 00:00 is an opening. That start takes the inbox files that run by their names, and files that a source keeps run once for each opening. So a file put in the inbox on Thursday night is taken on Friday at 00:00 and not on Saturday. An opening never stops or restarts a run.
+- **Run now** outside the hours, and a recurring run, stop when the working hours close: those that are open at the start, or else the next ones. **Run now** on Saturday at 23:30 in the example runs until Monday 07:30. With the whole week open there is no stop time. In Simple both keep their rule: the next `schedule.stop_after` that lies ahead.
+
+**Prompts** ends its line about the working hours with the hours in words, in Simple too: "Working hours open Sun 27 Dec 18:30. Sun–Thu 18:30–07:30, Fri–Sat 00:00–23:00." A row of 24 hours reads `Fri–Sat 24 hours from 09:00`.
+
+A release before this one refuses a settings file with `schedule.windows`. See [Go back to an earlier release](OPERATIONS.md#go-back-to-an-earlier-release).
 
 ### Prompt files
 
@@ -400,7 +463,7 @@ The command edits the folders directly, so it needs no password and also works w
 - A schedule never overlaps or queues behind itself. If its own run is still unfinished when its next date arrives, that date is skipped. A run that is paused, retrying or waiting for budget is unfinished too.
 - Other missed dates are combined. After downtime, or after waiting for other runs, a schedule runs once and then continues from its next future date.
 - A run keeps a private copy of the prompt. Later edits apply to the next run. Editing only the prompt or the name keeps a waiting date. Editing the timetable replaces it.
-- `schedule.stop_after` and `budget.cutoff` apply to recurring runs too, from the moment they start. Retries, reports and the controls on the run pages work as they do for inbox prompts. A schedule holds one prompt, not a chain.
+- `schedule.stop_after` and `budget.cutoff` apply to recurring runs too, from the moment they start. With rows in `schedule.windows` a recurring run stops when the working hours close: those open at its start, or else the next ones. Retries, reports and the controls on the run pages work as they do for inbox prompts. A schedule holds one prompt, not a chain.
 
 ### JavaScript schedules
 
@@ -436,9 +499,11 @@ The section `assistant` holds its instructions:
 | `template` | `templates/settings_assistant.txt` | path | The shipped instructions. A relative path starts at the folder of the configuration file. |
 | `prompt` | empty | up to 20,000 characters | The owner's own instructions. When it is not empty, it is used instead of the file. Empty means the file. |
 
-Edit them on the **Settings assistant** tab of Settings, where **Reset to default** empties `prompt`. The shipped instructions say that the model only proposes changes, must answer with one JSON object `{"changes":[{"key":…,"value":…,"reason":…}],"note":…}`, may use only the keys of the schema it is given, must keep each value in its stored form (the weekday names of `schedule.days`, the 24-hour `HH:MM` of `schedule.start` and `schedule.stop_after`, where an earlier `stop_after` means the next day), must ask in `note` when the request is ambiguous, and must never write a secret. Keep the JSON form in your own instructions, or the assistant cannot read the answer.
+Edit them on the **Settings assistant** tab of Settings, where **Reset to default** empties `prompt`. The shipped instructions say that the model only proposes changes, must answer with one JSON object `{"changes":[{"key":…,"value":…,"reason":…}],"note":…}`, may use only the keys of the schema it is given, must keep each value in its stored form (the weekday names of `schedule.days`, the 24-hour `HH:MM` of `schedule.start` and `schedule.stop_after`, where an earlier `stop_after` means the next day, and the rows of `schedule.windows`), must ask in `note` when the request is ambiguous, and must never write a secret. Keep the JSON form in your own instructions, or the assistant cannot read the answer.
 
 It may change `schedule.*`, `budget.*` apart from the patterns, `chains.max_parallel_chains` and `chains.branch_pattern`, `harness.model` and `harness.timeout`, `report.parallel` and `report.retry_interval`, `logs.*` apart from the template, `recurring.enabled` and `recurring.scan_interval`, `folders.snapshot`, `folders.run_id_format` and `folders.schedule_by_name`, `history.keep_days` and `files.*`. It does not touch secrets, the listener, the login, the base path, folder paths, commands, regular expressions, file names, the model connection, `recurring.scripts_enabled` or its own instructions, and not a setting that an environment variable holds. It lists what it was asked for and did not change, with the reason. Each proposed value passes the same check as Save.
+
+When a request gives different hours for different days, the assistant proposes only `schedule.windows`, with one row for each group of days that share their hours. "on sunday-thursday 18:30-07:30 but on friday-saturday 00:00-23:00" becomes the rows `Sun-Thu 18:30-07:30` and `Fri-Sat 00:00-23:00`. When a request gives the same hours for all its days and there are rows, it proposes `schedule.windows` as `[]` together with `schedule.days`, `schedule.start` and `schedule.stop_after`. A proposed row comes back in the exact form, and a wrong row is listed with its reason and not proposed. See [Different hours on different days](#different-hours-on-different-days).
 
 Saving from Settings writes the section `assistant`, which releases before the assistant refuse. Remove it before you go back to such a release.
 

@@ -1,5 +1,6 @@
 <script lang="ts">
   import Dialog from '../../lib/ui/Dialog.svelte';
+  import { showValue } from './assistant';
   import { labelFor } from './metadata';
   import type { SettingChange } from './settings-save';
 
@@ -8,7 +9,9 @@
   export let onlatest: () => void;
   export let onmine: () => void;
 
-  const text = (value: unknown) => (Array.isArray(value) ? value.join(', ') : String(value ?? '')) || 'Empty';
+  // The rows of the working hours read as words, as everywhere.
+  const text = (key: string, value: unknown) => key === 'schedule.windows' ? showValue(key, value)
+    : (Array.isArray(value) ? value.join(', ') : String(value ?? '')) || 'Empty';
 </script>
 
 <Dialog title="These settings changed in another tab or program" {onclose}>
@@ -20,8 +23,8 @@
         {#if change.hidden}<p class="mt-1 text-muted">This value is hidden. It may have changed there too.</p>
         {:else}
           <dl class="kv mt-1">
-            <dt>Latest</dt> <dd>{text(change.latest)}</dd>
-            <dt>Mine</dt> <dd>{text(change.mine)}</dd>
+            <dt>Latest</dt> <dd>{text(change.key, change.latest)}</dd>
+            <dt>Mine</dt> <dd>{text(change.key, change.mine)}</dd>
           </dl>
         {/if}
       </li>

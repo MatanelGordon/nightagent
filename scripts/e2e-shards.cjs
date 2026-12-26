@@ -25,7 +25,8 @@ module.exports = [
     logs: [],
   },
   {scripts: [], logs: ['list']},
-  {scripts: [], logs: ['sql', 'settings', 'uifix']},
+  // hours is in the shard that ended first when it was added.
+  {scripts: ['hours'], logs: ['sql', 'settings', 'uifix']},
   // chain waits for working hours that really close, which takes about two minutes.
   {scripts: ['chain'], logs: ['chat', 'chat-calls', 'db', 'models', 'models-canvas']},
   {scripts: [], logs: ['frame', 'night', 'loads']},

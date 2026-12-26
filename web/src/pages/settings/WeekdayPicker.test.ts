@@ -6,7 +6,7 @@ import source from './WeekdayPicker.svelte?raw';
 
 const names = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
-function mount(value: unknown, props: { disabled?: boolean } = {}) {
+function mount(value: unknown, props: { disabled?: boolean; key?: string; summary?: boolean; none?: string } = {}) {
   const onchange = vi.fn();
   const view = render(WeekdayPicker, { id: 'days', labelledby: 'days-label', value, onchange, ...props });
   return { onchange, ...view };
@@ -82,6 +82,16 @@ describe('WeekdayPicker', () => {
     await view.rerender({ value: [] });
     expect(document.querySelector('[data-summary]')).toHaveTextContent('Never: no working hours');
     expect(document.querySelector('[data-none]')).toHaveTextContent('Without a weekday there are no working hours');
+  });
+
+  it('is the field of schedule.days with its summary and its warning unless a row of hours says otherwise', async () => {
+    const view = mount([]);
+    expect(document.getElementById('days')).toHaveAttribute('data-key', 'schedule.days');
+    view.unmount();
+    mount([], { key: 'schedule.windows.1.days', summary: false, none: 'Pick at least one day.' });
+    expect(document.getElementById('days')).toHaveAttribute('data-key', 'schedule.windows.1.days');
+    expect(document.querySelector('[data-summary]')).toBeNull();
+    expect(document.querySelector('[data-none]')).toHaveTextContent(/^Pick at least one day\.$/);
   });
 
   it('is read-only when it is locked', async () => {

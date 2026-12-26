@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { When } from '../queue/types';
 import type { StatusResponse } from '../timeline/run-data';
 import {
-  hasNextRun, hoursText, missedText, nextRunOf, noNextRun, noRunReason, runTime, standing, starts, stepStanding, waitingState, type NextRun
+  hasNextRun, hoursText, missedText, nextRunOf, noNextRun, noRunReason, rowText, rowsText, runTime, standing, starts, stepStanding, waitingState, weekText,
+  type NextRun
 } from './hours';
 
 const status = (more: Partial<StatusResponse> = {}): StatusResponse => ({ runs: [], timezone: 'UTC', healthy: true, ...more });
@@ -98,6 +99,24 @@ describe('where a prompt stands', () => {
     ['in a paused run', { status: 'queued' }, [], true, 'Paused']
   ])('says it for a step of a run: %s', (_name, step, after, paused, text) => {
     expect(stepStanding(step, { after, paused }, planned, now)).toBe(text);
+  });
+
+  it('says a row of the hours in words, and 24 hours when it stops in the minute it starts', () => {
+    expect(rowText('Sun-Thu 18:30-07:30')).toBe('Sun–Thu 18:30–07:30');
+    expect(rowText('Mon,Wed,Fri-Sat 09:00-17:00')).toBe('Mon,Wed,Fri–Sat 09:00–17:00');
+    expect(rowText('Fri-Sat 09:00-09:00')).toBe('Fri–Sat 24 hours from 09:00');
+    expect(rowText('Every day 00:00-00:00')).toBe('Every day 24 hours from 00:00');
+    expect(rowsText(['Sun-Thu 18:30-07:30', 'Fri-Sat 00:00-23:00'])).toBe('Sun–Thu 18:30–07:30, Fri–Sat 00:00–23:00');
+    expect(rowsText([])).toBe('');
+  });
+
+  it('says the hours of the week as the status gives them, and nothing without them', () => {
+    const windows = ['Sun-Thu 18:30-07:30', 'Fri-Sat 00:00-23:00'];
+    expect(weekText({ ...planned, hours: { open: false, opens: planned.at, windows } })).toBe('Sun–Thu 18:30–07:30, Fri–Sat 00:00–23:00');
+    expect(weekText(nextRunOf(status({ next: planned.at, hours: { open: true, windows: ['Mon 08:00-12:00'] } })))).toBe('Mon 08:00–12:00');
+    expect(weekText({ ...noDays, hours: { open: false, windows: [] } })).toBe('');
+    expect(weekText(planned)).toBe('');
+    expect(weekText(noNextRun)).toBe('');
   });
 
   it.each([

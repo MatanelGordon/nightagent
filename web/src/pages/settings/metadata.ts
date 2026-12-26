@@ -17,7 +17,7 @@ export const sections: Section[] = [
 ];
 
 const labels: Record<string, string> = {
-  'schedule.days': 'Runs on', 'schedule.start': 'Start', 'schedule.stop_after': 'Stop after', 'schedule.timezone': 'Time zone',
+  'schedule.windows': 'Advanced hours', 'schedule.days': 'Runs on', 'schedule.start': 'Start', 'schedule.stop_after': 'Stop after', 'schedule.timezone': 'Time zone',
   'budget.retry_minutes': 'Try again after', 'budget.cutoff': 'Cutoff', 'budget.max_retries': 'Max retries', 'budget.backoff': 'First retry after', 'budget.lost_session_pattern': 'Lost session message',
   'chains.max_parallel_chains': 'Prompts at once', 'chains.branch_pattern': 'Branch name', 'chains.pattern': 'Prompt file names',
   'harness.command': 'Command', 'harness.extra_args': 'Extra args', 'harness.resume_command': 'Resume command', 'harness.resume_args': 'Resume args', 'harness.model': 'Model', 'harness.timeout': 'Time per attempt', 'harness.workdir': 'Working folder', 'harness.night_note': 'Night note', 'harness.continue_prompt': 'Continue message',
@@ -33,6 +33,7 @@ const labels: Record<string, string> = {
 };
 
 const help: Record<string, string> = {
+  'schedule.windows': 'Rows of days with their own start and stop. While there is at least one, they are the working hours, and Runs on, Start and Stop after are kept and not used.',
   'schedule.days': 'The days on which working hours begin.',
   'schedule.start': 'When working hours begin, on a 24-hour clock. From then on the prompts in the chain run by themselves, one after the other.',
   'schedule.stop_after': 'When working hours end; it may be past midnight, on the next day. Empty means 24 hours. Then nothing new begins, and a step that is running may finish. Prompts still in the chain run in the next working hours.',
@@ -80,7 +81,7 @@ const modelKeys = new Set([
 ]);
 
 const order: Partial<Record<SectionID, string[]>> = {
-  schedule: ['schedule.days', 'schedule.start', 'schedule.stop_after', 'schedule.timezone', 'folders.schedule_by_name', 'chains.max_parallel_chains', 'chains.branch_pattern'],
+  schedule: ['schedule.windows', 'schedule.days', 'schedule.start', 'schedule.stop_after', 'schedule.timezone', 'folders.schedule_by_name', 'chains.max_parallel_chains', 'chains.branch_pattern'],
   budget: ['budget.max_retries', 'budget.backoff', 'budget.retry_minutes', 'budget.cutoff', 'budget.exit_codes', 'budget.lost_session_pattern'],
   harness: ['harness.command', 'harness.extra_args', 'harness.resume_command', 'harness.resume_args', 'harness.model', 'harness.timeout', 'harness.workdir', 'harness.night_note', 'harness.continue_prompt', 'harness.join_note', 'claude.settings_wanted', 'claude.settings_prompt'],
   models: ['report.parallel', 'report.retry_interval', 'report.map_template', 'report.reduce_template', 'report.final_template', 'report.html_template'],

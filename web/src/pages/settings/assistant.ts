@@ -1,3 +1,5 @@
+import { rowsText } from '../../lib/runs/hours';
+import { windowsOf } from './hours-windows';
 import { clockText, daysSummary, minutesOf, pickedDays, stopWindow } from './schedule-window';
 
 export type AssistInfo = {
@@ -18,8 +20,9 @@ export type AssistResult = { changes: AssistChange[]; rejected: AssistRejected[]
 
 const timeKeys = new Set(['schedule.stop_after', 'budget.cutoff']);
 
-/** A value as the owner reads it: "Mon-Fri", "06:00 (+1)", "none", "on". `start` is the Start time that goes with it. */
+/** A value as the owner reads it: "Mon-Fri", "06:00 (+1)", "Sun–Thu 18:30–07:30", "none", "on". `start` is the Start time that goes with it. */
 export function showValue(key: string, value: unknown, start?: unknown): string {
+  if (key === 'schedule.windows') return rowsText(windowsOf({ windows: value })) || 'none';
   if (key === 'schedule.days' && Array.isArray(value)) return daysSummary(pickedDays(value));
   if (timeKeys.has(key) || key === 'schedule.start') {
     if (value === '') return 'none';

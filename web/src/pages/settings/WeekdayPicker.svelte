@@ -6,11 +6,16 @@
   export let labelledby: string;
   export let value: unknown;
   export let disabled = false;
+  /** The setting the days belong to: schedule.days, or the days of a row of schedule.windows. */
+  export let key = 'schedule.days';
+  /** Whether the line that says the days in words follows. */
+  export let summary = true;
+  /** The warning while no day is picked. */
+  export let none = 'Without a weekday there are no working hours. You can still start a run by hand.';
   export let onchange: (value: unknown[]) => void = () => undefined;
 
   $: picked = pickedDays(value);
   $: others = otherEntries(value);
-  $: summary = daysSummary(picked);
 
   function emit(next: readonly Weekday[], keepOthers = true) {
     if (!disabled) onchange(daysValue(next, keepOthers ? others : []));
@@ -26,7 +31,7 @@
 </script>
 
 <!-- svelte-ignore a11y_role_supports_aria_props (The group is the single schedule.days field. Link its error for readers that ignore aria-invalid on groups.) -->
-<div role="group" aria-describedby={invalid ? `${id}-error` : undefined} {id} aria-invalid={invalid ? 'true' : undefined} data-key="schedule.days" tabindex="-1" aria-labelledby={labelledby} aria-disabled={disabled} class="mt-1 rounded-ctl">
+<div role="group" aria-describedby={invalid ? `${id}-error` : undefined} {id} aria-invalid={invalid ? 'true' : undefined} data-key={key} tabindex="-1" aria-labelledby={labelledby} aria-disabled={disabled} class="mt-1 rounded-ctl">
   <div class="days">
     {#each weekdays as day, index}
       <button type="button" data-day={day} aria-label={day} title={day} aria-pressed={picked.includes(day)} aria-disabled={disabled}
@@ -39,8 +44,8 @@
       <button type="button" class="chip h-8 aria-disabled:cursor-not-allowed aria-disabled:opacity-60" aria-pressed={samePicks(picked, preset.days) && !others.length} aria-disabled={disabled} on:click={() => emit(preset.days, false)}>{preset.label}</button>
     {/each}
   </div>
-  <p class="mt-2 text-[13px] text-fg" data-summary aria-live="polite">{summary}</p>
-  {#if !picked.length}<p class="help mt-1 text-warn" data-none>Without a weekday there are no working hours. You can still start a run by hand.</p>{/if}
+  {#if summary}<p class="mt-2 text-[13px] text-fg" data-summary aria-live="polite">{daysSummary(picked)}</p>{/if}
+  {#if !picked.length}<p class="help mt-1 text-warn" data-none>{none}</p>{/if}
   {#if others.length}<p class="help mt-1 text-warn" data-others>Not a weekday: {others.map(String).join(', ')}. Saving is refused until a quick choice replaces it.</p>{/if}
 </div>
 

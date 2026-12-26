@@ -1,62 +1,79 @@
 package main
 
 import (
+	"cmp"
 	"slices"
 	"time"
 )
 
-// hours is one stretch of working hours: from schedule.start on a chosen day
-// until the next schedule.stop_after. The chain starts its prompts only inside.
+// hours is one stretch of working hours: from the start of a row on one of
+// its days until its next stop. The chain starts its prompts only inside.
 type hours struct{ open, close time.Time }
 
 func (h hours) hold(now time.Time) bool { return !now.Before(h.open) && now.Before(h.close) }
 
-// opensOn says whether working hours open on the date of day.
-func (s *settings) opensOn(day time.Time) bool {
-	return slices.Contains(s.list("schedule", "days"), day.Weekday().String())
-}
-
-// hoursOf are the working hours that open on the date of day, chosen or not.
-// Without a stop time, or with one equal to the start, they last until the
-// start time of the next day.
-func (s *settings) hoursOf(day time.Time) hours {
-	start, stop := s.str("schedule", "start"), s.str("schedule", "stop_after")
-	if stop == "" {
-		stop = start
-	}
-	open, next := wall(day, start), day.AddDate(0, 0, 1)
-	if close := wall(day, stop); close.After(open) {
-		return hours{open, close}
-	}
-	return hours{open, wall(next, stop)}
-}
-
-// hoursNear are the working hours of the chosen days around now, the newest
-// first: from ahead days after today back to back days before it.
+// hoursNear are the hours of every row in force on each of its days, from
+// ahead days after today back to back days before it: the newest opening
+// first, and of two that open together the longer first.
 func (s *settings) hoursNear(now time.Time, ahead, back int) []hours {
-	local := now.In(s.zone)
+	local, rows := now.In(s.zone), s.rows()
 	var found []hours
 	for offset := ahead; offset >= -back; offset-- {
-		if day := local.AddDate(0, 0, offset); s.opensOn(day) {
-			found = append(found, s.hoursOf(day))
+		day := local.AddDate(0, 0, offset)
+		for _, row := range rows {
+			if row.days[day.Weekday()] {
+				found = append(found, row.hoursOf(day))
+			}
 		}
 	}
+	slices.SortStableFunc(found, func(a, b hours) int {
+		return cmp.Or(b.open.Compare(a.open), b.close.Compare(a.close))
+	})
 	return found
 }
 
-// hoursAt are the working hours that hold now: today's, or yesterday's when
-// they go past midnight.
+// hoursAt says whether the working hours are open now, and which: open is
+// their newest opening that is not ahead, close is when they really close:
+// the end of the stretch of all rows that overlap or touch. close is zero
+// when they never close, which is when they stay open for seven days from now.
+//
+// It runs several times a second, and every hour of a row costs up to 0.2 ms
+// (wall), so it looks at yesterday and today, and at a later day only when
+// the stretch reaches it.
 func (s *settings) hoursAt(now time.Time) (hours, bool) {
-	for _, h := range s.hoursNear(now, 0, 1) {
-		if h.hold(now) {
-			return h, true
+	local := now.In(s.zone)
+	near := s.hoursNear(now, 0, 1)
+	var current hours
+	for _, h := range near {
+		if current.open.IsZero() && !h.open.After(now) {
+			current.open = h.open
+		}
+		if h.hold(now) && h.close.After(current.close) {
+			current.close = h.close
 		}
 	}
-	return hours{}, false
+	if current.close.IsZero() {
+		return hours{}, false
+	}
+	year, month, today := local.Date()
+	for ahead := 1; ; ahead++ {
+		for _, h := range slices.Backward(near) { // The oldest first, so one pass joins them all.
+			if !h.open.After(current.close) && h.close.After(current.close) {
+				current.close = h.close
+			}
+		}
+		switch {
+		case !current.close.Before(local.AddDate(0, 0, 7)):
+			return hours{open: current.open}, true
+		case current.close.Before(time.Date(year, month, today+ahead, 0, 0, 0, 0, s.zone)):
+			return current, true
+		}
+		near = s.hoursNear(local.AddDate(0, 0, ahead), 0, 0)
+	}
 }
 
-// hoursAfter are the next working hours that open after now. They are zero
-// when no weekday is chosen.
+// hoursAfter are the hours of the row that opens next after now, also while
+// the working hours are open. They are zero when no row has a day.
 func (s *settings) hoursAfter(now time.Time) hours {
 	next := hours{}
 	for _, h := range s.hoursNear(now, 7, 0) {
@@ -67,8 +84,8 @@ func (s *settings) hoursAfter(now time.Time) hours {
 	return next
 }
 
-// hoursBefore are the newest working hours that are over, within a week. They
-// are zero when no weekday is chosen.
+// hoursBefore are the hours of a row that are over and opened last, within a
+// week. They are zero when no row has a day.
 func (s *settings) hoursBefore(now time.Time) hours {
 	for _, h := range s.hoursNear(now, 0, 8) {
 		if !h.close.After(now) {
@@ -78,17 +95,35 @@ func (s *settings) hoursBefore(now time.Time) hours {
 	return hours{}
 }
 
-// openUntil is when the working hours that hold now close. Hours that open at
-// that very moment go on. It is zero while they are closed, and when they
-// never close.
+// openUntil is when the working hours that hold now really close. It is zero
+// while they are closed, and when they never close.
 func (s *settings) openUntil(now time.Time) time.Time {
-	closes := time.Time{}
-	for range 8 {
-		h, open := s.hoursAt(now)
-		if !open {
-			return closes
+	current, _ := s.hoursAt(now)
+	return current.close
+}
+
+// stopAhead is the stop time of a run that does not end with the hours that
+// hold when it starts: a recurring run, and Run now outside the hours.
+//
+// Simple: the next schedule.stop_after by the clock, as before the rows.
+// sameMinute keeps one in the minute of now (a recurring run, as its page
+// warns); otherwise one that is not after now moves on a day. Zero without a
+// stop time.
+//
+// With rows: when the hours that hold now close, or else when the next ones
+// close. Zero when they never close.
+func (s *settings) stopAhead(now time.Time, sameMinute bool) time.Time {
+	if !s.advanced() {
+		clock := s.str("schedule", "stop_after")
+		stop := s.deadline(now, clock)
+		if !sameMinute && !stop.IsZero() && !stop.After(now) {
+			return s.deadline(now.Add(time.Minute), clock)
 		}
-		closes, now = h.close, h.close
+		return stop
 	}
-	return time.Time{}
+	current, open := s.hoursAt(now)
+	if !open { // Every row has a day, so with rows there is a next opening.
+		current, _ = s.hoursAt(s.hoursAfter(now).open)
+	}
+	return current.close
 }

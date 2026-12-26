@@ -10,6 +10,15 @@ schedule:
   # When they close; it may be on the next day. Nothing new begins after it,
   # and an attempt that is running can finish. Empty means 24 hours.
   stop_after: '07:30'
+  # Different hours on different days (Advanced in Settings): one row for each
+  # group of days, as days, a space and start-stop. Days are Sun Mon Tue Wed Thu
+  # Fri Sat as a range (Sun-Thu), a list (Mon,Wed,Fri) or Every day. A stop that
+  # is not later than the start is on the next day. At most 14 rows. While there
+  # is at least one row, the rows are the working hours, and days, start and
+  # stop_after above are kept and not used.
+  # windows:
+  #   - Sun-Thu 18:30-07:30
+  #   - Fri-Sat 00:00-23:00
 
 recurring:
   # Run the prompts in folders.scheduled automatically. Each folder has its own timetable.

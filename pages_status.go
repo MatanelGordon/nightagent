@@ -27,16 +27,19 @@ type missedNight struct {
 }
 
 // statusHoursView says whether the working hours are open now, when they
-// close, and when they open next.
+// really close, when a row opens next, and the rows in force: those of
+// schedule.windows, or else the one row that Simple says. Like the two times,
+// the rows are left out when there are none.
 type statusHoursView struct {
-	Open   bool       `json:"open"`
-	Closes *time.Time `json:"closes,omitempty"`
-	Opens  *time.Time `json:"opens,omitempty"`
+	Open    bool       `json:"open"`
+	Closes  *time.Time `json:"closes,omitempty"`
+	Opens   *time.Time `json:"opens,omitempty"`
+	Windows []string   `json:"windows,omitempty"`
 }
 
 func hoursView(s *settings, now time.Time) statusHoursView {
-	_, open := s.hoursAt(now)
-	return statusHoursView{Open: open, Closes: optionalTime(s.openUntil(now)), Opens: optionalTime(s.next(now))}
+	current, open := s.hoursAt(now)
+	return statusHoursView{Open: open, Closes: optionalTime(current.close), Opens: optionalTime(s.next(now)), Windows: s.windowTexts()}
 }
 
 // startView releases e.mu for folder I/O, before status takes its snapshot.

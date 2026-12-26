@@ -25,7 +25,7 @@ type config map[string]map[string]any
 func defaults() config {
 	claude := harnessPresets()[0]
 	return config{
-		"schedule": {"timezone": "Asia/Jerusalem", "days": []string{"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday"}, "start": "17:00", "stop_after": "07:30"},
+		"schedule": {"timezone": "Asia/Jerusalem", "days": []string{"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday"}, "start": "17:00", "stop_after": "07:30", "windows": []string{}},
 		"budget":   {"patterns": []string{`(?i)usage limit|hit your .*limit|rate.?limit|quota|budget|overloaded|\b429\b`}, "exit_codes": []int{}, "retry_minutes": 5.0, "cutoff": "", "max_retries": 3, "backoff": "15s", "lost_session_pattern": `(?i)(session.*(not found|does not exist)|no (conversation|rollout|session)\b.*\b(found|matched))`},
 		"chains":   {"max_parallel_chains": 2, "pattern": `^(\d+)([a-z]?)(?:[-_ ](.+))?\.md$`, "branch_pattern": "night/{date}/chain-{chain}"},
 		"harness":  {"command": claude.Command, "resume_command": claude.ResumeCommand, "resume_args": claude.ResumeArgs, "extra_args": []string{}, "dir_args": []string{}, "workdir": ".", "model": "", "timeout": "2h", "night_note": "templates/night-note.txt", "continue_prompt": "templates/continue.txt", "join_note": "templates/join.txt", "files_note": "templates/files.txt"},
@@ -57,6 +57,9 @@ type settings struct {
 	stored config
 	env    map[string]string
 	zone   *time.Location
+	// windows are the rows of schedule.windows as readWindows read them. The
+	// rows in force are rows(): these, or else the one row that Simple says.
+	windows []window
 	// An implicit context folder may overlap an upgraded layout.
 	contextSet       bool
 	sources          []sourceConfig
@@ -234,6 +237,7 @@ func effectiveWith(path string, stored config, contextSet bool, lists ...[]map[s
 			s.values[section][key] = value
 		}
 	}
+	s.simpleByEnvironment()
 	if err := s.prepareModels(); err != nil {
 		return nil, err
 	}
@@ -326,6 +330,9 @@ func (s *settings) validate() error {
 	}
 	if s.str("schedule", "start") == "" {
 		return errors.New("schedule.start is required")
+	}
+	if err = s.readWindows(); err != nil {
+		return err
 	}
 	for _, key := range [][2]string{{"harness", "timeout"}, {"budget", "backoff"}, {"report", "request_timeout"}, {"report", "retry_interval"}} {
 		if s.duration(key[0], key[1]) <= 0 {
@@ -503,7 +510,7 @@ func wall(day time.Time, clock string) time.Time {
 	return start.AddDate(0, 0, 1)
 }
 
-// next is when the working hours open next, or zero when no weekday is chosen.
+// next is when a row of working hours opens next, or zero when there are none.
 func (s *settings) next(now time.Time) time.Time { return s.hoursAfter(now).open }
 func (s *settings) deadline(start time.Time, clock string) time.Time {
 	if clock == "" {

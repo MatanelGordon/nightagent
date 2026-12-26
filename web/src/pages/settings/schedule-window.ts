@@ -94,23 +94,24 @@ export function samePicks(left: readonly Weekday[], right: readonly Weekday[]): 
   return left.length === right.length && left.every((day) => right.includes(day));
 }
 
-const short = (day: Weekday) => day.slice(0, 3);
+export const shortDay = (day: Weekday) => day.slice(0, 3);
+/** "Sun-Thu" for a run of days. */
+export const dayRange = (run: readonly Weekday[]) => `${shortDay(run[0])}-${shortDay(run[run.length - 1])}`;
+
+/** The picked days as runs of days that follow each other. They begin at the first day, Sunday first, whose
+    day before is not picked, so that Fri, Sat, Sun is one run. */
+export function dayRuns(picked: readonly Weekday[]): Weekday[][] {
+  const begin = Math.max(0, weekdays.findIndex((day, index) => picked.includes(day) && !picked.includes(weekdays[(index + 6) % 7])));
+  const ordered = weekdays.map((_, step) => weekdays[(begin + step) % 7]);
+  return ordered.reduce<Weekday[][]>((runs, day, at) => {
+    if (!picked.includes(day)) return runs;
+    return at > 0 && picked.includes(ordered[at - 1]) ? [...runs.slice(0, -1), [...runs[runs.length - 1], day]] : [...runs, [day]];
+  }, []);
+}
 
 /** "Sun-Thu", "Every day", "Mon, Wed, Fri" or "Never: no working hours". Runs of three or more days read as a range. */
 export function daysSummary(picked: readonly Weekday[]): string {
   if (!picked.length) return 'Never: no working hours';
   if (picked.length === 7) return 'Every day';
-  // Begin at a day whose day before is not picked, so that Fri, Sat, Sun reads as one run.
-  const begin = weekdays.findIndex((day, index) => picked.includes(day) && !picked.includes(weekdays[(index + 6) % 7]));
-  const ordered = Array.from({ length: 7 }, (_, step) => weekdays[(begin + step) % 7]);
-  const parts: string[] = [];
-  for (let at = 0; at < 7; at += 1) {
-    if (!picked.includes(ordered[at])) continue;
-    let end = at;
-    while (end + 1 < 7 && picked.includes(ordered[end + 1])) end += 1;
-    if (end - at >= 2) parts.push(`${short(ordered[at])}-${short(ordered[end])}`);
-    else for (let item = at; item <= end; item += 1) parts.push(short(ordered[item]));
-    at = end;
-  }
-  return parts.join(', ');
+  return dayRuns(picked).flatMap((run) => run.length > 2 ? [dayRange(run)] : run.map(shortDay)).join(', ');
 }

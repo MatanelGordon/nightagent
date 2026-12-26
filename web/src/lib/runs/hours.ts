@@ -13,8 +13,9 @@ export type Nightly = {
   // missed are the last working hours that passed while NightAgent was not running.
   missed?: { at: string; code: string };
 };
-// The working hours: whether they are open now, when they close, and when they open next.
-export type Hours = { open: boolean; closes?: string; opens?: string };
+// The working hours: whether they are open now, when they close, when they open next, and the rows in force
+// ("Sun-Thu 18:30-07:30").
+export type Hours = { open: boolean; closes?: string; opens?: string; windows?: string[] };
 // What a page knows about the working hours. read: the status was read at least once. at: when they open next.
 export type NextRun = { read: boolean; at: string; timezone: string; nightly?: Nightly; hours?: Hours };
 // When a prompt runs, in words. Only when nothing starts it there is a reason.
@@ -64,6 +65,15 @@ export function hoursText(next: NextRun, now?: number): string {
   if (next.hours?.open) return next.hours.closes ? `Working hours are open until ${timeNear(next.hours.closes, next, now)}.` : 'Working hours are open.';
   return hasNextRun(next) ? `Working hours open ${runTime(next)}.` : noRunReason(next);
 }
+
+// rowText says a row of the working hours in words: "Sun–Thu 18:30–07:30", "Fri–Sat 24 hours from 09:00".
+export function rowText(row: string): string {
+  const allDay = /^(.*) (\d\d:\d\d)-\2$/.exec(row);
+  return (allDay ? `${allDay[1]} 24 hours from ${allDay[2]}` : row).replaceAll('-', '–');
+}
+export const rowsText = (rows: string[]): string => rows.map(rowText).join(', ');
+// weekText says the working hours of the whole week, '' when the status gave none.
+export const weekText = (next: NextRun): string => rowsText(next.hours?.windows ?? []);
 
 // standing says where a prompt of the chain stands, in a few words.
 export function standing(when: When | undefined, next: NextRun, now?: number): string {

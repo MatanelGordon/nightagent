@@ -465,6 +465,9 @@ func writeSettingsDocument(path string, stored config, sources, models []map[str
 	for section, values := range stored {
 		document[section] = values
 	}
+	if schedule, has := stored["schedule"]; has {
+		document["schedule"] = scheduleForFile(schedule)
+	}
 	if len(sources) > 0 {
 		document["sources"] = cloneSourceMaps(sources)
 	}

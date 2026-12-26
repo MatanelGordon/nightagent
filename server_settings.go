@@ -62,6 +62,10 @@ func (e *engine) saveSettings(w http.ResponseWriter, r *http.Request, s *setting
 		apiError(w, 400, err)
 		return
 	}
+	// Rows are saved in their exact form, however they were sent.
+	if _, sent := input["schedule"]["windows"]; sent {
+		stored["schedule"]["windows"] = next.list("schedule", "windows")
+	}
 	restart := false
 	active := cloneConfig(stored)
 	for _, section := range []string{"folders", "server"} {
@@ -78,7 +82,7 @@ func (e *engine) saveSettings(w http.ResponseWriter, r *http.Request, s *setting
 		apiError(w, 400, err)
 		return
 	}
-	if r.Header.Get("If-Match") != "" && len(e.queue.Entries) > 0 && len(s.list("schedule", "days")) > 0 && len(runtime.list("schedule", "days")) == 0 {
+	if r.Header.Get("If-Match") != "" && len(e.queue.Entries) > 0 && len(s.rows()) > 0 && len(runtime.rows()) == 0 {
 		respondError(w, r, newScheduleError(http.StatusConflict, "queue_waiting", "Prompts are waiting in the chain. Keep a weekday or empty the chain before saving."))
 		return
 	}

@@ -74,7 +74,7 @@ export type StatusResponse = {
   start?: StartState;
   nightly?: Nightly;
   hours?: Hours;
-  schedule?: { start?: string; stop_after?: string; days?: string[] };
+  schedule?: { start?: string; stop_after?: string; days?: string[]; windows?: string[] };
   recurring?: RecurringOverview;
 };
 

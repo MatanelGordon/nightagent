@@ -176,7 +176,7 @@ docker compose up -d --build
 
 ## Writing prompts
 
-A prompt is Markdown. The chain may receive uploaded text, a waiting inbox file, or a kept history copy. Adding copies the exact bytes into `results/.queue`, so a later edit or deletion of the waiting file does not change the prompt in the chain. When a prompt in the chain can run, it runs: inside the working hours, as soon as no other run is at work. See [When a prompt runs](docs/CONFIG.md#when-a-prompt-runs).
+A prompt is Markdown. The chain may receive uploaded text, a waiting inbox file, or a kept history copy. Adding copies the exact bytes into `results/.queue`, so a later edit or deletion of the waiting file does not change the prompt in the chain. When a prompt in the chain can run, it runs: inside the working hours, as soon as no other run is at work. See [When a prompt runs](docs/CONFIG.md#when-a-prompt-runs). The working hours can differ by day, such as Sunday to Thursday 18:30 to 07:30 and Friday and Saturday 00:00 to 23:00: choose **Advanced** under Settings › Working hours, see [Different hours on different days](docs/CONFIG.md#different-hours-on-different-days).
 
 Put files for `report.md` in `report.files/` beside it. NightAgent refuses links and special files, checks count and size limits, and carries that one folder through the chain, run archive, history and Put back. The harness receives its archived path as `NIGHTAGENT_FILES_DIR`. Reference material in `share/context/` is read live and offered as `NIGHTAGENT_CONTEXT_DIR` whenever the folder holds a visible entry. See [Prompt files and Context folder](docs/CONFIG.md#prompt-files).
 
@@ -276,6 +276,7 @@ schedule:
   days: [Sunday, Monday, Tuesday, Wednesday, Thursday]
   start: '17:00'        # working hours open: prompts of the chain start by themselves
   stop_after: '07:30'   # they close: nothing new begins after this; the next day when earlier than start (+1 in Settings)
+  # windows: [Sun-Thu 18:30-07:30, Fri-Sat 00:00-23:00]   # different hours on different days, in place of the three above
 chains:
   max_parallel_chains: 2   # prompts that run at once
   branch_pattern: 'night/{date}/chain-{chain}'   # what {branch} becomes in a prompt

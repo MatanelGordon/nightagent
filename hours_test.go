@@ -17,12 +17,29 @@ func hoursSettings(t *testing.T, zone, start, stop string, days ...string) *sett
 	})
 }
 
+const hoursLayout = "2006-01-02 15:04:05"
+
+// hoursMoment is a local time in the zone of s, or zero for "". A local time
+// that comes twice is given with its offset.
+func hoursMoment(t *testing.T, s *settings, local string) time.Time {
+	t.Helper()
+	if local == "" {
+		return time.Time{}
+	}
+	parsed, err := time.ParseInLocation(hoursLayout, local, s.zone)
+	if strings.Contains(local, "T") {
+		parsed, err = time.Parse(time.RFC3339, local)
+	}
+	must(t, err)
+	return parsed
+}
+
 // TestWorkingHours: when the working hours hold a moment, when they close and
 // when the next ones open. Times are local to the zone of each case; "" is none.
 // With 01:30 twice in one night the first one counts, like the first valid
 // minute after a gap.
 func TestWorkingHours(t *testing.T) {
-	const layout = "2006-01-02 15:04:05"
+	const layout = hoursLayout
 	weekdaysOnly := []string{"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday"}
 	for name, test := range map[string]struct {
 		zone, start, stop string
@@ -60,17 +77,7 @@ func TestWorkingHours(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := hoursSettings(t, test.zone, test.start, test.stop, test.days...)
-			at := func(local string) time.Time {
-				if local == "" {
-					return time.Time{}
-				}
-				parsed, err := time.ParseInLocation(layout, local, s.zone)
-				if strings.Contains(local, "T") { // A local time that comes twice is given with its offset.
-					parsed, err = time.Parse(time.RFC3339, local)
-				}
-				must(t, err)
-				return parsed
-			}
+			at := func(local string) time.Time { return hoursMoment(t, s, local) }
 			now := at(test.now)
 			current, open := s.hoursAt(now)
 			if open != test.open {

@@ -3,7 +3,7 @@
   // hours do, what Run now on the page would start, and the run that finished last.
   import { near, plural } from '../../../lib/format';
   import { actionErrorDetail, notify, resolve } from '../../../lib/notices';
-  import { hoursText, type NextRun } from '../../../lib/runs/hours';
+  import { hoursText, weekText, type NextRun } from '../../../lib/runs/hours';
   import { cancelRun, controlRun, isTerminal, isTime, runState, type Run } from '../../../lib/timeline/run-data';
   import Button from '../../../lib/ui/Button.svelte';
   import Icon from '../../../lib/ui/Icon.svelte';
@@ -25,6 +25,7 @@
   $: last = runs.find((item) => isTime(item.finished));
   $: finished = run?.steps.filter((step) => isTerminal(step.status)).length ?? 0;
   $: if (!run) stopping = false;
+  $: week = weekText(next);
   // Who paused a run decides when it goes on. Past its stop time, Resume sends the steps of a run of the chain
   // that made no attempt on in the chain; a recurring run keeps its own rule.
   $: hoursOver = !!run && isTime(run.stop) && Date.parse(run.stop) <= Date.now() && !run.origin;
@@ -63,6 +64,6 @@
       </div>
     {/if}
   {:else}
-    <p class="min-w-0 flex-1 text-[13px] text-muted" role="status">{hoursText(next)} {#if takes}Run now starts {takes}.{' '}{/if}<a class="text-info hover:underline" href="#settings">Open settings</a>{#if last}<span class="block text-[12px]">Last run <a class="font-mono text-fg underline decoration-line-strong underline-offset-4 hover:decoration-accent" href={`#run/${encodeURIComponent(last.id)}`}>{last.id}</a> finished {near(last.finished, { timeZone: next.timezone })}.</span>{/if}</p>
+    <p class="min-w-0 flex-1 text-[13px] text-muted" role="status">{hoursText(next)} {#if week}<span data-week-words>{week}.</span>{' '}{/if}{#if takes}Run now starts {takes}.{' '}{/if}<a class="text-info hover:underline" href="#settings">Open settings</a>{#if last}<span class="block text-[12px]">Last run <a class="font-mono text-fg underline decoration-line-strong underline-offset-4 hover:decoration-accent" href={`#run/${encodeURIComponent(last.id)}`}>{last.id}</a> finished {near(last.finished, { timeZone: next.timezone })}.</span>{/if}</p>
   {/if}
 </div>
