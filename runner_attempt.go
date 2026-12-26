@@ -51,7 +51,7 @@ func (e *engine) launch(r *run, p *step, now time.Time) {
 		cancel()
 		return
 	}
-	var parents []string
+	var parents []stepRef
 	lanes := map[string]string{}
 	for _, step := range r.Steps {
 		lanes[step.Name] = step.Chain
@@ -61,9 +61,15 @@ func (e *engine) launch(r *run, p *step, now time.Time) {
 			continue
 		}
 		for _, parent := range runParents(r)[i] {
-			parents = append(parents, r.Steps[parent].Name)
+			parents = append(parents, stepRef{r.ID, r.Steps[parent].Name})
 		}
 		break
+	}
+	for _, ref := range p.AfterSteps {
+		parents = append(parents, ref)
+		if earlier := e.getRun(ref.Run); earlier != nil && earlier.getStep(ref.Step) != nil {
+			lanes[ref.Step] = earlier.getStep(ref.Step).Chain
+		}
 	}
 	in := attemptInput{session: session, chain: p.Chain, digest: p.Digest, source: p.Source, options: p.Options, files: p.Files, parents: parents, lanes: lanes, at: now, cancel: stop}
 	s := e.s
@@ -82,7 +88,7 @@ type attemptInput struct {
 	session, chain, digest, source string
 	options                        overrides
 	files                          *filesManifest
-	parents                        []string
+	parents                        []stepRef // the steps it waits for, in its run and in earlier ones
 	lanes                          map[string]string
 	at                             time.Time
 	cancel                         context.CancelCauseFunc
@@ -195,7 +201,7 @@ func joinPreamble(s *settings, j job, in attemptInput) (string, error) {
 	if len(in.parents) < 2 {
 		return "", nil
 	}
-	return makeJoinNote(s, j.run, in.parents, in.lanes)
+	return makeJoinNote(s, in.parents, in.lanes)
 }
 
 // stepWorkdir is the folder the harness works in: the workdir of the prompt, or

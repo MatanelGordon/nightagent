@@ -33,6 +33,7 @@ type queuePostInput struct {
 	History      *queueHistoryInput      `json:"history"`
 	HistorySteps *queueHistoryStepsInput `json:"history_steps"`
 	After        []string                `json:"after"`
+	AfterSteps   []stepRef               `json:"after_steps"`
 	NewChain     bool                    `json:"new_chain"`
 	DryRun       bool                    `json:"dry_run"`
 	RequireRun   bool                    `json:"require_run"`
@@ -188,11 +189,11 @@ func validateQueuePrompt(candidate queueCandidate) error {
 	return &startError{Reason: issue.Code, File: candidate.origin(), Err: issue}
 }
 func validateQueueLinks(input queuePostInput) error {
-	if input.NewChain == (len(input.After) > 0) {
-		return invalidRequest("Choose either after or new_chain, but not both.")
+	if input.NewChain == (len(input.After)+len(input.AfterSteps) > 0) {
+		return invalidRequest("Choose either after and after_steps, or new_chain, but not both.")
 	}
-	if len(input.After) > 26 {
-		return invalidRequest("after may name at most 26 steps.")
+	if len(input.After)+len(input.AfterSteps) > 26 {
+		return invalidRequest("after and after_steps may name at most 26 steps.")
 	}
 	seen := map[string]bool{}
 	for _, ref := range input.After {
@@ -375,6 +376,9 @@ func (e *engine) buildQueueAdditions(q *queueState, input queuePostInput, candid
 	next := cloneQueue(q)
 	if len(candidates) == 1 && input.HistorySteps == nil {
 		after, err := queueResolve(next, input.After)
+		if err == nil {
+			err = e.checkStepLinks(next, input.AfterSteps, nil)
+		}
 		if err != nil {
 			return queueBuild{}, err
 		}
@@ -392,6 +396,8 @@ func (e *engine) buildQueueAdditions(q *queueState, input queuePostInput, candid
 			}
 		}
 		entry := newQueueAPIEntry(next, candidates[0], chain, after)
+		entry.AfterSteps = slices.Clone(input.AfterSteps)
+		e.carryOn(next, &entry)
 		next, err = queueWith(next, entry)
 		if err != nil {
 			return queueBuild{}, err
@@ -627,18 +633,22 @@ func (e *engine) queuePut(w http.ResponseWriter, r *http.Request, id string) (an
 		return nil, 0, err
 	}
 	var input struct {
-		Content *string `json:"content"`
-		Name    *string `json:"name"`
+		Content    *string    `json:"content"`
+		Name       *string    `json:"name"`
+		AfterSteps *[]stepRef `json:"after_steps"`
 	}
 	if err := readScheduleBody(w, r, &input); err != nil {
 		return nil, 0, err
 	}
-	if input.Content == nil && input.Name == nil {
-		return nil, 0, invalidRequest("Send content, name, or both.")
+	if (input.Content == nil && input.Name == nil) == (input.AfterSteps == nil) {
+		return nil, 0, invalidRequest("Send content, name, or both, or after_steps by itself.")
 	}
 	tag, err := queueOptionalTag(r)
 	if err != nil {
 		return nil, 0, err
+	}
+	if input.AfterSteps != nil {
+		return e.queueRelink(w, id, tag, *input.AfterSteps)
 	}
 	defer e.queueStagingBegin()()
 	for {

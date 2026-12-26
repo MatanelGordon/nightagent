@@ -1,4 +1,8 @@
-export type QueueOrigin = 'upload' | 'source' | 'history' | 'import' | 'upgrade';
+// run: a step that made no attempt before the working hours closed and went on in the chain.
+export type QueueOrigin = 'upload' | 'source' | 'history' | 'import' | 'upgrade' | 'run';
+// A step of a run, and the one name it has wherever a page lists or links it.
+export type StepRef = { run: string; step: string };
+export const stepKey = (ref: StepRef) => `${ref.run}/${ref.step}`;
 
 // When a prompt of the chain starts, or what it waits for, as NightAgent says it (docs/API.md).
 export type When = {
@@ -7,10 +11,16 @@ export type When = {
   at?: string;
   // behind: the unfinished run it starts after.
   behind?: string;
-  // after: the prompts of the chain it waits for.
+  // after: the prompts of the chain and the steps of runs it waits for.
   after?: string[];
   issue?: string;
+  // step: the step of a run that the issue is about. retry: that step can be retried in its run.
+  step?: StepRef;
+  retry?: boolean;
 };
+
+// A step of an unfinished run that a new prompt can wait for.
+export type QueueStep = StepRef & { chain: string; number: number; status: string; started?: string; next?: string };
 
 export type QueueEntry = {
   id: string;
@@ -19,6 +29,8 @@ export type QueueEntry = {
   label: string;
   title?: string;
   after?: string[];
+  // after_steps: the steps of runs it waits for.
+  after_steps?: StepRef[];
   last: boolean;
   when?: When;
   digest: string;
@@ -30,6 +42,8 @@ export type QueueEntry = {
   detached?: boolean;
   file?: string;
   rerun_of?: { run: string; step: string; edited?: boolean };
+  // went_on: the step that made no attempt before the working hours closed and goes on as this prompt.
+  went_on?: StepRef;
   links: { raw: string };
 };
 
@@ -38,6 +52,8 @@ export type QueueState = {
   revision: string;
   chains: QueueChain[];
   entries: QueueEntry[];
+  // steps: the steps of unfinished runs that a new prompt can wait for.
+  steps?: QueueStep[];
   // runs counts the Inbox files that a start takes by their names; waiting counts all of them.
   by_name: { source: string; waiting: number; runs?: number };
   issue: unknown;
@@ -73,6 +89,7 @@ export type QueueAddInput = {
   history?: QueueHistory;
   history_steps?: QueueHistorySteps;
   after?: string[];
+  after_steps?: StepRef[];
   new_chain?: boolean;
 };
 export type QueueAddResult = { entry?: QueueEntry; entries?: QueueEntry[]; queue: QueueState };

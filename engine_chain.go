@@ -30,6 +30,7 @@ const openingFile = ".last-schedule"
 type chainKey struct {
 	queue    string // the revision of the chain
 	settings *settings
+	links    string // how the steps of runs stand that prompts wait for (linksKey)
 }
 
 // chainTry is a start that failed: what it saw, when, and how it failed.
@@ -58,7 +59,7 @@ type chainState struct {
 	staysFor chainKey
 }
 
-func (e *engine) chainKey() chainKey { return chainKey{e.queue.Revision, e.s} }
+func (e *engine) chainKey() chainKey { return chainKey{e.queue.Revision, e.s, e.linksKey()} }
 
 // chainSeen is what a start at now sees.
 func (e *engine) chainSeen(now time.Time) chainTry {
@@ -236,9 +237,10 @@ func (e *engine) noteMissedHours(last, now time.Time) {
 }
 
 // withoutInvalid splits the prompts of the chain into those that can run and
-// those that stay: one with a mistake, by its entry with the mistake, and each
-// one that waits for such a prompt, with "".
-func withoutInvalid(queued []prompt) (runnable []prompt, stays map[string]string) {
+// those that stay: one with a mistake, by its entry with the mistake, one that
+// held names, with what held says, and each one that waits for such a prompt,
+// with "".
+func withoutInvalid(queued []prompt, held map[string]string) (runnable []prompt, stays map[string]string) {
 	names := map[string]bool{}
 	for changed := true; changed; {
 		changed = false
@@ -247,6 +249,9 @@ func withoutInvalid(queued []prompt) (runnable []prompt, stays map[string]string
 				continue
 			}
 			kept, issue := p.Issue != "", p.Issue
+			if reason, waits := held[p.Entry]; waits && !kept {
+				kept, issue = true, reason
+			}
 			for _, parent := range p.After {
 				kept = kept || names[parent]
 			}

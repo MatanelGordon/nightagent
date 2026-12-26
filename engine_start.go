@@ -198,7 +198,7 @@ func (e *engine) snapshotCollected(now time.Time, by string, named []prompt, ski
 	}
 	// A prompt with a mistake stays in the chain with those that wait for it.
 	// The others start.
-	queued, stays := withoutInvalid(queued)
+	queued, stays := withoutInvalid(queued, heldByLinks(e.queue, e.stepLinks(e.queue)))
 	runnable := mergeSourcePrompts(queued, named)
 	runnable, err = orderPrompts(runnable)
 	if err != nil {
@@ -238,7 +238,7 @@ func (e *engine) snapshotCollected(now time.Time, by string, named []prompt, ski
 			ids = append(ids, p.Entry)
 		}
 	}
-	if folders, takeErr := e.queueTake(ids); takeErr == nil {
+	if folders, takeErr := e.queueTake(ids, r.ID); takeErr == nil {
 		for _, folder := range folders {
 			_ = removeFolder(folder)
 		}
@@ -513,7 +513,7 @@ func (e *engine) writeRunWithToken(id string, now time.Time, items []prompt, sou
 				return nil, err
 			}
 		}
-		s := &step{Name: p.Name, Chain: p.Chain, Slug: p.Slug, Options: p.Options, Source: p.Source, File: p.File, RerunOf: p.RerunOf, After: slices.Clone(p.After), Entry: p.Entry, Files: p.Files, Detached: e.queueEntryDetached(p.Entry) || e.historyPromptDetached(p), Status: "queued", Events: []event{{At: now, Status: "queued"}}}
+		s := &step{Name: p.Name, Chain: p.Chain, Slug: p.Slug, Options: p.Options, Source: p.Source, File: p.File, RerunOf: p.RerunOf, After: slices.Clone(p.After), AfterSteps: slices.Clone(p.AfterSteps), Number: p.Number, Entry: p.Entry, Files: p.Files, Detached: e.queueEntryDetached(p.Entry) || e.historyPromptDetached(p), Status: "queued", Events: []event{{At: now, Status: "queued"}}}
 		if source != nil || p.RerunOf != nil {
 			s.Digest = digest(p.Raw)
 		}

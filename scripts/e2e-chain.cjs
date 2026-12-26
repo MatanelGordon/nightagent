@@ -1,122 +1,41 @@
 'use strict';
 
 // The chain: a prompt that can run, runs. Inside the working hours it starts by itself, and the next one after
-// it; outside them the pages say when they open, and Run now instead starts one prompt at once.
+// it; outside them the pages say when they open, and Run now instead starts one prompt at once. The prompts
+// that wait for a step of a run, and the hours that close, are in e2e-chain-links.cjs.
 
 const assert = require('node:assert/strict');
 const {chromium} = require(process.env.NIGHTAGENT_PLAYWRIGHT || 'playwright-core');
+const {closingTime, linked} = require('./e2e-chain-links.cjs');
+const {
+  button,
+  card,
+  desktop,
+  heading,
+  helpers,
+  hours,
+  phone,
+  role,
+  runLink,
+  settled,
+  shots,
+  stands,
+  watch,
+  whenItStarts,
+} = require('./e2e-chain-support.cjs');
 const {held, holdCommand, release} = require('./e2e-hold-support.cjs');
 const {printPageState} = require('./e2e-page-diagnostics.cjs');
 const {dailySchedule, opening, withService} = require('./e2e-schedule-support.cjs');
-const {capture} = require('./e2e-screenshot-support.cjs');
 
 const firstPort = Number(process.env.NIGHTAGENT_E2E_CHAIN_PORT || 18423);
-const desktop = {width: 1440, height: 1000};
-const phone = {width: 390, height: 844};
 const everyDay = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-// A held step counts against the time limit of the harness, so the limit is long.
-const more = {harness: {command: holdCommand, timeout: '90s'}, recurring: {enabled: true}};
-
-const role = (scope, kind, name) => scope.getByRole(kind, {name, exact: true});
-const button = (scope, name) => role(scope, 'button', name);
-const heading = (page, name) => role(page, 'heading', name).first();
-const escaped = (name) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const whenItStarts = (page) => role(page, 'status', 'When it starts');
-const hours = (page) => page.locator('[data-chain-status]').getByRole('status');
-const runLink = (page) => page.locator('[data-chain-status] a[href^="#run/"]').first();
-const notice = (page, text) =>
-  role(page, 'region', 'Notices').getByText(text, {exact: true}).waitFor();
-
-// A step of a run or a prompt of the chain: its node in the graph, or its line in the list of a phone.
-function card(page, name) {
-  const named = new RegExp('(^|\\s)' + escaped(name) + '(,|$)');
-  return page.locator('.svelte-flow__node, ol[aria-label$="steps, in order"] > li').filter({
-    has: page.getByRole('link', {name: named}).or(page.getByRole('button', {name: named})),
-  });
-}
-const stands = (page, name, where) => card(page, name).filter({hasText: where}).waitFor();
-
-async function settled(page) {
-  await page.evaluate(async () => {
-    await document.fonts.ready;
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-  });
-}
-
-// shots takes one picture at each width, once ready says that the page shows what the picture is for, and
-// checks that nothing scrolls sideways.
-async function shots(page, name, ready) {
-  for (const size of [desktop, phone]) {
-    await page.setViewportSize(size);
-    await ready();
-    await settled(page);
-    assert.ok(
-      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
-      `${name} scrolls sideways at ${size.width} px`,
-    );
-    await capture(page, `${name}-${size === phone ? 'phone' : 'desktop'}`);
-  }
-  await page.setViewportSize(desktop);
-  await ready();
-}
-
-function watch(context, host) {
-  const errors = [];
-  context.on('page', (page) => {
-    page.on('pageerror', (error) => errors.push('page error: ' + error));
-    page.on('console', (message) => {
-      // A reload ends the reads that were on their way.
-      if (message.type() === 'error' && !/ERR_ABORTED/.test(message.text()))
-        errors.push('console error: ' + message.text());
-    });
-  });
-  context.on('request', (request) => {
-    if (!request.url().startsWith(host + '/') && !request.url().startsWith('data:'))
-      errors.push('outside request: ' + request.url());
-  });
-  return () => assert.deepEqual(errors, []);
-}
-
-function helpers({context, app, api}, page) {
-  const request = async (endpoint, method = 'GET', data) => {
-    const reply = await context.request.fetch(api + endpoint, {method, data});
-    assert.ok(reply.ok(), `${method} ${endpoint} answered ${reply.status()}`);
-    return reply.json();
-  };
-  return {
-    request,
-    goto: (route) => page.goto(app + '#' + route),
-    names: async () => (await request('/queue')).entries.map((entry) => entry.name),
-    // finished answers the run once every one of its steps has ended.
-    finished: async (id) => {
-      await page.waitForFunction(
-        async ({endpoint, run}) => {
-          const status = await (await fetch(endpoint)).json();
-          const found = status.runs?.find((item) => item.id === run);
-          return found?.finished && !found.finished.startsWith('0001-');
-        },
-        {endpoint: api + '/status?limit=20', run: id},
-        {timeout: 30000},
-      );
-      return (await request('/status?limit=20')).runs.find((run) => run.id === id);
-    },
-    upload: async (name, content) => {
-      await button(page, 'Add a prompt').first().click();
-      await heading(page, 'Add a prompt').waitFor();
-      await page
-        .getByLabel('Choose a Markdown file')
-        .setInputFiles({name, mimeType: 'text/markdown', buffer: Buffer.from(content)});
-    },
-    // The page says when the prompt starts before it is added, and the same afterwards.
-    add: async (name, starts) => {
-      await whenItStarts(page).filter({hasText: starts}).waitFor();
-      const sentence = (await whenItStarts(page).innerText()).trim();
-      await button(page, 'Add prompt').click();
-      await notice(page, `${name} was added. ${sentence}`);
-      return sentence;
-    },
-  };
-}
+// A held step counts against the time limit of the harness, so the limit is long. A step that fails is not
+// tried again, so a script sees the failure at once.
+const more = {
+  harness: {command: holdCommand, timeout: '90s'},
+  budget: {max_retries: 0},
+  recurring: {enabled: true},
+};
 
 // Where the page, the canvas and each step are, and the first step itself: a canvas that was made again has
 // other elements.
@@ -410,8 +329,10 @@ async function main() {
       {...service, port: firstPort + 1, schedule: dailySchedule(now)},
       (running) => outsideHours(now, running),
     );
+    await withService(browser, {...service, port: firstPort + 2, schedule: open}, linked);
+    await closingTime(browser, {...service, port: firstPort + 3});
     console.log(
-      'The chain started its prompts by itself inside working hours and waited outside them.',
+      'The chain started its prompts by itself inside working hours, waited outside them, waited for steps of runs and took back what the closing hours left.',
     );
   } finally {
     await browser.close();

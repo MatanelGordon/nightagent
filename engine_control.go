@@ -116,6 +116,9 @@ func (e *engine) control(r *run, p *step, action string) error {
 		if p == nil || !terminal(p.Status) {
 			return errors.New("select a finished step")
 		}
+		if p.Status == "moved" {
+			return errors.New("this step went on in the chain, where it runs by itself")
+		}
 		if r.Archive != nil {
 			return fmt.Errorf("the prompts of run %s were removed %d days after it ended (history.keep_days), so it cannot run again", r.ID, r.Archive.KeepDays)
 		}
@@ -145,7 +148,7 @@ func (e *engine) control(r *run, p *step, action string) error {
 		affected := []*step{p}
 		for _, i := range descendants {
 			q := r.Steps[i]
-			if action == "rerun" || q.Status == "skipped" || q.Status == "not_started" {
+			if q.Status != "moved" && (action == "rerun" || q.Status == "skipped" || q.Status == "not_started") {
 				affected = append(affected, q)
 			}
 		}

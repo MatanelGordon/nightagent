@@ -138,8 +138,14 @@ test('the chain runner takes each picture of the chain at desktop and phone widt
     'pick',
   ])
     assert.match(chain, new RegExp(`await shots\\(page, '${name}',`));
-  assert.match(chain, /for \(const size of \[desktop, phone\]\)/);
-  assert.match(chain, /name}-\$\{size === phone \? 'phone' : 'desktop'\}/);
+  // The prompts that wait for a step of a run, and the hours that close, are the second part of that runner.
+  assert.match(chain, /require\('\.\/e2e-chain-links\.cjs'\)/);
+  const links = script('e2e-chain-links.cjs');
+  for (const name of ['pick-running', 'chain-blocked', 'chain-blocked-entry', 'chain-went-on'])
+    assert.match(links, new RegExp(`await shots\\(page, '${name}',`));
+  const support = script('e2e-chain-support.cjs');
+  assert.match(support, /for \(const size of \[desktop, phone\]\)/);
+  assert.match(support, /name}-\$\{size === phone \? 'phone' : 'desktop'\}/);
 });
 
 test('the hold harness is one file that the runners share', () => {

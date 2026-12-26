@@ -3,7 +3,7 @@
   import { requestJSON } from '../../../lib/api';
   import { notify, resolve, resolveLoadsOnDestroy } from '../../../lib/notices';
   import {
-    addQueueEntry, addressedSource, saveDraft, storedSource, QueueClientError, type QueueAddInput, type QueueAddResult, type QueueEntry,
+    addQueueEntry, addressedSource, saveDraft, stepKey, storedSource, QueueClientError, type QueueAddInput, type QueueAddResult, type QueueEntry,
     type QueueState, type WaitingItem
   } from '../../../lib/queue';
   import type { When } from '../../../lib/queue/types';
@@ -19,6 +19,7 @@
   } from './form';
   import PromptFilePicker from './PromptFilePicker.svelte';
   import RerunFiles from './RerunFiles.svelte';
+  import { canWait, pickable } from './graph';
   import WhatItWaitsFor from './WhatItWaitsFor.svelte';
   import WhenItRuns from './WhenItRuns.svelte';
   export let queue: QueueState;
@@ -80,9 +81,9 @@
   $: draftReason = origin === 'waiting' ? draftProblem(selectedItem) : '';
   $: fault = runNowFault(next);
   $: rerun = origin === 'history' || origin === 'history_steps';
-  $: hasWaitTarget = queue.entries.some((entry) => entry.last);
+  $: hasWaitTarget = canWait(queue);
   // What the service answers depends on the chain and the working hours too: when they change, it is asked again.
-  $: seen = JSON.stringify([initialized, queue.revision, next.at, next.hours?.open, next.nightly?.code, activeRun]);
+  $: seen = JSON.stringify([initialized, queue.revision, (queue.steps ?? []).map(stepKey), next.at, next.hours?.open, next.nightly?.code, activeRun]);
   $: askAgain(seen);
   $: if (!hasWaitTarget && !chainChoiceMade && origin !== 'history_steps' && !newChain) {
     newChain = true;
@@ -123,15 +124,15 @@
       origin = historySteps.length > 1 ? 'history_steps' : 'history';
       file = historySteps[0];
       name = historySteps[0];
-      newChain = historySteps.length > 1 || !queue.entries.some((entry) => entry.last);
+      newChain = historySteps.length > 1 || !canWait(queue);
     } else if (route.name) {
       origin = 'waiting';
       file = route.name;
       name = route.name;
-      newChain = !queue.entries.some((entry) => entry.last);
+      newChain = !canWait(queue);
     } else {
       origin = '';
-      newChain = !queue.entries.some((entry) => entry.last);
+      newChain = !canWait(queue);
     }
   }
 
@@ -162,7 +163,8 @@
     }
   }
 
-  function labelIn(entries: Map<string, QueueEntry>, id: string) { return entries.get(id)?.label ?? id; }
+  // A prompt of the chain is named by its label, a step of a run by its file.
+  function labelIn(entries: Map<string, QueueEntry>, id: string) { return entries.get(id)?.label ?? id.split('/').at(-1) ?? id; }
   function labelFor(id: string) { return labelIn(entryByID, id); }
   function pickedLabels() { return [...picked].map(labelFor); }
 
@@ -187,7 +189,10 @@
   }
 
   function inputFor(): QueueAddInput | null {
-    return queueInput({ ...choice(), newChain, after: [...picked] });
+    return queueInput({
+      ...choice(), newChain, after: [...picked].filter((id) => entryByID.has(id)),
+      afterSteps: (queue.steps ?? []).filter((step) => picked.has(stepKey(step))).map(({ run, step }) => ({ run, step }))
+    });
   }
 
   async function chooseWaiting(item: WaitingItem, pickedSource: string) {
@@ -270,7 +275,7 @@
   }
 
   function prunePickedToTails() {
-    const tails = new Set(queue.entries.filter((entry) => entry.last).map((entry) => entry.id));
+    const tails = pickable(queue);
     const next = new Set([...picked].filter((id) => tails.has(id)));
     if (next.size !== picked.size) picked = next;
   }
@@ -286,7 +291,9 @@
     } finally { refreshing = false; }
   }
 
+  // A step that ended meanwhile can no longer be picked.
   function askAgain(_seen: string) {
+    prunePickedToTails();
     if (!refreshing) void validateChoice();
   }
 
@@ -449,7 +456,7 @@
     />
   {/if}
 
-  <WhatItWaitsFor {queue} {newChain} fixed={origin === 'history_steps'} {picked} displayName={origin ? displayName : ''} {summary} ontogglechain={toggleNewChain} onpick={togglePick} />
+  <WhatItWaitsFor {queue} {next} {newChain} fixed={origin === 'history_steps'} {picked} displayName={origin ? displayName : ''} {summary} ontogglechain={toggleNewChain} onpick={togglePick} />
 
   <WhenItRuns
     {sentence} ready={!!origin} {outside} noHours={plan?.code === 'none' && !fault}

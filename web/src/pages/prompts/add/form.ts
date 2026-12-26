@@ -1,4 +1,4 @@
-import { answerPlace, sourceLabel, type QueueAddInput, type WaitingItem } from '../../../lib/queue';
+import { answerPlace, sourceLabel, type QueueAddInput, type StepRef, type WaitingItem } from '../../../lib/queue';
 import type { RunInput } from '../../../lib/runs';
 import { blockedFile } from '../../../lib/runs/hours';
 import type { Source } from '../../../lib/sources';
@@ -74,11 +74,12 @@ export function immediateInput(choice: OriginChoice): RunInput | null {
 }
 
 export function queueInput(choice: OriginChoice & {
-  newChain: boolean; after: string[];
+  newChain: boolean; after: string[]; afterSteps?: StepRef[];
 }): QueueAddInput | null {
   const input = originInput(choice);
   if (!input) return null;
-  return { ...input, ...(choice.newChain ? { new_chain: true } : { after: choice.after }) };
+  if (choice.newChain) return { ...input, new_chain: true };
+  return { ...input, after: choice.after, ...(choice.afterSteps?.length ? { after_steps: choice.afterSteps } : {}) };
 }
 
 export function deviceChoice(name: string, content: string): DeviceChoice | null {

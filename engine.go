@@ -58,6 +58,10 @@ type step struct {
 	After []string `json:"after,omitempty"`
 	// Entry is the queue entry this step consumed.
 	Entry string `json:"entry,omitempty"`
+	// AfterSteps are the steps of earlier runs it waited for in the chain, and
+	// Number is the number it had on its line there.
+	AfterSteps []stepRef `json:"after_steps,omitempty"`
+	Number     int       `json:"number,omitempty"`
 	// Files is the manifest of the archived folder that travels with this step.
 	Files *filesManifest `json:"files,omitempty"`
 	// Publish is the state of copying this step's outputs back to its source.

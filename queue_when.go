@@ -9,7 +9,9 @@ import "time"
 //	         start waits for the working hours
 //	hours    when the working hours open, At
 //	retry    its start failed and is tried again at At
-//	blocked  it cannot run, because of Issue
+//	blocked  it cannot run, because of Issue. When Issue is about a step of a
+//	         run it waits for, Step names it, and Retry says whether that step
+//	         can be retried
 //	none     nothing starts it: no weekday is chosen, or NightAgent has a fault
 type queueWhen struct {
 	Code   string     `json:"code"`
@@ -17,17 +19,20 @@ type queueWhen struct {
 	Behind string     `json:"behind,omitempty"`
 	After  []string   `json:"after,omitempty"`
 	Issue  string     `json:"issue,omitempty"`
+	Step   *stepRef   `json:"step,omitempty"`
+	Retry  bool       `json:"retry,omitempty"`
 }
 
 // chainFacts is what decides when the prompts of the chain start, as the
 // engine knows it at one moment.
 type chainFacts struct {
-	open   bool              // the working hours are open
-	opens  time.Time         // when they open next, or zero without a weekday
-	fault  bool              // nothing starts until a restart
-	behind string            // the unfinished run that the chain waits behind
-	retry  time.Time         // when a start that failed is tried again, or zero
-	stays  map[string]string // the entries that a start left in the chain (chainState)
+	open   bool                 // the working hours are open
+	opens  time.Time            // when they open next, or zero without a weekday
+	fault  bool                 // nothing starts until a restart
+	behind string               // the unfinished run that the chain waits behind
+	retry  time.Time            // when a start that failed is tried again, or zero
+	stays  map[string]string    // the entries that a start left in the chain (chainState)
+	steps  map[stepRef]stepLink // how the steps of runs stand that prompts wait for
 }
 
 // chainFacts are the facts for the chain as q has it. A chain that differs
@@ -37,7 +42,7 @@ func (e *engine) chainFacts(q *queueState, now time.Time) chainFacts {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	_, open := e.s.hoursAt(now)
-	facts := chainFacts{open: open, opens: e.s.next(now), fault: e.fault != nil}
+	facts := chainFacts{open: open, opens: e.s.next(now), fault: e.fault != nil, steps: e.stepLinks(q)}
 	if owner := e.slotOwner(); owner != nil {
 		facts.behind = owner.ID
 	}
@@ -54,16 +59,23 @@ func (f chainFacts) when(entry queueEntry, names map[string]string) queueWhen {
 	if !f.open {
 		opens = optionalTime(f.opens)
 	}
+	after := make([]string, 0, len(entry.After)+len(entry.AfterSteps))
+	for _, parent := range entry.After {
+		after = append(after, names[parent])
+	}
+	for _, ref := range entry.AfterSteps {
+		if link := f.steps[ref]; link.issue != "" {
+			return queueWhen{Code: "blocked", Issue: link.issue, Step: &ref, Retry: link.retry}
+		} else if !link.met {
+			after = append(after, ref.Step)
+		}
+	}
 	switch {
 	case f.stays[entry.ID] != "":
 		return queueWhen{Code: "blocked", Issue: f.stays[entry.ID]}
 	case f.fault, !f.open && opens == nil:
 		return queueWhen{Code: "none"}
-	case len(entry.After) > 0:
-		after := make([]string, 0, len(entry.After))
-		for _, parent := range entry.After {
-			after = append(after, names[parent])
-		}
+	case len(after) > 0:
 		return queueWhen{Code: "after", At: opens, After: after}
 	case !f.open:
 		return queueWhen{Code: "hours", At: opens}

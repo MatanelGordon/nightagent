@@ -2,15 +2,14 @@
   import { onMount, tick } from 'svelte';
   import ChainGraph from '../../../lib/flow/ChainGraph.svelte';
   import { instant, plural } from '../../../lib/format';
-  import { notify, resolve, resolveLoadsOnDestroy } from '../../../lib/notices';
-  import type { StartState } from '../../../lib/runs';
-  import { hasNextRun, noNextRun, noRunReason, standing, type NextRun } from '../../../lib/runs/hours';
+  import { actionErrorDetail, notify, resolve, resolveLoadsOnDestroy } from '../../../lib/notices';
+  import { hasNextRun, noNextRun, noRunReason, standing, stepTitle, type NextRun } from '../../../lib/runs/hours';
   import {
-    answerPlace, storedSource, deleteQueueEntry, getQueueEntry, QueueClientError, sourceLabel, updateQueueEntry, usableSources,
-    type QueueEntryDetail, type QueueState
+    answerPlace, storedSource, deleteQueueEntry, getQueueEntry, QueueClientError, relinkQueueEntry, sourceLabel, stepKey, updateQueueEntry, usableSources,
+    type QueueEntryDetail, type QueueState, type StepRef
   } from '../../../lib/queue';
   import type { Source } from '../../../lib/sources';
-  import type { Run } from '../../../lib/timeline/run-data';
+  import { controlStep, type Run } from '../../../lib/timeline/run-data';
   import Empty from '../../../lib/ui/Empty.svelte';
   import Sheet from '../../../lib/ui/Sheet.svelte';
   import type { ScheduleSummary } from '../../schedules/api';
@@ -25,7 +24,8 @@
   // runs: as the status lists them, the newest first. schedules: the recurring prompts.
   export let runs: Run[] = [];
   export let schedules: ScheduleSummary[] = [];
-  export let start: StartState | undefined = undefined;
+  // runNow: the page offers Run now, so the chain says what it would start.
+  export let runNow = false;
   export let next: NextRun = noNextRun;
   export let loading = false;
   export let error = '';
@@ -230,6 +230,33 @@
     } finally { saving = false; }
   }
 
+  // The two ways on for a prompt that waits for a step that will not be done: retry the step in its run, or drop
+  // the link. Afterwards the prompt says where it stands now; what was typed into it stays. A prompt that has
+  // left the chain by then has started, and the chain shows it.
+  async function onward(action: (entry: QueueEntryDetail) => Promise<unknown>, failed: string) {
+    if (!detail || conflict || entryUnavailable) return;
+    const id = detail.id;
+    saving = true;
+    detailError = '';
+    try {
+      await action(detail);
+      const refreshed = await onrefresh();
+      if (detail?.id !== id) return;
+      const now = (refreshed ?? queue)?.entries.find((entry) => entry.id === id);
+      if (now) detail = { ...detail, when: now.when, after_steps: now.after_steps };
+      else if (dirty) { entryUnavailable = true; detailError = gone; }
+      else finishClose();
+      if (refreshed) detailETag = `"${refreshed.revision}"`;
+    } catch (caught) {
+      detailError = caught instanceof QueueClientError ? messageFor(caught) : [failed, actionErrorDetail(caught)].filter(Boolean).join(' ');
+      if (caught instanceof QueueClientError && caught.code === 'queue_changed') await refreshConflictRevision();
+    } finally { saving = false; }
+  }
+  const retryStep = (broken: StepRef) => onward(() => controlStep(broken.run, broken.step, 'retry'), `${stepTitle(broken.step)} could not be retried. Try again or check the Logs page.`);
+  const runAnyway = (broken: StepRef) => onward((entry) => relinkQueueEntry(
+    entry.id, (entry.after_steps ?? []).filter((link) => stepKey(link) !== stepKey(broken)), detailETag
+  ), '');
+
   async function remove() {
     if (!detail || !queue || conflict || entryUnavailable) return;
     saving = true;
@@ -254,7 +281,7 @@
 
 <section class="mt-5 min-w-0" aria-labelledby="chain-heading" aria-busy={loading}>
   <h2 id="chain-heading" class="sr-only">The chain</h2>
-  <ChainStatus {runs} {next} {start} runNow={!(queue?.entries.length && noRunReason(next))} takes={queue ? taken(queue) : ''} onchanged={onrefresh} />
+  <ChainStatus {runs} {next} takes={runNow && queue ? taken(queue) : ''} onchanged={onrefresh} />
 
   <label class="mt-4 flex min-h-16 cursor-pointer items-center justify-center gap-3 rounded-panel border border-dashed border-line-strong bg-ink-950/40 px-4 py-3 text-center text-[13px] text-muted hover:border-accent/60 hover:text-fg" on:dragover|preventDefault on:drop|preventDefault={dropped}>
     <span aria-hidden="true">↑</span><span>Drop a Markdown file to add it, or <span class="text-accent">choose one</span></span>
@@ -284,6 +311,14 @@
   {:else if detail}
     {#if detailError}<p class="mb-3 rounded-ctl border border-bad/40 bg-bad/10 p-3 text-bad" role="alert">{detailError}</p>{/if}
     <dl class="kv mb-4">{#if !entryUnavailable && detail.when}<dt>When</dt><dd><span class:text-warn={detail.when.code === 'none' || detail.when.code === 'blocked'}>{standing(detail.when, next)}</span>{#if detail.when.code === 'none'}<span class="block">{noRunReason(next)}</span>{/if}</dd>{/if}<dt>From</dt><dd>{origin(detail, sources)}</dd>{#if sources.length || detail.detached}<dt>Answer</dt><dd>{answerPlace(storedSource(detail.source), sources, detail.detached)}</dd>{/if}<dt>Added</dt><dd>{instant(detail.added)}</dd><dt>Size</dt><dd>{plural(detail.bytes, 'byte')}</dd></dl>
+    {#if !entryUnavailable && detail.when?.code === 'blocked' && detail.when.step}
+      {@const broken = detail.when.step}
+      <div class="mb-4 rounded-ctl border border-warn/40 bg-warn/10 p-3" role="group" aria-label="The step it waits for">
+        <p>{detail.when.issue}, and this prompt waits for it. {detail.when.retry ? `Retry ${stepTitle(broken.step)} in its run, and this prompt starts when it is done. Or run this prompt anyway, without waiting for it.` : 'Run this prompt anyway to start it without waiting for it.'}</p>
+        <p class="mt-1 text-[12px] text-muted">Run <a class="font-mono text-fg underline decoration-line-strong underline-offset-4 hover:decoration-accent" href={`#run/${encodeURIComponent(broken.run)}`}>{broken.run}</a></p>
+        <div class="mt-3 flex flex-wrap gap-2 max-tab:[&_.btn]:min-h-11">{#if detail.when.retry}<button type="button" class="btn" disabled={saving || conflict !== null} on:click={() => retryStep(broken)}>Retry {stepTitle(broken.step)}</button>{/if}<button type="button" class="btn" disabled={saving || conflict !== null} on:click={() => runAnyway(broken)}>Run anyway</button></div>
+      </div>
+    {/if}
     <label class="field block"><span class="label">File name</span><input class="input mt-1 font-mono" bind:value={name}></label>
     {#if detail.content !== null}
       <label class="field mt-3 block"><span class="label">Prompt text</span><textarea class="input mt-1 min-h-[300px] resize-y bg-ink-950 py-3 font-mono text-[12px] leading-[1.65]" bind:value={content}></textarea></label>

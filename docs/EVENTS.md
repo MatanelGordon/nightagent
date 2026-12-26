@@ -11,7 +11,7 @@ Every record in NightAgent's log files names one of the events below. [LOGS.md](
 - Names of fields end in their unit: `_ms`, `_s`, `_at` (a time in UTC), `_bytes`. Others are counts, names or words.
 - `debug` events are written only when `logs.level` is `debug`. `service.*` events are written at every level.
 
-96 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Logs page](#the-chat-of-the-logs-page) · [Schedules](#schedules) · [The log itself](#the-log-itself) · [source](#source) · [ui](#ui) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
+97 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Logs page](#the-chat-of-the-logs-page) · [Schedules](#schedules) · [The log itself](#the-log-itself) · [source](#source) · [ui](#ui) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
 
 ## Service and web server
 
@@ -197,6 +197,7 @@ What to do:
 | `skipped` | Steps skipped because an earlier one of the chain did not finish. |
 | `canceled` | Steps that the operator canceled. |
 | `not_started` | Steps that the stop time kept from starting. |
+| `moved` (optional) | Steps that made no attempt before the working hours closed and went on in the chain; records of earlier releases have none. |
 | `duration_s` | Seconds from the start of the run. |
 
 ### `run.paused`
@@ -354,6 +355,17 @@ What to do: Start earlier, or allow more chains at once.
 | `stop_at` | The stop time of the run. |
 | `source` (optional) | The source the prompt came from. Left out for NightAgent's own inbox. |
 | `err` | The full error text, at most 2,000 characters. |
+
+### `step.moved`
+
+**info**. The step made no attempt before the working hours closed, so it went on in the chain as a prompt of its own and ended in its run.
+
+| Field | Meaning |
+|---|---|
+| `chain` | The chain of the step. |
+| `stop_at` | The stop time of the run. |
+| `entry` | The chain entry it goes on as. |
+| `source` (optional) | The source the prompt came from. Left out for NightAgent's own inbox. |
 
 ### `step.canceled`
 
@@ -620,13 +632,14 @@ What to do: Choose another name, or a step number that is free.
 | `file` | The prompt name in the chain. |
 | `chain` | The letter of its line in the chain. |
 | `after` (optional) | The labels of the entries it waits for. |
-| `from` | upload, source, history, import, or upgrade. |
+| `after_steps` (optional) | The steps of runs it waits for, each as run/step. |
+| `from` | upload, source, history, import, upgrade, or run for a step that went on in the chain. |
 | `source` (optional) | The waiting-file source; absent for folders.inbox. |
 | `join` | Whether the entry waits for several parents. |
 
 ### `queue.changed`
 
-**info**. The name or copied text of a prompt in the chain changed.
+**info**. The name or copied text of a prompt in the chain changed, or the steps of runs it waits for.
 
 | Field | Meaning |
 |---|---|
@@ -634,6 +647,7 @@ What to do: Choose another name, or a step number that is free.
 | `file` | The current prompt name. |
 | `bytes` | The current prompt size. |
 | `was` (optional) | The earlier name, when it changed. |
+| `after_steps` (optional) | How many steps of runs it waits for now, when that changed. |
 
 ### `queue.removed`
 

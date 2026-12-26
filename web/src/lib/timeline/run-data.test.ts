@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  duration, elapsed, formatClock, formatInstant, getRoutedRun, getRun, graphFor, maxAttempts, runState,
+  duration, elapsed, formatClock, formatInstant, getRoutedRun, getRun, graphFor, isTerminal, maxAttempts, runState,
   startRun, stepState, type Run
 } from './run-data';
 
@@ -67,6 +67,13 @@ describe('run graph data', () => {
     expect(stepState('retrying')).toBe('waiting');
     expect(runState(retrying)).toBe('waiting');
     expect(graphFor(retrying).nodes[0].summary).toMatch(/^retries in /);
+  });
+
+  it('counts a step that went on in the chain as ended, and not as a failure of its run', () => {
+    const closed = { ...run, finished: '2026-12-21T22:50:00Z', steps: [run.steps[0], { ...run.steps[2], status: 'moved', attempts: 0 }] };
+
+    expect([stepState('moved'), isTerminal('moved'), runState(closed)]).toEqual(['moved', true, 'done']);
+    expect(graphFor(closed).edges.map((edge) => edge.state)).toEqual(['done']);
   });
 
   it('keeps the shared formatting and start aliases available to existing callers', () => {

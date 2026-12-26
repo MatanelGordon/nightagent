@@ -37,6 +37,15 @@ describe('StepPage', () => {
     expect(rerun.nextElementSibling).toHaveTextContent('Runs now, in this run');
   });
 
+  it('says that a step went on in the chain, and offers nothing that would run it a second time', async () => {
+    const header = await showStep({ status: 'moved', attempts: 0, started: zero, finished: '2026-12-21T22:45:52Z' });
+
+    expect(header.getByRole('status')).toHaveTextContent('Went on in the chain');
+    expect(header.getByRole('link', { name: 'See it on the chain' })).toHaveAttribute('href', '#prompts');
+    for (const name of ['Retry', 'Rerun chain from here', 'Cancel']) expect(header.queryByRole('button', { name })).toBeNull();
+    expect(header.queryByRole('link', { name: 'Run again' })).toBeNull();
+  });
+
   it.each([[1, '1 retry', '1 day'], [2, '2 retries', '2 days']])('counts %i in words that fit', async (count, retries, days) => {
     const header = await showStep({ waits: count, output: { state: 'removed', at: '', keep_days: count } });
 

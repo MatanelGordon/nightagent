@@ -1,4 +1,5 @@
-export type FlowState = 'running' | 'queued' | 'waiting' | 'done' | 'failed' | 'skipped' | 'canceled';
+// moved: the step made no attempt before the working hours closed and went on in the chain.
+export type FlowState = 'running' | 'queued' | 'waiting' | 'done' | 'failed' | 'skipped' | 'moved' | 'canceled';
 export type EdgeState = 'done' | 'running' | 'blocked' | 'queued' | 'dependency';
 
 export type ChainNode = {

@@ -40,9 +40,8 @@ function dailySchedule(now = new Date()) {
   };
 }
 
-// opening says when those hours open next, as the pages write it: "Sun 27 Dec 06:30".
-function opening(now = new Date()) {
-  const {start} = dailySchedule(now);
+// opening says when working hours that start at start open next, as the pages write it: "Sun 27 Dec 06:30".
+function opening(now = new Date(), start = dailySchedule(now).start) {
   const date = new Date(now.toISOString().slice(0, 10) + 'T' + start + ':00Z');
   if (date <= now) date.setUTCDate(date.getUTCDate() + 1);
   const part = (options) => date.toLocaleString('en-US', {timeZone: 'UTC', ...options});

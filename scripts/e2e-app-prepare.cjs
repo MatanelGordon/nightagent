@@ -215,7 +215,7 @@ async function main() {
     await deletePrompt.getByRole('button', {name: 'Keep file'}).click();
     await page.getByRole('tab', {name: /Chain/}).click();
     // The chain is empty, and the four files of the Inbox run by their names.
-    await page.getByText('Starts 4 waiting files that run by their names now.').waitFor();
+    await page.getByText(/Run now starts 4 waiting files that run by their names\./).waitFor();
     await shot('prompts-desktop');
 
     // Settings retains drafts across sections, exposes every API field, and saves only on request.

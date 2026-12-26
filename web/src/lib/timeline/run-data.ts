@@ -34,6 +34,8 @@ export type RunStep = {
   page?: boolean;
   output?: OutputState;
   options?: { max_retries?: number; skip_report?: boolean; model?: string };
+  // after_steps: the steps of earlier runs it waited for while it was a prompt of the chain.
+  after_steps?: { run: string; step: string }[];
 };
 
 export type RunOrigin = {
@@ -79,12 +81,12 @@ export type StatusResponse = {
 export type RunsResponse = { items: Run[]; next_cursor: string | null };
 
 export const isTime = (value?: string | null) => !!value && !value.startsWith('0001-') && !Number.isNaN(new Date(value).valueOf());
-export const isTerminal = (status: string) => ['done', 'failed', 'skipped', 'not_started', 'canceled'].includes(status);
+export const isTerminal = (status: string) => ['done', 'failed', 'skipped', 'not_started', 'moved', 'canceled'].includes(status);
 
 export function stepState(status: string): FlowState {
   if (status === 'waiting_for_budget' || status === 'waiting' || status === 'retrying') return 'waiting';
   if (status === 'not_started') return 'skipped';
-  if (status === 'running' || status === 'queued' || status === 'done' || status === 'failed' || status === 'skipped' || status === 'canceled') return status;
+  if (status === 'running' || status === 'queued' || status === 'done' || status === 'failed' || status === 'skipped' || status === 'moved' || status === 'canceled') return status;
   return 'queued';
 }
 

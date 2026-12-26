@@ -190,6 +190,7 @@ func TestRunGraphJoinSkips(t *testing.T) {
 	}
 
 	r = persistedGraphRun(t, e, s)
+	r.Origin = &origin{ScheduleID: "weekly"} // a recurring run: its steps do not go on in the chain
 	r.Stop = time.Now().Add(-time.Second)
 	r.Steps[0].Status = "not_started"
 	r.Steps[1].Status = "done"

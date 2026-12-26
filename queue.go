@@ -35,6 +35,14 @@ type queueEntry struct {
 	Files   *filesManifest `json:"files,omitempty"`
 	// Detached keeps the answers local, because the source was removed.
 	Detached bool `json:"detached,omitempty"`
+	// AfterSteps are the steps of runs this prompt waits for (queue_links.go).
+	AfterSteps []stepRef `json:"after_steps,omitempty"`
+	// Number is the number of the first prompt of a line that carries on a
+	// line of a run, when it is not 1.
+	Number int `json:"number,omitempty"`
+	// WentOn is the step that made no attempt before the working hours closed
+	// and goes on as this prompt (engine_back.go).
+	WentOn *stepRef `json:"went_on,omitempty"`
 }
 
 type queueState struct {
@@ -48,13 +56,13 @@ var (
 		Meaning: "A prompt was added to the chain",
 		Fields: []fieldDef{
 			field("entry", "The stable chain entry ID"), field("file", "The prompt name in the chain"),
-			field("chain", "The letter of its line in the chain"), field("after?", "The labels of the entries it waits for"),
-			field("from", "upload, source, history, import, or upgrade"),
+			field("chain", "The letter of its line in the chain"), field("after?", "The labels of the entries it waits for"), field("after_steps?", "The steps of runs it waits for, each as run/step"),
+			field("from", "upload, source, history, import, upgrade, or run for a step that went on in the chain"),
 			field("source?", "The waiting-file source; absent for folders.inbox"), field("join", "Whether the entry waits for several parents"),
 		}})
 	queueChanged = define(eventDef{Name: "queue.changed", Level: "info",
-		Meaning: "The name or copied text of a prompt in the chain changed",
-		Fields:  []fieldDef{field("entry", "The chain entry ID"), field("file", "The current prompt name"), field("bytes", "The current prompt size"), field("was?", "The earlier name, when it changed")}})
+		Meaning: "The name or copied text of a prompt in the chain changed, or the steps of runs it waits for",
+		Fields:  []fieldDef{field("entry", "The chain entry ID"), field("file", "The current prompt name"), field("bytes", "The current prompt size"), field("was?", "The earlier name, when it changed"), field("after_steps?", "How many steps of runs it waits for now, when that changed")}})
 	queueRemoved = define(eventDef{Name: "queue.removed", Level: "info",
 		Meaning: "A prompt was removed from the chain and its successor was spliced to its parents",
 		Fields:  []fieldDef{field("entry", "The removed chain entry ID"), field("file", "The removed prompt name"), field("spliced", "How many parent links were put on its successor")}})
@@ -86,6 +94,7 @@ func cloneQueue(q *queueState) *queueState {
 	next.Entries = slices.Clone(q.Entries)
 	for i := range next.Entries {
 		next.Entries[i].After = slices.Clone(next.Entries[i].After)
+		next.Entries[i].AfterSteps = slices.Clone(next.Entries[i].AfterSteps)
 		if next.Entries[i].RerunOf != nil {
 			again := *next.Entries[i].RerunOf
 			next.Entries[i].RerunOf = &again
@@ -131,6 +140,14 @@ func queueCheck(q *queueState) error {
 		}
 		if !chains[entry.Chain] {
 			return fmt.Errorf("entry %s has unknown chain %q", entry.ID, entry.Chain)
+		}
+		for at, ref := range entry.AfterSteps {
+			if !safeName(ref.Run) || !safeName(ref.Step) || slices.Index(entry.AfterSteps, ref) != at {
+				return fmt.Errorf("entry %s waits for an invalid step of a run", entry.ID)
+			}
+		}
+		if entry.Number < 0 {
+			return fmt.Errorf("entry %s has an invalid number", entry.ID)
 		}
 	}
 	// A chain is one lane: two first entries would both start at once.
@@ -192,11 +209,24 @@ func queueCheck(q *queueState) error {
 	return nil
 }
 
-func queueLabels(q *queueState) map[string]string {
-	labels, positions := map[string]string{}, map[string]int{}
+// queueNumbers counts the prompts of each line. The first one of a line that
+// carries on a line of a run starts at its Number.
+func queueNumbers(q *queueState) map[string]int {
+	numbers, positions := map[string]int{}, map[string]int{}
 	for _, entry := range q.Entries {
 		positions[entry.Chain]++
-		labels[entry.ID] = fmt.Sprintf("%d%s", positions[entry.Chain], entry.Chain)
+		if positions[entry.Chain] == 1 && entry.Number > 1 {
+			positions[entry.Chain] = entry.Number
+		}
+		numbers[entry.ID] = positions[entry.Chain]
+	}
+	return numbers
+}
+
+func queueLabels(q *queueState) map[string]string {
+	labels, numbers := map[string]string{}, queueNumbers(q)
+	for _, entry := range q.Entries {
+		labels[entry.ID] = fmt.Sprintf("%d%s", numbers[entry.ID], entry.Chain)
 	}
 	return labels
 }
@@ -293,6 +323,14 @@ func queueWithout(q *queueState, id string) *queueState {
 			next.Entries[i].After = after
 		}
 	}
+	queueSettleLines(next)
+	next.Revision = newQueueRevision()
+	return next
+}
+
+// queueSettleLines puts every prompt that waits for others on the line of one
+// of them, and keeps only the lines in use.
+func queueSettleLines(next *queueState) {
 	byID := map[string]int{}
 	for i, entry := range next.Entries {
 		byID[entry.ID] = i
@@ -327,8 +365,6 @@ func queueWithout(q *queueState, id string) *queueState {
 		used[entry.Chain] = true
 	}
 	next.Chains = slices.DeleteFunc(next.Chains, func(chain string) bool { return !used[chain] })
-	next.Revision = newQueueRevision()
-	return next
 }
 
 func (q *queueState) holds(source, file, sum string) bool {
@@ -386,6 +422,7 @@ type queueListView struct {
 	Revision string           `json:"revision"`
 	Chains   []queueChainView `json:"chains"`
 	Entries  []queueEntryView `json:"entries"`
+	Steps    []queueStepView  `json:"steps"`
 	ByName   map[string]any   `json:"by_name"`
 	Issue    any              `json:"issue"`
 }
@@ -425,7 +462,7 @@ func (e *engine) queueView(s *settings, q *queueState) queueListView {
 	}
 	waiting, runs := byNameCounts(context.Background(), s, q, e.currentSources().byID[defaultSourceID])
 	return queueListView{
-		Revision: q.Revision, Chains: chains, Entries: e.queueEntryViews(s, q),
+		Revision: q.Revision, Chains: chains, Entries: e.queueEntryViews(s, q), Steps: e.pickableSteps(q),
 		ByName: map[string]any{"source": "", "waiting": waiting, "runs": runs},
 	}
 }
