@@ -15,7 +15,7 @@ export const fieldProblemCodes = new Set(['name_taken', 'invalid_name', 'name_re
 
 // draftProblem says why a waiting file cannot be kept as a draft, or '' when it can.
 export function draftProblem(item: WaitingItem | undefined): string {
-  if (item?.queued) return 'A copy is already in the chain. Remove it from the chain first.';
+  if (item?.queued) return 'A copy is already in the queue. Remove it from the queue first.';
   if (item?.blocked) return blockedFile;
   if (item?.runs) return 'Files here run by their names, so a start takes it anyway.';
   return item?.runs === false && item.queued === false ? '' : 'Draft status is unknown. Check Waiting and try again.';
@@ -43,7 +43,7 @@ export function answerPlaces(from: PromptOrigin, id: string, steps: string[], kn
 export function sourceProblem(code: string, origin: PromptOrigin, source: string, sources: Source[]): string {
   const label = origin === 'waiting' ? sourceLabel(source, sources) : 'The source';
   return code === 'source_unavailable'
-    ? `Nothing was added. ${label} did not answer, so the file could not be copied. The chain is as it was. Try again in a moment.`
+    ? `Nothing was added. ${label} did not answer, so the file could not be copied. The queue is as it was. Try again in a moment.`
     : `Nothing was added. ${label} is switched off or no longer set up.`;
 }
 

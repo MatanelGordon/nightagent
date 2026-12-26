@@ -64,7 +64,7 @@ export async function saveSettings<T extends Saved>(
     catch (reason) {
       if (!(reason instanceof APIError && reason.code === 'queue_waiting')) throw reason;
       const waiting = await readWaiting();
-      if (!waiting.queue.entries.length) throw new Error('The chain changed. Try saving again.');
+      if (!waiting.queue.entries.length) throw new Error('The queue changed. Try saving again.');
       return { waiting };
     }
   }

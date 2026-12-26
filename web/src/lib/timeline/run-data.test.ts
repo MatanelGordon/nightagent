@@ -69,7 +69,7 @@ describe('run graph data', () => {
     expect(graphFor(retrying).nodes[0].summary).toMatch(/^retries in /);
   });
 
-  it('counts a step that went on in the chain as ended, and not as a failure of its run', () => {
+  it('counts a step that went on in the queue as ended, and not as a failure of its run', () => {
     const closed = { ...run, finished: '2026-12-21T22:50:00Z', steps: [run.steps[0], { ...run.steps[2], status: 'moved', attempts: 0 }] };
 
     expect([stepState('moved'), isTerminal('moved'), runState(closed)]).toEqual(['moved', true, 'done']);

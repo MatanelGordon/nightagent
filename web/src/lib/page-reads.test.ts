@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { instant, useTimeZone } from './format';
 import { readQueue, readRuns, readStatus } from './page-reads';
 import { QueueClientError } from './queue';
 
@@ -27,13 +28,21 @@ describe('page reads', () => {
     ]);
   });
 
+  it('shows times in the zone that the status names', async () => {
+    const fetcher = vi.fn(async () => Response.json({ runs: [], timezone: 'Asia/Tokyo', healthy: true }));
+    try {
+      await readStatus(fetcher);
+      expect(instant('2026-12-28T02:00:00Z')).toBe('28 Dec 11:00');
+    } finally { useTimeZone(''); }
+  });
+
   it('keeps queue error details for page-specific recovery', async () => {
     const fetcher = vi.fn(async () => new Response(JSON.stringify({
-      error: 'The chain could not be read.', code: 'queue_unavailable', retryable: true
+      error: 'The queue could not be read.', code: 'queue_unavailable', retryable: true
     }), { status: 503, headers: { 'Content-Type': 'application/json' } }));
 
     await expect(readQueue(fetcher)).rejects.toMatchObject<Partial<QueueClientError>>({
-      name: 'QueueClientError', message: 'The chain could not be read.', status: 503,
+      name: 'QueueClientError', message: 'The queue could not be read.', status: 503,
       code: 'queue_unavailable', retryable: true
     });
   });

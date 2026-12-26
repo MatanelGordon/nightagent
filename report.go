@@ -225,7 +225,7 @@ func timeline(p step) []span {
 			class, label = "work", "Working"
 		}
 		if a.Status == "waiting_for_budget" {
-			class, label = "wait", "Waiting for budget"
+			class, label = "wait", "Usage-limit wait"
 		}
 		result = append(result, span{fmt.Sprintf("%s · %s", label, humanDuration(duration)), class, 100 * float64(duration) / float64(total)})
 	}

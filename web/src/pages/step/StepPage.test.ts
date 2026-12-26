@@ -59,11 +59,11 @@ describe('StepPage', () => {
     expect(header.queryByRole('button', { name: 'More actions' })).toBeNull();
   });
 
-  it('says that a step went on in the chain, and offers nothing that would run it a second time', async () => {
+  it('says that a step went on in the queue, and offers nothing that would run it a second time', async () => {
     const header = await showStep({ status: 'moved', attempts: 0, started: zero, finished: '2026-12-21T22:45:52Z' });
 
-    expect(header.getByRole('status')).toHaveTextContent('Went on in the chain');
-    expect(header.getByRole('link', { name: 'See it on the chain' })).toHaveAttribute('href', '#prompts');
+    expect(header.getByRole('status')).toHaveTextContent('Went on in the queue');
+    expect(header.getByRole('link', { name: 'See it in the queue' })).toHaveAttribute('href', '#prompts');
     for (const name of ['Retry', 'Rerun chain from here', 'Cancel']) expect(header.queryByRole('button', { name })).toBeNull();
     expect(header.getByRole('link', { name: 'Open in Logs' })).toBeVisible();
     expect(header.queryByRole('button', { name: 'More actions' })).toBeNull();

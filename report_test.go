@@ -18,7 +18,7 @@ import (
 )
 
 func TestReportStatusOverridesHarnessWarning(t *testing.T) {
-	s := testSettings(t, nil)
+	s := testSettings(t, func(c config) { c["schedule"]["timezone"] = "Europe/Paris" })
 	runID, name := "2026-12-21_2239", "1a-work.md"
 	root := filepath.Join(s.folder("results"), runID)
 	must(t, os.MkdirAll(filepath.Join(root, ".state"), 0750))
@@ -105,6 +105,22 @@ func TestReportStatusOverridesHarnessWarning(t *testing.T) {
 	if strings.Contains(html, "Needs review") || strings.Contains(html, "Model error") || !strings.Contains(html, "<h1>Step completed</h1>") || !strings.Contains(html, "Completed work") || !strings.Contains(html, "The step finished successfully.") || !strings.Contains(html, ">done<") || !strings.Contains(html, "1 m 12 s") {
 		t.Fatalf("done report was flagged or lost its facts: %s", html)
 	}
+	for _, want := range []string{"23:40:12 CET", "21 Dec · 23:39 CET", "21 Dec · 23:40 CET"} {
+		if !strings.Contains(html, want) {
+			t.Errorf("report is missing local time %q", want)
+		}
+	}
+	e := idleEngine(t, s)
+	r := &run{ID: runID, Started: p.Started, Finished: p.Finished, Steps: []*step{&p}}
+	e.updateIndex(r)
+	index := string(mustRead(t, e.indexPath(r)))
+	if !strings.Contains(index, "23:39 CET") || !strings.Contains(index, "23:40 CET") {
+		t.Errorf("run summary is missing local times: %s", index)
+	}
+	if p.Started.Location() != time.UTC || r.Started.Location() != time.UTC {
+		t.Fatal("rendering changed stored timestamps")
+	}
+
 	kept := reportSummary("done", summary{NeedsAttention: []string{"Model error: " + warning, "Approve the release.", "Check the migration output."}}, []string{warning})
 	if strings.Join(kept.NeedsAttention, "|") != "Approve the release.|Check the migration output." {
 		t.Fatalf("real human follow-up was removed: %v", kept.NeedsAttention)
@@ -181,6 +197,19 @@ func TestReportDoneAttentionSuppressesHarnessDiagnostics(t *testing.T) {
 	}
 }
 
+func TestReportWordsFollowTheGlossary(t *testing.T) {
+	for status, want := range map[string]string{"waiting_for_budget": "Usage-limit wait", "moved": "Went on in the queue", "": "Report"} {
+		if got := statusHeadline(status); got != want {
+			t.Errorf("headline of %q = %q, want %q", status, got, want)
+		}
+	}
+	start := time.Date(2026, 12, 24, 8, 0, 0, 0, time.UTC)
+	p := step{Started: start, Finished: start.Add(time.Minute), Events: []event{{At: start, Status: "waiting_for_budget"}, {At: start.Add(time.Minute), Status: "done"}}}
+	if got := timeline(p); len(got) != 1 || got[0].Label != "Usage-limit wait · 1 min" {
+		t.Errorf("timeline = %+v", got)
+	}
+}
+
 func TestReportDurationRequiresBothTimes(t *testing.T) {
 	finished := time.Date(2026, 12, 24, 8, 0, 0, 0, time.UTC)
 	p := &step{Name: "1a-work.md", Slug: "work", Chain: "a", Status: "not_started", Finished: finished}
@@ -191,7 +220,7 @@ func TestReportDurationRequiresBothTimes(t *testing.T) {
 	if err := indexTemplate.Execute(&overview, &run{ID: "night", Steps: []*step{p}}); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(overview.String(), "budget waits ·") {
+	if strings.Contains(overview.String(), "usage-limit waits ·") {
 		t.Fatalf("overview shows a duration without a start:\n%s", overview.String())
 	}
 	template, err := parseReportTemplate("templates/report.html")
@@ -330,7 +359,7 @@ func TestReportTemplateIsDarkOfflineAndComplete(t *testing.T) {
 			LeftUndone:     []string{"Restore the public exports."},
 			Notes:          "Check <script>alert(1)</script> against the log.",
 		},
-		Timeline:     []span{{Label: "Working · 4 m 12 s", Class: "work", Width: 75}, {Label: "Waiting for budget · 1 m", Class: "wait", Width: 25}},
+		Timeline:     []span{{Label: "Working · 4 m 12 s", Class: "work", Width: 75}, {Label: "Usage-limit wait · 1 m", Class: "wait", Width: 25}},
 		Model:        "qwen3.8-27b",
 		Calls:        2,
 		Raw:          "../../results/2026-12-21_2239/1b-refactor.md",
@@ -351,9 +380,10 @@ func TestReportTemplateIsDarkOfflineAndComplete(t *testing.T) {
 		"Step failed", "Split the budget module", "The refactor is mostly complete.",
 		"Inject the clock", "Tests can control time.", "The type check fails.",
 		"Restore the public exports.", "Check &lt;script&gt;alert(1)&lt;/script&gt; against the log.",
-		"2026-12-21_2239", "1b-refactor.md", "failed", "2 attempts", "1 budget wait",
+		"2026-12-21_2239", "1b-refactor.md", "failed", "2 attempts", "1 usage-limit wait",
+		"/ Report<", ">Usage-limit wait<",
 		"21 Dec · 22:39 UTC", "21 Dec · 22:43 UTC", "night/legacy", "codex", "session-123",
-		"Working · 4 m 12 s", "Waiting for budget · 1 m", "<strong>4 m 12 s</strong> elapsed", "qwen3.8-27b", "2 model calls",
+		"Working · 4 m 12 s", "Usage-limit wait · 1 m", "<strong>4 m 12 s</strong> elapsed", "qwen3.8-27b", "2 model calls",
 		"120 input tokens / 30 output tokens", "USD 0.125",
 		`href="../../results/2026-12-21_2239/1b-refactor.md"`,
 		`href="/night/#step/2026-12-21_2239/1b-refactor.md"`,

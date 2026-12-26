@@ -1,4 +1,6 @@
-import { vi } from 'vitest';
+import { screen, waitFor } from '@testing-library/svelte';
+import type userEvent from '@testing-library/user-event';
+import { expect, vi } from 'vitest';
 import type { QueueEntry, QueueState } from '../../../lib/queue';
 import type { When } from '../../../lib/queue/types';
 import type { NextRun } from '../../../lib/runs/hours';
@@ -83,4 +85,11 @@ export function sent(method: string, path: string) {
   return vi.mocked(fetch).mock.calls
     .filter(([url, init]) => new URL(String(url)).pathname === path && init?.method === method)
     .map(([, init]) => JSON.parse(String(init?.body)));
+}
+
+export async function confirmTiming(user: ReturnType<typeof userEvent.setup>, name: 'Run now' | 'Save as draft') {
+  const option = await screen.findByRole('radio', { name });
+  await waitFor(() => expect(option).toBeEnabled());
+  await user.click(option);
+  await user.click(screen.getByRole('button', { name }));
 }

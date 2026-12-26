@@ -41,7 +41,7 @@ describe('run start client', () => {
   });
 
   it.each([
-    ['nothing_scheduled', 'The chain is empty. Add a prompt first.'],
+    ['nothing_scheduled', 'The queue is empty. Add a prompt first.'],
     ['run_active', 'A run is already in progress.'],
     ['start_busy', 'NightAgent is still collecting prompts. Try again in a moment.'],
     ['start_failed', 'The run could not start. The Logs page has the details.'],
@@ -76,7 +76,7 @@ describe('run start client', () => {
   it('explains only unavailable start states', () => {
     expect(startReason()).toBe('');
     expect(startReason({ ok: true })).toBe('');
-    expect(startReason({ ok: false, code: 'nothing_scheduled' })).toBe('The chain is empty');
+    expect(startReason({ ok: false, code: 'nothing_scheduled' })).toBe('The queue is empty');
     expect(startReason({ ok: false, code: 'run_active' })).toBe('A run is in progress');
     expect(startReason({ ok: false, code: 'fault' })).toBe('NightAgent could not save its state. Restart it.');
   });

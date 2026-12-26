@@ -146,8 +146,12 @@ describe('copies on the Run page', () => {
     const { unmount } = render(RunPage, { props: { fetcher, poll: false } });
     const name = { name: 'Copy the answer of 2a-lab.md now' };
     const button = await screen.findByRole('button', name);
-    const link = within(await table()).getByRole('link', { name: '2a-lab.md' });
-    expect(button.closest('td')).toBe(link.closest('td'));
+    const cards = screen.getByRole('list', { name: 'Steps' });
+    const link = within(cards).getByRole('link', { name: '2a-lab.md' });
+    expect(button.closest('li')).toBe(link.closest('li'));
+    expect(button.closest('li')).toHaveTextContent('Attempts');
+    expect(button.closest('li')).toHaveTextContent('Duration');
+    expect(screen.queryByRole('table')).toBeNull();
     expect(screen.getAllByText(/^Copy failed/)).toHaveLength(1);
     await user.click(button);
     expect(await screen.findByRole('alert')).toHaveTextContent('The answer could not be copied. Try again or check the Logs page.');
@@ -155,7 +159,7 @@ describe('copies on the Run page', () => {
     expect(window.location.hash).toBe('#run/r1');
     wide = true;
     listeners.forEach((listener) => listener());
-    await waitFor(() => expect(screen.getByRole('button', name).closest('td')).not.toBe(link.closest('td')));
+    await waitFor(() => expect(within(screen.getByRole('table')).getByRole('button', name).closest('td')).not.toBe(within(screen.getByRole('table')).getByRole('link', { name: '2a-lab.md' }).closest('td')));
     unmount();
     expect(listeners.size).toBe(0);
   });

@@ -1,6 +1,6 @@
 import cases from '../../../../testdata/display-format.json';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { bytes, cost, clock, duration, elapsed, formatClock, formatInstant, instant, nightly, plural, relative } from './index';
+import { bytes, cost, clock, displayZone, duration, elapsed, formatClock, formatInstant, instant, nightly, plural, relative } from './index';
 
 const NativeDateTimeFormat = Intl.DateTimeFormat;
 const zoneName = (value: Date) => new NativeDateTimeFormat('en-US', { timeZoneName: 'short' }).formatToParts(value).find(part => part.type === 'timeZoneName')!.value;
@@ -13,7 +13,7 @@ function useBrowserLanguage(language: string) {
   });
 }
 
-afterEach(() => { vi.restoreAllMocks(); vi.resetModules(); });
+afterEach(() => { vi.restoreAllMocks(); vi.resetModules(); displayZone.set(undefined); });
 
 describe('shared formatting', () => {
   it.each(cases.durations)('formats $ms milliseconds as $want', ({ ms, want }) => {
@@ -77,12 +77,18 @@ describe('shared formatting', () => {
     expect(nightly(value, { timeZone: 'Unknown/Zone' })).toBe(nightly(value));
   });
 
-  it('uses the service zone by default and respects an explicit choice', async () => {
-    const { displayZone, instant } = await import('./index');
-    displayZone.set('America/New_York');
-    expect(instant('2026-12-28T02:00:00Z')).toBe('27 Dec 21:00 EST');
-    expect(instant('2026-12-28T02:00:00Z', { timeZone: 'UTC' })).toBe('28 Dec 02:00 UTC');
+  it("shows every time in the zone of NightAgent's settings unless a caller names another", () => {
+    const value = '2026-12-28T02:00:05Z';
+    const browser = instant(value);
+    displayZone.set('Asia/Tokyo');
+
+    expect(instant(value)).toBe('28 Dec 11:00 GMT+9');
+    expect(clock(value, { seconds: true })).toBe('11:00:05 GMT+9');
+    expect(nightly(value)).toBe('Mon 28 Dec 11:00 GMT+9');
+    expect(instant(value, { timeZone: 'UTC' })).toBe('28 Dec 02:00 UTC');
+    expect(instant(value, { timeZone: '' })).toBe('28 Dec 11:00 GMT+9');
     displayZone.set(undefined);
+    expect(instant(value)).toBe(browser);
   });
 
   it('builds one formatter for 1,000 values in one zone', async () => {

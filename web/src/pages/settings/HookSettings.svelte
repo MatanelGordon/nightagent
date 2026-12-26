@@ -1,6 +1,7 @@
 <script lang="ts">
   import { displayZone, instant } from '../../lib/format';
   import { requestJSON } from '../../lib/api';
+  import { instant } from '../../lib/format';
   import Switch from '../../lib/ui/Switch.svelte';
   import { argumentLines, eventLabel, hookProblem, type ConnectInfo, type Hook, type HookOutcome } from './connect';
 

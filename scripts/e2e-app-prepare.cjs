@@ -156,13 +156,13 @@ async function main() {
     // Adding to the chain (joins, conflicts) is covered by scripts/e2e-schedule.cjs.
     await goto('prompts');
     await heading('Prompts').waitFor();
-    await page.getByRole('tab', {name: /Chain/}).focus();
+    await page.getByRole('tab', {name: /Queue/}).focus();
     await page.keyboard.press('End');
     assert.equal(
       await page.getByRole('tab', {name: /History/}).getAttribute('aria-selected'),
       'true',
     );
-    await page.getByRole('tab', {name: /Chain/}).click();
+    await page.getByRole('tab', {name: /Queue/}).click();
     // The page header's button; an empty chain offers a second one.
     await page.getByRole('button', {name: 'Add a prompt', exact: true}).first().click();
     await heading('Add a prompt').waitFor();
@@ -202,6 +202,22 @@ async function main() {
     await leavePrompt.waitFor();
     await leavePrompt.getByRole('button', {name: 'Keep editing'}).click();
     await waitForValue(prompt, '# Budget\n\nA draft that survives refresh.');
+    const originalPrompt = await readFile(path.join(inbox, '1a-budget.md'), 'utf8');
+    const timeoutField = page.getByLabel('Timeout', {exact: true});
+    const retriesField = page.getByLabel('Max retries', {exact: true});
+    const oldTimeout = await timeoutField.inputValue();
+    const oldRetries = await retriesField.inputValue();
+    await timeoutField.fill('abc');
+    await retriesField.fill('-5');
+    await page.waitForFunction(
+      () => document.querySelectorAll('input[aria-invalid="true"]').length >= 2,
+    );
+    assert.equal(await timeoutField.getAttribute('aria-invalid'), 'true');
+    assert.equal(await retriesField.getAttribute('aria-invalid'), 'true');
+    assert.equal(await page.getByRole('button', {name: 'Save', exact: true}).isDisabled(), true);
+    assert.equal(await readFile(path.join(inbox, '1a-budget.md'), 'utf8'), originalPrompt);
+    await timeoutField.fill(oldTimeout);
+    await retriesField.fill(oldRetries);
     await page.getByRole('button', {name: 'Save', exact: true}).click();
     await page.getByText('Prompt saved.').waitFor();
     assert.match(
@@ -212,7 +228,7 @@ async function main() {
     const deletePrompt = page.getByRole('alertdialog', {name: 'Delete waiting file'});
     await deletePrompt.getByText(/from the inbox/).waitFor();
     await deletePrompt.getByRole('button', {name: 'Keep file'}).click();
-    await page.getByRole('tab', {name: /Chain/}).click();
+    await page.getByRole('tab', {name: /Queue/}).click();
     // The chain is empty, and the four files of the Inbox run by their names.
     await page.getByText(/Run now starts 4 waiting files that run by their names\./).waitFor();
     await shot('prompts-desktop');
@@ -319,7 +335,7 @@ async function main() {
     await page
       .getByRole('dialog', {name: 'Run new inbox files by their names'})
       .getByText(
-        "On: every start runs the inbox's files, ordered by their names, as before. Off: files only wait until you add them to the chain on the Prompts page or through the API.",
+        "On: every start runs the inbox's files, ordered by their names, as before. Off: files only wait until you add them to the queue on the Prompts page or through the API.",
         {exact: true},
       )
       .waitFor();
@@ -471,7 +487,7 @@ async function main() {
     await page.waitForFunction((button) => button.disabled, await unavailableStart.elementHandle());
     await page
       .locator('p')
-      .filter({hasText: /^The chain is empty · Add a prompt$/})
+      .filter({hasText: /^The queue is empty · Add a prompt$/})
       .waitFor();
     const refused = await fetch(url + '/night/api/runs', {
       method: 'POST',

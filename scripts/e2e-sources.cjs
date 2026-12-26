@@ -317,7 +317,8 @@ async function main() {
 
     await openAdd();
     await chooseDevice('kept-device.md', '# Kept from this device.\n');
-    await page.getByRole('button', {name: 'Keep as a draft', exact: true}).click();
+    await page.getByRole('radio', {name: 'Save as draft', exact: true}).check();
+    await page.getByRole('button', {name: 'Save as draft', exact: true}).click();
     await page.getByRole('heading', {name: 'Waiting files'}).waitFor();
     assert.ok(
       (await readdir(inbox)).includes('kept-device.md'),
@@ -429,7 +430,7 @@ async function main() {
     await page.setViewportSize({width: 390, height: 844});
     await page.waitForFunction(() => {
       const button = document.querySelector('button[aria-label^="Copy the answer"]');
-      return button?.closest('td')?.querySelector('a[href^="#step/"]');
+      return button?.closest('li')?.querySelector('a[href^="#step/"]');
     });
     assert.equal(await copyNow.count(), 1, 'a phone has more than one Copy now for a step');
     const box = await copyNow.boundingBox();
@@ -566,12 +567,12 @@ async function main() {
     const sheet = page.getByRole('dialog', {name: 'Edit Team share'});
     await sheet.getByRole('button', {name: 'Remove this source'}).click();
     const remove = page.getByRole('alertdialog', {name: 'Remove Team share?'});
-    await remove.getByText('1 prompt in the chain came from it').waitFor();
+    await remove.getByText('1 prompt in the queue came from it').waitFor();
     await remove.getByRole('radio', {name: /Let them run/}).waitFor();
     await shot('remove');
     await remove.getByRole('radio', {name: /Take them out/}).check();
     await remove.getByRole('button', {name: 'Remove source'}).click();
-    await page.getByText('Team share was removed. 1 prompt left the chain.').waitFor();
+    await page.getByText('Team share was removed. 1 prompt left the queue.').waitFor();
     await restart();
     await settings();
     await page.getByRole('button', {name: 'Edit Archive'}).waitFor();

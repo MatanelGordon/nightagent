@@ -181,7 +181,7 @@ async function main() {
     await heading('Runs').waitFor();
     const expectedEmptyControls = 2;
     const addPrompts = page.getByRole('link', {name: 'Add a prompt', exact: true});
-    const reasons = page.locator('p').filter({hasText: /^The chain is empty · Add a prompt$/});
+    const reasons = page.locator('p').filter({hasText: /^The queue is empty · Add a prompt$/});
     await expectCount(reasons, expectedEmptyControls);
     for (let index = 0; index < expectedEmptyControls; index += 1)
       await reasons.nth(index).waitFor();
@@ -197,7 +197,7 @@ async function main() {
     await shotPair('runs-nothing-scheduled');
 
     await goto('prompts');
-    await heading('The chain is empty').waitFor();
+    await heading('The queue is empty').waitFor();
     await page
       .getByText('Add a prompt. In working hours it starts by itself.', {exact: true})
       .waitFor();

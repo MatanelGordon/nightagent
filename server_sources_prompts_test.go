@@ -159,6 +159,37 @@ func TestSourcesAPIPrompts(t *testing.T) {
 	}
 }
 
+func TestSourcesAPIInvalidPromptKeepsBucket(t *testing.T) {
+	fake, e, _ := renameBucket(t)
+	before := fake.all("team/inbox/")
+	const body = `{"original":"1a-old.md","content":"---\ntimeout: abc\n---\nWork"}`
+	response := send(e, http.MethodPut, "/api/sources/bucket/prompts/1b-new.md", body, nil)
+	if response.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("rename answered %d: %s", response.Code, response.Body.String())
+	}
+	if after := fake.all("team/inbox/"); !same(before, after) {
+		t.Errorf("bucket changed: %q, wanted %q", after, before)
+	}
+}
+
+func TestSourcesAPIInvalidPromptKeepsFolder(t *testing.T) {
+	e, folder := renameFolder(t)
+	const body = `{"original":"1a-old.md","content":"---\nmax_retries: -5\n---\nWork"}`
+	response := send(e, http.MethodPut, "/api/sources/bucket/prompts/1b-new.md", body, nil)
+	if response.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("rename answered %d: %s", response.Code, response.Body.String())
+	}
+	if got := string(mustRead(t, filepath.Join(folder.inbox, "1a-old.md"))); got != "Old text" {
+		t.Errorf("prompt changed: %q", got)
+	}
+	if got := string(mustRead(t, filepath.Join(folder.inbox, "1a-old.files", "a.txt"))); got != "a" {
+		t.Errorf("prompt attachment changed: %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(folder.inbox, "1b-new.md")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("rename changed the folder: %v", err)
+	}
+}
+
 func TestSourcesAPIPromptFilesFailureKeepsPrompt(t *testing.T) {
 	for _, action := range []string{"delete", "rename"} {
 		t.Run(action, func(t *testing.T) {

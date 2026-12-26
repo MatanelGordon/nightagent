@@ -2,6 +2,7 @@ import { get } from 'svelte/store';
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useTimeZone } from '../../lib/format';
 import { dismiss, notices } from '../../lib/notices';
 import ConnectSettings from './ConnectSettings.svelte';
 import { argumentLines, hookProblem, readableOnTheWay, recipes, tryToken, type ConnectInfo } from './connect';
@@ -177,8 +178,10 @@ describe('Hooks', () => {
   it('switches off, tests and removes a hook, and shows its last delivery', async () => {
     const user = userEvent.setup();
     info.hooks = [{ id: 'tell', last: { at: '2026-01-02T03:04:05Z', event: 'run_finished', ok: true, text: 'The address answered 200', duration_ms: 12 } }];
+    useTimeZone('Asia/Tokyo');
     const { onchange } = show({ values: { ...values, hooks: [tell] } });
-    expect(await screen.findByText(/Last told .*: The address answered 200\./)).toBeVisible();
+    expect(await screen.findByText('Last told 2 Jan 12:04: The address answered 200.')).toBeVisible();
+    useTimeZone('');
     await user.click(screen.getByRole('switch', { name: 'Hook tell' }));
     expect(onchange).toHaveBeenLastCalledWith('mcp.hooks', [{ ...tell, off: true }]);
     await user.click(screen.getByRole('button', { name: 'Test hook tell' }));

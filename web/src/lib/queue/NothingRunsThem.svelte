@@ -26,7 +26,7 @@
     file && !detached ? [source ? `${source}/${file}` : file] : []);
 
   function problem(caught: unknown) {
-    if (caught instanceof QueueClientError && caught.code === 'queue_changed') return 'Nothing was moved: the chain changed meanwhile. Look at it and try again.';
+    if (caught instanceof QueueClientError && caught.code === 'queue_changed') return 'Nothing was moved: the queue changed meanwhile. Look at it and try again.';
     return `Nothing was moved. ${actionErrorDetail(caught) ?? 'Try again or check the Logs page.'}`;
   }
 

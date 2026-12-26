@@ -53,7 +53,7 @@ describe('Add a prompt after a step that already runs', () => {
     expect(sent('POST', '/api/queue').at(-1)).toEqual({ name: 'tests.md', content: '# Tests', after: [], after_steps: [link], require_run: true, dry_run: false });
   });
 
-  it('joins a step of a run and a prompt of the chain', async () => {
+  it('joins a step of a run and a prompt of the queue', async () => {
     const user = userEvent.setup();
     render(AddPrompt, { props: props({ queue: { ...queued, steps: [building] }, next: open }) });
 

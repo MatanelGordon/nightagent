@@ -256,7 +256,7 @@ async function closing(now, schedule, service) {
       [back.name, back.from, back.went_on, back.after_steps, back.when.code],
       ['second.md', 'run', {run, step: 'second.md'}, [{run, step: 'first.md'}], 'after'],
     );
-    await card(page, 'second.md').filter({hasText: 'Went on in the chain'}).waitFor();
+    await card(page, 'second.md').filter({hasText: 'Went on in the queue'}).waitFor();
     await card(page, 'second.md').filter({hasText: 'After first.md'}).waitFor();
     assert.equal(
       await page.getByRole('region', {name: /Needs attention/}).count(),
@@ -282,7 +282,7 @@ async function closing(now, schedule, service) {
 
     // In its run the step cannot be started a second time.
     await goto(`step/${encodeURIComponent(run)}/second.md`);
-    await role(page, 'link', 'See it on the chain').waitFor();
+    await role(page, 'link', 'See it in the queue').waitFor();
     assert.equal(await button(page, 'Retry').count(), 0, 'a step that went on can be retried');
     verify();
   } catch (error) {

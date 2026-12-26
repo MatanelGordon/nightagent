@@ -495,10 +495,10 @@ describe('SettingsPage', () => {
     expect(await screen.findByRole('heading', { name: 'Working hours' })).toBeVisible();
     const toggle = screen.getByRole('switch', { name: 'Run new inbox files by their names' });
     expect(screen.getByRole('button', { name: 'Run now' })).toBeEnabled();
-    expect(screen.getByText('Starts every prompt of the chain now instead of waiting for working hours. Unsaved changes here don’t apply.')).toBeVisible();
+    expect(screen.getByText('Starts every prompt of the queue now instead of waiting for working hours. Unsaved changes here don’t apply.')).toBeVisible();
     expect(toggle).toHaveAttribute('aria-checked', 'true');
     await user.click(screen.getByRole('button', { name: 'About Run new inbox files by their names' }));
-    expect(screen.getByRole('dialog', { name: 'Run new inbox files by their names' })).toHaveTextContent("On: every start runs the inbox's files, ordered by their names, as before. Off: files only wait until you add them to the chain on the Prompts page or through the API.");
+    expect(screen.getByRole('dialog', { name: 'Run new inbox files by their names' })).toHaveTextContent("On: every start runs the inbox's files, ordered by their names, as before. Off: files only wait until you add them to the queue on the Prompts page or through the API.");
     await user.click(toggle);
     await user.click(within(screen.getByRole('region', { name: 'Unsaved changes' })).getByRole('button', { name: 'Save' }));
     expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/settings'), expect.objectContaining({
@@ -636,7 +636,7 @@ describe('SettingsPage', () => {
     expect(await screen.findByRole('button', { name: 'Run now' })).toBeEnabled();
   });
 
-  it('disables Run now with its reason when the chain is empty', async () => {
+  it('disables Run now with its reason when the queue is empty', async () => {
     const normal = vi.mocked(fetch).getMockImplementation()!;
     vi.mocked(fetch).mockImplementation((input, init) => String(input).includes('/api/status')
       ? Promise.resolve(new Response(JSON.stringify({ start: { ok: false, code: 'nothing_scheduled' } }), { headers: { 'Content-Type': 'application/json' } }))
@@ -644,7 +644,7 @@ describe('SettingsPage', () => {
     render(SettingsPage);
 
     expect(await screen.findByRole('button', { name: 'Run now' })).toBeDisabled();
-    expect(screen.getByRole('link', { name: 'Add a prompt' }).closest('p')).toHaveTextContent('The chain is empty · Add a prompt');
+    expect(screen.getByRole('link', { name: 'Add a prompt' }).closest('p')).toHaveTextContent('The queue is empty · Add a prompt');
   });
 
   describe('Working hours controls', () => {

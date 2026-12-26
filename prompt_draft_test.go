@@ -85,6 +85,70 @@ func TestPromptSaveDraft(t *testing.T) {
 	})
 }
 
+func TestPromptSaveInvalidOptions(t *testing.T) {
+	s := quietSettings(t, nil)
+	remote := namedMemorySource("remote", 5*time.Second)
+	e := withSources(t, s, remote)
+	const name = "1a-plan.md"
+	scheduleFile(t, s, name, "Original")
+	remote.prompts[name] = []byte("Original")
+	for _, target := range []string{"/api/prompts/", "/api/sources/remote/prompts/"} {
+		for _, option := range []struct{ line, field string }{
+			{"timeout: abc", "timeout"},
+			{"max_retries: -5", "max_retries"},
+			{"max_retries: abc", "max_retries"},
+			{"max_retries: 1.5", "max_retries"},
+			{"max_retries: \"2\"", "max_retries"},
+			{"timeout: 5", "timeout"},
+			{"colour: red\ntimeout: abc", "timeout"},
+			{"model: [\ntimeout: abc", "timeout"},
+		} {
+			for _, change := range []struct{ name, original string }{
+				{name, name}, {"2a-new.md", ""}, {"2a-new.md", name},
+			} {
+				body := fmt.Sprintf(`{"content":%q,"original":%q}`, "---\n"+option.line+"\n---\nWork", change.original)
+				response := send(e, http.MethodPut, target+change.name, body, nil)
+				if response.Code != http.StatusUnprocessableEntity || !strings.Contains(response.Body.String(), "invalid_prompt") || !strings.Contains(response.Body.String(), `"fields":{"`+option.field+`":`) {
+					t.Errorf("%s %s: %d %s", target, option.line, response.Code, response.Body)
+				}
+				if got := inboxTexts(t, s); len(got) != 1 || got[name] != "Original" {
+					t.Errorf("inbox changed: %q", got)
+				}
+				if len(remote.prompts) != 1 || string(remote.prompts[name]) != "Original" {
+					t.Errorf("remote changed: %q", remote.prompts)
+				}
+			}
+		}
+	}
+	const valid = "---\ntimeout: !!str 1h\nmax_retries: !!int 0\n---\nWork"
+	for _, target := range []string{"/api/prompts/", "/api/sources/remote/prompts/"} {
+		body := fmt.Sprintf(`{"content":%q,"original":%q}`, valid, name)
+		response := send(e, http.MethodPut, target+name, body, nil)
+		if response.Code != http.StatusOK {
+			t.Errorf("valid options refused at %s: %d %s", target, response.Code, response.Body)
+		}
+	}
+	if inboxTexts(t, s)[name] != valid || string(remote.prompts[name]) != valid {
+		t.Fatal("valid front matter was changed during saving")
+	}
+	// A wrong option is refused whatever else is wrong, here an empty body.
+	if response := send(e, http.MethodPut, "/api/prompts/"+name, `{"content":"---\ntimeout: abc\n---\n","original":"`+name+`"}`, nil); response.Code != http.StatusUnprocessableEntity {
+		t.Errorf("wrong timeout with an empty body: %d %s", response.Code, response.Body)
+	}
+	// Another problem of the parser stays a warning in the list: the editor has no field to mend it.
+	const unknown = "---\ncolour: opus\n---\nWork"
+	for _, target := range []string{"/api/prompts/", "/api/sources/remote/prompts/"} {
+		body := fmt.Sprintf(`{"content":%q,"original":%q}`, unknown, name)
+		response := send(e, http.MethodPut, target+name, body, nil)
+		if response.Code != http.StatusOK {
+			t.Errorf("unknown key refused at %s: %d %s", target, response.Code, response.Body)
+		}
+	}
+	if inboxTexts(t, s)[name] != unknown || string(remote.prompts[name]) != unknown {
+		t.Fatal("a prompt with an unknown key was not saved")
+	}
+}
+
 // inboxTexts is every prompt file of the inbox with its text.
 func inboxTexts(t *testing.T, s *settings) map[string]string {
 	t.Helper()

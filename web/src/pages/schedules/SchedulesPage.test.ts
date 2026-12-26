@@ -143,15 +143,22 @@ describe('schedule pages', () => {
     expect(row).toHaveClass('relative', '[&_[data-tz]]:static', '[&_[data-tz]>div]:left-0', '[&_[data-tz]>div]:right-auto');
   });
 
-  it('asks for a name only until there is one', async () => {
+  it('requires a name and prompt before creating a schedule', async () => {
     const user = userEvent.setup();
     location.hash = '#schedules/new';
     render(NewSchedulePage);
 
-    await user.click(await screen.findByRole('button', { name: 'Create schedule' }));
-    expect(screen.getByRole('alert')).toHaveTextContent('Name is required.');
-    await user.type(screen.getByRole('textbox', { name: 'Name' }), 'M');
-    expect(screen.queryByRole('alert')).toBeNull();
+    const name = await screen.findByRole('textbox', { name: 'Name' });
+    const submit = screen.getByRole('button', { name: 'Create schedule' });
+    expect(submit).toBeDisabled();
+    await user.click(name);
+    await user.tab();
+    expect(name).toHaveAttribute('aria-invalid', 'true');
+    await user.type(name, 'Review');
+    expect(name).not.toHaveAttribute('aria-invalid');
+    expect(submit).toBeDisabled();
+    await user.type(screen.getByLabelText('Prompt'), 'Work');
+    expect(submit).toBeEnabled();
   });
 
   it('shows preview dates in the schedule time zone', async () => {

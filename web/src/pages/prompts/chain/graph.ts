@@ -116,15 +116,6 @@ export function chainGraph(input: { runs: Run[]; queue: QueueState | null; sched
   // A line to a step that is not shown leads nowhere.
   const shown = new Set(placed.flatMap((part) => part.nodes.map((node) => node.id)));
   const edges = placed.map((part) => part.edges.filter((edge) => shown.has(edge.source) && shown.has(edge.target)));
-  // One line joins each part to the next, unless a real link leads into it from an earlier part. A recurring
-  // prompt runs at its own time, so nothing leads to it.
-  const joins = placed.slice(1).flatMap((part, index): ChainEdge[] => {
-    const own = new Set(part.nodes.map((node) => node.id));
-    if (part.lane.id === 'recurring' || edges[index + 1].some((edge) => !own.has(edge.source))) return [];
-    const from = edgeNode(placed[index].nodes, true), to = edgeNode(part.nodes, false);
-    return [{ id: `${from.id}>${to.id}`, source: from.id, target: to.id, state: 'queued' }];
-  });
-
   // The front: the steps at work in the oldest unfinished run, else the first prompts ahead, else the end of what
   // there is.
   const active = placed.find((part) => runs.some((run) => !isTime(run.finished) && part.lane.id === `run:${run.id}`));
@@ -138,7 +129,7 @@ export function chainGraph(input: { runs: Run[]; queue: QueueState | null; sched
   const nodes = placed.flatMap((part) => part.nodes);
   return {
     nodes,
-    edges: [...edges.flat(), ...joins],
+    edges: edges.flat(),
     lanes: placed.map((part, order) => ({ ...part.lane, order })),
     focus: inView(nodes, front).map((node) => node.id),
     anchor: current?.lane.id ?? ''
