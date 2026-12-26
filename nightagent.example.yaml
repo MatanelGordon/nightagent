@@ -276,3 +276,9 @@ server:
   # Set both values for HTTP basic authentication.
   username: ''
   password: ''
+
+# The look of the pages, see docs/THEMES.md. A theme is a CSS file in the folder
+# themes beside this file, and its name is the file without .css. Without a
+# theme the pages have the built-in look.
+# ui:
+#   theme: cyber

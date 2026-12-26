@@ -151,7 +151,7 @@ if [ "$service" = 1 ]; then
   fi
   # A file put here with sudo belongs to root, and the service cannot read it. Links are not followed.
   # The group stays: a team can work in the share through it.
-  find "$prefix/config" "$prefix/config/templates" -maxdepth 1 -user root -exec chown -h "$account" {} + 2>/dev/null || :
+  find "$prefix/config" "$prefix/config/templates" "$prefix/config/themes" -maxdepth 1 -user root -exec chown -h "$account" {} + 2>/dev/null || :
 else
   # PREFIX can be a folder that others use, such as /usr/local. Only the folders made here get umask 027.
   mkdir -p "$prefix/bin"
@@ -185,14 +185,15 @@ provide_node() { # PATH
     printf 'This system has no working Node, and the one in this release could not be installed or does not run here. Only JavaScript schedules need it.\n' >&2
   fi
 }
-for folder in templates share; do
+for folder in templates themes share; do
   [ -e "$prefix/config/$folder" ] || as_account mkdir -m 0750 "$prefix/config/$folder" 2>/dev/null || cannot_write "$prefix/config/$folder"
 done
 [ -e "$prefix/config/nightagent.yaml" ] || put 0600 "$archive/nightagent.example.yaml" "$prefix/config/nightagent.yaml"
 [ -e "$prefix/config/nightagent.env" ] || put 0600 "$archive/systemd/nightagent.env.example" "$prefix/config/nightagent.env"
-for template in "$archive"/templates/*; do
-  destination="$prefix/config/templates/${template##*/}"
-  [ -e "$destination" ] || put 0640 "$template" "$destination"
+# A template or a theme that is already there may be the owner's own version, so it stays.
+for shipped in "$archive"/templates/* "$archive"/themes/*; do
+  destination="$prefix/config/${shipped#"$archive"/}"
+  [ -e "$destination" ] || put 0640 "$shipped" "$destination"
 done
 put 0640 "$archive/claude/CLAUDE.md.template" "$prefix/config/CLAUDE.md.template"
 install -d -m 0755 "$prefix/docs" "$prefix/docs/screenshots"

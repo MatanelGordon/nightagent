@@ -11,14 +11,11 @@ describe('form controls', () => {
     const select = rule('  select.input');
     expect(select).toContain('appearance: none');
     expect(select).toContain('padding-right: 32px');
-    expect(select).toContain('background-position: right 10px center');
-    expect(select).toContain('background-size: 16px');
     expect(select).toContain('text-overflow: ellipsis');
-    // The glyph and the colour of Icon name="chevron" with text-muted.
-    expect(select).toContain("stroke='%23a3a7c7'");
-    expect(select).toContain("d='m8 10 4 4 4-4'");
-    expect(css).toContain('--color-muted: #a3a7c7');
-    expect(read('src/lib/ui/IconSprite.svelte')).toContain('<symbol id="i-chevron" viewBox="0 0 24 24"><path d="m8 10 4 4 4-4"/>');
+    // Drawn from two gradients and not from a picture, so that its colour is a variable that a theme sets.
+    expect(select).toContain('var(--color-muted)');
+    expect(select).toContain('background-image: linear-gradient(45deg, var(--chevron)), linear-gradient(135deg, var(--chevron))');
+    expect(select).not.toContain('url(');
   });
 
   it('gives fields a finger-high box below 800 px and centres a box on its text, each in one rule', () => {
@@ -33,7 +30,7 @@ describe('form controls', () => {
 
   it('uses only pictures that the content security policy of the server allows', () => {
     const urls = [...css.matchAll(/url\("([^"]+)"\)/g)].map((match) => match[1]);
-    expect(urls.filter((url) => url.startsWith('data:')).length).toBe(2);
+    expect(urls.filter((url) => url.startsWith('data:')).length).toBe(1);
     for (const url of urls) expect(url).toMatch(/^(data:image\/svg\+xml,|\.\.\/fonts\/)/);
     expect(read('../pages.go')).toContain("img-src 'self' data:");
   });

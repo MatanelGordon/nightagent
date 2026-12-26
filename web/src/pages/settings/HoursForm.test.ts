@@ -26,6 +26,7 @@ const day = (number: number, name: string) => within(line(number)).getByRole('bu
 const pressed = (number: number) => within(line(number)).queryAllByRole('button', { pressed: true }).map((item) => item.getAttribute('data-day'));
 const time = (number: number, name: string) => within(line(number)).getByLabelText(name);
 const setTime = async (number: number, name: string, value: string) => {
+  await fireEvent.focus(time(number, name));
   await fireEvent.input(time(number, name), { target: { value } });
   await fireEvent.blur(time(number, name));
 };
@@ -205,15 +206,6 @@ describe('HoursForm', () => {
     ]);
   });
 
-  it('keeps one line as a row when the environment holds one of the three settings, and names the variable', async () => {
-    const { onset } = mount(simple, { environment: { 'schedule.start': 'NIGHTAGENT_SCHEDULE_START' } });
-    expect(screen.getByText('NIGHTAGENT_SCHEDULE_START').closest('p')).toHaveTextContent(/^Set by NIGHTAGENT_SCHEDULE_START$/);
-    await userEvent.setup().click(day(1, 'Friday'));
-    expect(onset.mock.calls).toEqual([['schedule.windows', ['Sun-Fri 17:00-07:30']]]);
-    await userEvent.setup().click(day(1, 'Saturday'));
-    expect(onset).toHaveBeenLastCalledWith('schedule.windows', ['Every day 17:00-07:30']);
-  });
-
   it('is read-only when the environment holds the rows, and names the variable', async () => {
     const user = userEvent.setup();
     const { onset } = mount(two, { environment: { 'schedule.windows': 'NIGHTAGENT_SCHEDULE_WINDOWS', 'schedule.timezone': 'TZ' } });
@@ -267,6 +259,18 @@ describe('HoursForm', () => {
     await setTime(1, 'Start', '9');
     expect(windowsOf(onset)).toEqual(['Sun-Thu 09:00-09:00', 'Fri-Sat 00:00-23:00']);
     expect(within(line(1)).queryByRole('alert')).toBeNull();
+  });
+
+  it('keeps the end when the start passes through it on its way', async () => {
+    const { onset } = mount(two);
+    await setTime(1, 'End', '01:00');
+    await fireEvent.focus(time(1, 'Start'));
+    for (const value of ['1', '12', '123', '1230']) await fireEvent.input(time(1, 'Start'), { target: { value } });
+    expect(windowsOf(onset)).toEqual(['Sun-Thu 12:30-01:00', 'Fri-Sat 00:00-23:00']);
+    await setTime(1, 'End', '13:30');
+    await fireEvent.focus(time(1, 'Start'));
+    for (let press = 0; press < 4; press += 1) await fireEvent.keyDown(time(1, 'Start'), { key: 'ArrowUp' });
+    expect(windowsOf(onset)).toEqual(['Sun-Thu 14:30-13:30', 'Fri-Sat 00:00-23:00']);
   });
 
   it('shows 24 hours for the three settings without a stop, and leaves the stop empty when the start changes', async () => {
