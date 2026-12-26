@@ -43,7 +43,7 @@ async function readWaiting() {
 }
 
 // saveSettings saves the keys changed since read. It answers with a question instead, and saves nothing, when
-// queued prompts would be left without a nightly run or when the same settings changed elsewhere.
+// prompts of the chain would be left without working hours or when the same settings changed elsewhere.
 export async function saveSettings<T extends Saved>(
   read: T, submitted: SettingsValues, keys: string[], live: () => SettingsValues
 ): Promise<{ saved: T; sent: string[] } | SaveQuestion<T>> {
@@ -53,7 +53,7 @@ export async function saveSettings<T extends Saved>(
     catch (reason) {
       if (!(reason instanceof APIError && reason.code === 'queue_waiting')) throw reason;
       const waiting = await readWaiting();
-      if (!waiting.queue.entries.length) throw new Error('The queue changed. Try saving again.');
+      if (!waiting.queue.entries.length) throw new Error('The chain changed. Try saving again.');
       return { waiting };
     }
   }

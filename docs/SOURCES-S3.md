@@ -1,6 +1,6 @@
 # S3 sources
 
-An S3 source makes Markdown prompts in an AWS S3-compatible bucket available to NightAgent. A waiting object is a library item until it is scheduled through the queue. Set `schedule_by_name: true` only when every runnable object in the source should be considered at each start.
+An S3 source makes Markdown prompts in an AWS S3-compatible bucket available to NightAgent. A waiting object is a library item until it is added to the chain. Set `schedule_by_name: true` only when every runnable object in the source should be considered at each start.
 
 NightAgent uses its own small SigV4 client and the Go standard library. It does not read ambient `AWS_*` credentials, follow redirects, use an HTTP proxy, query instance metadata, or upload multipart objects.
 

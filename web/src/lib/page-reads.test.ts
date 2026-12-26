@@ -29,11 +29,11 @@ describe('page reads', () => {
 
   it('keeps queue error details for page-specific recovery', async () => {
     const fetcher = vi.fn(async () => new Response(JSON.stringify({
-      error: 'The queue could not be read.', code: 'queue_unavailable', retryable: true
+      error: 'The chain could not be read.', code: 'queue_unavailable', retryable: true
     }), { status: 503, headers: { 'Content-Type': 'application/json' } }));
 
     await expect(readQueue(fetcher)).rejects.toMatchObject<Partial<QueueClientError>>({
-      name: 'QueueClientError', message: 'The queue could not be read.', status: 503,
+      name: 'QueueClientError', message: 'The chain could not be read.', status: 503,
       code: 'queue_unavailable', retryable: true
     });
   });

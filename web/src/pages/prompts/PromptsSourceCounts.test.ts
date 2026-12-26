@@ -81,7 +81,7 @@ describe('The count of waiting files', () => {
     await user.click(await screen.findByRole('tab', { name: /Waiting/ }));
     await user.click(await screen.findByRole('button', { name: /^bucket/ }));
     await screen.findByRole('button', { name: 'Edit b.md' });
-    await user.click(screen.getByRole('tab', { name: /Queue/ }));
+    await user.click(screen.getByRole('tab', { name: /Chain/ }));
     await count(3);
     places[''].files = [];
     places.bucket.files = ['c.md'];
@@ -89,7 +89,7 @@ describe('The count of waiting files', () => {
     await count(1);
   });
 
-  it('asks a source that does not answer only once, and never holds up the queue', async () => {
+  it('asks a source that does not answer only once, and never holds up the chain', async () => {
     refuse = (id) => id === 'bucket' ? new Promise(() => undefined) : undefined;
     show();
     await waitFor(() => expect(lists('bucket')).toBe(1));

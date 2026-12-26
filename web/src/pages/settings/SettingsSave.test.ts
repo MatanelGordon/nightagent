@@ -365,16 +365,16 @@ describe('Settings without a weekday', () => {
     expect(sent('GET queue')).toHaveLength(0);
   });
 
-  it('asks before queued prompts are left behind, also from another section', async () => {
+  it('asks before prompts of the chain are left behind, also from another section', async () => {
     const { puts } = service(['one.md', 'two.md', 'three.md']);
     render(SettingsPage);
     await type('Runs on', '[]');
     await userEvent.setup().click(screen.getByRole('tab', { name: 'Server' }));
     await save();
     const dialog = await question();
-    expect(dialog).toHaveTextContent('3 prompts are waiting and nothing will run them. Without a weekday there is no nightly run.');
-    expect(within(dialog).getAllByRole('button').map((button) => button.textContent?.trim())).toEqual(['Run now', 'Keep schedule', 'Move to drafts', 'Cancel']);
-    expect(screen.getByRole('tab', { name: 'Schedule' })).toHaveAttribute('aria-selected', 'true');
+    expect(dialog).toHaveTextContent('3 prompts are waiting and nothing will run them. Without a weekday there are no working hours.');
+    expect(within(dialog).getAllByRole('button').map((button) => button.textContent?.trim())).toEqual(['Run now', 'Keep the weekdays', 'Move to drafts', 'Cancel']);
+    expect(screen.getByRole('tab', { name: 'Working hours' })).toHaveAttribute('aria-selected', 'true');
     expect(puts()).toHaveLength(1);
   });
 
@@ -409,7 +409,7 @@ describe('Settings without a weekday', () => {
     const { sent, puts } = service(['one.md', 'two.md']);
     await removeWeekdays();
     await press(await question(), 'Move to drafts');
-    const order = screen.getByRole('alertdialog', { name: 'Move queued prompts to drafts' });
+    const order = screen.getByRole('alertdialog', { name: 'Move the prompts to drafts' });
     expect(order).toHaveTextContent('Move 2 prompts to drafts? The order between prompts is lost.');
     expect(sent('POST queue/drafts')).toHaveLength(0);
     await press(order, 'Move prompts');
@@ -431,7 +431,7 @@ describe('Settings without a weekday', () => {
   it('Keep schedule puts the weekdays back and keeps the other changes in the form', async () => {
     const { puts } = service(['one.md']);
     await removeWeekdays();
-    await press(await question(), 'Keep schedule');
+    await press(await question(), 'Keep the weekdays');
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(await field('Runs on')).toHaveValue('["Monday"]');
     expect(await field('Start')).toHaveValue('21:00');

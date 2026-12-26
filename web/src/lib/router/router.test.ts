@@ -19,8 +19,8 @@ describe('parseHash', () => {
     expect(routerSource).toMatch(/settingsLocation\(hash: string\): \{ section: 'schedule' \| 'sources' \| 'models'; modelsView: ModelsView \}/);
   });
   it.each([
-    ['', 'tonight', 'Tonight'],
-    ['#tonight', 'tonight', 'Tonight'],
+    ['', 'prompts', 'Prompts'],
+    ['#prompts/chain', 'prompts', 'Prompts'],
     ['#runs', 'runs', 'Runs'],
     ['#run/2026-12-21_2239', 'run', 'Run'],
     ['#step/run/1a-budget.md', 'step', 'Step'],
@@ -48,6 +48,7 @@ describe('parseHash', () => {
 
   it.each([
     ['#prompts', {}],
+    ['#prompts/chain', { tab: 'chain' }],
     ['#prompts/queue', { tab: 'queue' }],
     ['#prompts/waiting', { tab: 'waiting' }],
     ['#prompts/waiting/inbox', { tab: 'waiting', source: 'inbox' }],
@@ -67,7 +68,7 @@ describe('parseHash', () => {
     expect(parseHash('#settings/sources')).toMatchObject({ section: 'settings', params: { section: 'sources' } });
     expect(parseHash('#settings/models')).toMatchObject({ section: 'settings', params: { section: 'models' } });
     expect(parseHash('#settings/models/canvas')).toMatchObject({ section: 'settings', params: { section: 'models', view: 'canvas' } });
-    expect(parseHash('#settings/nope')).toMatchObject({ id: 'tonight', unknown: true });
+    expect(parseHash('#settings/nope')).toMatchObject({ id: 'prompts', hash: '#prompts', unknown: true });
   });
 
   it('builds and reads the Settings section and model view in one place', () => {
@@ -90,24 +91,25 @@ describe('parseHash', () => {
         to: '2026-12-21T22:00:00.000Z'
       }
     });
-    expect(parseHash('#logs/run/r1?range=hour')).toMatchObject({ id: 'tonight', unknown: true });
-    expect(parseHash('#logs/step/r1/a.md?range=hour')).toMatchObject({ id: 'tonight', unknown: true });
-    expect(parseHash('#runs?range=hour')).toMatchObject({ id: 'tonight', unknown: true });
+    expect(parseHash('#logs/run/r1?range=hour')).toMatchObject({ id: 'prompts', hash: '#prompts', unknown: true });
+    expect(parseHash('#logs/step/r1/a.md?range=hour')).toMatchObject({ id: 'prompts', hash: '#prompts', unknown: true });
+    expect(parseHash('#runs?range=hour')).toMatchObject({ id: 'prompts', hash: '#prompts', unknown: true });
   });
 
-  it('sends an unknown Prompts tab to Tonight', () => {
-    expect(parseHash('#prompts/nope')).toMatchObject({ id: 'tonight', unknown: true });
+  it('sends an unknown Prompts tab to the chain', () => {
+    expect(parseHash('#prompts/nope')).toMatchObject({ id: 'prompts', hash: '#prompts', unknown: true });
   });
 
-  it('falls back to Tonight for malformed encodings and unknown routes', () => {
-    expect(parseHash('#nope')).toMatchObject({ id: 'tonight', unknown: true });
-    expect(parseHash('#run/%E0%A4%A')).toMatchObject({ id: 'tonight', unknown: true });
+  it('falls back to Prompts for malformed encodings, unknown routes and the Tonight page of earlier versions', () => {
+    expect(parseHash('#nope')).toMatchObject({ id: 'prompts', hash: '#prompts', unknown: true });
+    expect(parseHash('#tonight')).toMatchObject({ id: 'prompts', hash: '#prompts', unknown: true });
+    expect(parseHash('#run/%E0%A4%A')).toMatchObject({ id: 'prompts', hash: '#prompts', unknown: true });
   });
 });
 
 describe('createHashRouter', () => {
   it('keeps the LLM models address through reload and Back and Forward', async () => {
-    window.history.replaceState(null, '', '/#tonight');
+    window.history.replaceState(null, '', '/#prompts');
     await visit('#runs', '#settings/models', '#settings/models/canvas', '#settings/sources');
     const seen: Array<{ hash: string; section?: string }> = [];
     let router = createHashRouter(window);
@@ -137,7 +139,7 @@ describe('createHashRouter', () => {
     const seen: string[] = [];
     const stop = router.subscribe(route => seen.push(route.id));
     router.start();
-    expect(window.location.hash).toBe('#tonight');
+    expect(window.location.hash).toBe('#prompts');
     window.history.replaceState(null, '', '/night/#runs');
     window.dispatchEvent(new HashChangeEvent('hashchange'));
     expect(seen.at(-1)).toBe('runs');

@@ -20,8 +20,8 @@ async function run(t) {
   });
   assert.equal(startedResponse.status, 201);
   const started = await startedResponse.json();
-  await page.goto(t.url + '#tonight');
-  await page.getByRole('heading', {name: 'Tonight', exact: true}).waitFor();
+  await page.goto(t.url + '#prompts');
+  await page.getByRole('heading', {name: 'Prompts', exact: true}).waitFor();
   await page.waitForFunction(
     async ({baseURL, runID}) => {
       const status = await (await fetch(baseURL + 'api/status')).json();

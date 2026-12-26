@@ -10,17 +10,17 @@
   import { getSources, type Source, type SourceList } from '../../lib/sources';
   import NothingRunsThem from '../../lib/queue/NothingRunsThem.svelte';
   import type { StartState } from '../../lib/runs';
-  import { hasNextRun, missedText, nextRunOf, noNextRun, noRunReason, unreadRun, type NextRun } from '../../lib/runs/nightly';
-  import { openRun } from '../../lib/runs/open';
+  import { hasNextRun, missedText, nextRunOf, noNextRun, noRunReason, unreadRun, type NextRun } from '../../lib/runs/hours';
   import { waitingLoaders, type WaitingRead } from './waiting-loader';
-  import { isTime } from '../../lib/timeline/run-data';
+  import { isTime, type Run } from '../../lib/timeline/run-data';
   import { guardLeave } from '../../lib/ui/leave-guard';
   import Tabs from '../../lib/ui/Tabs.svelte';
   import AddPrompt from './add/AddPrompt.svelte';
   import HistoryTab from './history/HistoryTab.svelte';
-  import QueueTab from './queue/QueueTab.svelte';
+  import ChainTab from './chain/ChainTab.svelte';
   import WaitingTab from './waiting/WaitingTab.svelte';
   import { runAgainHash } from '../run/presentation';
+  import { listSchedules, type ScheduleSummary } from '../schedules/api';
 
   export let title = 'Prompts';
   export let params: Record<string, string> = {};
@@ -32,7 +32,9 @@
   // next is what was last read: a status that cannot be read again changes nothing.
   let next: NextRun = noNextRun;
   let start: StartState | undefined;
-  let activeRun = '';
+  // runs: as the status lists them, the newest first. schedules: the recurring prompts, as last read.
+  let runs: Run[] = [];
+  let schedules: ScheduleSummary[] = [];
   let loading = true;
   let queueError = '';
   let waitingError = '';
@@ -61,20 +63,22 @@
   let pendingFile: File | null = null;
   let initialHistoryContent: string | null = null;
   let waitingTab: WaitingTab | undefined;
-  let queueTab: QueueTab | undefined;
+  let chainTab: ChainTab | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
   type PageRead = { queue?: QueueState; next: NextRun };
   let activeLoad: Promise<PageRead> | null = null;
 
   $: if (params !== receivedParams) { receivedParams = params; explicitParams = Object.keys(params).length > 0; routeParams = { ...params }; }
-  $: tab = routeParams.tab === 'waiting' || routeParams.tab === 'history' || routeParams.tab === 'add' ? routeParams.tab : 'queue';
+  $: tab = routeParams.tab === 'waiting' || routeParams.tab === 'history' || routeParams.tab === 'add' ? routeParams.tab : 'chain';
+  $: activeRun = runs.filter((run) => !isTime(run.finished)).at(-1)?.id ?? '';
+  $: aboutToStart = !!queue?.entries.some((entry) => entry.when?.code === 'next');
   $: sources = configuredSources(sourceList);
   $: source = sourceToShow(routeParams, tab, chosen, sources, editing);
   $: block = sourceBlocked(source, sources);
   $: showSource(source);
   $: queued = queue?.entries ?? [];
   $: noRun = queued.length ? noRunReason(next) : '';
-  // A missed night explains only the prompts that were there for it.
+  // Missed working hours explain only the prompts that were there for them.
   $: missed = queued.some((entry) => Date.parse(entry.added) < Date.parse(next.nightly?.missed?.at ?? '')) ? missedText(next) : '';
   // Every few seconds the source on screen is read, and the Inbox on every tab. Add a prompt reads them all itself.
   $: polled = !source || tab === 'waiting';
@@ -172,7 +176,7 @@
     void loadWaiting();
   }
 
-  // load answers when the queue is read: a slow source never holds up the rest of the page.
+  // load answers when the chain is read: a slow source never holds up the rest of the page.
   function load(background = false, withWaiting = true, polling = false): Promise<PageRead> {
     const previous = activeLoad;
     if (polling && previous) return previous;
@@ -182,14 +186,16 @@
       if (!background) loading = true;
       if (withWaiting) pollWaiting();
       void loadSources().then(listOthers);
-      const [queueResult, statusResult] = await Promise.allSettled([readQueue(), readStatus(undefined, null)]);
+      const [queueResult, statusResult, scheduleResult] = await Promise.allSettled([readQueue(), readStatus(undefined, null), listSchedules()]);
       if (!pageActive()) return { next: noNextRun };
+      // The recurring prompts only add to the picture: without them the chain shows what it had.
+      if (scheduleResult.status === 'fulfilled') schedules = scheduleResult.value.items ?? [];
       if (queueResult.status === 'fulfilled') { queue = queueResult.value; queueError = ''; }
       else queueError = friendlyError(queueResult.reason);
       if (statusResult.status === 'fulfilled') {
         next = nextRunOf(statusResult.value);
         start = statusResult.value.start;
-        activeRun = statusResult.value.runs?.filter((run) => !isTime(run.finished)).at(-1)?.id ?? '';
+        runs = statusResult.value.runs ?? [];
         resolve('load:prompts-status');
       } else notify({ tone: 'error', text: 'Prompt timing could not be updated. Try again or check the Logs page.', key: 'load:prompts-status' });
       loading = false;
@@ -209,7 +215,7 @@
 
   function requestCurrentLeave(action: () => void) {
     if (tab === 'waiting' && waitingTab) waitingTab.requestLeave(action);
-    else if (tab === 'queue' && queueTab) queueTab.requestLeave(action);
+    else if (tab === 'chain' && chainTab) chainTab.requestLeave(action);
     else action();
   }
 
@@ -236,6 +242,12 @@
     else go('#prompts', {});
   }
 
+  // A run that Run now started shows on the chain, with its progress and its controls.
+  async function showRun() {
+    selectTab('chain');
+    await load(true, false);
+  }
+
   function showWaiting(id: string) {
     if (id) go(`#prompts/waiting/${encodeURIComponent(id)}`, { tab: 'waiting', source: id });
     else go('#prompts/waiting', { tab: 'waiting' });
@@ -243,9 +255,9 @@
 
   function openAdd(file?: File) { pendingFile = file ?? null; initialHistoryContent = null; go('#prompts/add', { tab: 'add' }); }
   // from is the source that holds the file now: the Inbox for a device file kept waiting.
-  function finishAdd(next?: 'queue' | 'waiting', from = chosen) {
+  function finishAdd(next?: 'chain' | 'waiting', from = chosen) {
     pendingFile = null;
-    if (next !== 'waiting') { selectTab('queue'); return; }
+    if (next !== 'waiting') { selectTab('chain'); return; }
     if (from === source) void loadWaiting('afterWrite');
     showWaiting(from);
   }
@@ -261,19 +273,19 @@
 
   async function rereadAll() { await Promise.all([load(true, false), loadWaiting('afterWrite')]); }
 
-  // importByName answers how many files it scheduled. The Waiting tab shows why it failed.
+  // importByName answers how many files it added to the chain. The Waiting tab shows why it failed.
   async function importByName(): Promise<number> {
-    if (!queue) throw new Error('The queue has not been read yet. Try again in a moment.');
+    if (!queue) throw new Error('The chain has not been read yet. Try again in a moment.');
     const from = source;
     const fresh = await load(true, false);
-    if (!hasNextRun(fresh.next)) throw new Error(`Nothing was scheduled. ${noRunReason(fresh.next) || unreadRun} Check the schedule and try again.`);
+    if (!hasNextRun(fresh.next)) throw new Error(`Nothing was added. ${noRunReason(fresh.next) || unreadRun} Check the working hours in Settings and try again.`);
     if (source !== from || tab !== 'waiting') return 0;
     let added: number;
     try { added = (await importWaiting(from, queue)).entries.length; }
     catch (caught) {
       if (caught instanceof QueueClientError && caught.code === 'no_run') {
         await load(true, false);
-        throw new Error('Nothing was scheduled. Choose Schedule… beside a file for Run now or Keep it as a draft, if available.');
+        throw new Error('Nothing was added. Choose Add… beside a file to run it now or keep it as a draft.');
       }
       const files = caught instanceof QueueClientError ? Object.entries(caught.fields).map(([name, issue]) => ` ${name}: ${issue}`) : [];
       throw new Error(friendlyError(caught) + files.join(''));
@@ -295,20 +307,22 @@
     if (!explicitParams) readRoute();
     void tick().then(() => { mounted = true; addressSource = source; return load(); });
     const unguard = guardLeave({
-      blocks: () => !!(tab === 'waiting' ? waitingTab?.isDirty() : tab === 'queue' && queueTab?.isDirty()),
+      blocks: () => !!(tab === 'waiting' ? waitingTab?.isDirty() : tab === 'chain' && chainTab?.isDirty()),
       ask: requestCurrentLeave
     });
     const hash = () => { if (!explicitParams) readRoute(); reload(); };
     window.addEventListener('hashchange', hash, { capture: true });
     if (poll) timer = setInterval(() => { if (!document.hidden) void load(true, true, true); }, 6000);
-    return () => { unguard(); window.removeEventListener('hashchange', hash, { capture: true }); if (timer) clearInterval(timer); };
+    // While a run is at work or a prompt is about to start, the chain is read as often as a person watches it.
+    const live = poll ? setInterval(() => { if (!document.hidden && tab === 'chain' && (activeRun || aboutToStart)) void load(true, false, true); }, 1500) : undefined;
+    return () => { unguard(); window.removeEventListener('hashchange', hash, { capture: true }); if (timer) clearInterval(timer); if (live) clearInterval(live); };
   });
 </script>
 
 <section data-route="prompts" aria-label={title} aria-busy={loading || (tab === 'waiting' && waitingLoading)} class="min-w-0 px-4 py-5 tab:px-6 tab:py-6">
   <h1 class="sr-only">{title}</h1>
   <div class="flex flex-wrap items-end justify-between gap-3">
-    <Tabs label="Prompt views" value={tab === 'add' ? 'waiting' : tab} tabs={[{ value: 'queue', label: 'Queue', count: queued.length }, { value: 'waiting', label: 'Waiting', count: waitingCount }, { value: 'history', label: 'History' }]} onchange={selectTab} />
+    <Tabs label="Prompt views" value={tab === 'add' ? 'waiting' : tab} tabs={[{ value: 'chain', label: 'Chain', count: queued.length }, { value: 'waiting', label: 'Waiting', count: waitingCount }, { value: 'history', label: 'History' }]} onchange={selectTab} />
     {#if tab !== 'add'}<button type="button" class="btn-primary" on:click={() => openAdd()}>Add a prompt</button>{/if}
   </div>
 
@@ -316,7 +330,7 @@
 
   {#if queue && noRun}
     <div class="mt-4 rounded-panel border border-warn/40 bg-warn/10 px-4 py-3 text-warn" role="status">
-      <NothingRunsThem {queue} reason={noRun} {start} onstarted={openRun} onmoved={rereadAll}><a class="btn" href="#settings">Open schedule</a></NothingRunsThem>
+      <NothingRunsThem {queue} reason={noRun} {start} onstarted={showRun} onmoved={rereadAll}><a class="btn" href="#settings">Open settings</a></NothingRunsThem>
       {#if missed}<p class="mt-3 text-[12px]">{missed}</p>{/if}
     </div>
   {:else if missed}<p class="mt-3 text-[12px] text-muted" role="status">{missed}</p>{/if}
@@ -324,7 +338,7 @@
   {#if tab === 'add' && queue}
     <AddPrompt
       {queue} params={routeParams} initialFile={pendingFile} {initialHistoryContent} {next} {activeRun} {sources}
-      onrefresh={async () => (await load(true, false)).next} oncancel={() => { pendingFile = null; selectTab('queue'); }}
+      onrefresh={async () => (await load(true, false)).next} oncancel={() => { pendingFile = null; selectTab('chain'); }}
       ondone={finishAdd}
     />
   {:else if tab === 'waiting'}
@@ -336,6 +350,6 @@
   {:else if tab === 'history'}
     <div class="mt-5"><HistoryTab params={routeParams} {sources} onschedule={scheduleHistory} /></div>
   {:else}
-    <QueueTab bind:this={queueTab} {queue} {sources} {start} {next} loading={loading} error={queueError} onadd={openAdd} onrefresh={async () => (await load(true)).queue} />
+    <ChainTab bind:this={chainTab} {queue} {sources} {runs} {schedules} {start} {next} loading={loading} error={queueError} onadd={openAdd} onrefresh={async () => (await load(true)).queue} />
   {/if}
 </section>

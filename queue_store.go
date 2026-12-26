@@ -131,7 +131,7 @@ func (e *engine) failQueueState(err error) {
 	e.queueFault = err
 	path := queuePath(e.s)
 	e.queue = &queueState{Revision: newQueueRevision(), Chains: []string{}, Entries: []queueEntry{}}
-	events.emit(queueStateFailed, where{}, "The queue state could not be loaded, so no run starts until NightAgent is restarted", fields{"file": path, "err": savedError(path, err)})
+	events.emit(queueStateFailed, where{}, "The chain could not be loaded, so no run starts until NightAgent is restarted", fields{"file": path, "err": savedError(path, err)})
 }
 
 func (e *engine) dropTakenQueueEntries() error {
@@ -289,7 +289,7 @@ func (e *engine) queueCommit(next *queueState, staged map[string]string) error {
 		for _, parent := range entry.After {
 			data["after"] = appendField(data["after"], labels[parent])
 		}
-		events.emit(queueAdded, where{}, entry.Name+" was added to the queue", data)
+		events.emit(queueAdded, where{}, entry.Name+" was added to the chain", data)
 	}
 	return nil
 }
@@ -359,7 +359,7 @@ func (e *engine) queueReplace(next *queueState, id, staged string) error {
 	if before.Name != after.Name {
 		data["was"] = before.Name
 	}
-	events.emit(queueChanged, where{}, after.Name+" changed in the queue", data)
+	events.emit(queueChanged, where{}, after.Name+" changed in the chain", data)
 	return nil
 }
 
@@ -418,7 +418,7 @@ func (e *engine) queueRemove(ids []string, take bool) ([]string, error) {
 		}
 		if !take {
 			entry := removed[id]
-			events.emit(queueRemoved, where{}, entry.Name+" was removed from the queue", fields{"entry": id, "file": entry.Name, "spliced": len(entry.After)})
+			events.emit(queueRemoved, where{}, entry.Name+" was removed from the chain", fields{"entry": id, "file": entry.Name, "spliced": len(entry.After)})
 		}
 	}
 	return folders, nil
@@ -440,5 +440,5 @@ func (e *engine) queueUnsettled(next *queueState, err error) bool {
 
 func (e *engine) noteQueueSave(action string, err error) {
 	path := queuePath(e.s)
-	events.emit(queueSaveFailed, where{}, "The queue could not be saved", fields{"file": path, "action": action, "err": savedError(path, err)})
+	events.emit(queueSaveFailed, where{}, "The chain could not be saved", fields{"file": path, "action": action, "err": savedError(path, err)})
 }

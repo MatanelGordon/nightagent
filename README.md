@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src=".github/assets/banner.svg" alt="NightAgent: queue coding-agent prompts before you leave, wake up to finished work and a morning report" width="100%">
+<img src=".github/assets/banner.svg" alt="NightAgent: add coding-agent prompts before you leave, wake up to finished work and a morning report" width="100%">
 
 <br>
 <br>
@@ -23,11 +23,11 @@ waits out usage limits, resumes the same session, and has a report ready by morn
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/tonight-desktop.png" alt="The Tonight page: two chains running, with per-step status and attempt counts"></td>
+    <td width="50%"><img src="docs/screenshots/chain-desktop.png" alt="The Prompts page: the chain, with a run at work and its steps, attempts and controls"></td>
     <td width="50%"><img src="docs/screenshots/report-desktop.png" alt="A morning report: execution timeline with a budget wait, decisions, follow-ups and run details"></td>
   </tr>
   <tr>
-    <td align="center"><sub><b>Tonight</b> · live chains, steps, attempts and budget waits</sub></td>
+    <td align="center"><sub><b>The chain</b> · what finished, what runs now and what is next</sub></td>
     <td align="center"><sub><b>Morning report</b> · timeline, decisions and what needs your attention</sub></td>
   </tr>
   <tr>
@@ -45,8 +45,8 @@ waits out usage limits, resumes the same session, and has a report ready by morn
 <table>
   <tr>
     <td width="50%" valign="top">
-      <h3>🌙 Queue it, then leave</h3>
-      Schedule an upload, a waiting inbox file or a kept history copy. A sibling <code>&lt;stem&gt;.files</code> folder travels with its prompt. NightAgent copies the exact bytes into a durable queue and takes the whole queue into the next nightly run, so later edits cannot change tonight's work.
+      <h3>🌙 Add it, then leave</h3>
+      Add an upload, a waiting inbox file or a kept history copy to the chain. A sibling <code>&lt;stem&gt;.files</code> folder travels with its prompt. NightAgent copies the exact bytes, so later edits cannot change the work. Inside your working hours a prompt starts by itself as soon as it can run; outside them it waits for them to open.
     </td>
     <td width="50%" valign="top">
       <h3>⛓️ Chains, in order and in parallel</h3>
@@ -60,7 +60,7 @@ waits out usage limits, resumes the same session, and has a report ready by morn
     </td>
     <td valign="top">
       <h3>📅 One run at a time</h3>
-      If a prompt is still running when its next date arrives, that date is skipped. Dates missed during downtime combine into one run, and a restart never repeats a date. The nightly inbox always goes first. Every run links back to the schedule that started it.
+      If a prompt is still running when its next date arrives, that date is skipped. Dates missed during downtime combine into one run, and a restart never repeats a date. Of the chain and the recurring prompts, the one that has waited longest goes first. Every run links back to the schedule that started it.
     </td>
   </tr>
   <tr>
@@ -109,8 +109,8 @@ waits out usage limits, resumes the same session, and has a report ready by morn
 
 ```mermaid
 flowchart TD
-    inbox["📥 waiting prompts"] -- "schedule exact bytes" --> queue["🗓️ next-run queue"]
-    queue -- "take at 17:00" --> chains{{"linked steps and joins<br/>run in parallel lanes"}}
+    inbox["📥 waiting prompts"] -- "add exact bytes" --> queue["⛓️ the chain"]
+    queue -- "start in working hours" --> chains{{"linked steps and joins<br/>run in parallel lanes"}}
     chains --> claude["Claude Code<br/>or another harness"]
     claude -- "usage limit" --> wait["⏳ wait and retry"]
     wait -- "resume the same session" --> claude
@@ -176,15 +176,15 @@ docker compose up -d --build
 
 ## Writing prompts
 
-A prompt is Markdown. The queue may receive uploaded text, a waiting inbox file, or a kept history copy. Scheduling copies the exact bytes into `results/.queue`, so a later edit or deletion of the waiting file does not change the queued prompt. The next manual or nightly start takes the whole queue into one run. See [When a prompt runs](docs/CONFIG.md#when-a-prompt-runs).
+A prompt is Markdown. The chain may receive uploaded text, a waiting inbox file, or a kept history copy. Adding copies the exact bytes into `results/.queue`, so a later edit or deletion of the waiting file does not change the prompt in the chain. When a prompt in the chain can run, it runs: inside the working hours, as soon as no other run is at work. See [When a prompt runs](docs/CONFIG.md#when-a-prompt-runs).
 
-Put files for `report.md` in `report.files/` beside it. NightAgent refuses links and special files, checks count and size limits, and carries that one folder through the queue, run archive, history and Put back. The harness receives its archived path as `NIGHTAGENT_FILES_DIR`. Reference material in `share/context/` is read live and offered as `NIGHTAGENT_CONTEXT_DIR` whenever the folder holds a visible entry. See [Prompt files and Context folder](docs/CONFIG.md#prompt-files).
+Put files for `report.md` in `report.files/` beside it. NightAgent refuses links and special files, checks count and size limits, and carries that one folder through the chain, run archive, history and Put back. The harness receives its archived path as `NIGHTAGENT_FILES_DIR`. Reference material in `share/context/` is read live and offered as `NIGHTAGENT_CONTEXT_DIR` whenever the folder holds a visible entry. See [Prompt files and Context folder](docs/CONFIG.md#prompt-files).
 
-For compatibility, an upgraded configuration without `folders.schedule_by_name` keeps the earlier behavior: runnable inbox files are also added at every start. Fresh example configurations set it to `false`, so inbox files only wait until scheduled. Use the Queue and Waiting tabs on the Prompts page, or the [Queue API](docs/API.md#queue), to choose when a waiting file runs; turn `folders.schedule_by_name` off after that workflow is in use.
+For compatibility, an upgraded configuration without `folders.schedule_by_name` keeps the earlier behavior: runnable inbox files are also added at every start. Fresh example configurations set it to `false`, so inbox files only wait until you add them to the chain. Use the Waiting tab on the Prompts page, or the [chain API](docs/API.md#queue), to add a waiting file; turn `folders.schedule_by_name` off after that workflow is in use.
 
 Prompts can also wait in other shared folders and in S3-compatible storage. Add them in **Settings › Sources**; answers can be copied back there. See [Prompt sources](docs/SOURCES.md).
 
-Files scheduled by name use `<step><chain>-<slug>.md`. The number is the step and the letter is the chain:
+Files that run by name use `<step><chain>-<slug>.md`. The number is the step and the letter is the chain:
 
 ```text
 inbox/
@@ -193,9 +193,9 @@ inbox/
 └── 1b-docs.md     chain b, step 1: runs alongside chain a
 ```
 
-Files that don't match, such as `notes.md`, are listed as ignored while scheduling by name is on. A duplicate step in a chain blocks the run, so you notice before night falls. With scheduling by name off, any safe `.md` file may wait in the inbox. The pattern itself is configurable.
+Files that don't match, such as `notes.md`, are listed as ignored while running by name is on. A duplicate step in a chain blocks the run, so you notice before night falls. With running by name off, any safe `.md` file may wait in the inbox. The pattern itself is configurable.
 
-Queued entries use explicit links instead of their file names. A new chain has no parent; a next step follows one last entry; a join follows two or more last entries. The join starts after all parents finish, in a fresh session whose preamble includes their answers. A failed, canceled or skipped parent skips the join and everything after it. Runs saved before this feature still use the file-name chain order exactly as before.
+Prompts of the chain use explicit links instead of their file names. A new chain has no parent; a next step follows one last entry; a join follows two or more last entries. The join starts after all parents finish, in a fresh session whose preamble includes their answers. A failed, canceled or skipped parent skips the join and everything after it. Runs saved before this feature still use the file-name chain order exactly as before.
 
 A prompt can start with optional YAML front matter:
 
@@ -218,7 +218,7 @@ Review the project and write a short implementation plan.
 | `extra_args` | Extra arguments for this prompt's command. |
 | `skip_report` | Skip the automatic report. You can still ask for one later. |
 
-NightAgent keeps an exact copy of every prompt a run took for `history.keep_days`, 7 days by default. **Run again** shows the selected copies and lets you choose **Run now**, **Add to the next scheduled run** or **Keep it as a draft**. Run now starts only those copies as a separate run and leaves the queue unchanged. **Put back as a draft** makes a waiting file that nothing runs until you choose when. See [History](docs/API.md#history).
+NightAgent keeps an exact copy of every prompt a run took for `history.keep_days`, 7 days by default. **Run again** adds the selected copies to the chain and says when they start. Outside the working hours **Run now instead** starts only those copies as a separate run and leaves the chain unchanged; **Keep as a draft** makes waiting files. **Put back as a draft** makes a waiting file that nothing runs until you add it to the chain. See [History](docs/API.md#history).
 
 <img src="docs/screenshots/history-desktop.png" alt="The History page: two exact prompt copies from a completed run, with their state, origin and retention" width="100%">
 
@@ -274,8 +274,8 @@ One YAML file holds every path, time, limit, pattern, command and template. Any 
 schedule:
   timezone: UTC
   days: [Sunday, Monday, Tuesday, Wednesday, Thursday]
-  start: '17:00'        # snapshot the inbox and start running
-  stop_after: '07:30'   # start no new attempts after this
+  start: '17:00'        # working hours open: prompts of the chain start by themselves
+  stop_after: '07:30'   # they close: nothing new begins after this
 chains:
   max_parallel_chains: 2   # prompts that run at once
   branch_pattern: 'night/{date}/chain-{chain}'   # what {branch} becomes in a prompt

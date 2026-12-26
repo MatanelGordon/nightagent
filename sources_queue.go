@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 )
 
-var errJustRan = newScheduleError(http.StatusConflict, "already_running", "A run has just taken this waiting prompt, so it was not scheduled as well.")
+var errJustRan = newScheduleError(http.StatusConflict, "already_running", "A run has just taken this waiting prompt, so it was not added to the chain as well.")
 
 // scheduleWaiting begins the scheduling of waiting prompts, before the first of
 // them is read. No start takes prompts by name until end is called. ran, which

@@ -1,7 +1,9 @@
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
+import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { instant } from '../../lib/format';
+import { notices } from '../../lib/notices';
 import PromptsPage from './PromptsPage.svelte';
 import '../../lib/flow/FlowCanvas.svelte';
 
@@ -63,9 +65,9 @@ function calls(method: string, path: RegExp | string) {
 }
 const picker = () => screen.getByRole('group', { name: 'Source' });
 const pick = (name: RegExp) => within(picker()).getByRole('button', { name });
-// It waits for the status: without a next run there is nothing to schedule the files for.
+// It waits for the status: without working hours nothing would start the files.
 async function scheduleAll(user: ReturnType<typeof userEvent.setup>) {
-  const button = await screen.findByRole('button', { name: 'Schedule all by name' });
+  const button = await screen.findByRole('button', { name: 'Add all by name' });
   await waitFor(() => expect(button).toBeEnabled());
   await user.click(button);
 }
@@ -124,8 +126,8 @@ describe('Waiting with several sources', () => {
     await user.click(pick(/Lab/));
     expect(await screen.findByRole('button', { name: 'Edit 1a-lab.md' })).toBeVisible();
     expect(screen.queryByRole('alert')).toBeNull();
-    await user.click(screen.getByRole('tab', { name: /Queue/ }));
-    expect(await screen.findByRole('heading', { name: 'Next run queue' })).toBeVisible();
+    await user.click(screen.getByRole('tab', { name: /Chain/ }));
+    expect(await screen.findByRole('heading', { name: 'The chain' })).toBeInTheDocument();
   });
 
   it('drops the late answer of a source that is no longer shown', async () => {
@@ -204,13 +206,13 @@ describe('Waiting with several sources', () => {
     expect(screen.queryByRole('textbox', { name: 'Prompt text' })).toBeNull();
   });
 
-  it('lets a read-only source be read and scheduled, not changed', async () => {
+  it('lets a read-only source be read and added to the chain, not changed', async () => {
     const user = userEvent.setup();
     sources = [share, { ...vault, schedule_by_name: true }];
     files.vault = [item('1a-x.md'), item('2a-y.md')];
     show({ tab: 'waiting', source: 'vault' });
-    expect(await screen.findByText(/Read only: you can schedule these files/)).toBeVisible();
-    expect((await screen.findAllByRole('button', { name: 'Schedule…' }))[0]).toBeEnabled();
+    expect(await screen.findByText(/Read only: you can add these files to the chain/)).toBeVisible();
+    expect((await screen.findAllByRole('button', { name: 'Add to the chain…' }))[0]).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Move 2a-y.md earlier' })).toBeDisabled();
     await user.click(screen.getByRole('button', { name: 'Edit 1a-x.md' }));
     expect(await screen.findByRole('textbox', { name: 'Prompt text' })).toHaveAttribute('readonly');
@@ -235,60 +237,63 @@ describe('Waiting with several sources', () => {
   it.each([
     ['a failed read', down],
     ['no weekdays', { body: { nightly: { ok: false, code: 'no_days' } } }]
-  ])('checks the schedule again before importing and stops after %s', async (_name, status) => {
+  ])('reads the working hours again before adding by name and stops after %s', async (_name, status) => {
     sources = [share, { ...lab, schedule_by_name: true }];
     show({ tab: 'waiting', source: 'lab' });
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Schedule all by name' })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add all by name' })).toBeEnabled());
     handlers = [(url) => url.pathname === '/api/status' ? status : undefined];
     await scheduleAll(userEvent.setup());
     expect(calls('POST', '/api/queue/import')).toHaveLength(0);
-    expect(await screen.findByRole('alert')).toHaveTextContent('Nothing was scheduled.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Nothing was added.');
   });
 
-  it('offers the choices per file when the schedule changes during import', async () => {
+  it('offers the choices per file when the working hours go away while it adds by name', async () => {
     sources = [share, { ...lab, schedule_by_name: true }];
     handlers = [(url) => url.pathname === '/api/queue/import' ? { status: 409, body: { code: 'no_run', error: 'raw refusal' } } : undefined];
     show({ tab: 'waiting', source: 'lab' });
     await scheduleAll(userEvent.setup());
-    expect(await screen.findByRole('alert')).toHaveTextContent(/Nothing was scheduled.*Run now.*Keep it as a draft/);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Nothing was added.*run it now or keep it as a draft/);
   });
 
-  it('never sends Add with the old schedule after a failed status read', async () => {
+  it('adds nothing when the service finds no working hours for the prompt any more', async () => {
     sources = [share, lab];
     show({ tab: 'add', source: 'lab', name: '1a-lab.md' });
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Schedule' })).toBeEnabled());
-    handlers = [(url) => url.pathname === '/api/status' ? down : undefined];
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Schedule' }));
-    expect(calls('POST', '/api/queue').every(([, init]) => JSON.parse(String(init?.body)).dry_run)).toBe(true);
-    expect(await screen.findByRole('alert')).toHaveTextContent('Nothing was scheduled.');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add prompt' })).toBeEnabled());
+    handlers = [(url, init) => url.pathname === '/api/queue' && init?.method === 'POST' ? { status: 409, body: { code: 'no_run', error: 'raw refusal' } } : undefined];
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Add prompt' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Nothing was added.');
+    expect(alert).not.toHaveTextContent('raw refusal');
+    expect(screen.getByRole('status', { name: 'When it starts' })).toHaveTextContent('Nothing starts it.');
+    expect(get(notices).filter(({ tone }) => tone === 'success')).toEqual([]);
   });
 
-  it('schedules all files of the shown source by name', async () => {
+  it('adds all files of the shown source to the chain by name', async () => {
     const user = userEvent.setup();
     sources = [share, { ...lab, schedule_by_name: true }, vault];
     handlers = [(url) => url.pathname === '/api/queue/import' ? { body: { entries: [entry('1a-lab', { source: 'lab' })], queue: { revision, chains: [], entries: [], by_name: { source: 'lab', waiting: 1 }, issue: null } } } : undefined];
     show({ tab: 'waiting', source: 'lab' });
     await scheduleAll(user);
-    expect(await screen.findByText('1 file scheduled by name.')).toBeVisible();
+    expect(await screen.findByText('1 file added to the chain by name.')).toBeVisible();
     expect(JSON.parse(String(calls('POST', '/api/queue/import')[0][1]?.body))).toEqual({ source: 'lab', require_run: true });
     await user.click(pick(/Vault/));
     await screen.findByRole('button', { name: 'Edit vault.md' });
-    expect(screen.queryByRole('button', { name: 'Schedule all by name' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add all by name' })).toBeNull();
   });
 
-  it('says so when scheduling by name fails or finds nothing', async () => {
+  it('says so when adding by name fails or finds nothing', async () => {
     const user = userEvent.setup();
     sources = [share, { ...lab, schedule_by_name: true }];
-    let reply: Reply = { status: 409, body: { error: 'The queue is full.', code: 'queue_full' } };
+    let reply: Reply = { status: 409, body: { error: 'The chain already has 1000 prompts.', code: 'queue_full' } };
     handlers = [(url) => url.pathname === '/api/queue/import' ? reply : undefined];
     show({ tab: 'waiting', source: 'lab' });
     await scheduleAll(user);
-    expect(await screen.findByRole('alert')).toHaveTextContent('The queue is full.');
-    expect(screen.queryByText(/scheduled by name\./)).toBeNull();
+    expect(await screen.findByRole('alert')).toHaveTextContent('The chain already has 1000 prompts.');
+    expect(screen.queryByText(/added to the chain by name\./)).toBeNull();
     expect(screen.queryByText(/Lab cannot be/)).toBeNull();
     reply = { body: { entries: [], queue: {} } };
     await scheduleAll(user);
-    expect(await screen.findByText('No file was scheduled: none here has a name such as 1a-plan.md that is not queued yet.')).toBeVisible();
+    expect(await screen.findByText('No file was added: none here has a name such as 1a-plan.md that is not in the chain yet.')).toBeVisible();
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
@@ -417,16 +422,16 @@ describe('Waiting with several sources', () => {
   });
 });
 
-describe('Scheduling from any source', () => {
-  it('schedules a file of another source and says where the answer goes', async () => {
+describe('Adding from any source', () => {
+  it('adds a file of another source and says where the answer goes', async () => {
     const user = userEvent.setup();
     show({ tab: 'waiting', source: 'lab' });
-    await user.click((await screen.findAllByRole('button', { name: 'Schedule…' }))[0]);
+    await user.click((await screen.findAllByRole('button', { name: 'Add to the chain…' }))[0]);
     expect(location.hash).toBe('#prompts/add/waiting/lab/1a-lab.md');
     expect(await screen.findByRole('option', { name: /1a-lab\.md/ })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByText('Answer goes back to Lab')).toBeVisible();
     expect(screen.getByRole('switch', { name: 'New chain' })).toBeChecked();
-    await user.click(await waitFor(() => { const button = screen.getByRole('button', { name: 'Schedule' }); expect(button).toBeEnabled(); return button; }));
+    await user.click(await waitFor(() => { const button = screen.getByRole('button', { name: 'Add prompt' }); expect(button).toBeEnabled(); return button; }));
     await waitFor(() => expect(location.hash).toBe('#prompts'));
     expect(JSON.parse(String(calls('POST', '/api/queue').at(-1)?.[1]?.body))).toMatchObject({ source: 'lab', file: '1a-lab.md', new_chain: true, dry_run: false });
   });
@@ -436,24 +441,24 @@ describe('Scheduling from any source', () => {
     show({ tab: 'add' });
     await user.click(await screen.findByRole('option', { name: /share\.md/ }));
     expect(screen.getByRole('switch', { name: 'New chain' })).toBeChecked();
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Schedule' })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add prompt' })).toBeEnabled());
     await user.click(screen.getByRole('button', { name: 'From a share or bucket' }));
     const labGroup = await screen.findByRole('group', { name: 'Lab' });
     expect(within(labGroup).getByRole('option', { name: /1a-lab\.md/ })).toHaveAttribute('aria-selected', 'false');
-    expect(screen.getByRole('button', { name: 'Schedule' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Add prompt' })).toBeDisabled();
     expect(await screen.findByRole('alert')).toHaveTextContent('Broken cannot be reached now.');
     expect(within(screen.getByRole('group', { name: 'Vault' })).getByRole('option', { name: /vault\.md/ })).toBeVisible();
   });
 
-  it('says that nothing was scheduled when the source does not answer', async () => {
+  it('says that nothing was added when the source does not answer', async () => {
     const user = userEvent.setup();
     handlers = [(url, init) => url.pathname === '/api/queue' && init?.method === 'POST' ? down : undefined];
     show({ tab: 'add', source: 'lab', name: '1a-lab.md' });
     await user.click(await screen.findByRole('switch', { name: 'New chain' }));
-    const message = await screen.findByText(/Nothing was scheduled\. Lab did not answer/);
+    const message = await screen.findByText(/Nothing was added\. Lab did not answer/);
     const alert = message.closest('[role="alert"]');
-    if (!alert) throw new Error('The scheduling error was not shown as an alert.');
-    expect(alert).toHaveTextContent('Nothing was scheduled. Lab did not answer');
+    if (!alert) throw new Error('The error was not shown as an alert.');
+    expect(alert).toHaveTextContent('Nothing was added. Lab did not answer');
     expect(alert).not.toHaveTextContent('restart');
   });
 
@@ -463,7 +468,6 @@ describe('Scheduling from any source', () => {
     await screen.findByRole('button', { name: 'Edit 1a-lab.md' });
     await user.click(screen.getByRole('button', { name: 'Add a prompt' }));
     await user.upload(await screen.findByLabelText('Choose a Markdown file'), new File(['# Dropped'], 'dropped.md', { type: 'text/markdown' }));
-    await user.click(screen.getByRole('radio', { name: 'Keep it as a draft' }));
     expect(screen.getByText(/Nothing runs it until you choose when\./)).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Keep as a draft' }));
     await waitFor(() => expect(calls('PUT', '/api/prompts/dropped.md')).toHaveLength(1));
@@ -487,7 +491,6 @@ describe('Scheduling from any source', () => {
     }];
     show({ tab: 'add', run: 'r1', steps: '1a-old.md' });
     expect(await screen.findByText('From Lab')).toBeVisible();
-    await user.click(screen.getByRole('radio', { name: 'Keep it as a draft' }));
     await user.click(screen.getByRole('button', { name: 'Keep as a draft' }));
     await waitFor(() => expect(refused).toBe(true));
     await user.click(await screen.findByRole('button', { name: 'Put it in the inbox instead' }));
@@ -497,7 +500,7 @@ describe('Scheduling from any source', () => {
 });
 
 describe('Run again from a source that was removed and added again', () => {
-  it('says that the answer stays here, as the queue will', async () => {
+  it('says that the answer stays here, as the chain will', async () => {
     handlers = [(url) => url.pathname === '/api/runs/r1' ? { body: { id: 'r1', steps: [{ name: '1a-old.md', source: 'lab', detached: true }] } } : undefined];
     show({ tab: 'add', run: 'r1', steps: '1a-old.md' });
     expect(await screen.findByText('Source removed: answer stays in NightAgent')).toBeVisible();
@@ -535,33 +538,43 @@ describe('Put back with only the share left', () => {
         : { body: { items: [{ run: 'r1', step: '1a-old.md', name: '1a-old.md', source: '' }], failed: null } };
     }];
     show({ tab: 'add', run: 'r1', steps: '1a-old.md' });
-    await user.click(await screen.findByRole('radio', { name: 'Keep it as a draft' }));
-    await user.click(screen.getByRole('button', { name: 'Keep as a draft' }));
+    await user.click(await screen.findByRole('button', { name: 'Keep as a draft' }));
     await user.click(await screen.findByRole('button', { name: 'Put it in the inbox instead' }));
     expect(await screen.findByRole('button', { name: 'Edit share.md' })).toBeVisible();
   });
 });
 
-describe('The queue with several sources', () => {
-  it('shows where each prompt came from and where its answer goes', async () => {
+// The graph and its list for a phone both name a prompt; these look at the list.
+const flow = () => screen.findByRole('list', { name: 'The chain as a vertical flow' });
+const row = async (name: string) => (await within(await flow()).findByRole('button', { name })).closest('li')!;
+
+describe('The chain with several sources', () => {
+  it('shows where each prompt came from', async () => {
     entries = [
       entry('a', { source: 'lab', file: 'a.md' }), entry('b', { file: 'b.md' }), entry('c', { from: 'upload' }),
       entry('d', { source: 'gone', file: 'd.md', detached: true })
     ];
     sources = [share, { ...lab, schedule_by_name: true }];
     show();
-    const row = async (name: string) => (await screen.findByRole('button', { name })).closest('li')!;
     await waitFor(async () => expect(await row('Details 1a a.md')).toHaveTextContent('Lab'));
-    expect(await row('Details 1a a.md')).toHaveTextContent('Answer goes back to Lab');
-    expect(await row('Details 1b b.md')).toHaveTextContent('InboxAnswer stays in NightAgent');
+    expect(await row('Details 1b b.md')).toHaveTextContent('Inbox');
     expect(await row('Details 1c c.md')).toHaveTextContent('Uploaded');
     expect(await row('Details 1d d.md')).toHaveTextContent('gone (removed)');
-    expect(await row('Details 1d d.md')).toHaveTextContent('Source removed: answer stays in NightAgent');
-    expect(screen.getByText(/The next start also takes the files in Lab by name, after/)).toBeVisible();
+    expect(screen.getByText('When working hours open, and with each prompt that starts, NightAgent also takes the files in Lab by their names.')).toBeVisible();
+  });
+
+  it('says in the details of a prompt where its answer goes', async () => {
+    entries = [entry('a', { source: 'lab', file: 'a.md' })];
+    handlers = [(url) => url.pathname === '/api/queue/a' ? { body: { ...entries[0], content: '# Text' } } : undefined];
+    show();
+    await userEvent.setup().click(within(await row('Details 1a a.md')).getByRole('button', { name: 'Details 1a a.md' }));
+    const dialog = await screen.findByRole('dialog', { name: '1a a.md' });
+    expect(within(dialog).getByText('Lab')).toBeVisible();
+    expect(within(dialog).getByText('Answer goes back to Lab')).toBeVisible();
   });
 });
 
-describe('A queued prompt whose source was removed', () => {
+describe('A prompt of the chain whose source was removed', () => {
   it.each([['only the share is left', () => [share]], ['another source has its ID now', () => [share, lab]]])('says so, and where its answer stays, when %s', async (_when, left) => {
     const user = userEvent.setup();
     sources = left();
@@ -571,13 +584,12 @@ describe('A queued prompt whose source was removed', () => {
     ];
     handlers = [(url) => url.pathname === '/api/queue/a' ? { body: { ...entries[0], content: '# Text' } } : undefined];
     show();
-    const row = async (name: string) => (await screen.findByRole('button', { name })).closest('li')!;
     await waitFor(() => expect(calls('GET', '/api/sources').length).toBeGreaterThan(0));
     const first = await row('Details 1a a.md');
-    await waitFor(() => expect(first).toHaveTextContent('lab (removed)Source removed: answer stays in NightAgent'));
+    await waitFor(() => expect(first).toHaveTextContent('lab (removed)'));
     expect(first).not.toHaveTextContent('Source lab');
-    expect(await row('Details 1b b.md')).toHaveTextContent('from lab (removed)Source removed: answer stays in NightAgent');
-    await user.click(screen.getByRole('button', { name: 'Details 1a a.md' }));
+    expect(await row('Details 1b b.md')).toHaveTextContent('History · r1/1b-old.md · from lab (removed)');
+    await user.click(within(first).getByRole('button', { name: 'Details 1a a.md' }));
     const dialog = await screen.findByRole('dialog', { name: '1a a.md' });
     expect(within(dialog).getByText('lab (removed)')).toBeVisible();
     expect(within(dialog).getByText('Source removed: answer stays in NightAgent')).toBeVisible();
@@ -590,15 +602,15 @@ describe('With only the share', () => {
     sources = [share];
     entries = [entry('a', { file: 'a.md' })];
     show();
-    const row = (await screen.findByRole('button', { name: 'Details 1a a.md' })).closest('li')!;
-    expect(row).toHaveTextContent('Inbox');
-    expect(row).not.toHaveTextContent('Answer');
+    const only = await row('Details 1a a.md');
+    expect(only).toHaveTextContent('Inbox');
+    expect(only).not.toHaveTextContent('Answer');
     await user.click(screen.getByRole('tab', { name: /Waiting\s*1/ }));
     expect(await screen.findByRole('button', { name: 'Edit share.md' })).toBeVisible();
     expect(screen.queryByRole('group', { name: 'Source' })).toBeNull();
     expect(screen.queryByText(/listed/)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Schedule…' }));
+    await user.click(screen.getByRole('button', { name: 'Add to the chain…' }));
     expect(location.hash).toBe('#prompts/add/waiting/inbox/share.md');
     expect(await screen.findByRole('heading', { name: 'In the inbox' })).toBeVisible();
     expect(screen.queryByText('Where the answer goes')).toBeNull();

@@ -2,26 +2,29 @@
   import { onMount, tick } from 'svelte';
   import ChainGraph from '../../../lib/flow/ChainGraph.svelte';
   import { instant, plural } from '../../../lib/format';
-  import type { ChainEdge, ChainLane, ChainNode } from '../../../lib/flow/types';
   import { notify, resolve, resolveLoadsOnDestroy } from '../../../lib/notices';
   import type { StartState } from '../../../lib/runs';
-  import { hasNextRun, noNextRun, queuedState, runTime, type NextRun } from '../../../lib/runs/nightly';
-  import { openRun } from '../../../lib/runs/open';
-  import RunNow from '../../../lib/runs/RunNow.svelte';
+  import { hasNextRun, noNextRun, noRunReason, standing, type NextRun } from '../../../lib/runs/hours';
   import {
     answerPlace, storedSource, deleteQueueEntry, getQueueEntry, QueueClientError, sourceLabel, updateQueueEntry, usableSources,
-    type QueueEntry, type QueueEntryDetail, type QueueState
+    type QueueEntryDetail, type QueueState
   } from '../../../lib/queue';
   import type { Source } from '../../../lib/sources';
+  import type { Run } from '../../../lib/timeline/run-data';
   import Empty from '../../../lib/ui/Empty.svelte';
   import Sheet from '../../../lib/ui/Sheet.svelte';
+  import type { ScheduleSummary } from '../../schedules/api';
+  import ChainStatus from './ChainStatus.svelte';
+  import { chainGraph, shownRuns } from './graph';
+  import NeedsAttention from './NeedsAttention.svelte';
   import { origin } from './origin';
-  import QueueCard from './QueueCard.svelte';
-  import RunStateText from './RunStateText.svelte';
 
   export let queue: QueueState | null = null;
-  // sources is empty when only the inbox is configured; entries then look as they always did.
+  // sources is empty when only the inbox is configured; prompts then look as they always did.
   export let sources: Source[] = [];
+  // runs: as the status lists them, the newest first. schedules: the recurring prompts.
+  export let runs: Run[] = [];
+  export let schedules: ScheduleSummary[] = [];
   export let start: StartState | undefined = undefined;
   export let next: NextRun = noNextRun;
   export let loading = false;
@@ -45,65 +48,47 @@
   let leaveOpen = false;
   let pendingLeave: (() => void) | null = null;
   let feedbackState = '';
+  const gone = 'This prompt is no longer in the chain. It may have started or been removed. Your text is still shown.';
 
   $: {
     const nextFeedback = `${queue !== null}:${error}`;
     if (nextFeedback !== feedbackState) {
       feedbackState = nextFeedback;
-      if (queue && error) notify({ tone: 'error', text: 'The queue could not be updated. Try again or check the Logs page.', key: 'load:queue' });
+      if (queue && error) notify({ tone: 'error', text: 'The chain could not be updated. Try again or check the Logs page.', key: 'load:queue' });
       else if (!error) resolve('load:queue');
     }
   }
 
   $: dirty = detail !== null && (name !== originalName || content !== originalContent);
 
-  $: entryByID = new Map(queue?.entries.map((entry) => [entry.id, entry]) ?? []);
-  $: lanes = (queue?.chains ?? []).map((chain, order): ChainLane => ({
-    id: chain.id, label: `Chain ${chain.id}`, summary: plural(chain.entries.length, 'step'), order
-  }));
-  $: nodes = (queue?.chains ?? []).flatMap((chain) => chain.entries.map((id, order): ChainNode | null => {
-    const entry = entryByID.get(id);
-    return entry ? {
-      id: entry.id, lane: entry.chain, order, label: `${entry.label} ${entry.name}`, state: 'queued',
-      summary: entry.title || entry.name, chip: origin(entry, sources)
-    } : null;
-  })).filter((node): node is ChainNode => node !== null);
-  $: edges = (queue?.entries ?? []).flatMap((entry): ChainEdge[] => (entry.after ?? []).map((parent) => ({
-    id: `${parent}-${entry.id}`, source: parent, target: entry.id, state: entry.after && entry.after.length > 1 ? 'dependency' : 'queued'
-  })));
-
+  $: graph = chainGraph({ runs, queue, schedules, sources, next });
   $: byName = usableSources(sources).filter((item) => item.schedule_by_name);
-  $: state = queuedState(next);
-  $: startTarget = queue ? startTargetFor(queue) : '';
-  // The page's banner about prompts that nothing will run has Run now for the whole queue.
-  $: inBanner = Boolean(queue?.entries.length && state.reason);
 
-  // Only what a start really takes; '' is nothing.
-  function startTargetFor({ entries, by_name: { runs = 0 } }: QueueState) {
-    const queued = entries.length ? 'every prompt below' : '';
+  // What Run now starts; '' is nothing that the page knows of.
+  function taken({ entries, by_name: { runs = 0 } }: QueueState) {
     const waiting = runs ? plural(runs, 'waiting file that runs by its name', 'waiting files that run by their names') : '';
-    return [queued, waiting].filter(Boolean).join(' and ');
+    return [entries.length ? 'every prompt of the chain' : '', waiting].filter(Boolean).join(' and ');
   }
 
-  // How many files of a source the next start takes by their names; 0 also when the page does not know.
+  // How many files of a source a start takes by their names; 0 also when the page does not know.
   $: takenBy = ({ id }: Source) => queue && storedSource(id) === storedSource(queue.by_name.source) ? queue.by_name.runs ?? 0 : 0;
 
   function messageFor(caught: unknown) {
     if (!(caught instanceof QueueClientError)) return caught instanceof Error ? caught.message : String(caught);
-    if (caught.code === 'queue_changed' || caught.code === 'not_last_step') return 'The queue changed while you were choosing. Your changes are still here; review the current queue and try again.';
-    if (caught.code === 'name_taken') return 'That name is already in the queue. Choose another file name.';
+    if (caught.code === 'queue_changed' || caught.code === 'not_last_step') return 'The chain changed while you were choosing. Your changes are still here; look at the chain and try again.';
+    if (caught.code === 'name_taken') return 'That name is already in the chain. Choose another file name.';
     if (caught.status === 503) return `${caught.message} Fix the problem and restart NightAgent.`;
     return caught.message;
   }
 
-  async function open(entry: QueueEntry) {
+  async function open(id: string) {
     detailLoading = true;
     detailError = '';
     conflict = null;
     entryUnavailable = false;
     removeOpen = false;
     try {
-      const loaded = await getQueueEntry(entry.id);
+      const loaded = await getQueueEntry(id);
       detail = loaded.value;
       detailETag = loaded.etag || (queue ? `"${queue.revision}"` : '');
       name = detail.name;
@@ -239,7 +224,7 @@
           const result = await reloadConflictDetail();
           if (result === 'unchanged') detailError = messageFor(caught);
           else if (result === 'changed') detailError = 'This prompt changed while you were editing. Choose which version to keep.';
-          else detailError = 'This queued prompt is no longer in the queue. It may have started or been removed. Your draft is still shown.';
+          else detailError = gone;
         } catch (reloadCaught) { detailError = messageFor(reloadCaught); }
       }
     } finally { saving = false; }
@@ -267,56 +252,39 @@
 
 <svelte:window on:click|capture={interceptNavigation} />
 
-<section class="mt-5 min-w-0" aria-labelledby="queue-heading" aria-busy={loading}>
-  <div class="flex flex-col gap-3 tab:flex-row tab:flex-wrap tab:items-start">
-    <div class="min-w-0 flex-1">
-      <h2 id="queue-heading" class="font-display text-[20px] font-bold tracking-tight">Next run queue</h2>
-      <p class="mt-1 text-[13px] text-muted">The next start takes this whole graph. A join waits for every line entering it.</p>
-    </div>
-    {#if !inBanner}
-      <div class="flex flex-col gap-1 tab:items-end">
-        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 tab:justify-end"><RunNow state={start} onstarted={openRun} /></div>
-        {#if start?.ok !== false && startTarget}<p class="text-[12px] text-muted tab:text-right">Starts {startTarget} now{hasNextRun(next) ? ` instead of at ${runTime(next)}` : ''}.</p>{/if}
-      </div>
-    {/if}
-  </div>
+<section class="mt-5 min-w-0" aria-labelledby="chain-heading" aria-busy={loading}>
+  <h2 id="chain-heading" class="sr-only">The chain</h2>
+  <ChainStatus {runs} {next} {start} runNow={!(queue?.entries.length && noRunReason(next))} takes={queue ? taken(queue) : ''} onchanged={onrefresh} />
 
   <label class="mt-4 flex min-h-16 cursor-pointer items-center justify-center gap-3 rounded-panel border border-dashed border-line-strong bg-ink-950/40 px-4 py-3 text-center text-[13px] text-muted hover:border-accent/60 hover:text-fg" on:dragover|preventDefault on:drop|preventDefault={dropped}>
     <span aria-hidden="true">↑</span><span>Drop a Markdown file to add it, or <span class="text-accent">choose one</span></span>
-    <input class="sr-only" type="file" accept=".md,text/markdown" aria-label="Add Markdown file to queue" on:change={(event) => { const file = event.currentTarget.files?.[0]; if (file) onadd(file); }}>
+    <input class="sr-only" type="file" accept=".md,text/markdown" aria-label="Add a Markdown file to the chain" on:change={(event) => { const file = event.currentTarget.files?.[0]; if (file) onadd(file); }}>
   </label>
 
-  {#if loading && !queue}<p class="py-12 text-center text-muted" role="status">Loading queue…</p>
+  {#if loading && !queue}<p class="py-12 text-center text-muted" role="status">Loading the chain…</p>
   {:else if error && !queue}<div class="mt-4 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3" role="alert"><p class="text-bad">{error}</p><button type="button" class="btn mt-3" on:click={onrefresh}>Try again</button></div>
-  {:else if !queue || queue.entries.length === 0}
-    <Empty title="Nothing is queued" description="Add a prompt, or choose when a waiting file runs."><button type="button" class="btn mt-4" on:click={() => onadd()}>Add a prompt</button></Empty>
+  {:else if graph.nodes.length === 0}
+    <Empty title="The chain is empty" description="Add a prompt. In working hours it starts by itself."><button type="button" class="btn mt-4" on:click={() => onadd()}>Add a prompt</button></Empty>
   {:else}
     <div class="panel mt-4 min-w-0 p-3 tab:p-4">
-      <ChainGraph label="Next run queue" {nodes} {edges} {lanes} />
+      <ChainGraph label="The chain" tall nodes={graph.nodes} edges={graph.edges} lanes={graph.lanes} focus={graph.focus} anchor={graph.anchor} onopen={open} />
     </div>
-    <section class="mt-5" aria-labelledby="queue-entries-heading">
-      <h3 id="queue-entries-heading" class="text-[11px] font-semibold uppercase tracking-wider text-faint">Queue entries</h3>
-      <ol class="mt-2 grid gap-2 tab:grid-cols-2 desk:grid-cols-3">
-        {#each queue.entries as entry (entry.id)}
-          <QueueCard {entry} {sources} {state} {start} queued={queue.entries.length} onopen={() => open(entry)} />
-        {/each}
-      </ol>
-    </section>
   {/if}
+  <NeedsAttention runs={shownRuns(runs)} onchanged={onrefresh} />
   {#if hasNextRun(next)}
     {#each byName as item (item.id)}
       {@const label = sourceLabel(storedSource(item.id), sources)}
-      <p class={`mt-3 rounded-ctl border px-3 py-2 text-[12px] ${item.status.health === 'down' ? 'border-warn/40 bg-warn/10 text-warn' : 'border-info/30 bg-info/10 text-muted'}`}>{#if item.status.health === 'down'}{label} is down. If it still is at the next start, that start skips it and its files keep waiting.{:else}The next start also takes the files in {label} by name{takenBy(item) ? ` (${takenBy(item)} so far)` : ''}, after these chains.{/if}</p>
+      <p class={`mt-3 rounded-ctl border px-3 py-2 text-[12px] ${item.status.health === 'down' ? 'border-warn/40 bg-warn/10 text-warn' : 'border-info/30 bg-info/10 text-muted'}`}>{#if item.status.health === 'down'}{label} is down. A start skips it while it is, and its files keep waiting.{:else}When working hours open, and with each prompt that starts, NightAgent also takes the files in {label} by their names{takenBy(item) ? ` (${takenBy(item)} so far)` : ''}.{/if}</p>
     {/each}
   {/if}
 </section>
 
-<Sheet open={detail !== null || detailLoading} title={detail ? `${detail.label} ${detail.name}` : 'Queue entry'} onclose={close}>
-  {#if detailLoading}<p role="status">Loading queued prompt…</p>
+<Sheet open={detail !== null || detailLoading} title={detail ? `${detail.label} ${detail.name}` : 'Prompt'} onclose={close}>
+  {#if detailLoading}<p role="status">Loading the prompt…</p>
   {:else if detail}
     {#if detailError}<p class="mb-3 rounded-ctl border border-bad/40 bg-bad/10 p-3 text-bad" role="alert">{detailError}</p>{/if}
-    <dl class="kv mb-4">{#if !entryUnavailable}<dt>When</dt><dd><RunStateText {state} /></dd>{/if}<dt>From</dt><dd>{origin(detail, sources)}</dd>{#if sources.length || detail.detached}<dt>Answer</dt><dd>{answerPlace(storedSource(detail.source), sources, detail.detached)}</dd>{/if}<dt>Added</dt><dd>{instant(detail.added)}</dd><dt>Size</dt><dd>{plural(detail.bytes, 'byte')}</dd></dl>
-    <label class="field block"><span class="label">Queued file name</span><input class="input mt-1 font-mono" bind:value={name}></label>
+    <dl class="kv mb-4">{#if !entryUnavailable && detail.when}<dt>When</dt><dd><span class:text-warn={detail.when.code === 'none' || detail.when.code === 'blocked'}>{standing(detail.when, next)}</span>{#if detail.when.code === 'none'}<span class="block">{noRunReason(next)}</span>{/if}</dd>{/if}<dt>From</dt><dd>{origin(detail, sources)}</dd>{#if sources.length || detail.detached}<dt>Answer</dt><dd>{answerPlace(storedSource(detail.source), sources, detail.detached)}</dd>{/if}<dt>Added</dt><dd>{instant(detail.added)}</dd><dt>Size</dt><dd>{plural(detail.bytes, 'byte')}</dd></dl>
+    <label class="field block"><span class="label">File name</span><input class="input mt-1 font-mono" bind:value={name}></label>
     {#if detail.content !== null}
       <label class="field mt-3 block"><span class="label">Prompt text</span><textarea class="input mt-1 min-h-[300px] resize-y bg-ink-950 py-3 font-mono text-[12px] leading-[1.65]" bind:value={content}></textarea></label>
     {:else}<p class="mt-3 text-muted">This prompt is not UTF-8 or is over 8 MiB, so it can be downloaded but not edited here.</p>{/if}
@@ -324,13 +292,13 @@
       <section class="panel mt-4 p-4" aria-labelledby="queue-conflict-title">
         <h3 id="queue-conflict-title" class="font-semibold">This prompt changed while you were editing</h3>
         <p class="mt-1 text-muted">Another tab saved this version. Choose which version to keep.</p>
-        <dl class="kv mt-3"><dt>Queued file name</dt><dd class="break-all font-mono">{conflict.current.name}</dd><dt>Prompt text</dt><dd><pre class="max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono text-[12px]">{conflict.current.content ?? 'Not editable'}</pre></dd></dl>
+        <dl class="kv mt-3"><dt>File name</dt><dd class="break-all font-mono">{conflict.current.name}</dd><dt>Prompt text</dt><dd><pre class="max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono text-[12px]">{conflict.current.content ?? 'Not editable'}</pre></dd></dl>
         <div class="mt-4 flex flex-wrap gap-2"><button type="button" class="btn" on:click={useLatestConflict}>Use latest version</button><button type="button" class="btn" on:click={keepConflictDraft}>Keep mine</button></div>
       </section>
     {/if}
-    <div class="mt-4 flex flex-wrap gap-2"><button type="button" class="btn-primary" disabled={saving || conflict !== null || entryUnavailable} on:click={save}>Save changes</button><a class="btn" href={detail.links.raw} download>Download original</a><button type="button" class="btn-quiet text-bad" disabled={saving || conflict !== null || entryUnavailable} on:click={() => removeOpen = true}>Remove from queue</button></div>
+    <div class="mt-4 flex flex-wrap gap-2 max-tab:[&_.btn]:min-h-11 max-tab:[&_.btn-primary]:min-h-11 max-tab:[&_.btn-quiet]:min-h-11"><button type="button" class="btn-primary" disabled={saving || conflict !== null || entryUnavailable} on:click={save}>Save changes</button><a class="btn" href={detail.links.raw} download>Download original</a><button type="button" class="btn-quiet text-bad" disabled={saving || conflict !== null || entryUnavailable} on:click={() => removeOpen = true}>Remove from the chain</button></div>
     {#if removeOpen}
-      <div class="float mt-4 p-4" role="alertdialog" aria-label="Remove queued prompt">
+      <div class="float mt-4 p-4" role="alertdialog" aria-label="Remove the prompt">
         <h3 class="font-semibold">Remove {detail.name}?</h3>
         <p class="mt-2 text-muted">Its next step will wait for what this one waited for. The waiting source file, if any, stays where it is.</p>
         <div class="mt-4 flex justify-end gap-2"><button type="button" class="btn" on:click={() => removeOpen = false}>Keep prompt</button><button type="button" class="btn-primary" disabled={saving} on:click={remove}>Remove prompt</button></div>
@@ -338,4 +306,4 @@
     {/if}
   {/if}
 </Sheet>
-{#if leaveOpen}<div class="fixed inset-0 z-[60] grid place-items-center bg-black/60 p-4"><div class="float w-full max-w-[420px] p-4" role="alertdialog" aria-modal="true" aria-labelledby="leave-queue-title"><h2 id="leave-queue-title" class="text-[15px] font-semibold">Discard unsaved queue changes?</h2><p class="mt-2 text-muted">Your edits to <span class="font-mono text-fg">{detail?.name}</span> have not been saved.</p><div class="mt-4 flex justify-end gap-2"><button type="button" class="btn" on:click={cancelLeave}>Keep editing</button><button type="button" class="btn-primary" on:click={leave}>Discard and leave</button></div></div></div>{/if}
+{#if leaveOpen}<div class="fixed inset-0 z-[60] grid place-items-center bg-black/60 p-4"><div class="float w-full max-w-[420px] p-4" role="alertdialog" aria-modal="true" aria-labelledby="leave-queue-title"><h2 id="leave-queue-title" class="text-[15px] font-semibold">Discard unsaved changes?</h2><p class="mt-2 text-muted">Your edits to <span class="font-mono text-fg">{detail?.name}</span> have not been saved.</p><div class="mt-4 flex justify-end gap-2"><button type="button" class="btn" on:click={cancelLeave}>Keep editing</button><button type="button" class="btn-primary" on:click={leave}>Discard and leave</button></div></div></div>{/if}

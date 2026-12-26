@@ -60,7 +60,7 @@ func (e *engine) removeSource(w http.ResponseWriter, req *http.Request, previous
 		return
 	}
 	for _, entry := range dropped {
-		events.emit(queueRemoved, where{}, entry.Name+" was removed from the queue", fields{"entry": entry.ID, "file": entry.Name, "spliced": len(entry.After)})
+		events.emit(queueRemoved, where{}, entry.Name+" was removed from the chain", fields{"entry": entry.ID, "file": entry.Name, "spliced": len(entry.After)})
 		removeQueueAPIPath(active, filepath.Join(queueDir(active), entry.ID), entry.ID)
 	}
 	tag := sourcesETag(update.next)
@@ -111,9 +111,9 @@ func (e *engine) queueWithoutSource(id string, input sourceDeleteInput) (next *q
 	case len(queued) == 0:
 		return e.queue, nil, nil
 	case input.Queued == "":
-		return nil, nil, newScheduleError(http.StatusConflict, "queued_prompts", "Choose whether queued prompts from this source should stay or be removed.")
+		return nil, nil, newScheduleError(http.StatusConflict, "queued_prompts", "Choose whether the prompts of the chain from this source should stay or be removed.")
 	case input.QueueRevision != e.queue.Revision:
-		return nil, nil, newScheduleError(http.StatusPreconditionFailed, "queue_changed", "The queue changed. Read it again and choose again.")
+		return nil, nil, newScheduleError(http.StatusPreconditionFailed, "queue_changed", "The chain changed. Read it again and choose again.")
 	case input.Queued == "drop":
 		next = e.queue
 		for _, entry := range queued {

@@ -154,23 +154,23 @@ async function main() {
       );
 
     // Prompts: the three tabs, Add a prompt, and the Waiting tab's editor with live refresh.
-    // Scheduling itself (queue, joins, conflicts) is covered by scripts/e2e-schedule.cjs.
+    // Adding to the chain (joins, conflicts) is covered by scripts/e2e-schedule.cjs.
     await goto('prompts');
     await heading('Prompts').waitFor();
-    await page.getByRole('tab', {name: /Queue/}).focus();
+    await page.getByRole('tab', {name: /Chain/}).focus();
     await page.keyboard.press('End');
     assert.equal(
       await page.getByRole('tab', {name: /History/}).getAttribute('aria-selected'),
       'true',
     );
-    await page.getByRole('tab', {name: /Queue/}).click();
-    // The page header's button; an empty Queue offers a second one.
+    await page.getByRole('tab', {name: /Chain/}).click();
+    // The page header's button; an empty chain offers a second one.
     await page.getByRole('button', {name: 'Add a prompt', exact: true}).first().click();
     await heading('Add a prompt').waitFor();
     await page.getByRole('button', {name: 'Cancel'}).click();
     await page.getByRole('tab', {name: /Waiting/}).click();
     await page
-      .getByText('Files here run by their names at each start (Settings › Schedule).')
+      .getByText('Files here run by their names at each start (Settings › Working hours).')
       .waitFor();
     await page.getByRole('button', {name: 'Edit 1a-budget.md'}).click();
     await waitForValue(page.getByLabel('Working folder'), '/home/night/work');
@@ -213,8 +213,8 @@ async function main() {
     const deletePrompt = page.getByRole('alertdialog', {name: 'Delete waiting file'});
     await deletePrompt.getByText(/from the inbox/).waitFor();
     await deletePrompt.getByRole('button', {name: 'Keep file'}).click();
-    await page.getByRole('tab', {name: /Queue/}).click();
-    // Nothing is queued, and the four files of the Inbox run by their names.
+    await page.getByRole('tab', {name: /Chain/}).click();
+    // The chain is empty, and the four files of the Inbox run by their names.
     await page.getByText('Starts 4 waiting files that run by their names now.').waitFor();
     await shot('prompts-desktop');
 
@@ -222,7 +222,7 @@ async function main() {
     await goto('settings');
     await heading('Settings').waitFor();
     const sections = [
-      'Schedule',
+      'Working hours',
       'Budget & retries',
       'Harness',
       'LLM models',
@@ -306,15 +306,15 @@ async function main() {
       await page.getByRole('checkbox', {name: 'Allow script schedules'}).isDisabled(),
       true,
     );
-    await section('Schedule').click();
+    await section('Working hours').click();
     await page.getByRole('button', {name: 'Run now', exact: true}).waitFor();
-    const byName = page.getByRole('switch', {name: 'Schedule new inbox files by their names'});
+    const byName = page.getByRole('switch', {name: 'Run new inbox files by their names'});
     assert.equal(await byName.getAttribute('aria-checked'), 'true');
-    await page.getByRole('button', {name: 'About Schedule new inbox files by their names'}).click();
+    await page.getByRole('button', {name: 'About Run new inbox files by their names'}).click();
     await page
-      .getByRole('dialog', {name: 'Schedule new inbox files by their names'})
+      .getByRole('dialog', {name: 'Run new inbox files by their names'})
       .getByText(
-        "On: every start runs the inbox's files, ordered by their names, as before. Off: files only wait until you schedule them on the Prompts page or through the API.",
+        "On: every start runs the inbox's files, ordered by their names, as before. Off: files only wait until you add them to the chain on the Prompts page or through the API.",
         {exact: true},
       )
       .waitFor();
@@ -388,20 +388,26 @@ async function main() {
       .getByRole('region', {name: 'Unsaved changes'})
       .getByRole('button', {name: 'Save'})
       .click();
-    // Leaving with an unsaved change would open a question instead of the queue.
+    // Leaving with an unsaved change would open a question instead of the chain.
     await page.getByText('Settings saved.').waitFor();
-    await section('Schedule').click();
+    await section('Working hours').click();
     await shot('settings-desktop');
 
-    // Queue starts open the real run, which the report index later finds through live status.
+    // Run now on the chain starts the real run and shows it there; the report index later finds it
+    // through live status.
     await goto('prompts');
     await heading('Prompts').waitFor();
-    const queueStart = page.getByRole('button', {name: 'Run now', exact: true});
-    await queueStart.waitFor();
-    await page.waitForFunction((button) => !button.disabled, await queueStart.elementHandle());
-    await queueStart.click();
-    await page.waitForURL(/#run\//);
-    const startedRun = {id: decodeURIComponent(new URL(page.url()).hash.slice('#run/'.length))};
+    const chainStart = page.getByRole('button', {name: 'Run now', exact: true});
+    await chainStart.waitFor();
+    await page.waitForFunction((button) => !button.disabled, await chainStart.elementHandle());
+    await chainStart.click();
+    const runLink = page.locator('[data-chain-status]').locator('a[href^="#run/"]').first();
+    await runLink.waitFor();
+    assert.equal(new URL(page.url()).hash, '#prompts');
+    const startedRun = {
+      id: decodeURIComponent((await runLink.getAttribute('href')).slice('#run/'.length)),
+    };
+    await runLink.click();
     await heading(startedRun.id).waitFor();
     const deadline = Date.now() + 35000;
     let latestStatus;
@@ -438,13 +444,13 @@ async function main() {
       ],
       'the run ended with another step or report state',
     );
-    const queueAfterRunResponse = await context.request.get(url + '/night/api/queue');
+    const chainAfterRunResponse = await context.request.get(url + '/night/api/queue');
     assert.ok(
-      queueAfterRunResponse.ok(),
-      'The queue could not be read after the run. Check the service output.\n' + output(),
+      chainAfterRunResponse.ok(),
+      'The chain could not be read after the run. Check the service output.\n' + output(),
     );
-    const queueAfterRun = await queueAfterRunResponse.json();
-    assert.deepEqual(queueAfterRun.entries, []);
+    const chainAfterRun = await chainAfterRunResponse.json();
+    assert.deepEqual(chainAfterRun.entries, []);
     const waitingAfterRunResponse = await context.request.get(url + '/night/api/queue/waiting');
     assert.ok(
       waitingAfterRunResponse.ok(),
@@ -460,7 +466,7 @@ async function main() {
     await page.waitForFunction((button) => button.disabled, await unavailableStart.elementHandle());
     await page
       .locator('p')
-      .filter({hasText: /^Nothing is queued · Add a prompt$/})
+      .filter({hasText: /^The chain is empty · Add a prompt$/})
       .waitFor();
     const refused = await fetch(url + '/night/api/runs', {
       method: 'POST',
@@ -469,7 +475,7 @@ async function main() {
     });
     assert.equal(refused.status, 409);
     assert.deepEqual(await refused.json(), {
-      error: 'Nothing is scheduled. Add a prompt first.',
+      error: 'The chain is empty. Add a prompt first.',
       code: 'nothing_scheduled',
       retryable: false,
     });

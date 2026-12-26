@@ -1,9 +1,9 @@
-import { READ_TIMEOUT, requestJSON } from '../api';
+import { APIError, READ_TIMEOUT, requestJSON } from '../api';
 import { duration, elapsed, formatClock, formatInstant } from '../format';
 import type { ChainEdge, ChainLane, ChainNode, FlowState } from '../flow/types';
 import { readStatus } from '../page-reads';
 import { startNow, type StartState } from '../runs';
-import type { Nightly } from '../runs/nightly';
+import type { Hours, Nightly } from '../runs/hours';
 
 export { duration, elapsed, formatClock, formatInstant } from '../format';
 
@@ -71,6 +71,7 @@ export type StatusResponse = {
   healthy: boolean;
   start?: StartState;
   nightly?: Nightly;
+  hours?: Hours;
   schedule?: { start?: string; stop_after?: string; days?: string[] };
   recurring?: RecurringOverview;
 };
@@ -190,3 +191,15 @@ export async function getRoutedRun(id: string, fetcher?: Fetcher): Promise<Run |
 export const startRun = startNow;
 export const controlRun = (run: string, action: 'pause' | 'resume', fetcher?: Fetcher) => requestJSON<Run>(`runs/${encodeURIComponent(run)}/${action}`, { ...options(fetcher), method: 'POST', body: {} });
 export const controlStep = (run: string, step: string, action: 'cancel' | 'retry' | 'rerun' | 'report', fetcher?: Fetcher) => requestJSON<Run>(`runs/${encodeURIComponent(run)}/${encodeURIComponent(step)}/${action}`, { ...options(fetcher), method: 'POST', body: {} });
+
+// cancelRun stops every step of a run that has not finished, the last one first. A step that finished meanwhile
+// is no problem.
+export async function cancelRun(run: Run, fetcher?: Fetcher) {
+  for (const step of run.steps.filter((item) => !isTerminal(item.status)).reverse()) {
+    try { await controlStep(run.id, step.name, 'cancel', fetcher); }
+    catch (caught) {
+      if (caught instanceof APIError && caught.status === 409 && /already finished/i.test(caught.message)) continue;
+      throw caught;
+    }
+  }
+}

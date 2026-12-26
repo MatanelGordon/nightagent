@@ -45,28 +45,32 @@ type queueState struct {
 
 var (
 	queueAdded = define(eventDef{Name: "queue.added", Level: "info",
-		Meaning: "A prompt was copied into the queue for the next run",
+		Meaning: "A prompt was added to the chain",
 		Fields: []fieldDef{
-			field("entry", "The stable queue entry ID"), field("file", "The prompt name in the queue"),
-			field("chain", "The queue chain"), field("after?", "The labels of the entries it waits for"),
+			field("entry", "The stable chain entry ID"), field("file", "The prompt name in the chain"),
+			field("chain", "The letter of its line in the chain"), field("after?", "The labels of the entries it waits for"),
 			field("from", "upload, source, history, import, or upgrade"),
 			field("source?", "The waiting-file source; absent for folders.inbox"), field("join", "Whether the entry waits for several parents"),
 		}})
 	queueChanged = define(eventDef{Name: "queue.changed", Level: "info",
-		Meaning: "The name or copied text of a queued prompt changed",
-		Fields:  []fieldDef{field("entry", "The queue entry ID"), field("file", "The current prompt name"), field("bytes", "The current prompt size"), field("was?", "The earlier name, when it changed")}})
+		Meaning: "The name or copied text of a prompt in the chain changed",
+		Fields:  []fieldDef{field("entry", "The chain entry ID"), field("file", "The current prompt name"), field("bytes", "The current prompt size"), field("was?", "The earlier name, when it changed")}})
 	queueRemoved = define(eventDef{Name: "queue.removed", Level: "info",
-		Meaning: "A prompt was removed from the queue and its successor was spliced to its parents",
-		Fields:  []fieldDef{field("entry", "The removed queue entry ID"), field("file", "The removed prompt name"), field("spliced", "How many parent links were put on its successor")}})
+		Meaning: "A prompt was removed from the chain and its successor was spliced to its parents",
+		Fields:  []fieldDef{field("entry", "The removed chain entry ID"), field("file", "The removed prompt name"), field("spliced", "How many parent links were put on its successor")}})
 	queueImported = define(eventDef{Name: "queue.imported", Level: "info",
-		Meaning: "Waiting files were copied into the queue by an upgrade or an explicit import",
+		Meaning: "Waiting files were added to the chain by an upgrade or an explicit import",
 		Fields:  []fieldDef{field("why", "upgrade or api"), field("entries", "How many entries were added"), field("chains", "How many chains were added"), field("left?", "Up to 20 waiting files that stayed waiting, because their chain has an issue or the queue could not take them all")}})
+	queueHeld = define(eventDef{Name: "queue.held", Level: "warn",
+		Meaning: "A start left a prompt in the chain, because it cannot run. The prompts that wait for it stay too, and the others started. It is tried again when the chain or the settings change",
+		Hint:    "Open the prompt on the Prompts page and correct or remove it.",
+		Fields:  []fieldDef{field("entry", "The chain entry ID"), field("file", "The prompt name in the chain"), field("behind", "How many prompts stay in the chain because they wait for one that cannot run")}})
 	queueSaveFailed = define(eventDef{Name: "queue.save_failed", Level: "error",
-		Meaning: "A queue change could not be saved",
+		Meaning: "A change of the chain could not be saved",
 		Hint:    "Check the permissions and free space of the results folder.",
 		Fields:  []fieldDef{field("file", "The queue.json file"), field("action", "add, change, remove, take, or import")}})
 	queueStateFailed = define(eventDef{Name: "queue.state_failed", Level: "error",
-		Meaning: "The saved queue could not be loaded or was invalid, so no run starts",
+		Meaning: "The saved chain could not be loaded or was invalid, so no run starts",
 		Hint:    "Fix or remove the file and restart NightAgent; until then nothing starts.",
 		Fields:  []fieldDef{field("file", "The queue.json file")}})
 )
@@ -223,7 +227,7 @@ func queueResolve(q *queueState, refs []string) ([]string, error) {
 			id = byLabel[ref]
 		}
 		if id == "" {
-			issue := newScheduleError(http.StatusConflict, "unknown_step", fmt.Sprintf("after[%d] names no queued step", i))
+			issue := newScheduleError(http.StatusConflict, "unknown_step", fmt.Sprintf("after[%d] names no step of the chain", i))
 			issue.Fields = map[string]string{fmt.Sprintf("after[%d]", i): issue.Message}
 			return nil, issue
 		}
@@ -238,12 +242,12 @@ func queueResolve(q *queueState, refs []string) ([]string, error) {
 
 func queueWith(q *queueState, add queueEntry) (*queueState, error) {
 	if len(q.Entries) >= queueMaxEntries {
-		return nil, newScheduleError(http.StatusConflict, "queue_full", "The queue already has 1000 entries.")
+		return nil, newScheduleError(http.StatusConflict, "queue_full", "The chain already has 1000 prompts.")
 	}
 	last := queueLast(q)
 	for _, entry := range q.Entries {
 		if foldedName(entry.Name) == foldedName(add.Name) {
-			issue := newScheduleError(http.StatusConflict, "name_taken", "Another queued prompt has this name.")
+			issue := newScheduleError(http.StatusConflict, "name_taken", "Another prompt in the chain has this name.")
 			issue.Fields = map[string]string{"name": issue.Message}
 			return nil, issue
 		}
@@ -371,6 +375,7 @@ type queueEntryView struct {
 	queueEntry
 	Label string            `json:"label"`
 	Last  bool              `json:"last"`
+	When  queueWhen         `json:"when"`
 	Links map[string]string `json:"links"`
 }
 type queueChainView struct {
@@ -385,16 +390,22 @@ type queueListView struct {
 	Issue    any              `json:"issue"`
 }
 
-func queueEntryViews(s *settings, q *queueState) []queueEntryView {
-	labels, last := queueLabels(q), queueLast(q)
+// queueEntryViews are the entries of q as the API shows them. It takes e.mu
+// for the facts of the chain.
+func (e *engine) queueEntryViews(s *settings, q *queueState) []queueEntryView {
+	labels, last, facts := queueLabels(q), queueLast(q), e.chainFacts(q, time.Now())
+	names := make(map[string]string, len(q.Entries))
+	for _, entry := range q.Entries {
+		names[entry.ID] = labels[entry.ID] + " " + entry.Name
+	}
 	base, views := s.str("server", "base_path"), make([]queueEntryView, 0, len(q.Entries))
 	for _, entry := range q.Entries {
-		views = append(views, queueEntryView{entry, labels[entry.ID], last[entry.ID], map[string]string{"raw": base + "/api/queue/" + entry.ID + "/raw"}})
+		views = append(views, queueEntryView{entry, labels[entry.ID], last[entry.ID], facts.when(entry, names), map[string]string{"raw": base + "/api/queue/" + entry.ID + "/raw"}})
 	}
 	return views
 }
-func queueEntryViewOf(s *settings, q *queueState, id string) (queueEntryView, bool) {
-	for _, view := range queueEntryViews(s, q) {
+func (e *engine) queueEntryViewOf(s *settings, q *queueState, id string) (queueEntryView, bool) {
+	for _, view := range e.queueEntryViews(s, q) {
 		if view.ID == id {
 			return view, true
 		}
@@ -414,7 +425,7 @@ func (e *engine) queueView(s *settings, q *queueState) queueListView {
 	}
 	waiting, runs := byNameCounts(context.Background(), s, q, e.currentSources().byID[defaultSourceID])
 	return queueListView{
-		Revision: q.Revision, Chains: chains, Entries: queueEntryViews(s, q),
+		Revision: q.Revision, Chains: chains, Entries: e.queueEntryViews(s, q),
 		ByName: map[string]any{"source": "", "waiting": waiting, "runs": runs},
 	}
 }

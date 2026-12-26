@@ -77,9 +77,18 @@ func (e *engine) dispatch(now time.Time) {
 		}
 	}
 	e.dispatchPublish(now)
-	e.dispatchInbox(now)
+	// One run works at a time. Of the chain and the recurring prompts, the one
+	// that is due longer starts first.
+	starts := []func(time.Time){e.dispatchChain}
 	if e.recurring != nil {
-		e.recurring.dispatch(now)
+		starts = append(starts, e.recurring.dispatch)
+		chain, _ := e.chainDue(now)
+		if oldest := e.recurring.oldestDue(now); oldest != nil && oldest.record.Next.Before(chain) {
+			slices.Reverse(starts)
+		}
+	}
+	for _, start := range starts {
+		start(now)
 	}
 }
 
