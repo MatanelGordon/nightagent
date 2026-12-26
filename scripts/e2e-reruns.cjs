@@ -8,7 +8,7 @@ const {mkdir, mkdtemp, rm, writeFile} = require('node:fs/promises');
 const {tmpdir} = require('node:os');
 const path = require('node:path');
 const {chromium} = require(process.env.NIGHTAGENT_PLAYWRIGHT || 'playwright-core');
-const {expectCount} = require('./e2e-locator.cjs');
+const {expectCount, until} = require('./e2e-locator.cjs');
 const {printPageState} = require('./e2e-page-diagnostics.cjs');
 
 const root = path.resolve(__dirname, '..');
@@ -48,14 +48,18 @@ async function json(endpoint, method = 'GET', body) {
 }
 
 async function waitForRun(page, id) {
-  await page.waitForFunction(
-    async ({endpoint, runID}) => {
-      const status = await (await fetch(endpoint)).json();
-      const run = status.runs?.find((item) => item.id === runID);
-      return run?.finished && !run.finished.startsWith('0001-') ? run : false;
-    },
-    {endpoint: api + '/status?limit=20', runID: id},
-    {timeout: 30000},
+  await until(
+    'the run ' + id + ' to finish',
+    () =>
+      page.evaluate(
+        async ({endpoint, runID}) => {
+          const status = await (await fetch(endpoint)).json();
+          const run = status.runs?.find((item) => item.id === runID);
+          return run?.finished && !run.finished.startsWith('0001-') ? run : false;
+        },
+        {endpoint: api + '/status?limit=20', runID: id},
+      ),
+    30000,
   );
 }
 
