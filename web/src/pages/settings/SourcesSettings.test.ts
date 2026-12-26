@@ -202,7 +202,7 @@ describe('SourcesSettings', () => {
     expect(screen.getByRole('button', { name: 'Reload and keep my changes' })).toBeVisible();
   });
 
-  it('asks how to handle queued prompts on removal and keeps the dialog on a changed queue', async () => {
+  it('asks what happens to the prompts of the chain on removal and keeps the dialog when the chain changed', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
       const path = new URL(String(input)).pathname;
@@ -218,7 +218,7 @@ describe('SourcesSettings', () => {
     expect(within(dialog).getByRole('radio', { name: /Let them run/i })).toBeChecked();
     expect(within(dialog).getByRole('radio', { name: /Take them out/i })).toBeVisible();
     await user.click(within(dialog).getByRole('button', { name: 'Remove source' }));
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('queue changed');
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('chain changed');
     expect(dialog).toBeVisible();
   });
 

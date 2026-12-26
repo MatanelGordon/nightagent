@@ -1,14 +1,11 @@
 <script lang="ts">
+  import { flowStates } from '../../../lib/flow/states';
+
+  // A step of the history also says why it waits and that it never started.
   const states: Record<string, { word: string; dot: string }> = {
-    running: { word: 'Running', dot: 'bg-info animate-pulse' },
-    queued: { word: 'Queued', dot: 'border border-faint' },
-    waiting: { word: 'Waiting', dot: 'bg-warn' },
-    waiting_for_budget: { word: 'Waiting for budget', dot: 'bg-warn' },
-    done: { word: 'Done', dot: 'bg-ok' },
-    failed: { word: 'Failed', dot: 'bg-bad' },
-    skipped: { word: 'Skipped', dot: 'bg-faint' },
-    not_started: { word: 'Not started', dot: 'bg-faint' },
-    canceled: { word: 'Canceled', dot: 'bg-muted' }
+    ...flowStates,
+    waiting_for_budget: { word: 'Waiting for budget', dot: flowStates.waiting.dot },
+    not_started: { word: 'Not started', dot: flowStates.skipped.dot }
   };
 
   export let state: string;

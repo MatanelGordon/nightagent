@@ -1,9 +1,9 @@
-import { READ_TIMEOUT, requestJSON } from '../api';
+import { APIError, READ_TIMEOUT, requestJSON } from '../api';
 import { duration, elapsed, formatClock, formatInstant } from '../format';
 import type { ChainEdge, ChainLane, ChainNode, FlowState } from '../flow/types';
 import { readStatus } from '../page-reads';
 import { startNow, type StartState } from '../runs';
-import type { Nightly } from '../runs/nightly';
+import type { Hours, Nightly } from '../runs/hours';
 
 export { duration, elapsed, formatClock, formatInstant } from '../format';
 
@@ -34,6 +34,8 @@ export type RunStep = {
   page?: boolean;
   output?: OutputState;
   options?: { max_retries?: number; skip_report?: boolean; model?: string };
+  // after_steps: the steps of earlier runs it waited for while it was a prompt of the chain.
+  after_steps?: { run: string; step: string }[];
 };
 
 export type RunOrigin = {
@@ -71,6 +73,7 @@ export type StatusResponse = {
   healthy: boolean;
   start?: StartState;
   nightly?: Nightly;
+  hours?: Hours;
   schedule?: { start?: string; stop_after?: string; days?: string[] };
   recurring?: RecurringOverview;
 };
@@ -78,12 +81,12 @@ export type StatusResponse = {
 export type RunsResponse = { items: Run[]; next_cursor: string | null };
 
 export const isTime = (value?: string | null) => !!value && !value.startsWith('0001-') && !Number.isNaN(new Date(value).valueOf());
-export const isTerminal = (status: string) => ['done', 'failed', 'skipped', 'not_started', 'canceled'].includes(status);
+export const isTerminal = (status: string) => ['done', 'failed', 'skipped', 'not_started', 'moved', 'canceled'].includes(status);
 
 export function stepState(status: string): FlowState {
   if (status === 'waiting_for_budget' || status === 'waiting' || status === 'retrying') return 'waiting';
   if (status === 'not_started') return 'skipped';
-  if (status === 'running' || status === 'queued' || status === 'done' || status === 'failed' || status === 'skipped' || status === 'canceled') return status;
+  if (status === 'running' || status === 'queued' || status === 'done' || status === 'failed' || status === 'skipped' || status === 'moved' || status === 'canceled') return status;
   return 'queued';
 }
 
@@ -190,3 +193,15 @@ export async function getRoutedRun(id: string, fetcher?: Fetcher): Promise<Run |
 export const startRun = startNow;
 export const controlRun = (run: string, action: 'pause' | 'resume', fetcher?: Fetcher) => requestJSON<Run>(`runs/${encodeURIComponent(run)}/${action}`, { ...options(fetcher), method: 'POST', body: {} });
 export const controlStep = (run: string, step: string, action: 'cancel' | 'retry' | 'rerun' | 'report', fetcher?: Fetcher) => requestJSON<Run>(`runs/${encodeURIComponent(run)}/${encodeURIComponent(step)}/${action}`, { ...options(fetcher), method: 'POST', body: {} });
+
+// cancelRun stops every step of a run that has not finished, the last one first. A step that finished meanwhile
+// is no problem.
+export async function cancelRun(run: Run, fetcher?: Fetcher) {
+  for (const step of run.steps.filter((item) => !isTerminal(item.status)).reverse()) {
+    try { await controlStep(run.id, step.name, 'cancel', fetcher); }
+    catch (caught) {
+      if (caught instanceof APIError && caught.status === 409 && /already finished/i.test(caught.message)) continue;
+      throw caught;
+    }
+  }
+}

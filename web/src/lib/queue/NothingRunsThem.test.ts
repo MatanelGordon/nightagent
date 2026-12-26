@@ -15,7 +15,7 @@ const json = (body: unknown, status = 200) => Response.json(body, { status });
 
 function show(more: Record<string, unknown> = {}) {
   const props = {
-    queue: queued(3), reason: 'No weekday is selected in the schedule.', start: { ok: true },
+    queue: queued(3), reason: 'No weekday is chosen for the working hours.', start: { ok: true },
     onstarted: vi.fn(), onmoved: vi.fn(), ...more
   };
   return { ...render(NothingRunsThem, { props }), props };
@@ -31,9 +31,9 @@ afterEach(() => {
 describe('NothingRunsThem', () => {
   it('counts the prompts and gives the reason', async () => {
     const view = show();
-    expect(screen.getByText('3 prompts are waiting and nothing will run them. No weekday is selected in the schedule.')).toBeVisible();
+    expect(screen.getByText('3 prompts are waiting and nothing will run them. No weekday is chosen for the working hours.')).toBeVisible();
     await view.rerender({ queue: queued(1) });
-    expect(screen.getByText('1 prompt is waiting and nothing will run it. No weekday is selected in the schedule.')).toBeVisible();
+    expect(screen.getByText('1 prompt is waiting and nothing will run it. No weekday is chosen for the working hours.')).toBeVisible();
   });
 
   it('starts the queue and hands over the new run', async () => {
@@ -69,10 +69,10 @@ describe('NothingRunsThem', () => {
     const user = userEvent.setup();
     const { props } = show();
     await user.click(screen.getByRole('button', { name: 'Move to drafts' }));
-    const question = screen.getByRole('alertdialog', { name: 'Move queued prompts to drafts' });
+    const question = screen.getByRole('alertdialog', { name: 'Move the prompts to drafts' });
     expect(question).toHaveTextContent('Move 3 prompts to drafts?');
     expect(question).toHaveTextContent('The order between prompts is lost.');
-    await user.click(within(question).getByRole('button', { name: 'Keep queued' }));
+    await user.click(within(question).getByRole('button', { name: 'Keep in the chain' }));
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(posts()).toHaveLength(0);
 
@@ -113,7 +113,7 @@ describe('NothingRunsThem', () => {
   });
 
   it.each([
-    ['the queue changed', { error: 'The queue changed. Read it again and merge your change.', code: 'queue_changed' }, 412, 'Nothing was moved: the queue changed meanwhile. Look at it and try again.'],
+    ['the queue changed', { error: 'The chain changed. Read it again and merge your change.', code: 'queue_changed' }, 412, 'Nothing was moved: the chain changed meanwhile. Look at it and try again.'],
     ['the Inbox is off', { error: 'The Inbox is switched off.', code: 'source_off' }, 409, 'Nothing was moved. The Inbox is switched off.'],
     ['the server fails', { error: 'open /srv/x: permission denied' }, 500, 'Nothing was moved. Try again or check the Logs page.']
   ])('keeps the question open and says what to do when %s', async (_name, body, status, text) => {

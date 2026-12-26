@@ -1,11 +1,10 @@
-import { answerPlace, sourceLabel, type QueueAddInput, type WaitingItem } from '../../../lib/queue';
+import { answerPlace, sourceLabel, type QueueAddInput, type StepRef, type WaitingItem } from '../../../lib/queue';
 import type { RunInput } from '../../../lib/runs';
-import { blockedFile, hasNextRun, noRunReason, runNowFault, type NextRun } from '../../../lib/runs/nightly';
+import { blockedFile } from '../../../lib/runs/hours';
 import type { Source } from '../../../lib/sources';
 
 export type PromptOrigin = 'waiting' | 'upload' | 'history' | 'history_steps' | '';
 export type StepSource = { id: string; detached: boolean };
-export type RunChoice = 'immediate' | 'schedule' | 'draft';
 export type DeviceChoice = { name: string; bytes: number; title: string };
 export type PromptSourceGroup = {
   id: string; name: string; items: WaitingItem[]; listed: boolean;
@@ -14,19 +13,11 @@ export type PromptSourceGroup = {
 
 export const fieldProblemCodes = new Set(['name_taken', 'invalid_name', 'name_required', 'invalid_prompt', 'invalid_files', 'too_large']);
 
-// The choice that counts: the person's own, or the next scheduled run before they chose. One that is not possible
-// counts as none, so that nothing is ever queued without a run or called a draft while a start takes it.
-export function runChoice(chosen: RunChoice | '', next: NextRun, draftDisabled: boolean): RunChoice | '' {
-  const choice = chosen || 'schedule';
-  const possible = choice === 'schedule' ? hasNextRun(next) : choice === 'immediate' ? !runNowFault(next) : !draftDisabled;
-  return possible ? choice : '';
-}
-
-export function draftProblem(item: WaitingItem | undefined, next: NextRun): string {
-  if (item?.queued) return 'A copy is already queued. Remove it from the queue first.';
+// draftProblem says why a waiting file cannot be kept as a draft, or '' when it can.
+export function draftProblem(item: WaitingItem | undefined): string {
+  if (item?.queued) return 'A copy is already in the chain. Remove it from the chain first.';
   if (item?.blocked) return blockedFile;
-  if (item?.runs) return noRunReason(next) ? 'Files here run by their names. This one waits because no run is scheduled.'
-    : 'Files here run by their names, so the next run takes it anyway.';
+  if (item?.runs) return 'Files here run by their names, so a start takes it anyway.';
   return item?.runs === false && item.queued === false ? '' : 'Draft status is unknown. Check Waiting and try again.';
 }
 
@@ -52,8 +43,8 @@ export function answerPlaces(from: PromptOrigin, id: string, steps: string[], kn
 export function sourceProblem(code: string, origin: PromptOrigin, source: string, sources: Source[]): string {
   const label = origin === 'waiting' ? sourceLabel(source, sources) : 'The source';
   return code === 'source_unavailable'
-    ? `Nothing was scheduled. ${label} did not answer, so the file could not be copied. The queue is as it was. Try again in a moment.`
-    : `Nothing was scheduled. ${label} is switched off or no longer set up.`;
+    ? `Nothing was added. ${label} did not answer, so the file could not be copied. The chain is as it was. Try again in a moment.`
+    : `Nothing was added. ${label} is switched off or no longer set up.`;
 }
 
 type HistoryChoice = {
@@ -82,12 +73,12 @@ export function immediateInput(choice: OriginChoice): RunInput | null {
   return direct as RunInput | null;
 }
 
-export function queueInput(choice: OriginChoice & {
-  newChain: boolean; after: string[];
-}): QueueAddInput | null {
+// A prompt that waits for nothing starts a chain of its own: the API calls that new_chain.
+export function queueInput(choice: OriginChoice & { after: string[]; afterSteps?: StepRef[] }): QueueAddInput | null {
   const input = originInput(choice);
   if (!input) return null;
-  return { ...input, ...(choice.newChain ? { new_chain: true } : { after: choice.after }) };
+  if (!choice.after.length && !choice.afterSteps?.length) return { ...input, new_chain: true };
+  return { ...input, after: choice.after, ...(choice.afterSteps?.length ? { after_steps: choice.afterSteps } : {}) };
 }
 
 export function deviceChoice(name: string, content: string): DeviceChoice | null {

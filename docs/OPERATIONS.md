@@ -10,6 +10,18 @@ Configure the harness for the service account, whose home is `/var/lib/nightagen
 
 To move an installed 0.1.1 to this release, follow [Migration](MIGRATION.md), or give it to an AI model on the VM. It has every command, the checks and the way back. In short: upgrade by extracting the new zip into another directory, running its installer, and restarting the service. The installer preserves existing YAML, environment, templates, share contents, and the account the service runs as. If you edited `nightagent.service`, it keeps your version and writes the new one to `/opt/nightagent/nightagent.service.new`. Back up both config files, edited templates, share folders, and the folder where the harness keeps its sessions (`~/.claude`, `~/.codex`, `~/.copilot` or `~/.pi` of the service user) before upgrading. No 0.1.1 can read a YAML file that has a `logs` or `recurring` section, `folders.logs` or `folders.scheduled`, which saving from Settings writes, and the first 0.1.1 cannot read a `harness` section either, so going back needs the backup. The first start of this release removes the output of steps whose run ended more than 7 days ago, see [Logs](LOGS.md#rotation-and-removal); to keep it, add `NIGHTAGENT_LOGS_STEP_KEEP_DAYS=0` to `nightagent.env` before the upgrade. The copies of the prompts that runs took go `history.keep_days` after their run ended, 7 days by default, counted for older runs from the first start of this release, see [History](CONFIG.md#history); to keep them, add `NIGHTAGENT_HISTORY_KEEP_DAYS=0`. The zip checksum manifest is checked automatically. The uninstall script retains configuration and data, and saves a unit you edited as `/opt/nightagent/nightagent.service.old`. The installer keeps existing templates. Replace unchanged templates with the release files, but merge each edited template with its `.new` release copy. Use **Regenerate report** on a step to update an existing report.
 
+### Update to working hours and the chain
+
+Earlier releases started one nightly run in the minute of `schedule.start`, and it took the whole queue. From this release the time from `schedule.start` until the next `schedule.stop_after` are the working hours, and a prompt of the chain starts by itself whenever they are open and no other run is at work. The settings file needs no change. Before you update, look at three things:
+
+- **Prompts that wait may start at once.** If the new version starts inside the working hours, every prompt that waits in the chain starts at its first tick, not at the next `schedule.start`. Update outside the working hours, or move the prompts to drafts first (**Prompts › Move to drafts**, or `POST /api/queue/drafts`), if they must not run yet.
+- **An empty `schedule.stop_after` now means 24 hours.** With every weekday chosen the working hours are then always open, and each added prompt starts right away. Set a stop time to get a night again.
+- **Tonight is gone.** `#tonight` and the bare address open **Prompts**, which shows the chain: the run at work with Pause, Resume and Stop, what needs attention, and what is ahead. Scripts that read `GET /api/status` keep working: `next` and `nightly` are still there, `hours` is new, and `nightly.missed.code` is now always `not_running`.
+
+Steps of a run that made no attempt before the hours closed no longer end as **Not started**: they go back to the front of the chain and start by themselves in the next working hours, see [When a prompt runs](CONFIG.md#when-a-prompt-runs). Only a recurring run still ends them as **Not started**.
+
+Going back to the release before this one: it reads the same `results/.queue` and `results/.last-schedule`, and runs what waits at its next nightly start. It refuses a `queue.json` in which a prompt waits for a step of a run, carries on a line of one or went on from one (`after_steps`, `number`, `line`, `went_on`). Before you go back, let those prompts run, or move the chain to drafts (**Prompts › Move to drafts**).
+
 ### Rebuild the VM
 
 Settings, sources and keys are in `/opt/nightagent/config` and nowhere else. They survive a restart and a new installation, but not a new disk, unless that folder is on private storage that survives. [Keep your sources when the VM is rebuilt](SOURCES.md#keep-your-sources-when-the-vm-is-rebuilt) has the steps, including the one that stops the service from starting on an empty folder. The installer keeps the settings of such a folder. If they belong to a number that has no account on the new VM, it gives that number's files to the service account and says so.
@@ -47,7 +59,7 @@ Releases before the scheduling queue ignore `results/.queue` and the `after` and
 3. If `folders.schedule_by_name` is off, the inbox also holds files that wait to be scheduled. Move out of it every file that the older release should not run.
 4. Remove `folders.schedule_by_name` and `harness.join_note` from YAML and their `NIGHTAGENT_*` overrides, because an older release refuses unknown settings.
 
-After you update forward again, NightAgent reads the preserved queue, drops each entry that a run of this release took, and runs the others at the next start.
+After you update forward again, NightAgent reads the preserved chain, drops each entry that a run of this release took, and runs the others as soon as the working hours are open.
 
 ## Keep Claude working in a closed network
 
@@ -156,7 +168,7 @@ Run `doctor` as the same user and with the same environment as the service to te
 | The harness fails at once | Run `doctor` to see the exact commands, then run one by hand as the service account. Check that flags in `harness.extra_args` belong to this harness. |
 | Session resume fails | Inspect the captured session ID, the harness's data directory, provider environment and working folder. Restore the same service home when moving a run. |
 | NightAgent restarted | `service.started` in the log says how the stop before it went: `clean`, `failed` or `unclean`. The record before it says why. The scheduler recovers previously running steps, writes `run.recovered`, and resumes the saved session if possible. |
-| Last night's run never started | Look for `schedule.triggered`, `run.nothing_to_start`, `run.not_started` or `schedule.missed` in the log around the start time. `schedule.missed` means NightAgent was not running then, or stopped while the run waited to start. |
+| A prompt of the chain did not start | **Prompts** says at each prompt what it waits for: the working hours, a run, another prompt, a step of a run that failed (open the prompt for **Retry** and **Run anyway**), or a mistake of its own. In the log, look for `schedule.triggered`, `run.nothing_to_start`, `run.not_started` or `queue.held` since the hours opened. A start that failed is tried again after five minutes. `schedule.missed` means NightAgent was not running in any part of the last working hours. |
 | Report stays queued | Look for `report.failed` in the log: it has the status and message of the model server and when the report is tried again. Test the Report generation model from Settings. The run continues independently. |
 | The log folder has no new files | The share is full, read-only or gone. The Logs page shows a yellow line with the reason, and the journal has `log.write_failed`. The runs go on, and `log.write_resumed` says how many records are only in the journal once the folder can be written again. |
 | The Logs page says "This browser cannot show the log" | The browser has no WebAssembly or no web workers. Use a current Chrome, Edge, Firefox or Safari. Until then the page offers the last 24 hours and, when one exists, the newest run as files. |
@@ -164,7 +176,7 @@ Run `doctor` as the same user and with the same environment as the service to te
 
 ## Run artifacts and offline smoke test
 
-- `archive/<run-id>/` contains the exact prompts the run took, byte for byte, until `history.keep_days` after the run ended, 7 days by default. [History](API.md#history) lists them, reads or downloads one, schedules a kept copy through the queue, or puts one back in the inbox as a waiting file. `run.json` then says when they were removed.
+- `archive/<run-id>/` contains the exact prompts the run took, byte for byte, until `history.keep_days` after the run ended, 7 days by default. [History](API.md#history) lists them, reads or downloads one, adds a kept copy to the chain, or puts one back in the inbox as a waiting file. `run.json` then says when they were removed.
 - `results/<run-id>/.state/run.json` contains the timestamps, attempts, waits, status changes, sessions, and report queue state.
 - `results/<run-id>/.state/<prompt>.log` contains the stream and diagnostics, and `<prompt>.times` beside it the time of each of its lines. One attempt keeps at most `logs.step_max_mb`, and both files are removed `logs.step_keep_days` after the run, 7 days by default. Answers and reports stay.
 - `logs/nightagent-<time>.jsonl` contains NightAgent's own records, one JSON object per line. See [Logs](LOGS.md).

@@ -9,6 +9,8 @@
   export let className = '';
   export let style = '';
   export let fitPadding: Padding = '8%';
+  // focus: the nodes the view is fitted on, or all of them when it is empty.
+  export let focus: string[] = [];
   let measuredNodeIds = new Set<string>();
 
   function recordMeasurements(changes: NodeChangeset) {
@@ -17,7 +19,10 @@
     $$restProps.onnodeschange?.(changes);
   }
 
-  $: fitViewOptions = { padding: fitPadding, maxZoom: 1 };
+  const fitOn = (ids: string[]) => ({ padding: fitPadding, maxZoom: 1, ...(ids.length ? { nodes: ids.map((id) => ({ id })) } : {}) });
+  // The same steps in a new list are no reason to fit again.
+  $: focused = JSON.stringify(focus);
+  $: fitViewOptions = fitOn(JSON.parse(focused));
   $: shownNodes = nodes.map((node) => {
     const width = node.width ?? node.initialWidth;
     const height = node.height ?? node.initialHeight;

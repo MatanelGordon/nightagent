@@ -422,23 +422,24 @@ func TestPostRunsImmediateWaitsBehindActive(t *testing.T) {
 	e.tasks.Wait()
 }
 
-func TestNightlyWaitsBehindImmediate(t *testing.T) {
-	s := quietSettings(t, nil)
-	e := idleEngine(t, s)
+// TestChainWaitsForImmediate: while a run that was started directly is
+// unfinished, the chain starts nothing and keeps its prompts.
+func TestChainWaitsForImmediate(t *testing.T) {
+	e, s := chainEngine(t, nil)
 	status, answer := postRuns(t, e, `{"name":"work.md","content":"Work"}`)
 	if status != http.StatusCreated {
 		t.Fatalf("immediate start answered %d: %v", status, answer)
 	}
 	immediate := directRun(t, e, answer)
 	immediate.Paused = true
-	scheduleFile(t, s, "1a-night.md", "Night")
-	e.mu.Lock()
-	nightly, err := e.trigger("schedule", time.Now())
-	e.mu.Unlock()
-	must(t, err)
-	if nightly == nil || nightly.Trigger != "schedule" || e.slotOwner() != immediate || nightly.Steps[0].Status != "queued" {
-		t.Fatalf("immediate %+v, nightly %+v, owner %+v", immediate, nightly, e.slotOwner())
+	addToChain(t, e, 1, "night.md")
+	chainTick(e, saturday(s, "00:01:00"))
+	if len(e.runs) != 1 || e.slotOwner() != immediate || len(e.queue.Entries) != 1 {
+		t.Fatalf("%d runs, owner %+v, %d prompts in the chain", len(e.runs), e.slotOwner(), len(e.queue.Entries))
 	}
+	endRun(t, e, saturday(s, "00:02:00"))
+	chainTick(e, saturday(s, "00:02:00"))
+	wantChainRuns(t, e, 2, "night.md")
 }
 
 func TestDefaultSourceIsInbox(t *testing.T) {

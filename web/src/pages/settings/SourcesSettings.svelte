@@ -16,7 +16,7 @@
   import SwitchOffSource from './SwitchOffSource.svelte';
   import { changeNote, draftFrom, healthDot, healthLabel, healthOf, plural, problemText, queuedFrom, relativeAge, took } from './source-utils';
 
-  // onschedule shows Settings › Schedule, where the inbox's own "By name" is.
+  // onschedule shows Settings › Working hours, where the inbox's own "By name" is.
   export let onschedule: () => void = () => undefined;
   // onready tells that the first read ended and the list, or why there is none, is on screen.
   export let onready: () => void = () => undefined;
@@ -100,7 +100,7 @@
     switchingOff = { source: conflict.live, queued: await queuedNow(conflict.live), note: conflict.note };
     busy = false;
   }
-  // null when the queue could not be read; the dialog says so.
+  // null when the chain could not be read; the dialog says so.
   async function queuedNow(source: Source): Promise<string[] | null> {
     try { return queuedFrom(await readQueue(), source); }
     catch { return null; }
@@ -162,7 +162,7 @@
   }
   async function removed(id: string, result: SourceMutation | null, note: string, queued: boolean) {
     if (list && result) list = { ...list, etag: result.etag, items: list.items.filter((item) => item.id !== id) };
-    notify({ tone: 'success', text: note, key: 'success:sources', ...(queued ? { link: { label: 'See the queue', href: '#prompts/queue' } } : {}) });
+    notify({ tone: 'success', text: note, key: 'success:sources', ...(queued ? { link: { label: 'See the chain', href: '#prompts/chain' } } : {}) });
     removing = null;
     await closeSheet();
   }
@@ -178,7 +178,7 @@
   {#if loading}<p class="py-12 text-center text-muted" role="status">Loading sources…</p>
   {:else if error}<div class="mt-5 rounded-panel border border-bad/40 bg-bad/10 p-4" role="alert"><p class="font-semibold">The sources could not be read.</p><p class="mt-1 break-words text-muted">{error}. Nothing was changed.</p><div class="mt-3"><Button label="Try again" onclick={load} /></div></div>
   {:else if list}
-    <div class="mt-5 flex flex-wrap items-start gap-3"><p class="min-w-[220px] flex-1 text-muted">You schedule a file from any of them, and its answer goes back to where it came from.</p>{#if items.length > 1}<button type="button" class="btn-primary" data-add-source on:click={() => open(null)}><Icon name="plus" />Add source</button>{/if}</div>
+    <div class="mt-5 flex flex-wrap items-start gap-3"><p class="min-w-[220px] flex-1 text-muted">You add a file from any of them to the chain, and its answer goes back to where it came from.</p>{#if items.length > 1}<button type="button" class="btn-primary" data-add-source on:click={() => open(null)}><Icon name="plus" />Add source</button>{/if}</div>
     {#each down as source (source.id)}<div class="mt-4 flex flex-wrap items-center gap-3 rounded-panel border border-bad/40 bg-bad/10 p-3"><p class="min-w-[200px] flex-1 break-words"><b>{source.name} is down.</b>{#if source.status.last_error}{' '}{problemText(source.status.last_error)}.{/if}{#if source.schedule_by_name}{' '}The next start skips it if it is still down.{/if}</p><button type="button" class="btn" aria-label={`Look into ${source.name}`} on:click={() => open(source)}>Look into it</button></div>{/each}
     {#if items.length === 1}
       <Empty title="Prompts come from the inbox only" description="Add a shared folder or an S3 bucket, and its files show up under Prompts › Waiting. Nothing changes for the inbox."><div class="mt-4"><button type="button" class="btn-primary" data-add-source on:click={() => open(null)}><Icon name="plus" />Add source</button></div></Empty>
@@ -193,7 +193,7 @@
             <div class="row-span-4 flex w-9 flex-col tab:row-span-1 tab:w-auto tab:flex-row">{#if !source.builtin}<button type="button" class="btn-icon disabled:opacity-40" data-move={source.id} data-by="-1" aria-label={`Move ${source.name} up`} disabled={index === 0} on:click={() => move(source, -1)}><span aria-hidden="true">↑</span></button><button type="button" class="btn-icon disabled:opacity-40" data-move={source.id} data-by="1" aria-label={`Move ${source.name} down`} disabled={index === movable.length - 1} on:click={() => move(source, 1)}><span aria-hidden="true">↓</span></button>{/if}</div>
             <button type="button" class="min-w-0 text-left" aria-label={`Open ${source.name}`} on:click={() => open(source)}><span class="flex min-w-0 flex-wrap items-center gap-x-2"><span class="truncate font-semibold">{source.name}</span><span class="font-mono text-[11px] text-faint">{source.id}</span></span><span class="mt-0.5 block break-all text-[11.5px] text-muted">{#if source.builtin}Set in Folders{:else}{source.kind === 'folder' ? 'Folder' : 'Bucket'} <span class="font-mono">{sourcePlace(source, 'inbox')}</span>{/if}</span></button>
             <div class="tab:-ml-1.5"><Switch label={`${source.name} on`} checked={source.enabled} disabled={!!source.environment.enabled} title={source.environment.enabled && `Set by ${source.environment.enabled}`} onchange={() => toggle(source)} /></div>
-            <div class={`col-start-2 row-start-2 flex items-center gap-2 tab:col-start-auto tab:row-start-auto ${source.builtin ? '' : '-ml-1.5'}`}>{#if source.builtin}<button type="button" class="text-[12px] text-muted hover:underline" title="By name is set in Settings › Schedule" on:click={onschedule}>{source.schedule_by_name ? 'On' : 'Off'} · Schedule</button><span class="text-[11.5px] text-faint tab:hidden">By name</span>{:else}<Switch label={`Run files of ${source.name} by name`} checked={source.schedule_by_name} disabled={!source.enabled || !!source.environment.schedule_by_name} title={source.environment.schedule_by_name && `Set by ${source.environment.schedule_by_name}`} onchange={(on) => replace(source, { schedule_by_name: on }, on ? `Each start now also takes files of ${source.name} by their names.` : `Files of ${source.name} now wait until you schedule them.`)} /><span class="text-[11.5px] text-faint tab:hidden">By name</span>{/if}</div>
+            <div class={`col-start-2 row-start-2 flex items-center gap-2 tab:col-start-auto tab:row-start-auto ${source.builtin ? '' : '-ml-1.5'}`}>{#if source.builtin}<button type="button" class="text-[12px] text-muted hover:underline" title="By name is set in Settings › Working hours" on:click={onschedule}>{source.schedule_by_name ? 'On' : 'Off'} · Working hours</button><span class="text-[11.5px] text-faint tab:hidden">By name</span>{:else}<Switch label={`Run files of ${source.name} by name`} checked={source.schedule_by_name} disabled={!source.enabled || !!source.environment.schedule_by_name} title={source.environment.schedule_by_name && `Set by ${source.environment.schedule_by_name}`} onchange={(on) => replace(source, { schedule_by_name: on }, on ? `Each start now also takes files of ${source.name} by their names.` : `Files of ${source.name} now wait until you schedule them.`)} /><span class="text-[11.5px] text-faint tab:hidden">By name</span>{/if}</div>
             <div class="col-start-2 row-start-3 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[12px] tab:col-start-auto tab:row-start-auto"><span class="st"><i class={`dot ${healthDot(health)}`}></i>{healthLabel(health)}</span>{#if health === 'slow' && source.status.last_read_ms !== undefined}<span class="text-faint">took {took(source.status.last_read_ms)}</span>{/if}{#if health !== 'unknown'}<span class="text-faint">{relativeAge(source.status.last_read_at)}</span>{/if}</div>
             <div class="col-span-2 col-start-2 row-start-4 flex flex-wrap gap-x-3 text-[11.5px] text-faint tab:col-span-1 tab:col-start-auto tab:row-start-auto tab:block">{#if source.status.waiting !== undefined}<span>{source.status.waiting} waiting</span>{:else}<span class="hidden tab:inline" title="Not counted yet">—</span>{/if}{#if source.status.copies_waiting}<span class="tab:block">{plural(source.status.copies_waiting, 'answer')} to copy</span>{/if}</div>
             <button type="button" class="btn-quiet col-start-3 row-start-2 tab:col-start-auto tab:row-start-auto" aria-label={`Edit ${source.name}`} on:click={() => open(source)}>Edit</button>
@@ -201,7 +201,7 @@
         {/each}
       </ol>
       </div>
-      <p class="help mt-3"><b class="text-fg">The arrows</b> only order the sources on Prompts; they never decide what runs first. <b class="text-fg">By name</b>: each start also takes this source’s files by their names, such as 1a-plan.md. With it off, a file waits until you schedule it.</p>
+      <p class="help mt-3"><b class="text-fg">The arrows</b> only order the sources on Prompts; they never decide what runs first. <b class="text-fg">By name</b>: each start also takes this source’s files by their names, such as 1a-plan.md. With it off, a file waits until you add it to the chain.</p>
     {/if}
     <p class="mt-5 break-words text-[12px] text-faint">Sources are saved in <span class="font-mono text-muted">{list.saved_in}</span>. Keep that configuration folder on private storage; sources and keys are kept across restarts and reinstalls.</p>
   {/if}

@@ -54,14 +54,17 @@ type sourceHoldState struct {
 	files  *filesManifest
 }
 
-func (e *engine) collectStart(by string, releaseLock bool) (*collectedStart, error) {
+// collectStart asks the sources that run by name for what a start takes. kept
+// says whether it also asks those that leave their files where they are
+// (takesKept).
+func (e *engine) collectStart(by string, releaseLock, kept bool) (*collectedStart, error) {
 	s := e.s
 	currentSources := e.currentSources()
 	var selected []source
 	remote := false
 	for _, src := range currentSources.list {
 		config := src.Config()
-		if !config.Enabled || !config.ScheduleByName {
+		if !config.Enabled || !config.ScheduleByName || !kept && !sourceClaims(config, s) {
 			continue
 		}
 		selected = append(selected, src)
@@ -361,8 +364,7 @@ func (e *engine) collectSource(src source, start sourceStart, holds map[sourceHo
 		item.chains = append(item.chains, p.Chain)
 	}
 
-	claims := !config.ReadOnly && sourceSnapshot(config, s) == "move"
-	if claims && len(item.taken) > 0 {
+	if sourceClaims(config, s) && len(item.taken) > 0 {
 		lost, claimErr := claimCollectedSource(ctx, src, lease, item.taken)
 		if claimErr != nil {
 			item.release()

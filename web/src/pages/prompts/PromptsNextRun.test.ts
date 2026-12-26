@@ -13,12 +13,14 @@ const entry = (id: string) => ({
 const three = ['a', 'b', 'c'].map(entry);
 const noDays = { runs: [], timezone: 'UTC', start: { ok: true }, nightly: { ok: false, code: 'no_days' } };
 const missed = { at: '2026-12-25T10:00:00Z', code: 'not_running' };
-const nothingRunsThem = '3 prompts are waiting and nothing will run them. No weekday is selected in the schedule.';
-const missedLine = 'The run of Fri 25 Dec 10:00 did not start: NightAgent was not running.';
+const nothingRunsThem = '3 prompts are waiting and nothing will run them. No weekday is chosen for the working hours.';
+const missedLine = 'NightAgent was not running in the working hours of Fri 25 Dec 10:00, so nothing started then.';
 
 let entries: ReturnType<typeof entry>[];
 let status: Record<string, unknown> | null;
 let refusal: { error: string; code: string } | null;
+// What the service does when a run starts.
+let started: () => void;
 
 const queue = () => ({
   revision: 'aaaaaaaaaaaaaaaa', chains: entries.map(({ id }) => ({ id, entries: [id] })), entries,
@@ -33,6 +35,7 @@ beforeEach(() => {
   entries = three;
   status = noDays;
   refusal = null;
+  started = () => undefined;
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = new URL(String(input)).pathname;
@@ -41,7 +44,10 @@ beforeEach(() => {
       return Response.json(status);
     }
     if (path === '/api/runs' && init?.method === 'POST' && refusal) return Response.json(refusal, { status: 409 });
-    if (path === '/api/runs' && init?.method === 'POST') return Response.json({ id: '2026-12-25_1200' }, { status: 201 });
+    if (path === '/api/runs' && init?.method === 'POST') {
+      started();
+      return Response.json({ id: '2026-12-25_1200' }, { status: 201 });
+    }
     if (path === '/api/queue/drafts') {
       entries = [];
       return Response.json({ drafts: three.map(({ name }) => ({ source: '', name })), queue: queue() });
@@ -58,19 +64,50 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('Queued prompts that nothing will run', () => {
+describe('Prompts of the chain that nothing will run', () => {
   it.each([[{}], [{ tab: 'waiting' }], [{ tab: 'history' }], [{ tab: 'add' }]])('says so above every tab: %o', async (params) => {
     render(PromptsPage, { props: { params, poll: false } });
     const found = within(await banner());
     expect(found.getByRole('button', { name: 'Run now' })).toBeEnabled();
-    expect(found.getByRole('link', { name: 'Open schedule' })).toHaveAttribute('href', '#settings');
+    expect(found.getByRole('link', { name: 'Open settings' })).toHaveAttribute('href', '#settings');
     expect(found.getByRole('button', { name: 'Move to drafts' })).toBeEnabled();
   });
 
-  it('starts them all and opens the run', async () => {
+  it('asks on the first page about steps that went back to the chain after the last weekday was removed', async () => {
+    const run = '2026-12-25_0700';
+    entries = ['b', 'c'].map((id) => ({ ...entry(id), from: 'run', went_on: { run, step: `${id}.md` }, when: { code: 'none' } }));
+    // Their run still works on the step that had started.
+    status = { ...noDays, start: { ok: false, code: 'run_active' }, runs: [{ id: run, started: '2026-12-25T07:00:00Z', finished: '', paused: false, steps: [] }] };
+    location.hash = '';
     render(PromptsPage, { props: { poll: false } });
-    await userEvent.setup().click(within(await banner()).getByRole('button', { name: 'Run now' }));
-    await waitFor(() => expect(location.hash).toBe('#run/2026-12-25_1200'));
+    const asked = (await screen.findByText('2 prompts are waiting and nothing will run them. No weekday is chosen for the working hours.')).closest<HTMLElement>('[role="status"]')!;
+    expect(screen.getByRole('tab', { name: /^Chain/ })).toHaveAttribute('aria-selected', 'true');
+    expect(within(asked).getByRole('button', { name: 'Run now' })).toBeInTheDocument();
+    expect(within(asked).getByRole('link', { name: 'Open settings' })).toHaveAttribute('href', '#settings');
+    expect(within(asked).getByRole('button', { name: 'Move to drafts' })).toBeEnabled();
+    expect(await screen.findAllByText(/Nothing starts it/)).not.toHaveLength(0);
+  });
+
+  it.each([[{}, '#prompts'], [{ tab: 'waiting' }, '#prompts/waiting']])('starts them all and shows the run on the chain: %o', async (params, hash) => {
+    location.hash = hash;
+    render(PromptsPage, { props: { params, poll: false } });
+    const found = await banner();
+    // The run takes the prompts and works.
+    started = () => {
+      entries = [];
+      status = { ...noDays, runs: [{ id: '2026-12-25_1200', started: '2026-12-25T12:00:00Z', finished: '', paused: false, steps: [] }] };
+    };
+    const visited: string[] = [];
+    const visit = () => visited.push(location.hash);
+    window.addEventListener('hashchange', visit);
+    await userEvent.setup().click(within(found).getByRole('button', { name: 'Run now' }));
+
+    const working = await screen.findByRole('link', { name: '2026-12-25_1200' });
+    window.removeEventListener('hashchange', visit);
+    expect(visited.filter((hash) => hash.startsWith('#run/'))).toEqual([]);
+    expect(working.closest('[data-chain-status]')).not.toBeNull();
+    expect(location.hash).toBe('#prompts');
+    expect(screen.getByRole('tab', { name: /^Chain/ })).toHaveAttribute('aria-selected', 'true');
     expect(calls('POST', '/api/runs')[0][1]?.body).toBe('{}');
   });
 
@@ -84,20 +121,20 @@ describe('Queued prompts that nothing will run', () => {
     expect(location.hash).toBe('#prompts');
   });
 
-  it('reads the queue and the waiting files again after they moved to the drafts', async () => {
+  it('reads the chain and the waiting files again after they moved to the drafts', async () => {
     const user = userEvent.setup();
     render(PromptsPage, { props: { poll: false } });
     await user.click(within(await banner()).getByRole('button', { name: 'Move to drafts' }));
     const reads = calls('GET', '/api/queue/waiting').length;
     await user.click(screen.getByRole('button', { name: 'Move prompts' }));
     await waitFor(() => expect(screen.queryByText(nothingRunsThem)).toBeNull());
-    expect(screen.getByRole('tab', { name: /Queue\s*0/ })).toBeVisible();
+    expect(screen.getByRole('tab', { name: /Chain\s*0/ })).toBeVisible();
     expect(calls('GET', '/api/queue/waiting').length).toBeGreaterThan(reads);
   });
 
   it.each([
-    ['the queue is empty', [], noDays],
-    ['a run comes', three, { ...noDays, next: '2026-12-26T10:00:00Z', nightly: { ok: true } }],
+    ['the chain is empty', [], noDays],
+    ['working hours come', three, { ...noDays, next: '2026-12-26T10:00:00Z', nightly: { ok: true } }],
     ['the status was never read', three, null]
   ])('says nothing of the kind when %s', async (_name, queued, answer) => {
     entries = queued;
@@ -118,15 +155,15 @@ describe('Queued prompts that nothing will run', () => {
   });
 });
 
-describe('A night that did not start', () => {
-  it('is explained in the banner when no run comes', async () => {
+describe('Working hours that passed without NightAgent', () => {
+  it('are explained in the banner when no working hours come', async () => {
     status = { ...noDays, nightly: { ...noDays.nightly, missed } };
     render(PromptsPage, { props: { poll: false } });
     expect(await banner()).toHaveTextContent(missedLine);
     expect(screen.getAllByText(missedLine)).toHaveLength(1);
   });
 
-  it('is a quiet line when a run comes', async () => {
+  it('are a quiet line when working hours come', async () => {
     status = { ...noDays, next: '2026-12-26T10:00:00Z', nightly: { ok: true, missed } };
     render(PromptsPage, { props: { poll: false } });
     const line = await screen.findByText(missedLine);
@@ -134,7 +171,7 @@ describe('A night that did not start', () => {
     expect(line).not.toHaveClass('text-warn');
   });
 
-  it('is of no interest to prompts that were added after it', async () => {
+  it('are of no interest to prompts that were added after them', async () => {
     entries = three.map((value) => ({ ...value, added: '2026-12-25T11:00:00Z' }));
     status = { ...noDays, nightly: { ...noDays.nightly, missed } };
     render(PromptsPage, { props: { poll: false } });

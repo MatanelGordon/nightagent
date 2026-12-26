@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -131,25 +132,28 @@ func (e *engine) failQueueState(err error) {
 	e.queueFault = err
 	path := queuePath(e.s)
 	e.queue = &queueState{Revision: newQueueRevision(), Chains: []string{}, Entries: []queueEntry{}}
-	events.emit(queueStateFailed, where{}, "The queue state could not be loaded, so no run starts until NightAgent is restarted", fields{"file": path, "err": savedError(path, err)})
+	events.emit(queueStateFailed, where{}, "The chain could not be loaded, so no run starts until NightAgent is restarted", fields{"file": path, "err": savedError(path, err)})
 }
 
+// dropTakenQueueEntries takes out of the chain the prompts that a run holds
+// already: NightAgent stopped after it saved the run and before it saved the
+// chain. It does what queueTake would have done.
 func (e *engine) dropTakenQueueEntries() error {
-	taken := map[string]bool{}
-	for _, r := range e.runs {
-		for _, step := range r.Steps {
-			if step.Entry != "" {
-				taken[step.Entry] = true
-			}
-		}
-	}
 	next := e.queue
 	var ids []string
-	for _, entry := range e.queue.Entries {
-		if taken[entry.ID] {
-			next = queueWithout(next, entry.ID)
-			ids = append(ids, entry.ID)
+	for _, r := range e.runs {
+		var took []string
+		for _, step := range r.Steps {
+			if slices.ContainsFunc(e.queue.Entries, func(entry queueEntry) bool { return entry.ID == step.Entry }) {
+				took = append(took, step.Entry)
+			}
 		}
+		if len(took) > 0 {
+			next, ids = queueLinked(next, took, r.ID), append(ids, took...)
+		}
+	}
+	for _, id := range ids {
+		next = queueWithout(next, id)
 	}
 	if len(ids) == 0 {
 		return nil
@@ -289,7 +293,10 @@ func (e *engine) queueCommit(next *queueState, staged map[string]string) error {
 		for _, parent := range entry.After {
 			data["after"] = appendField(data["after"], labels[parent])
 		}
-		events.emit(queueAdded, where{}, entry.Name+" was added to the queue", data)
+		for _, ref := range entry.AfterSteps {
+			data["after_steps"] = appendField(data["after_steps"], ref.Run+"/"+ref.Step)
+		}
+		events.emit(queueAdded, where{}, entry.Name+" was added to the chain", data)
 	}
 	return nil
 }
@@ -359,7 +366,7 @@ func (e *engine) queueReplace(next *queueState, id, staged string) error {
 	if before.Name != after.Name {
 		data["was"] = before.Name
 	}
-	events.emit(queueChanged, where{}, after.Name+" changed in the queue", data)
+	events.emit(queueChanged, where{}, after.Name+" changed in the chain", data)
 	return nil
 }
 
@@ -375,10 +382,17 @@ func queueTemporary(s *settings, pattern string) (string, error) {
 }
 
 func (e *engine) queueDrop(ids []string) ([]string, error) { return e.queueRemove(ids, false) }
-func (e *engine) queueTake(ids []string) ([]string, error) { return e.queueRemove(ids, true) }
-
 func (e *engine) queueRemove(ids []string, take bool) ([]string, error) {
-	next := e.queue
+	return e.queueRemoveFrom(e.queue, ids, take)
+}
+
+// queueTake removes the prompts that run took. A prompt that stays behind one
+// of them waits for that step of the run from now on.
+func (e *engine) queueTake(ids []string, run string) ([]string, error) {
+	return e.queueRemoveFrom(queueLinked(e.queue, ids, run), ids, true)
+}
+
+func (e *engine) queueRemoveFrom(next *queueState, ids []string, take bool) ([]string, error) {
 	removed := map[string]queueEntry{}
 	for _, id := range ids {
 		for _, entry := range next.Entries {
@@ -418,7 +432,7 @@ func (e *engine) queueRemove(ids []string, take bool) ([]string, error) {
 		}
 		if !take {
 			entry := removed[id]
-			events.emit(queueRemoved, where{}, entry.Name+" was removed from the queue", fields{"entry": id, "file": entry.Name, "spliced": len(entry.After)})
+			events.emit(queueRemoved, where{}, entry.Name+" was removed from the chain", fields{"entry": id, "file": entry.Name, "spliced": len(entry.After)})
 		}
 	}
 	return folders, nil
@@ -440,5 +454,5 @@ func (e *engine) queueUnsettled(next *queueState, err error) bool {
 
 func (e *engine) noteQueueSave(action string, err error) {
 	path := queuePath(e.s)
-	events.emit(queueSaveFailed, where{}, "The queue could not be saved", fields{"file": path, "action": action, "err": savedError(path, err)})
+	events.emit(queueSaveFailed, where{}, "The chain could not be saved", fields{"file": path, "action": action, "err": savedError(path, err)})
 }

@@ -58,6 +58,13 @@ type step struct {
 	After []string `json:"after,omitempty"`
 	// Entry is the queue entry this step consumed.
 	Entry string `json:"entry,omitempty"`
+	// AfterSteps are the steps of earlier runs it waited for in the chain, and
+	// Number is the number it had on its line there.
+	AfterSteps []stepRef `json:"after_steps,omitempty"`
+	Number     int       `json:"number,omitempty"`
+	// Line is the line of an earlier run that it carries on, which names its
+	// {branch} (lines.go). Without one its own line does.
+	Line *runLine `json:"line,omitempty"`
 	// Files is the manifest of the archived folder that travels with this step.
 	Files *filesManifest `json:"files,omitempty"`
 	// Publish is the state of copying this step's outputs back to its source.
@@ -147,13 +154,10 @@ type engine struct {
 	previous lastRecord
 	looping  bool // the loop runs, guarded by mu
 	ending   sync.Once
-	// The nightly start that this process settled last: it began, or was refused
-	// for good. Its marker holds the same, unless that could not be written.
-	nightly string
-	// The nightly start that is due and waits for a prompt that is being scheduled
-	// or for another start that collects, or nil. waitingScheduleFile has its key.
-	waitingNight *nightlyStart
-	// The last nightly start that was given up, until a run takes the queue.
+	// What is remembered between two ticks about starting the chain.
+	chain chainState
+	// The last working hours that passed without NightAgent, until a run takes
+	// the chain.
 	missed *missedNight
 	// The last removal of old step logs, and the settings it used.
 	removedAt  time.Time
@@ -199,9 +203,8 @@ func newEngine(s *settings) (*engine, error) {
 	}
 	_ = e.loadQueue()
 	e.queueImportOnce(e.opened)
-	if !e.resumeNight(e.previous.At, e.opened) {
-		e.noteMissedNight(e.previous.At, e.opened)
-	}
+	e.dropHeldNight()
+	e.noteMissedHours(e.previous.At, e.opened)
 	return e, nil
 }
 

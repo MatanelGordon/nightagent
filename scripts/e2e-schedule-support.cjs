@@ -28,18 +28,33 @@ async function stop(child) {
   if (child.exitCode === null) child.kill('SIGKILL');
 }
 
-// UTC also makes the next day unambiguous when the start crosses midnight.
+// Working hours of one hour that open about twelve hours from now, so a script works outside them: a prompt it
+// adds waits. UTC also makes the next day unambiguous when the start crosses midnight.
 function dailySchedule(now = new Date()) {
-  const hour = String((now.getUTCHours() + 12) % 24).padStart(2, '0');
+  const hour = (ahead) => String((now.getUTCHours() + ahead) % 24).padStart(2, '0');
   return {
     days: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
-    start: hour + ':30',
-    stop_after: '',
+    start: hour(12) + ':30',
+    stop_after: hour(13) + ':30',
     timezone: 'UTC',
   };
 }
 
-async function withService(browser, {basePath, port, schedule, viewport}, run) {
+// opening says when working hours that start at start open next, as the pages write it: "Sun 27 Dec 06:30".
+function opening(now = new Date(), start = dailySchedule(now).start) {
+  const date = new Date(now.toISOString().slice(0, 10) + 'T' + start + ':00Z');
+  if (date <= now) date.setUTCDate(date.getUTCDate() + 1);
+  const part = (options) => date.toLocaleString('en-US', {timeZone: 'UTC', ...options});
+  return {
+    date,
+    weekday: part({weekday: 'long'}),
+    text: `${part({weekday: 'short'})} ${date.getUTCDate()} ${part({month: 'short'})} ${start}`,
+  };
+}
+
+// more: settings beside the ones here, merged into them section by section. run also gets state: the folder
+// where the fake agent keeps its files.
+async function withService(browser, {basePath, port, schedule, viewport, more = {}}, run) {
   const temp = await mkdtemp(path.join(tmpdir(), 'nightagent-schedule-e2e-'));
   const host = 'http://127.0.0.1:' + port;
   const app = host + (basePath ? basePath + '/' : '/');
@@ -51,18 +66,18 @@ async function withService(browser, {basePath, port, schedule, viewport}, run) {
     await mkdir(path.join(temp, 'share', 'inbox'), {recursive: true});
     await cp(path.join(root, 'templates'), path.join(temp, 'templates'), {recursive: true});
     const config = path.join(temp, 'nightagent.yaml');
-    await writeFile(
-      config,
-      JSON.stringify({
-        schedule,
-        folders: {schedule_by_name: false},
-        harness: {
-          command: [path.join(root, 'build', 'fake-claude'), '-p', '{prompt}'],
-          timeout: '8s',
-        },
-        server: {bind: '127.0.0.1', port, base_path: basePath},
-      }),
-    );
+    const settings = {
+      schedule,
+      folders: {schedule_by_name: false},
+      harness: {
+        command: [path.join(root, 'build', 'fake-claude'), '-p', '{prompt}'],
+        timeout: '8s',
+      },
+      server: {bind: '127.0.0.1', port, base_path: basePath},
+    };
+    for (const [section, values] of Object.entries(more))
+      settings[section] = {...settings[section], ...values};
+    await writeFile(config, JSON.stringify(settings));
     child = spawn(path.join(root, 'build', 'nightagent'), ['-config', config, 'serve'], {
       cwd: root,
       env: {...process.env, FAKE_CLAUDE_STATE: temp},
@@ -81,7 +96,7 @@ async function withService(browser, {basePath, port, schedule, viewport}, run) {
 
     context = await browser.newContext({viewport});
     context.setDefaultTimeout(18000);
-    await run({context, host, app, api});
+    await run({context, host, app, api, state: temp});
   } finally {
     if (context) await context.close();
     await stop(child);
@@ -89,4 +104,4 @@ async function withService(browser, {basePath, port, schedule, viewport}, run) {
   }
 }
 
-module.exports = {dailySchedule, withService};
+module.exports = {dailySchedule, opening, withService};

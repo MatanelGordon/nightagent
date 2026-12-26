@@ -38,7 +38,7 @@ func waitingSourcesKept(inbox string, candidates []queueCandidate, entries []que
 			same = err == nil && sameFilesManifest(current, entries[i].Files)
 		}
 		if !same {
-			return invalidRequest("The waiting file or its files changed while they were being scheduled. Try again.")
+			return invalidRequest("The waiting file or its files changed while they were being added. Try again.")
 		}
 	}
 	return nil

@@ -2,8 +2,7 @@
 
 const assert = require('node:assert/strict');
 const {chromium} = require(process.env.NIGHTAGENT_PLAYWRIGHT || 'playwright-core');
-const {dailySchedule, withService} = require('./e2e-schedule-support.cjs');
-const {expectCount} = require('./e2e-locator.cjs');
+const {dailySchedule, opening, withService} = require('./e2e-schedule-support.cjs');
 const {capture} = require('./e2e-screenshot-support.cjs');
 const {printPageState} = require('./e2e-page-diagnostics.cjs');
 
@@ -12,7 +11,7 @@ const button = (scope, name) => role(scope, 'button', name);
 const field = (page, name) => role(page, 'textbox', name);
 const text = (scope, value) => scope.getByText(value, {exact: true});
 const saved = (page) => text(page, 'Settings saved.').waitFor();
-const reason = 'No weekday is selected in the schedule.';
+const reason = 'No weekday is chosen for the working hours.';
 
 async function fits(page) {
   const widths = await page.evaluate(async () => {
@@ -54,15 +53,22 @@ function watch(context, host) {
     if (reply.status() >= 400)
       refusals.push([reply.request().method(), new URL(reply.url()).pathname, reply.status()]);
   });
+  // Without a weekday the service refuses, at each check, a prompt that nothing would start.
+  const nothingStartsIt = ([method, pathname, status]) =>
+    method === 'POST' && pathname === '/api/queue' && status === 409;
   return () => {
     assert.deepEqual(errors, []);
+    assert.ok(refusals.some(nothingStartsIt), 'no prompt was refused while no weekday was chosen');
     // Three attempts to remove the last weekday with a prompt waiting, one taken name
     // and three stale saves, including the one merged without a question.
-    assert.deepEqual(refusals, [
-      ...Array(3).fill(['PUT', '/api/settings', 409]),
-      ['POST', '/api/history/enqueue', 409],
-      ...Array(3).fill(['PUT', '/api/settings', 412]),
-    ]);
+    assert.deepEqual(
+      refusals.filter((refusal) => !nothingStartsIt(refusal)),
+      [
+        ...Array(3).fill(['PUT', '/api/settings', 409]),
+        ['POST', '/api/history/enqueue', 409],
+        ...Array(3).fill(['PUT', '/api/settings', 412]),
+      ],
+    );
   };
 }
 
@@ -104,7 +110,7 @@ async function conflicts(first, app, request) {
       // Leave Settings so the next pair reads a fresh version.
       for (const editor of [first, second]) {
         await editor.goto(app + '#prompts');
-        await role(editor, 'heading', 'Next run queue').waitFor();
+        await editor.locator('[data-chain-status]').waitFor();
       }
     }
     await startPair();
@@ -179,13 +185,15 @@ async function exercise({context, host, app, api}) {
     );
   };
   const schedule = async () => (await request('/settings')).values.schedule;
-  const when = role(page, 'radiogroup', 'When it runs');
-  const radio = (label) => role(when, 'radio', label);
-  const next = radio('Add to the next scheduled run');
+  const whenItStarts = role(page, 'status', 'When it starts');
+  const addPrompt = button(page, 'Add prompt');
+  // A prompt of the chain: its node in the graph, or its line in the list of a phone.
   const card = (name) =>
-    role(page, 'region', 'Queue entries')
-      .getByRole('listitem')
-      .filter({has: text(page, name)});
+    page.locator('.svelte-flow__node, ol[aria-label$="steps, in order"] > li').filter({
+      has: page.getByRole('button', {
+        name: new RegExp('^Details \\S+ ' + name.replace('.', '\\.') + '$'),
+      }),
+    });
   const waiting = (name) =>
     role(page, 'list', 'Waiting files')
       .getByRole('listitem')
@@ -200,11 +208,11 @@ async function exercise({context, host, app, api}) {
     await button(page, 'Choose another file').waitFor();
     await fits(page);
   };
-  const run = async (scope, name) => {
+  const run = async (scope, name, label = 'Run now') => {
     const started = page.waitForResponse(
       (response) => response.url() === api + '/runs' && response.request().method() === 'POST',
     );
-    await button(scope, 'Run now').click();
+    await button(scope, label).click();
     const reply = await started;
     assert.ok(reply.ok(), 'Run now returned ' + reply.status());
     const {id} = await reply.json();
@@ -231,7 +239,7 @@ async function exercise({context, host, app, api}) {
     await button(page, 'Save').click();
     await text(
       noWeekday,
-      '1 prompt is waiting and nothing will run it. Without a weekday there is no nightly run.',
+      '1 prompt is waiting and nothing will run it. Without a weekday there are no working hours.',
     ).waitFor();
     await fits(page);
   };
@@ -241,56 +249,52 @@ async function exercise({context, host, app, api}) {
   const checkBanner = async () => {
     await banner.waitFor();
     await button(banner, 'Run now').waitFor();
-    assert.equal(await role(banner, 'link', 'Open schedule').getAttribute('href'), '#settings');
+    assert.equal(await role(banner, 'link', 'Open settings').getAttribute('href'), '#settings');
     await fits(page);
   };
 
   try {
     await queue();
     await upload('notes.md');
-    assert.equal(await role(when, 'link', 'Open schedule').getAttribute('href'), '#settings');
-    assert.ok((await when.innerText()).includes(reason));
-    await expectCount(when.getByRole('radio', {checked: true}), 0);
-    assert.ok(await next.isDisabled());
-    assert.ok(await button(page, 'Choose when it runs').isDisabled());
+    await whenItStarts.filter({hasText: 'Nothing starts it. ' + reason}).waitFor();
+    assert.equal(
+      await role(whenItStarts, 'link', 'Open settings').getAttribute('href'),
+      '#settings',
+    );
+    assert.ok(await addPrompt.isDisabled());
     await shot(page, 'when-no-run');
-    await radio('Keep it as a draft').check();
     await button(page, 'Keep as a draft').click();
     await text(waiting('notes.md'), 'Draft').waitFor();
     await queue();
     await fits(page);
     await upload('now.md');
-    await radio('Run now').check();
-    await run(page, 'now.md');
+    await run(page, 'now.md', 'Run now instead');
     await text(page.locator('[data-run-summary]'), 'Run now').waitFor();
 
-    // Only the weekday of the next start, so removing it leaves none.
+    // Working hours on the weekday of their next opening only, so removing it leaves none. They are closed now.
     const now = new Date();
-    const {start, days} = dailySchedule(now);
-    const date = new Date(now.toISOString().slice(0, 10) + 'T' + start + ':00Z');
-    if (date <= now) date.setUTCDate(date.getUTCDate() + 1);
-    const weekday = days[date.getUTCDay()];
-    const month = date.toLocaleString('en-US', {month: 'short', timeZone: 'UTC'});
-    const at = `${weekday.slice(0, 3)} ${date.getUTCDate()} ${month} ${start}`;
-    const scheduleFile = async (name) => {
+    const {start} = dailySchedule(now);
+    const {weekday, text: at} = opening(now);
+    const atTheOpening = `Starts ${at}, when working hours begin.`;
+    const addFile = async (name) => {
       await request('/settings', 'PUT', {schedule: {days: [weekday], start}});
       await upload(name);
-      await text(when, 'Will run ' + at + '.').waitFor();
-      assert.ok(await next.isChecked());
-      if (name === 'review.md') await shot(page, 'when-will-run');
-      await button(page, 'Schedule').click();
-      await text(role(page, 'region', 'Notices'), name + ': Will run ' + at + '.').waitFor();
-      await text(card(name), 'Runs at ' + at + ' (next run)').waitFor();
+      await whenItStarts.filter({hasText: atTheOpening}).waitFor();
+      await button(page, 'Run now instead').waitFor();
+      if (name === 'review.md') await shot(page, 'when-hours');
+      await addPrompt.click();
+      await text(role(page, 'region', 'Notices'), `${name} was added. ${atTheOpening}`).waitFor();
+      await text(card(name), at).waitFor();
       await queue(name);
       await fits(page);
     };
-    await scheduleFile('review.md');
-    await shot(page, 'queue-will-run');
+    await addFile('review.md');
+    await shot(page, 'chain-hours');
 
     await goto('settings');
     await removeDay();
     await shot(page, 'settings-no-weekday');
-    await button(noWeekday, 'Keep schedule').click();
+    await button(noWeekday, 'Keep the weekdays').click();
     await noWeekday.waitFor({state: 'detached'});
     assert.deepEqual(JSON.parse(await field(page, 'Runs on').inputValue()), [weekday]);
     assert.deepEqual((await schedule()).days, [weekday]);
@@ -304,7 +308,7 @@ async function exercise({context, host, app, api}) {
     await text(waiting('review.md'), 'Draft').waitFor();
     await fits(page);
 
-    await scheduleFile('publish.md');
+    await addFile('publish.md');
     await goto('settings');
     await removeDay();
     await run(noWeekday, 'publish.md');
@@ -319,16 +323,15 @@ async function exercise({context, host, app, api}) {
     await goto('prompts');
     await queue('recover.md');
     await checkBanner();
-    const recovery = card('recover.md');
-    await text(recovery, 'Waiting: no run scheduled').waitFor();
-    await shot(page, 'queue-no-run');
+    await text(card('recover.md'), 'Nothing starts it').waitFor();
+    await shot(page, 'chain-no-run');
     await goto('prompts/waiting');
     await text(waiting('notes.md'), 'Draft').waitFor();
     await checkBanner();
     await goto('prompts');
-    await run(recovery, 'recover.md');
+    await run(banner, 'recover.md');
     await goto('prompts');
-    await role(page, 'heading', 'Next run queue').waitFor();
+    await page.locator('[data-chain-status]').waitFor();
     await putBack(page, request);
 
     await request('/settings', 'PUT', {
@@ -338,7 +341,7 @@ async function exercise({context, host, app, api}) {
     await request('/prompts/1a-brief.md', 'PUT', {original: '', content: '# Prepare a brief\n'});
     await goto('prompts/waiting');
     await text(waiting('notes.md'), 'Draft').waitFor();
-    await text(waiting('1a-brief.md'), 'Will run ' + at).waitFor();
+    await text(waiting('1a-brief.md'), 'Starts ' + at).waitFor();
     await shot(page, 'waiting-labels');
     await conflicts(page, app, request);
     verify();
@@ -361,7 +364,7 @@ async function main() {
     ]) {
       await withService(browser, {basePath: '', port, schedule, viewport}, exercise);
     }
-    console.log('Queue, draft, history and schedule checks passed at desktop and phone widths.');
+    console.log('Chain, draft, history and settings checks passed at desktop and phone widths.');
   } finally {
     await browser.close();
   }

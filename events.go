@@ -234,6 +234,7 @@ var (
 			field("skipped", "Steps skipped because an earlier one of the chain did not finish"),
 			field("canceled", "Steps that the operator canceled"),
 			field("not_started", "Steps that the stop time kept from starting"),
+			field("moved?", "Steps that made no attempt before the working hours closed and went on in the chain; records of earlier releases have none"),
 			field("duration_s", "Seconds from the start of the run"),
 		}})
 	runPaused = define(eventDef{Name: "run.paused", Level: "info",
@@ -341,6 +342,14 @@ var (
 		Fields: []fieldDef{
 			field("chain", "The chain of the step"),
 			field("stop_at", "The stop time of the run"),
+			sourceOfStep,
+		}})
+	stepMoved = define(eventDef{Name: "step.moved", Level: "info",
+		Meaning: "The step made no attempt before the working hours closed, so it went on in the chain as a prompt of its own and ended in its run",
+		Fields: []fieldDef{
+			field("chain", "The chain of the step"),
+			field("stop_at", "The stop time of the run"),
+			field("entry", "The chain entry it goes on as"),
 			sourceOfStep,
 		}})
 	stepCanceled = define(eventDef{Name: "step.canceled", Level: "info",
@@ -533,10 +542,10 @@ var (
 
 var (
 	scheduleTriggered = define(eventDef{Name: "schedule.triggered", Level: "info",
-		Meaning: "A schedule starts its run: the nightly one or a recurring prompt. Written before the run is made, so it has no run. One of run.started, run.nothing_to_start or run.not_started follows",
+		Meaning: "A start comes due: of the chain, inside the working hours, or of a recurring prompt. Written before the run is made, so it has no run. One of run.started, run.nothing_to_start or run.not_started follows. A start of the chain that failed is tried again without this record",
 		Fields: []fieldDef{
-			field("kind", "nightly or recurring"),
-			field("due_at", "When it was due"),
+			field("kind", "nightly for the chain, or recurring"),
+			field("due_at", "When it was due: for the first start of the working hours, their opening"),
 			field("late_s", "Seconds between the due time and the start"),
 			field("revision?", "The version of the recurring prompt"),
 		}})
@@ -547,10 +556,10 @@ var (
 			field("active_run", "The run it waits for"),
 		}})
 	scheduleMissed = define(eventDef{Name: "schedule.missed", Level: "warn",
-		Meaning: `NightAgent was not running when the nightly run was due, or stopped while that run waited to start, so that night was left out. err is "NightAgent was not running at 17:00"`,
-		Hint:    "Start the run by hand if you still need it. Then look why NightAgent was off: the records before this one say how it stopped.",
+		Meaning: `NightAgent was not running in any part of the last working hours, so nothing started in them. What waits starts in the next ones. err is "NightAgent was not running from 17:00 to 07:30"`,
+		Hint:    "Use Run now if the work cannot wait for the next working hours. Then look why NightAgent was off: the records before this one say how it stopped.",
 		Fields: []fieldDef{
-			field("due_at", "The nightly start that was missed, the newest one if several were"),
+			field("due_at", "When the working hours that were missed opened, the newest ones if several were"),
 			field("last_record_at", "The time of the last record before this start"),
 		}})
 	scheduleSkipped = define(eventDef{Name: "schedule.skipped", Level: "info",
@@ -618,9 +627,9 @@ var (
 		Hint:    "Restore or remove the file, then restart NightAgent.",
 		Fields:  []fieldDef{field("file", "The state file")}})
 	scheduleStateFailed = define(eventDef{Name: "schedule.state_failed", Level: "error", Folds: true,
-		Meaning: "NightAgent could not read or write when the nightly run was last started",
-		Hint:    "Check the free space and permissions of the results folder. The nightly run itself is not affected.",
-		Fields:  []fieldDef{field("file", "The file that remembers the last nightly start")}})
+		Meaning: "NightAgent could not read or write when the working hours last started",
+		Hint:    "Check the free space and permissions of the results folder. Starts are not affected while NightAgent keeps running.",
+		Fields:  []fieldDef{field("file", "The file that remembers the first start of the working hours")}})
 	scheduleSuspended = define(eventDef{Name: "schedule.suspended", Level: "error",
 		Meaning: "No recurring prompt starts until the folder or its state works again",
 		Hint:    "Check that the scheduled folder can be read and written. It goes on by itself.",

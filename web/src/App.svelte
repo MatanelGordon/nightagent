@@ -19,7 +19,6 @@
   import SchedulesPage from './pages/schedules/SchedulesPage.svelte';
   import SettingsPage from './pages/settings/SettingsPage.svelte';
   import StepPage from './pages/step/StepPage.svelte';
-  import TonightPage from './pages/tonight/TonightPage.svelte';
   import NightPage from './pages/viewer/NightPage.svelte';
   import PagePage from './pages/viewer/PagePage.svelte';
   import RawPage from './pages/viewer/RawPage.svelte';
@@ -28,7 +27,7 @@
 
   const router = createHashRouter();
   const pages: Record<RouteID, ComponentType> = {
-    tonight: TonightPage, runs: RunsPage, run: RunPage, step: StepPage,
+    runs: RunsPage, run: RunPage, step: StepPage,
     report: ReportPage, page: PagePage, raw: RawPage, night: NightPage,
     responses: ReportsPage, prompts: PromptsPage, schedules: SchedulesPage,
     'schedule-new': NewSchedulePage, schedule: SchedulePage, 'schedule-edit': EditSchedulePage,

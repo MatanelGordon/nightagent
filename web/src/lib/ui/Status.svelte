@@ -1,16 +1,8 @@
 <script lang="ts">
-  type State = 'running' | 'queued' | 'waiting' | 'done' | 'failed' | 'skipped' | 'canceled';
-  const states: Record<State, { word: string; dot: string }> = {
-    running: { word: 'Running', dot: 'bg-info animate-pulse' },
-    queued: { word: 'Queued', dot: 'border border-faint' },
-    waiting: { word: 'Waiting', dot: 'bg-warn' },
-    done: { word: 'Done', dot: 'bg-ok' },
-    failed: { word: 'Failed', dot: 'bg-bad' },
-    skipped: { word: 'Skipped', dot: 'bg-faint' },
-    canceled: { word: 'Canceled', dot: 'bg-muted' }
-  };
+  import { flowStates as states } from '../flow/states';
+  import type { FlowState } from '../flow/types';
 
-  export let state: State;
+  export let state: FlowState;
   export let detail = '';
   export let live: 'off' | 'polite' | 'assertive' = 'polite';
 </script>

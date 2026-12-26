@@ -123,7 +123,7 @@ func TestPostRunsErrors(t *testing.T) {
 		e := idleEngine(t, quietSettings(t, nil))
 		for _, body := range []string{"{}", ""} {
 			status, answer := postRuns(t, e, body)
-			if status != http.StatusConflict || answer["code"] != "nothing_scheduled" || answer["error"] != "Nothing is scheduled. Add a prompt first." || answer["retryable"] != false {
+			if status != http.StatusConflict || answer["code"] != "nothing_scheduled" || answer["error"] != "The chain is empty. Add a prompt first." || answer["retryable"] != false {
 				t.Fatalf("nothing answered %d: %v", status, answer)
 			}
 		}

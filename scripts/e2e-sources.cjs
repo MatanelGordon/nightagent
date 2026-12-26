@@ -279,20 +279,21 @@ async function main() {
   // Device files are used directly. Added sources are searched together and keep their identity.
   const addPromptSources = async () => {
     const inbox = path.join(temp, 'share', 'inbox');
-    // The button of the page's header; an empty Queue offers a second one.
+    // The button of the page's header; an empty chain offers a second one.
     const openAdd = () =>
       page.getByRole('button', {name: 'Add a prompt', exact: true}).first().click();
     const chooseDevice = (name, text) =>
       page
         .getByLabel('Choose a Markdown file')
         .setInputFiles({name, mimeType: 'text/markdown', buffer: Buffer.from(text)});
-    // The queue is empty each time, so New chain is on already. Its new entry is taken out again.
-    const schedule = async (name) => {
-      await page.getByRole('button', {name: 'Schedule', exact: true}).click();
-      await page.getByRole('heading', {name: 'Next run queue'}).waitFor();
+    // The chain is empty each time, so the prompt starts a line of its own. The working hours are
+    // closed, so it waits there, and it is taken out again.
+    const addToChain = async (name) => {
+      await page.getByRole('button', {name: 'Add prompt', exact: true}).click();
+      await page.locator('[data-chain-status]').waitFor();
       const {entries} = await request(api + '/queue');
       const entry = entries.find((item) => item.name === name);
-      assert.ok(entry, name + ' was not scheduled');
+      assert.ok(entry, name + ' was not added to the chain');
       await request(api + '/queue/' + encodeURIComponent(entry.id), 'DELETE', {});
       return entry;
     };
@@ -306,7 +307,7 @@ async function main() {
     await page.getByRole('heading', {name: 'In the inbox'}).waitFor();
     await shot('add-device', page.getByRole('button', {name: 'From this device'}));
     await chooseDevice('device.md', '# From this device.\n');
-    await schedule('device.md');
+    await addToChain('device.md');
     assert.equal(
       (await readdir(inbox)).includes('device.md'),
       false,
@@ -315,7 +316,6 @@ async function main() {
 
     await openAdd();
     await chooseDevice('kept-device.md', '# Kept from this device.\n');
-    await page.getByRole('radio', {name: 'Keep it as a draft', exact: true}).check();
     await page.getByRole('button', {name: 'Keep as a draft', exact: true}).click();
     await page.getByRole('heading', {name: 'Waiting files'}).waitFor();
     assert.ok(
@@ -344,8 +344,8 @@ async function main() {
     assert.equal(await page.getByRole('group', {name: 'Archive'}).count(), 0);
     await shot('add-share', teamGroup);
     await teamOption.click();
-    const shared = await schedule('team-search.md');
-    assert.equal(shared.source, 'team', 'the file was scheduled from the wrong source');
+    const shared = await addToChain('team-search.md');
+    assert.equal(shared.source, 'team', 'the file was added from the wrong source');
   };
 
   // One source whose folder is gone says so; the other still lists its files.
@@ -386,7 +386,7 @@ async function main() {
     if (shots) {
       await page.goto(origin + '/#prompts');
       await seen(page, 'answer.md');
-      await shot('queue');
+      await shot('chain');
     }
     await settings();
     await page.getByRole('switch', {name: 'Archive on'}).click();
@@ -558,19 +558,19 @@ async function main() {
     assert.deepEqual(names, ['Edit Inbox', 'Edit Archive', 'Edit Team share']);
   };
 
-  // The queued prompt forces the choice between keeping and dropping it, and the source does not come back.
+  // The prompt in the chain forces the choice between keeping and dropping it, and the source does not come back.
   const removeForGood = async () => {
     await request(api + '/queue', 'POST', {source: 'team', file: 'queued.md', new_chain: true});
     await page.getByRole('button', {name: 'Edit Team share'}).click();
     const sheet = page.getByRole('dialog', {name: 'Edit Team share'});
     await sheet.getByRole('button', {name: 'Remove this source'}).click();
     const remove = page.getByRole('alertdialog', {name: 'Remove Team share?'});
-    await remove.getByText('1 prompt in the queue came from it').waitFor();
+    await remove.getByText('1 prompt in the chain came from it').waitFor();
     await remove.getByRole('radio', {name: /Let them run/}).waitFor();
     await shot('remove');
     await remove.getByRole('radio', {name: /Take them out/}).check();
     await remove.getByRole('button', {name: 'Remove source'}).click();
-    await page.getByText('Team share was removed. 1 prompt left the queue.').waitFor();
+    await page.getByText('Team share was removed. 1 prompt left the chain.').waitFor();
     await restart();
     await settings();
     await page.getByRole('button', {name: 'Edit Archive'}).waitFor();
@@ -581,7 +581,7 @@ async function main() {
       ['default', 'archive'],
     );
     const {entries} = await request(api + '/queue');
-    assert.equal(entries.length, 0, 'a prompt of the removed source is still queued');
+    assert.equal(entries.length, 0, 'a prompt of the removed source is still in the chain');
   };
 
   // The folder changes outside NightAgent while the Inbox stays selected.

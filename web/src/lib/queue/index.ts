@@ -2,7 +2,7 @@ import type { requestJSON } from '../api';
 import { call, type Fetcher } from './client';
 import type {
   QueueAddInput, QueueAddResult, QueueDraftsResult, QueueEntry, QueueEntryDetail, QueueImportResult,
-  QueueState
+  QueueState, StepRef
 } from './types';
 
 async function callWithETag<T>(endpoint: string, options: Parameters<typeof requestJSON<T>>[1], fetcher: Fetcher) {
@@ -33,6 +33,11 @@ export function updateQueueEntry(id: string, input: { name?: string; content?: s
   }, fetcher);
 }
 
+// relinkQueueEntry changes the steps of runs that a prompt waits for.
+export function relinkQueueEntry(id: string, steps: StepRef[], queue: QueueState | string, fetcher?: Fetcher) {
+  return call<QueueEntry>(`queue/${encodeURIComponent(id)}`, { method: 'PUT', body: { after_steps: steps }, etag: etag(queue), fetcher });
+}
+
 export function deleteQueueEntry(id: string, queue: QueueState | string, fetcher?: Fetcher) {
   return call<QueueState>(`queue/${encodeURIComponent(id)}`, {
     method: 'DELETE', body: {}, etag: etag(queue), fetcher
@@ -52,7 +57,8 @@ export function moveToDrafts(queue: QueueState, fetcher?: Fetcher) {
 
 export type {
   QueueAddInput, QueueAddResult, QueueEntry, QueueEntryDetail, QueueImportResult,
-  QueueState, WaitingItem, WaitingList
+  QueueState, QueueStep, StepRef, WaitingItem, WaitingList, When
 } from './types';
+export { stepKey } from './types';
 export { QueueClientError, type Fetcher } from './client';
 export * from './sources';

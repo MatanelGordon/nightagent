@@ -7,7 +7,7 @@
   import Icon from '../../lib/ui/Icon.svelte';
   import SearchField from '../../lib/ui/SearchField.svelte';
   import Status from '../../lib/ui/Status.svelte';
-  import { readSchedule, uiState, type ScheduleList, type ScheduleSummary } from './api';
+  import { listSchedules, readSchedule, uiState, type ScheduleList, type ScheduleSummary } from './api';
 
   export let title = 'Schedules';
   const pageActive = resolveLoadsOnDestroy('schedules');
@@ -25,8 +25,7 @@
   async function load(background = false) {
     if (!background) loading = true;
     try {
-      const params = new URLSearchParams({ q, state, type, limit: '50' });
-      const next = await requestJSON<ScheduleList>(`schedules?${params}`);
+      const next = await listSchedules({ q, state, type });
       if (!pageActive()) return;
       data = next;
       error = '';

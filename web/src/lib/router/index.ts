@@ -2,14 +2,14 @@ import { tick } from 'svelte';
 import { writable, type Readable } from 'svelte/store';
 
 export type RouteID =
-  | 'tonight' | 'runs' | 'run' | 'step' | 'report' | 'page' | 'raw' | 'night'
+  | 'runs' | 'run' | 'step' | 'report' | 'page' | 'raw' | 'night'
   | 'responses' | 'prompts' | 'schedules' | 'schedule-new' | 'schedule' | 'schedule-edit'
   | 'settings' | 'logs' | 'logs-run' | 'logs-step';
 
 export type Route = {
   id: RouteID;
   title: string;
-  section: 'tonight' | 'runs' | 'logs' | 'prompts' | 'schedules' | 'responses' | 'settings';
+  section: 'runs' | 'logs' | 'prompts' | 'schedules' | 'responses' | 'settings';
   hash: string;
   params: Record<string, string>;
   unknown: boolean;
@@ -24,7 +24,6 @@ type RouteDefinition = {
 };
 
 const definitions: RouteDefinition[] = [
-  { id: 'tonight', title: 'Tonight', section: 'tonight', pattern: /^tonight$/ },
   { id: 'runs', title: 'Runs', section: 'runs', pattern: /^runs$/ },
   { id: 'run', title: 'Run', section: 'runs', pattern: /^run\/([^/]+)$/, params: ['run'] },
   { id: 'step', title: 'Step', section: 'runs', pattern: /^step\/([^/]+)\/([^/]+)(?:\/(rerun))?$/, params: ['run', 'step', 'rerun'] },
@@ -35,7 +34,8 @@ const definitions: RouteDefinition[] = [
   { id: 'responses', title: 'Reports', section: 'responses', pattern: /^responses$/ },
   // The Prompts page's tabs and its Add a prompt flow (.plan/scheduling/plan.md S1, S3, S10, S13).
   { id: 'prompts', title: 'Prompts', section: 'prompts', pattern: /^prompts$/ },
-  { id: 'prompts', title: 'Prompts', section: 'prompts', pattern: /^prompts\/(queue|waiting|history|add)$/, params: ['tab'] },
+  // prompts/queue is the chain's address from before it had that name.
+  { id: 'prompts', title: 'Prompts', section: 'prompts', pattern: /^prompts\/(chain|queue|waiting|history|add)$/, params: ['tab'] },
   { id: 'prompts', title: 'Prompts', section: 'prompts', pattern: /^prompts\/(waiting)\/([^/]+)$/, params: ['tab', 'source'] },
   // history/<run> lists only that run's prompts (Choose… under Run again, history U5).
   { id: 'prompts', title: 'Prompts', section: 'prompts', pattern: /^prompts\/(history)\/([^/]+)$/, params: ['tab', 'run'] },
@@ -57,16 +57,20 @@ const definitions: RouteDefinition[] = [
   { id: 'logs-step', title: 'Logs', section: 'logs', pattern: /^logs\/step\/([^/]+)\/([^/]+)$/, params: ['run', 'step'] }
 ];
 
-function tonight(unknown: boolean): Route {
-  return { id: 'tonight', title: 'Tonight', section: 'tonight', hash: '#tonight', params: {}, unknown };
+// The Prompts page is the first page: an empty address shows it, and so does one that leads nowhere, such as the
+// Tonight page of earlier versions.
+export const firstPage = '#prompts';
+
+function prompts(unknown: boolean): Route {
+  return { id: 'prompts', title: 'Prompts', section: 'prompts', hash: firstPage, params: {}, unknown };
 }
 
 export function parseHash(hash: string): Route {
   const raw = hash.replace(/^#\/?/, '');
-  if (raw === '') return tonight(false);
+  if (raw === '') return prompts(false);
   const queryAt = raw.indexOf('?');
   const path = queryAt < 0 ? raw : raw.slice(0, queryAt);
-  if (queryAt >= 0 && path !== 'logs') return tonight(true);
+  if (queryAt >= 0 && path !== 'logs') return prompts(true);
   for (const definition of definitions) {
     const match = definition.pattern.exec(path);
     if (!match) continue;
@@ -79,7 +83,7 @@ export function parseHash(hash: string): Route {
         new URLSearchParams(raw.slice(queryAt + 1)).forEach((value, name) => { params[name] = value; });
       }
     } catch {
-      return tonight(true);
+      return prompts(true);
     }
     return {
       id: definition.id,
@@ -90,7 +94,7 @@ export function parseHash(hash: string): Route {
       unknown: false
     };
   }
-  return tonight(true);
+  return prompts(true);
 }
 
 export type ModelsView = 'list' | 'canvas';
@@ -129,8 +133,8 @@ export function createHashRouter(browser: Window = window): HashRouter {
 
   function normalize(route: Route) {
     if (!route.unknown) return route;
-    browser.history.replaceState(browser.history.state, '', `${browser.location.pathname}${browser.location.search}#tonight`);
-    return parseHash('#tonight');
+    browser.history.replaceState(browser.history.state, '', `${browser.location.pathname}${browser.location.search}${firstPage}`);
+    return parseHash(firstPage);
   }
 
   async function change() {

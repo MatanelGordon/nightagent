@@ -295,7 +295,7 @@ func TestQueueStart(t *testing.T) {
 			Retryable bool   `json:"retryable"`
 		}
 		must(t, json.Unmarshal(answer.Body.Bytes(), &issue))
-		if answer.Code != http.StatusConflict || issue.Code != "nothing_scheduled" || issue.Error != "Nothing is scheduled. Add a prompt first." || issue.Retryable {
+		if answer.Code != http.StatusConflict || issue.Code != "nothing_scheduled" || issue.Error != "The chain is empty. Add a prompt first." || issue.Retryable {
 			t.Fatalf("answered %d %+v", answer.Code, issue)
 		}
 	})
@@ -335,9 +335,9 @@ func TestQueueJoinHookLostSession(t *testing.T) {
 	join := r.Steps[2]
 	make := makeJoinNote
 	t.Cleanup(func() { makeJoinNote = make })
-	makeJoinNote = func(*settings, string, []string, map[string]string) (string, error) { return "Parent answers", nil }
+	makeJoinNote = func(*settings, []stepRef, map[string]string) (string, error) { return "Parent answers", nil }
 	// A retried join whose saved session the harness no longer has.
-	input := attemptInput{session: "gone", parents: []string{r.Steps[0].Name, r.Steps[1].Name}, lanes: map[string]string{r.Steps[0].Name: "a", r.Steps[1].Name: "b"}, at: time.Now(), cancel: func(error) {}}
+	input := attemptInput{session: "gone", parents: inRun(r.ID, r.Steps[0].Name, r.Steps[1].Name), lanes: map[string]string{r.Steps[0].Name: "a", r.Steps[1].Name: "b"}, at: time.Now(), cancel: func(error) {}}
 	o, _ := e.attempt(context.Background(), job{r.ID, join.Name}, s, input)
 	if o.err != nil || o.session == "" || o.session == "gone" {
 		t.Fatalf("the join did not start over: session %q, %v", o.session, o.err)
@@ -358,15 +358,12 @@ func TestQueueJoinHook(t *testing.T) {
 	called := make(chan attemptInput, 1)
 	make := makeJoinNote
 	t.Cleanup(func() { makeJoinNote = make })
-	makeJoinNote = func(_ *settings, runID string, parents []string, lanes map[string]string) (string, error) {
+	makeJoinNote = func(_ *settings, parents []stepRef, lanes map[string]string) (string, error) {
 		called <- attemptInput{parents: slices.Clone(parents), lanes: lanes}
-		if runID != r.ID {
-			t.Errorf("run id %q", runID)
-		}
 		return "Parent answers", nil
 	}
 	join.Attempts = 1
-	input := attemptInput{parents: []string{r.Steps[0].Name, r.Steps[1].Name}, lanes: map[string]string{r.Steps[0].Name: "a", r.Steps[1].Name: "b"}, at: time.Now(), cancel: func(error) {}}
+	input := attemptInput{parents: inRun(r.ID, r.Steps[0].Name, r.Steps[1].Name), lanes: map[string]string{r.Steps[0].Name: "a", r.Steps[1].Name: "b"}, at: time.Now(), cancel: func(error) {}}
 	_, _ = e.attempt(context.Background(), job{r.ID, join.Name}, s, input)
 	select {
 	case got := <-called:

@@ -176,7 +176,7 @@ Decide from the output:
 | `"harness":`, the release line names `-environment`, and `"version": "0.1.1"` | The last 0.1.1 is installed, the one that `main` ships in `release/`. Continue. The backup in step 5 then holds it, and rolling back brings it back. |
 | `"harness":`, the release line names `-environment`, and `"version": "0.2.0"` | The new binary is already on disk from an earlier attempt. Continue anyway: the steps can be repeated. If step 5 makes its first backup now, read the note about this case in [Roll back](#roll-back). |
 | A run with `"finished": "0001-01-01T00:00:00Z"` | That run is not finished. Wait for it, or ask the user. See the note below. |
-| `next_run` is less than 30 minutes after `date` | Wait until that run has started and finished. A run whose start minute passes while the service is down is skipped, not started late. `next_run` is in the time zone of the schedule, `date` in the one of the VM. `0001-01-01` means that no run is scheduled. |
+| `next_run` is less than 30 minutes after `date` | Wait until that run has started and finished. 0.1.1 skips a run whose start minute passes while the service is down. The new release starts it late instead: when it comes up inside the working hours, from `schedule.start` until `schedule.stop_after`, whatever waits in the inbox by its name starts at once. `next_run` is in the time zone of the schedule, `date` in the one of the VM. `0001-01-01` means that no run is scheduled. |
 | A number above 0 for lines that may hold a secret | Do not run steps 6 and 8 yet, because they print the harness command. Ask the user to look at those lines. A secret must not be part of the command. The harness has to read it from its own variable in `nightagent.env`, such as `ANTHROPIC_AUTH_TOKEN`, or a wrapper script has to add it. |
 | `NIGHTAGENT_CLAUDE_...` among the names | These still work and win over the YAML file. Remember them for step 8. |
 | `No such file` for the Claude settings of the service account | Normal when the service connects through `nightagent.env`, or has no settings yet. Step 7 says what the installer does about it. |
@@ -942,7 +942,7 @@ EOF
 
 **`fatal: detected dubious ownership in repository`**. The repository belongs to another user than `nightagent`. Give the service account access to it, or ask the user whether to add the folder to that account's Git `safe.directory`.
 
-**Last night's run never started.** Look in the log around the start time for `schedule.triggered`, then `run.nothing_to_start` (the inbox was empty) or `run.not_started` (another run was still active, or a prompt is wrong), which give the reason. `schedule.missed` means the service was down in the minute when the run should have started, or stopped while the run waited to start. The user can start it from the web page. `sudo journalctl -u nightagent --since yesterday -o cat | grep -E 'schedule\.|run\.n'` shows them.
+**Last night's run never started.** Look in the log since the working hours opened (`schedule.start`) for `schedule.triggered`, then `run.nothing_to_start` (the inbox was empty) or `run.not_started` (a prompt is wrong, or the start failed and is tried again after five minutes), which give the reason. `schedule.missed` means the service was down for the whole of the working hours. The user can start it with **Run now** on the Prompts page. `sudo journalctl -u nightagent --since yesterday -o cat | grep -E 'schedule\.|run\.n'` shows them.
 
 **`ERROR log.write_failed`** in the journal. The service cannot write its log folder, usually `share/logs`, because of its owner, a full disk or a mount that refuses it. The runs go on and the records stay in the journal. Give the folder to the service account like the rest of the share. Within ten seconds `log.write_resumed` says how many records are only in the journal.
 
@@ -970,7 +970,7 @@ This is for a later step back, from a release with [prompt sources](SOURCES.md) 
 Do steps 1 to 3 while the release with sources still runs:
 
 1. Let the runs end, and wait until no copies are waiting: `copies_waiting` and `publishing` are 0 for every source in `GET /api/sources`. A copy that still waits is not made by the older release. The answers themselves are safe in `share/results`.
-2. Empty the queue of prompts from sources: let them run, or remove them. An older release with a queue may refuse the new fields in `results/.queue`, and one without a queue ignores it.
+2. Empty the chain of prompts from sources: let them run, or remove them. An older release with a queue may refuse the new fields in `results/.queue`, and one without a queue ignores it.
 3. Prompts that wait in a source stay there and do not run. Copy those you need into the inbox.
 4. Stop the service. Save a private copy of the settings; it can hold keys:
 

@@ -46,7 +46,7 @@ describe('the source sheet', () => {
     const sheet = await edit('Inbox');
     expect(within(sheet).queryByRole('textbox', { name: 'Folder' })).toBeNull();
     expect(within(sheet).queryByRole('switch')).toBeNull();
-    expect(within(sheet).getByText(/NightAgent’s own inbox/)).toHaveTextContent('Its folder is set in Settings › Folders. By name is set in Settings › Schedule.');
+    expect(within(sheet).getByText(/NightAgent’s own inbox/)).toHaveTextContent('Its folder is set in Settings › Folders. By name is set in Settings › Working hours.');
     await type('Name', 'Home');
     await press('Save');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());

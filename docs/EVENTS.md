@@ -11,7 +11,7 @@ Every record in NightAgent's log files names one of the events below. [LOGS.md](
 - Names of fields end in their unit: `_ms`, `_s`, `_at` (a time in UTC), `_bytes`. Others are counts, names or words.
 - `debug` events are written only when `logs.level` is `debug`. `service.*` events are written at every level.
 
-95 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Logs page](#the-chat-of-the-logs-page) · [Schedules](#schedules) · [The log itself](#the-log-itself) · [source](#source) · [ui](#ui) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
+97 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Logs page](#the-chat-of-the-logs-page) · [Schedules](#schedules) · [The log itself](#the-log-itself) · [source](#source) · [ui](#ui) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
 
 ## Service and web server
 
@@ -197,6 +197,7 @@ What to do:
 | `skipped` | Steps skipped because an earlier one of the chain did not finish. |
 | `canceled` | Steps that the operator canceled. |
 | `not_started` | Steps that the stop time kept from starting. |
+| `moved` (optional) | Steps that made no attempt before the working hours closed and went on in the chain; records of earlier releases have none. |
 | `duration_s` | Seconds from the start of the run. |
 
 ### `run.paused`
@@ -354,6 +355,17 @@ What to do: Start earlier, or allow more chains at once.
 | `stop_at` | The stop time of the run. |
 | `source` (optional) | The source the prompt came from. Left out for NightAgent's own inbox. |
 | `err` | The full error text, at most 2,000 characters. |
+
+### `step.moved`
+
+**info**. The step made no attempt before the working hours closed, so it went on in the chain as a prompt of its own and ended in its run.
+
+| Field | Meaning |
+|---|---|
+| `chain` | The chain of the step. |
+| `stop_at` | The stop time of the run. |
+| `entry` | The chain entry it goes on as. |
+| `source` (optional) | The source the prompt came from. Left out for NightAgent's own inbox. |
 
 ### `step.canceled`
 
@@ -612,42 +624,44 @@ What to do: Choose another name, or a step number that is free.
 
 ### `queue.added`
 
-**info**. A prompt was copied into the queue for the next run.
+**info**. A prompt was added to the chain.
 
 | Field | Meaning |
 |---|---|
-| `entry` | The stable queue entry ID. |
-| `file` | The prompt name in the queue. |
-| `chain` | The queue chain. |
+| `entry` | The stable chain entry ID. |
+| `file` | The prompt name in the chain. |
+| `chain` | The letter of its line in the chain. |
 | `after` (optional) | The labels of the entries it waits for. |
-| `from` | upload, source, history, import, or upgrade. |
+| `after_steps` (optional) | The steps of runs it waits for, each as run/step. |
+| `from` | upload, source, history, import, upgrade, or run for a step that went on in the chain. |
 | `source` (optional) | The waiting-file source; absent for folders.inbox. |
 | `join` | Whether the entry waits for several parents. |
 
 ### `queue.changed`
 
-**info**. The name or copied text of a queued prompt changed.
+**info**. The name or copied text of a prompt in the chain changed, or the steps of runs it waits for.
 
 | Field | Meaning |
 |---|---|
-| `entry` | The queue entry ID. |
+| `entry` | The chain entry ID. |
 | `file` | The current prompt name. |
 | `bytes` | The current prompt size. |
 | `was` (optional) | The earlier name, when it changed. |
+| `after_steps` (optional) | How many steps of runs it waits for now, when that changed. |
 
 ### `queue.removed`
 
-**info**. A prompt was removed from the queue and its successor was spliced to its parents.
+**info**. A prompt was removed from the chain and its successor was spliced to its parents.
 
 | Field | Meaning |
 |---|---|
-| `entry` | The removed queue entry ID. |
+| `entry` | The removed chain entry ID. |
 | `file` | The removed prompt name. |
 | `spliced` | How many parent links were put on its successor. |
 
 ### `queue.imported`
 
-**info**. Waiting files were copied into the queue by an upgrade or an explicit import.
+**info**. Waiting files were added to the chain by an upgrade or an explicit import.
 
 | Field | Meaning |
 |---|---|
@@ -656,9 +670,22 @@ What to do: Choose another name, or a step number that is free.
 | `chains` | How many chains were added. |
 | `left` (optional) | Up to 20 waiting files that stayed waiting, because their chain has an issue or the queue could not take them all. |
 
+### `queue.held`
+
+**warn**. A start left a prompt in the chain, because it cannot run. The prompts that wait for it stay too, and the others started. It is tried again when the chain or the settings change.
+
+What to do: Open the prompt on the Prompts page and correct or remove it.
+
+| Field | Meaning |
+|---|---|
+| `entry` | The chain entry ID. |
+| `file` | The prompt name in the chain. |
+| `behind` | How many prompts stay in the chain because they wait for one that cannot run. |
+| `err` | The full error text, at most 2,000 characters. |
+
 ### `queue.save_failed`
 
-**error**. A queue change could not be saved.
+**error**. A change of the chain could not be saved.
 
 What to do: Check the permissions and free space of the results folder.
 
@@ -670,7 +697,7 @@ What to do: Check the permissions and free space of the results folder.
 
 ### `queue.state_failed`
 
-**error**. The saved queue could not be loaded or was invalid, so no run starts.
+**error**. The saved chain could not be loaded or was invalid, so no run starts.
 
 What to do: Fix or remove the file and restart NightAgent; until then nothing starts.
 
@@ -836,12 +863,12 @@ What to do: Test the Logs inquiry connection in Settings › LLM models.
 
 ### `schedule.triggered`
 
-**info**. A schedule starts its run: the nightly one or a recurring prompt. Written before the run is made, so it has no run. One of run.started, run.nothing_to_start or run.not_started follows.
+**info**. A start comes due: of the chain, inside the working hours, or of a recurring prompt. Written before the run is made, so it has no run. One of run.started, run.nothing_to_start or run.not_started follows. A start of the chain that failed is tried again without this record.
 
 | Field | Meaning |
 |---|---|
-| `kind` | nightly or recurring. |
-| `due_at` | When it was due. |
+| `kind` | nightly for the chain, or recurring. |
+| `due_at` | When it was due: for the first start of the working hours, their opening. |
 | `late_s` | Seconds between the due time and the start. |
 | `revision` (optional) | The version of the recurring prompt. |
 
@@ -856,13 +883,13 @@ What to do: Test the Logs inquiry connection in Settings › LLM models.
 
 ### `schedule.missed`
 
-**warn**. NightAgent was not running when the nightly run was due, or stopped while that run waited to start, so that night was left out. err is "NightAgent was not running at 17:00"
+**warn**. NightAgent was not running in any part of the last working hours, so nothing started in them. What waits starts in the next ones. err is "NightAgent was not running from 17:00 to 07:30"
 
-What to do: Start the run by hand if you still need it. Then look why NightAgent was off: the records before this one say how it stopped.
+What to do: Use Run now if the work cannot wait for the next working hours. Then look why NightAgent was off: the records before this one say how it stopped.
 
 | Field | Meaning |
 |---|---|
-| `due_at` | The nightly start that was missed, the newest one if several were. |
+| `due_at` | When the working hours that were missed opened, the newest ones if several were. |
 | `last_record_at` | The time of the last record before this start. |
 | `err` | The full error text, at most 2,000 characters. |
 
@@ -979,15 +1006,15 @@ What to do: Restore or remove the file, then restart NightAgent.
 
 ### `schedule.state_failed`
 
-**error**, folds. NightAgent could not read or write when the nightly run was last started.
+**error**, folds. NightAgent could not read or write when the working hours last started.
 
 Repeats fold when `run`, `step`, `schedule`, `err` and `file` are the same.
 
-What to do: Check the free space and permissions of the results folder. The nightly run itself is not affected.
+What to do: Check the free space and permissions of the results folder. Starts are not affected while NightAgent keeps running.
 
 | Field | Meaning |
 |---|---|
-| `file` | The file that remembers the last nightly start. |
+| `file` | The file that remembers the first start of the working hours. |
 | `err` | The full error text, at most 2,000 characters. |
 
 ### `schedule.suspended`

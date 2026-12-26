@@ -71,7 +71,7 @@ func releaseClaims(ctx context.Context, src source, lease sourceLease, entries [
 }
 
 func (f *folderSource) claimsPrompts() bool {
-	return f.config.ScheduleByName && !f.config.ReadOnly && sourceSnapshot(f.config, f.s) == "move"
+	return f.config.ScheduleByName && sourceClaims(f.config, f.s)
 }
 
 func (f *folderSource) begin(ctx context.Context, start sourceStart) (sourceLease, error) {

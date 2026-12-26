@@ -1,40 +1,48 @@
 import { describe, expect, it } from 'vitest';
-import { deviceChoice, immediateInput, queueInput, runChoice, type PromptOrigin, type RunChoice } from './form';
-import { nextNight, noDays } from './test-fixtures';
+import type { WaitingItem } from '../../../lib/queue';
+import { deviceChoice, draftProblem, immediateInput, queueInput, type PromptOrigin } from './form';
 
 const choice = (origin: PromptOrigin) => ({
   origin, run: 'old-run', steps: ['one.md', 'two.md'], edited: false, content: '# Kept',
   name: origin === 'waiting' ? 'renamed.md' : 'one.md', file: 'one.md', source: 'team',
-  uploadContent: '# Device', newChain: true, after: ['tail']
+  uploadContent: '# Device', after: [] as string[]
 });
+const file = { name: 'next.md', bytes: 1, modified: '', title: '', issue: '' };
 
-describe('when it runs', () => {
-  it.each<[RunChoice | '', RunChoice | '', RunChoice | '']>([
-    ['', 'schedule', ''],
-    ['schedule', 'schedule', ''],
-    ['immediate', 'immediate', 'immediate'],
-    ['draft', 'draft', 'draft']
-  ])('counts the choice "%s" as "%s", and as "%s" without a next run', (chosen, withNext, without) => {
-    expect(runChoice(chosen, nextNight, false)).toBe(withNext);
-    expect(runChoice(chosen, noDays, false)).toBe(without);
+describe('keeping a waiting file as a draft', () => {
+  it.each([
+    ['a draft', { queued: false, runs: false }, ''],
+    ['a file with a copy in the chain', { queued: true, runs: false }, 'A copy is already in the chain. Remove it from the chain first.'],
+    ['a file that a start would skip', { queued: false, runs: false, blocked: true }, 'The name fits, but a start would skip this file for now.'],
+    ['a file that runs by its name', { queued: false, runs: true }, 'Files here run by their names, so a start takes it anyway.'],
+    ['a file the service said nothing more about', { queued: false }, 'Draft status is unknown. Check Waiting and try again.']
+  ] satisfies [string, Pick<WaitingItem, 'queued' | 'runs' | 'blocked'>, string][])('says why it cannot be done for %s', (_name, state, reason) => {
+    expect(draftProblem({ ...file, ...state })).toBe(reason);
   });
 
-  it('never keeps a file as a draft that a start takes by its name', () => {
-    expect(runChoice('draft', nextNight, true)).toBe('');
+  it('does not know before the file was listed', () => {
+    expect(draftProblem(undefined)).toBe('Draft status is unknown. Check Waiting and try again.');
   });
 });
 
 describe('add prompt form inputs', () => {
   it.each<PromptOrigin>(['upload', 'waiting', 'history', 'history_steps'])(
-    'uses the same %s origin for a direct run and a queued run',
+    'uses the same %s origin for a run of its own and for the chain',
     (origin) => {
       const direct = immediateInput(choice(origin));
-      const queued = queueInput(choice(origin));
-      expect(queued).toEqual({ ...direct, new_chain: true });
+      const added = queueInput(choice(origin));
+      expect(added).toEqual({ ...direct, new_chain: true });
       expect(direct).not.toHaveProperty('new_chain');
       expect(direct).not.toHaveProperty('after');
     }
   );
+
+  it('lets the picks decide between a chain of its own and a wait', () => {
+    const step = { run: 'old-run', step: 'last.md' };
+    expect(queueInput({ ...choice('upload'), after: ['tail'] })).toEqual({ name: 'one.md', content: '# Device', after: ['tail'] });
+    expect(queueInput({ ...choice('upload'), afterSteps: [step] })).toEqual({ name: 'one.md', content: '# Device', after: [], after_steps: [step] });
+    expect(queueInput({ ...choice('upload'), afterSteps: [] })).toEqual({ name: 'one.md', content: '# Device', new_chain: true });
+  });
 
   it('derives the device preview from accepted name and text', () => {
     expect(deviceChoice('plan.md', '---\nmodel: fast\n---\n\n## Review the plan\nDetails')).toEqual({

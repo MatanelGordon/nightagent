@@ -33,6 +33,7 @@ type queuePostInput struct {
 	History      *queueHistoryInput      `json:"history"`
 	HistorySteps *queueHistoryStepsInput `json:"history_steps"`
 	After        []string                `json:"after"`
+	AfterSteps   []stepRef               `json:"after_steps"`
 	NewChain     bool                    `json:"new_chain"`
 	DryRun       bool                    `json:"dry_run"`
 	RequireRun   bool                    `json:"require_run"`
@@ -113,7 +114,7 @@ func (e *engine) queueUnavailable() error {
 	return queueUnavailableError(e.queueFault)
 }
 func queueUnavailableError(err error) error {
-	issue := newScheduleError(http.StatusServiceUnavailable, "queue_unavailable", "The queue is unavailable: "+err.Error())
+	issue := newScheduleError(http.StatusServiceUnavailable, "queue_unavailable", "The chain is unavailable: "+err.Error())
 	issue.Retryable = true
 	return issue
 }
@@ -127,7 +128,7 @@ func queueCheckTag(q *queueState, tag string) error {
 	if tag == "" || q.Revision == tag {
 		return nil
 	}
-	return newScheduleError(http.StatusPreconditionFailed, "queue_changed", "The queue changed. Read it again and merge your change.")
+	return newScheduleError(http.StatusPreconditionFailed, "queue_changed", "The chain changed. Read it again and merge your change.")
 }
 func queueSetTag(w http.ResponseWriter, q *queueState) { w.Header().Set("ETag", `"`+q.Revision+`"`) }
 
@@ -188,11 +189,11 @@ func validateQueuePrompt(candidate queueCandidate) error {
 	return &startError{Reason: issue.Code, File: candidate.origin(), Err: issue}
 }
 func validateQueueLinks(input queuePostInput) error {
-	if input.NewChain == (len(input.After) > 0) {
-		return invalidRequest("Choose either after or new_chain, but not both.")
+	if input.NewChain == (len(input.After)+len(input.AfterSteps) > 0) {
+		return invalidRequest("Choose either after and after_steps, or new_chain, but not both.")
 	}
-	if len(input.After) > 26 {
-		return invalidRequest("after may name at most 26 steps.")
+	if len(input.After)+len(input.AfterSteps) > 26 {
+		return invalidRequest("after and after_steps may name at most 26 steps.")
 	}
 	seen := map[string]bool{}
 	for _, ref := range input.After {
@@ -375,6 +376,9 @@ func (e *engine) buildQueueAdditions(q *queueState, input queuePostInput, candid
 	next := cloneQueue(q)
 	if len(candidates) == 1 && input.HistorySteps == nil {
 		after, err := queueResolve(next, input.After)
+		if err == nil {
+			err = e.checkStepLinks(next, input.AfterSteps, nil)
+		}
 		if err != nil {
 			return queueBuild{}, err
 		}
@@ -392,6 +396,8 @@ func (e *engine) buildQueueAdditions(q *queueState, input queuePostInput, candid
 			}
 		}
 		entry := newQueueAPIEntry(next, candidates[0], chain, after)
+		entry.AfterSteps = slices.Clone(input.AfterSteps)
+		e.carryOn(next, &entry)
 		next, err = queueWith(next, entry)
 		if err != nil {
 			return queueBuild{}, err
@@ -438,7 +444,7 @@ func (e *engine) checkQueueRun(required bool) error {
 	if nightly.OK {
 		return nil
 	}
-	message := "No weekday is selected in the schedule. Choose a weekday and try again."
+	message := "No weekday is chosen for the working hours. Choose a weekday and try again."
 	if nightly.Code == "fault" {
 		message = "NightAgent could not save its state. Restart it and check the Logs page."
 	}
@@ -537,7 +543,7 @@ func (e *engine) queueAddAnswer(s *settings, q *queueState, entries []queueEntry
 	answer := map[string]any{"queue": e.queueView(s, q)}
 	views := make([]queueEntryView, 0, len(entries))
 	for _, entry := range entries {
-		view, _ := queueEntryViewOf(s, q, entry.ID)
+		view, _ := e.queueEntryViewOf(s, q, entry.ID)
 		views = append(views, view)
 	}
 	if len(views) == 1 {
@@ -559,7 +565,7 @@ func queueIDError(id string) error {
 	if queueIDPattern.MatchString(id) {
 		return nil
 	}
-	return invalidRequest("Invalid queue entry ID.")
+	return invalidRequest("Invalid chain entry ID.")
 }
 func (e *engine) queueRead(w http.ResponseWriter, _ *http.Request, id string) (any, int, error) {
 	if err := queueIDError(id); err != nil {
@@ -570,13 +576,13 @@ func (e *engine) queueRead(w http.ResponseWriter, _ *http.Request, id string) (a
 	e.mu.Unlock()
 	entry, ok := queueFind(q, id)
 	if !ok {
-		return nil, 0, newScheduleError(http.StatusNotFound, "not_found", "This queue entry does not exist.")
+		return nil, 0, newScheduleError(http.StatusNotFound, "not_found", "This prompt is not in the chain.")
 	}
 	raw, tooLarge, err := readQueueAPIPrompt(s, entry)
 	if err != nil {
 		return nil, 0, err
 	}
-	view, _ := queueEntryViewOf(s, q, id)
+	view, _ := e.queueEntryViewOf(s, q, id)
 	parsed := prompt{}
 	if !tooLarge {
 		parsed = parsePrompt(snapshotPattern, "0"+entry.Name, raw)
@@ -604,7 +610,7 @@ func (e *engine) queueRaw(w http.ResponseWriter, r *http.Request, id string) (an
 	e.mu.Unlock()
 	entry, ok := queueFind(q, id)
 	if !ok {
-		return nil, 0, newScheduleError(http.StatusNotFound, "not_found", "This queue entry does not exist.")
+		return nil, 0, newScheduleError(http.StatusNotFound, "not_found", "This prompt is not in the chain.")
 	}
 	raw, tooLarge, err := readQueueAPIPrompt(s, entry)
 	if err != nil {
@@ -627,18 +633,22 @@ func (e *engine) queuePut(w http.ResponseWriter, r *http.Request, id string) (an
 		return nil, 0, err
 	}
 	var input struct {
-		Content *string `json:"content"`
-		Name    *string `json:"name"`
+		Content    *string    `json:"content"`
+		Name       *string    `json:"name"`
+		AfterSteps *[]stepRef `json:"after_steps"`
 	}
 	if err := readScheduleBody(w, r, &input); err != nil {
 		return nil, 0, err
 	}
-	if input.Content == nil && input.Name == nil {
-		return nil, 0, invalidRequest("Send content, name, or both.")
+	if (input.Content == nil && input.Name == nil) == (input.AfterSteps == nil) {
+		return nil, 0, invalidRequest("Send content, name, or both, or after_steps by itself.")
 	}
 	tag, err := queueOptionalTag(r)
 	if err != nil {
 		return nil, 0, err
+	}
+	if input.AfterSteps != nil {
+		return e.queueRelink(w, id, tag, *input.AfterSteps)
 	}
 	defer e.queueStagingBegin()()
 	for {
@@ -656,7 +666,7 @@ func (e *engine) queuePut(w http.ResponseWriter, r *http.Request, id string) (an
 		revision, s := e.queue.Revision, e.s
 		e.mu.Unlock()
 		if !ok {
-			return nil, 0, newScheduleError(http.StatusNotFound, "not_found", "This queue entry does not exist.")
+			return nil, 0, newScheduleError(http.StatusNotFound, "not_found", "This prompt is not in the chain.")
 		}
 		raw := []byte(nil)
 		if input.Content != nil {
@@ -668,7 +678,7 @@ func (e *engine) queuePut(w http.ResponseWriter, r *http.Request, id string) (an
 				return nil, 0, err
 			}
 			if tooLarge {
-				return nil, 0, newScheduleError(http.StatusRequestEntityTooLarge, "too_large", "The queued prompt is over 8 MiB.")
+				return nil, 0, newScheduleError(http.StatusRequestEntityTooLarge, "too_large", "The prompt is over 8 MiB.")
 			}
 		}
 		name := entry.Name
@@ -694,7 +704,7 @@ func (e *engine) queuePut(w http.ResponseWriter, r *http.Request, id string) (an
 			e.mu.Unlock()
 			removeQueueAPIPath(s, staged, "")
 			if tag != "" {
-				return nil, 0, newScheduleError(http.StatusPreconditionFailed, "queue_changed", "The queue changed. Read it again and merge your change.")
+				return nil, 0, newScheduleError(http.StatusPreconditionFailed, "queue_changed", "The chain changed. Read it again and merge your change.")
 			}
 			continue
 		}
@@ -704,7 +714,7 @@ func (e *engine) queuePut(w http.ResponseWriter, r *http.Request, id string) (an
 				if foldedName(next.Entries[i].Name) == foldedName(name) {
 					e.mu.Unlock()
 					removeQueueAPIPath(s, staged, "")
-					issue := newScheduleError(http.StatusConflict, "name_taken", "Another queued prompt has this name.")
+					issue := newScheduleError(http.StatusConflict, "name_taken", "Another prompt in the chain has this name.")
 					issue.Fields = map[string]string{"name": issue.Message}
 					return nil, 0, issue
 				}
@@ -723,7 +733,7 @@ func (e *engine) queuePut(w http.ResponseWriter, r *http.Request, id string) (an
 		if err != nil {
 			return nil, 0, err
 		}
-		view, _ := queueEntryViewOf(s, q, id)
+		view, _ := e.queueEntryViewOf(s, q, id)
 		queueSetTag(w, q)
 		return view, 0, nil
 	}
@@ -752,7 +762,7 @@ func (e *engine) queueDelete(w http.ResponseWriter, r *http.Request, id string) 
 	}
 	if _, ok := queueFind(e.queue, id); !ok {
 		e.mu.Unlock()
-		return nil, 0, newScheduleError(http.StatusNotFound, "not_found", "This queue entry does not exist.")
+		return nil, 0, newScheduleError(http.StatusNotFound, "not_found", "This prompt is not in the chain.")
 	}
 	folders, err := e.queueDrop([]string{id})
 	q, s := cloneQueue(e.queue), e.s

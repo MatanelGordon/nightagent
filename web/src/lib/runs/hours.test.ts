@@ -1,0 +1,114 @@
+import { describe, expect, it } from 'vitest';
+import type { When } from '../queue/types';
+import type { StatusResponse } from '../timeline/run-data';
+import {
+  hasNextRun, hoursText, missedText, nextRunOf, noNextRun, noRunReason, runTime, standing, starts, stepStanding, waitingState, type NextRun
+} from './hours';
+
+const status = (more: Partial<StatusResponse> = {}): StatusResponse => ({ runs: [], timezone: 'UTC', healthy: true, ...more });
+const planned: NextRun = { read: true, at: '2026-12-27T00:00:00Z', timezone: 'UTC' };
+const noDays: NextRun = { read: true, at: '', timezone: 'UTC', nightly: { ok: false, code: 'no_days' } };
+const fault: NextRun = { ...noDays, nightly: { ok: false, code: 'fault' } };
+const unexplained: NextRun = { read: true, at: '', timezone: 'UTC' };
+const noWeekday = 'No weekday is chosen for the working hours.';
+const faultReason = 'NightAgent could not save its state. Restart it; the Logs page has the details.';
+// Saturday 26 December 2026, 00:20 in UTC.
+const now = Date.parse('2026-12-26T00:20:00Z');
+
+describe('the working hours', () => {
+  it('keeps what the status says about them', () => {
+    const nightly = { ok: true, missed: { at: '2026-12-25T00:00:00Z', code: 'not_running' } };
+    const hours = { open: true, closes: '2026-12-26T07:30:00Z', opens: planned.at };
+    expect(nextRunOf(status({ next: planned.at, nightly, hours }))).toEqual({ ...planned, nightly, hours });
+    expect(nextRunOf(status({ next: '0001-01-01T00:00:00Z' }))).toEqual(unexplained);
+    expect(nextRunOf({ next: planned.at } as StatusResponse)).toEqual({ ...planned, timezone: '' });
+  });
+
+  it.each([
+    ['hours that will open', planned, true, ''],
+    ['no weekday', noDays, false, noWeekday],
+    ['a fault', fault, false, faultReason],
+    ['no reason given', unexplained, false, 'No working hours are set.'],
+    ['a status that was never read', noNextRun, false, '']
+  ])('says whether they come, with %s', (_name, next, comes, reason) => {
+    expect(hasNextRun(next)).toBe(comes);
+    expect(noRunReason(next)).toBe(reason);
+  });
+
+  it("gives their time in NightAgent's time zone", () => {
+    expect(runTime({ ...planned, timezone: 'Pacific/Honolulu' })).toBe('Sat 26 Dec 14:00');
+  });
+
+  it.each([
+    ['open until a time today', { ...planned, hours: { open: true, closes: '2026-12-26T07:30:00Z' } }, 'Working hours are open until 07:30.'],
+    ['open until tomorrow', { ...planned, hours: { open: true, closes: '2026-12-27T07:30:00Z' } }, 'Working hours are open until Sun 27 Dec 07:30.'],
+    ['open and never closing', { ...planned, hours: { open: true } }, 'Working hours are open.'],
+    ['closed', { ...planned, hours: { open: false, opens: planned.at } }, 'Working hours open Sun 27 Dec 00:00.'],
+    ['a service that does not say', planned, 'Working hours open Sun 27 Dec 00:00.'],
+    ['no weekday', { ...noDays, hours: { open: false } }, noWeekday],
+    ['a status that was never read', noNextRun, 'The working hours could not be read.']
+  ])('says whether prompts start by themselves now: %s', (_name, next, text) => {
+    expect(hoursText(next as NextRun, now)).toBe(text);
+  });
+
+  it('says which working hours passed without NightAgent', () => {
+    const next = { ...planned, nightly: { ok: true, missed: { at: '2026-12-25T00:00:00Z', code: 'not_running' } } };
+    expect(missedText(next)).toBe('NightAgent was not running in the working hours of Fri 25 Dec 00:00, so nothing started then.');
+    expect([noNextRun, planned, noDays].map(missedText)).toEqual(['', '', '']);
+  });
+});
+
+describe('where a prompt stands', () => {
+  it.each<[string, When | undefined, string, string]>([
+    ['it starts at the next tick', { code: 'next' }, 'Next', 'Starts right away.'],
+    ['a run is active', { code: 'next', behind: '2026-12-26_0014' }, 'Next', 'Starts after run 2026-12-26_0014.'],
+    ['it waits for one prompt', { code: 'after', after: ['2b tests.md'] }, 'After 2b tests.md', 'Starts after 2b tests.md.'],
+    ['it joins three', { code: 'after', after: ['1a', '1b', '1c'], at: planned.at }, 'After 1a, 1b and 1c', 'Starts after 1a, 1b and 1c.'],
+    ['the hours are closed', { code: 'hours', at: planned.at }, 'Sun 27 Dec 00:00', 'Starts Sun 27 Dec 00:00, when working hours begin.'],
+    ['its start failed', { code: 'retry', at: '2026-12-26T00:25:00Z' }, 'Tries again 00:25', 'Its start failed. NightAgent tries again 00:25.'],
+    ['it cannot run', { code: 'blocked', issue: 'The prompt is empty' }, 'Cannot run: The prompt is empty', 'It cannot run: The prompt is empty'],
+    ['it waits for a step of a run', { code: 'after', after: ['2b-tests.md', '3c review.md'] }, 'After 2b-tests.md and 3c review.md', 'Starts after 2b-tests.md and 3c review.md.'],
+    ['the step it waits for failed', { code: 'blocked', issue: '2b-tests failed', step: { run: '2026-12-26_0000', step: '2b-tests.md' }, retry: true }, '2b-tests failed', 'It waits for a step that will not be done: 2b-tests failed.'],
+    ['a service that does not say', undefined, '', '']
+  ])('says it in a few words and as a sentence: %s', (_name, when, short, sentence) => {
+    expect(standing(when, planned, now)).toBe(short);
+    expect(starts(when, planned, now)).toBe(sentence);
+  });
+
+  it('gives the reason when nothing starts it', () => {
+    expect(standing({ code: 'none' }, noDays)).toBe('Nothing starts it');
+    expect(starts({ code: 'none' }, noDays)).toBe(`Nothing starts it. ${noWeekday}`);
+    expect(starts({ code: 'none' }, fault)).toBe(`Nothing starts it. ${faultReason}`);
+  });
+
+  it.each([
+    ['done today', { status: 'done', finished: '2026-12-26T00:12:00Z' }, [], false, 'Done 00:12'],
+    ['done on another day', { status: 'done', finished: '2026-12-24T23:40:00Z' }, [], false, 'Done Thu 24 Dec 23:40'],
+    ['failed', { status: 'failed', finished: '2026-12-26T00:13:00Z' }, [], false, 'Failed 00:13'],
+    ['stopped by a person', { status: 'canceled', finished: '2026-12-26T00:15:00Z' }, [], false, 'Canceled 00:15'],
+    ['skipped', { status: 'skipped' }, [], false, 'Skipped'],
+    ['never started', { status: 'not_started' }, [], false, 'Not started'],
+    ['not started before closing time', { status: 'moved' }, [], false, 'Went on in the chain'],
+    ['running', { status: 'running', started: '2026-12-26T00:14:00Z' }, [], false, 'Running since 00:14'],
+    ['waiting for the usage limit', { status: 'waiting_for_budget', next: '2026-12-26T01:00:00Z' }, [], false, 'Waits for the usage limit until 01:00'],
+    ['trying again', { status: 'retrying', next: '2026-12-26T00:30:00Z' }, [], false, 'Tries again 00:30'],
+    ['trying again at a time not yet set', { status: 'retrying', next: '0001-01-01T00:00:00Z' }, [], false, 'Tries again soon'],
+    ['the next step', { status: 'queued' }, [], false, 'Next'],
+    ['behind another step', { status: 'queued' }, ['2b-tests.md'], false, 'After 2b-tests.md'],
+    ['in a paused run', { status: 'queued' }, [], true, 'Paused']
+  ])('says it for a step of a run: %s', (_name, step, after, paused, text) => {
+    expect(stepStanding(step, { after, paused }, planned, now)).toBe(text);
+  });
+
+  it.each([
+    ['a draft', { queued: false, runs: false }, planned, 'Draft', ''],
+    ['a file from before the server said so', { queued: false }, planned, 'Draft', ''],
+    ['a draft without working hours', { queued: false, runs: false }, noDays, 'Draft', ''],
+    ['a file that runs by its name', { queued: false, runs: true }, planned, 'Starts Sun 27 Dec 00:00', ''],
+    ['the same without working hours', { queued: false, runs: true }, noDays, 'Nothing starts it', noWeekday],
+    ['the same before the status was read', { queued: false, runs: true }, noNextRun, 'The working hours could not be read.', ''],
+    ['a file whose copy is in the chain', { queued: true, runs: false }, planned, 'copy in the chain', '']
+  ])('says it for a waiting file: %s', (_name, item, next, text, reason) => {
+    expect(waitingState(item, next)).toEqual({ text, reason });
+  });
+});

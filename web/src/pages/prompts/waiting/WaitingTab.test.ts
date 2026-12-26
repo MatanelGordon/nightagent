@@ -4,7 +4,7 @@ import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dismiss, notices } from '../../../lib/notices';
 import type { WaitingItem, WaitingList } from '../../../lib/queue';
-import { noNextRun, type NextRun } from '../../../lib/runs/nightly';
+import { noNextRun, type NextRun } from '../../../lib/runs/hours';
 import WaitingTab from './WaitingTab.svelte';
 
 const item = (name: string, more: Partial<WaitingItem> = {}): WaitingItem => ({
@@ -35,12 +35,12 @@ describe('WaitingTab', () => {
     const view = render(WaitingTab, { props: { waiting, next: planned } });
     expect(screen.getAllByText(draftLine)).toHaveLength(1);
     expect(row('plan.md').getByText('Draft')).toBeVisible();
-    expect(row('1a-plan.md').getByText('Will run Sat 26 Dec 10:00')).toBeVisible();
-    expect(row('copied.md').getByText('copy queued')).toBeVisible();
+    expect(row('1a-plan.md').getByText('Starts Sat 26 Dec 10:00')).toBeVisible();
+    expect(row('copied.md').getByText('copy in the chain')).toBeVisible();
     expect(row('copied.md').queryByText('Draft')).toBeNull();
 
     await view.rerender({ next: noDays });
-    expect(row('1a-plan.md').getByText('Waiting: no run scheduled')).toBeVisible();
+    expect(row('1a-plan.md').getByText('Nothing starts it')).toBeVisible();
     expect(row('plan.md').getByText('Draft')).toBeVisible();
   });
 
@@ -114,22 +114,22 @@ describe('WaitingTab', () => {
   it('offers no Run now for a file that cannot run', () => {
     render(WaitingTab, { props: { waiting: list([item('broken.md', { issue: 'The front matter is not valid.' })]), next: planned } });
     expect(row('broken.md').queryByRole('button', { name: 'Run now' })).toBeNull();
-    expect(row('broken.md').getByRole('button', { name: 'Schedule…' })).toBeVisible();
+    expect(row('broken.md').getByRole('button', { name: 'Add to the chain…' })).toBeVisible();
   });
 
   it.each([
-    ['no weekday', noDays, 'No weekday is selected in the schedule.'],
-    ['a status that was never read', noNextRun, 'The next run could not be read.']
-  ])('does not queue files by name for a run that does not come: %s', (_name, next, reason) => {
+    ['no weekday', noDays, 'No weekday is chosen for the working hours.'],
+    ['a status that was never read', noNextRun, 'The working hours could not be read.']
+  ])('does not add files by name while no working hours come: %s', (_name, next, reason) => {
     render(WaitingTab, { props: { waiting: list([item('plan.md')], true), next } });
-    const button = screen.getByRole('button', { name: 'Schedule all by name' });
+    const button = screen.getByRole('button', { name: 'Add all by name' });
     expect(button).toBeDisabled();
     expect(button).toHaveAccessibleDescription(reason);
   });
 
-  it('queues files by name when a run comes', () => {
+  it('adds files by name when working hours come', () => {
     render(WaitingTab, { props: { waiting: list([item('1a-plan.md', { runs: true })], true), next: planned } });
-    const button = screen.getByRole('button', { name: 'Schedule all by name' });
+    const button = screen.getByRole('button', { name: 'Add all by name' });
     expect(button).toBeEnabled();
     expect(button).not.toHaveAccessibleDescription();
   });
