@@ -43,12 +43,12 @@ async function sectionsAndLogs(t, width) {
     const labels = await fields.evaluateAll((items) => items.map((item) => {
       const named = item.getAttribute('aria-labelledby');
       const label = named ? document.getElementById(named) : item.id ? document.querySelector(`label[for="${CSS.escape(item.id)}"]`) : null;
-      return [item.dataset.key, label?.textContent?.trim() || ''];
+      return [item.dataset.key, label?.textContent?.trim() || item.getAttribute('aria-label') || ''];
     }));
     assert.deepEqual(
       labels.filter(([, label]) => !label),
       [],
-      name + ' has a setting without a label',
+      name + ' has a setting without a name',
     );
     const help = page.locator(`#panel-${(await section(name).getAttribute('id')).replace('tab-', '')}`).getByRole('button', {name:/^About /});
     for (let index = 0, count = await help.count(); index < count; index += 1) {
