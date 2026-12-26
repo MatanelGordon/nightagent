@@ -399,7 +399,8 @@
     if (!valid || !input) return;
     try {
       const added = await addQueueEntry(input, queue, false);
-      notify({ tone: 'success', text: `${label} ${added.entries && added.entries.length > 1 ? 'were' : 'was'} added. ${starts(planOf(added), next)}`.trim(), key: 'add-prompt' });
+      // Without a plan it has left the queue before the answer: its run has started.
+      notify({ tone: 'success', text: `${label} ${added.entries && added.entries.length > 1 ? 'were' : 'was'} added. ${starts(planOf(added) ?? { code: 'next' }, next)}`.trim(), key: 'add-prompt' });
       ondone('chain');
     } catch (caught) {
       if (await refusedAdd(caught)) { error = `Nothing was added. ${fault || 'Choose Run now, Save as draft, or a weekday in Settings.'}`; return; }
