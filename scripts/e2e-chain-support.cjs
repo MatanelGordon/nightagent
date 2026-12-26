@@ -4,6 +4,7 @@
 // service.
 
 const assert = require('node:assert/strict');
+const {until} = require('./e2e-locator.cjs');
 const {capture} = require('./e2e-screenshot-support.cjs');
 
 const desktop = {width: 1440, height: 1000};
@@ -81,14 +82,18 @@ function helpers({context, app, api}, page) {
     names: async () => (await request('/queue')).entries.map((entry) => entry.name),
     // finished answers the run once every one of its steps has ended.
     finished: async (id, timeout = 30000) => {
-      await page.waitForFunction(
-        async ({endpoint, run}) => {
-          const status = await (await fetch(endpoint)).json();
-          const found = status.runs?.find((item) => item.id === run);
-          return found?.finished && !found.finished.startsWith('0001-');
-        },
-        {endpoint: api + '/status?limit=20', run: id},
-        {timeout},
+      await until(
+        'the run ' + id + ' to finish',
+        () =>
+          page.evaluate(
+            async ({endpoint, run}) => {
+              const status = await (await fetch(endpoint)).json();
+              const found = status.runs?.find((item) => item.id === run);
+              return found?.finished && !found.finished.startsWith('0001-');
+            },
+            {endpoint: api + '/status?limit=20', run: id},
+          ),
+        timeout,
       );
       return (await request('/status?limit=20')).runs.find((run) => run.id === id);
     },

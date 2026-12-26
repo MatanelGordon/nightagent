@@ -1,6 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const {until} = require('./e2e-locator.cjs');
 const {checkCanvas} = require('./e2e-screenshot-support.cjs');
 const {dailySchedule, opening, withService} = require('./e2e-schedule-support.cjs');
 const {chromium} = require(process.env.NIGHTAGENT_PLAYWRIGHT || 'playwright-core');
@@ -72,16 +73,19 @@ async function runCase(browser, basePath, port) {
     await page.getByRole('button', {name: 'Run now instead', exact: true}).click();
     const immediate = await (await immediateResponse).json();
     await page.getByRole('heading', {name: immediate.id, exact: true}).waitFor();
-    await page.waitForFunction(
-      async ({endpoint, id}) => {
-        const response = await fetch(endpoint + '/status?limit=5');
-        const status = await response.json();
-        const run = status.runs?.find((item) => item.id === id);
-        return (
-          run?.finished && run.steps?.every((step) => !['queued', 'running'].includes(step.status))
-        );
-      },
-      {endpoint: api, id: immediate.id},
+    await until('the run ' + immediate.id + ' to end every step', () =>
+      page.evaluate(
+        async ({endpoint, id}) => {
+          const response = await fetch(endpoint + '/status?limit=5');
+          const status = await response.json();
+          const run = status.runs?.find((item) => item.id === id);
+          return (
+            run?.finished &&
+            run.steps?.every((step) => !['queued', 'running'].includes(step.status))
+          );
+        },
+        {endpoint: api, id: immediate.id},
+      ),
     );
     const immediateRun = (
       await (await context.request.get(api + '/status?limit=5')).json()
@@ -158,12 +162,14 @@ async function runCase(browser, basePath, port) {
       await detail.getByLabel('File name').elementHandle(),
     );
     await detail.getByRole('button', {name: 'Save changes'}).click();
-    await page.waitForFunction(
-      async (endpoint) =>
-        (await (await fetch(endpoint)).json()).entries.some(
-          (entry) => entry.name === 'join-renamed.md',
-        ),
-      api + '/queue',
+    await until('join-renamed.md in the chain', () =>
+      page.evaluate(
+        async (endpoint) =>
+          (await (await fetch(endpoint)).json()).entries.some(
+            (entry) => entry.name === 'join-renamed.md',
+          ),
+        api + '/queue',
+      ),
     );
 
     const renamedDetail = page.getByRole('dialog', {name: `${join.label} join-renamed.md`});

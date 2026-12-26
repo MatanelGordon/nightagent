@@ -19,6 +19,7 @@ const {
   watch,
   whenItStarts,
 } = require('./e2e-chain-support.cjs');
+const {until} = require('./e2e-locator.cjs');
 const {held, release} = require('./e2e-hold-support.cjs');
 const {printPageState} = require('./e2e-page-diagnostics.cjs');
 const {opening, withService} = require('./e2e-schedule-support.cjs');
@@ -28,14 +29,15 @@ const names = (run) => run.steps.map((step) => [step.name, step.status]);
 
 // runOf answers the run that has a step of this name, once there is one.
 async function runOf(page, api, step) {
-  const handle = await page.waitForFunction(
-    async ({endpoint, name}) => {
-      const status = await (await fetch(endpoint)).json();
-      return status.runs?.find((run) => run.steps.some((item) => item.name === name))?.id;
-    },
-    {endpoint: api + '/status?limit=20', name: step},
+  return until('a run with the step ' + step, () =>
+    page.evaluate(
+      async ({endpoint, name}) => {
+        const status = await (await fetch(endpoint)).json();
+        return status.runs?.find((run) => run.steps.some((item) => item.name === name))?.id;
+      },
+      {endpoint: api + '/status?limit=20', name: step},
+    ),
   );
-  return handle.jsonValue();
 }
 
 // linked works inside working hours that are open all day.
@@ -84,6 +86,31 @@ async function linked(service) {
     assert.equal(await pick.getAttribute('aria-pressed'), 'true');
     await whenItStarts(page).filter({hasText: 'Starts after first.md.'}).waitFor();
     await shots(page, 'pick-running', () => pick.getByText('Picked', {exact: true}).waitFor());
+    // The node has room for its name, where it stands and the button: no text lies under the button.
+    const under = await page
+      .locator('.svelte-flow__node')
+      .filter({has: pick})
+      .evaluate((node) => {
+        const button = node.querySelector('button[aria-pressed]');
+        const edge = button.getBoundingClientRect();
+        const texts = [];
+        const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) {
+          const text = walker.currentNode;
+          if (!text.textContent.trim() || button.contains(text)) continue;
+          const range = document.createRange();
+          range.selectNodeContents(text);
+          const box = range.getBoundingClientRect();
+          const apart =
+            box.right <= edge.left ||
+            box.left >= edge.right ||
+            box.bottom <= edge.top ||
+            box.top >= edge.bottom;
+          if (box.width && box.height && !apart) texts.push(text.textContent.trim());
+        }
+        return texts;
+      });
+    assert.deepEqual(under, [], 'text of the step lies under its Pick button');
     await page.setViewportSize(phone);
     await pick.filter({hasText: /Running since/}).waitFor();
     const height = await pick.evaluate((element) => element.offsetHeight);
@@ -135,9 +162,11 @@ async function linked(service) {
     assert.deepEqual(names(await finished(broken.run)), [['broken.md', 'failed']]);
     await stands(page, 'waits.md', 'broken failed');
     // Retry is offered once the step can be retried: its report may still be written.
-    await page.waitForFunction(
-      async (endpoint) => (await (await fetch(endpoint)).json()).entries[0]?.when.retry === true,
-      api + '/queue',
+    await until('Retry for the prompt that waits for the failed step', () =>
+      page.evaluate(
+        async (endpoint) => (await (await fetch(endpoint)).json()).entries[0]?.when.retry === true,
+        api + '/queue',
+      ),
     );
     const [blocked] = await queue();
     const {code, issue, step, retry} = blocked.when;
@@ -207,14 +236,18 @@ async function closing(now, schedule, service) {
 
     // The hours close while the first step still runs. The second made no attempt: it goes on in the chain,
     // and waits there for the step that is still finishing.
-    await page.waitForFunction(
-      async ({endpoint, id}) => {
-        const status = await (await fetch(endpoint)).json();
-        const found = status.runs?.find((item) => item.id === id);
-        return found?.steps.some((step) => step.status === 'moved');
-      },
-      {endpoint: api + '/status?limit=20', id: run},
-      {timeout: 150000},
+    await until(
+      'the step of run ' + run + ' to go on in the chain',
+      () =>
+        page.evaluate(
+          async ({endpoint, id}) => {
+            const status = await (await fetch(endpoint)).json();
+            const found = status.runs?.find((item) => item.id === id);
+            return found?.steps.some((step) => step.status === 'moved');
+          },
+          {endpoint: api + '/status?limit=20', id: run},
+        ),
+      150000,
     );
     const [back, ...others] = (await request('/queue')).entries;
     assert.deepEqual(others, []);

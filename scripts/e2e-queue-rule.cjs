@@ -2,6 +2,7 @@
 
 const assert = require('node:assert/strict');
 const {chromium} = require(process.env.NIGHTAGENT_PLAYWRIGHT || 'playwright-core');
+const {until} = require('./e2e-locator.cjs');
 const {dailySchedule, opening, withService} = require('./e2e-schedule-support.cjs');
 const {capture} = require('./e2e-screenshot-support.cjs');
 const {printPageState} = require('./e2e-page-diagnostics.cjs');
@@ -217,18 +218,20 @@ async function exercise({context, host, app, api}) {
     assert.ok(reply.ok(), 'Run now returned ' + reply.status());
     const {id} = await reply.json();
     assert.ok(id);
-    await page.waitForFunction(
-      async ({api, id, name}) => {
-        const response = await fetch(api + '/status?limit=5');
-        if (!response.ok) throw new Error('Status returned ' + response.status);
-        const run = (await response.json()).runs.find((item) => item.id === id);
-        return (
-          run?.finished &&
-          !run.finished.startsWith('0001-') &&
-          run.steps.some((step) => step.name === name && step.status === 'done')
-        );
-      },
-      {api, id, name},
+    await until('the run ' + id + ' to finish with ' + name + ' done', () =>
+      page.evaluate(
+        async ({api, id, name}) => {
+          const response = await fetch(api + '/status?limit=5');
+          if (!response.ok) throw new Error('Status returned ' + response.status);
+          const run = (await response.json()).runs.find((item) => item.id === id);
+          return (
+            run?.finished &&
+            !run.finished.startsWith('0001-') &&
+            run.steps.some((step) => step.name === name && step.status === 'done')
+          );
+        },
+        {api, id, name},
+      ),
     );
     await queue();
     await fits(page);
