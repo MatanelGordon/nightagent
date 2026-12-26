@@ -3,6 +3,8 @@
 ## Unreleased
 
 - Dropdowns have the app's own arrow with room around it and cut a long value with …. The filters of **Schedules** have the search field of History, keep their width, and sit in two tidy rows on a phone. The clear cross of a search field and the clock of a time field are as quiet as the other icons.
+- **Logs**: the bars above the list keep still while rows and counts load. **Run**, **Step**, **Source** and **Events** are one kind of button, as wide as what they show; counts from 1,000 on are shortened (12k); **Clear filters** is always there; a time or query limit is a removable label in the row. With **Problems** on, only it is highlighted, and **error** or **warn** then narrows to that level.
+- **Logs**: switching **System**, **UI** or **Agent** no longer flashes a **Stop** button in the bar. A load that takes longer than a second shows **Loading…** and **Stop** in the line under the list.
 - A step whose `workdir` does not exist fails with an error that names the folder, instead of blaming the harness. A missing harness program has its own error.
 - **Schedule all by name** (`POST /api/queue/import`) answers 409 `source_gone` while the Inbox is switched off, as scheduling one file does.
 - **Waiting** no longer shows a file that was removed a moment ago as a draft.

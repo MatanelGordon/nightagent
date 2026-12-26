@@ -81,7 +81,7 @@ From 1,100 pixels wide **Ask** floats at the bottom right: a button until you op
 
 Pick **Last 15 minutes**, **Last hour**, **Last 6 hours**, **Last 24 hours**, **Last 7 days**, or **Custom…**. **Last run** also appears when there is one. Only **Custom…** shows the start and end, using the display zone chosen with the clock beside the range. Then choose the sources: **System** for NightAgent's own records, **UI** for errors reported by the page and **Agent** for every coding-agent session in the range. All three are on when you open Logs, and at least one stays on.
 
-Before it loads, the page asks the server how much that is. Up to 50,000 rows and 20 MB to read on the server load at once. A larger range shows its size and a **Load** button. While it loads, the count rises, and **Stop** keeps what has arrived.
+Before it loads, the page asks the server how much that is. Up to 50,000 rows and 20 MB to read on the server load at once. A larger range shows its size and a **Load** button. While it loads, the count rises. A load that takes longer than a second says **Loading…** under the list, with **Stop**, which keeps what has arrived.
 
 One page holds at most 200,000 rows or 100 MB of text, together with what Follow, **Continue** and added sessions bring. The server sends all sources mixed in time order, so what is loaded is complete up to a moment. A yellow line then says "Loaded 17:00 to 02:14. The rest of the range is not loaded", with **Load from 02:14**, which replaces the rows with the next ones, and **Choose a shorter range**. A load that you stopped, or that broke off, says how far it got and offers **Continue**, which adds the rest without any row twice.
 
@@ -93,7 +93,7 @@ The yellow lines above the list also say when NightAgent cannot write its log, s
 
 The list scrolls without pages, newest first. Each row has the time, the level, the event, the step and the message, then its most useful fields as `name=value`. When a row belongs to a [prompt source](SOURCES.md) other than the built-in one, the list also has a **Source** column. A time with `≈` in front is estimated: its session line has no time of its own, because it was written before NightAgent kept times, or the `.times` file is missing.
 
-Above the list are a text search, the chip **Problems** (errors and warnings), a chip for each level with its count, a menu of events with their counts and meanings, and menus of runs and steps. A **Source** menu appears when a loaded row names a source. **Show as SQL** applies text that is still waiting for the search delay, then opens the SQL tab with the query behind the same filters. **Clear filters** shows everything again.
+Above the list are a text search, the button **Problems** (errors and warnings), a button for each level with its count, and the menus **Run**, **Step**, **Source** and **Events** with their counts. A count from 1,000 on is shortened (12k); point at it for the exact number. A menu with nothing to choose is switched off: **Source** until a loaded row names a source. **Show as SQL** applies text that is still waiting for the search delay, then opens the SQL tab with the query behind the same filters. **Clear filters** shows everything again.
 
 Click a row, or press Enter on it, for its details. Up and Down move through the rows, Home and End go to the ends, and Escape closes the details and returns to the row.
 
