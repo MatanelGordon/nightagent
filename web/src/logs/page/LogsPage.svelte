@@ -724,7 +724,7 @@
   </div>
   <div data-area="list" role="tabpanel" aria-labelledby="logs-tab-list" hidden={Boolean(info && !db.supported) || view !== 'list'} class="min-w-0 space-y-3 desk:flex desk:flex-1 desk:flex-col">
     {#if actionNote}<p data-log="said" class="text-[12px] text-muted" role="status" aria-live="polite">{actionNote}</p>{/if}
-    <Filters {counts} value={shownFilter} {zone} onchange={applyFilter} onshowSql={showSQL} />
+    <Filters {counts} counted={counts !== EMPTY_COUNTS} value={shownFilter} {zone} onchange={applyFilter} onshowSql={showSQL} />
     <div class={`desk:grid desk:min-h-[440px] desk:grow desk:basis-0 desk:grid-rows-[minmax(0,1fr)] desk:gap-4 ${selected ? 'desk:grid-cols-[minmax(0,1fr)_408px]' : 'desk:grid-cols-1'}`}>
       <LogList {db} {zone} showSource={Object.keys(counts.sources).length > 0} count={dbState.shown} total={dbState.rows} rangeLoaded={dbState.range ? dbState.complete : null} revision={listRevision} {loading} onstop={() => db.stopLoad()} error="" {selected} {emptyTitle} {emptyDescription} {emptyAction} onemptyaction={emptyAct} onselect={(row) => void selectRow(row)} />
       <Details {zone} {rawError} row={selected} {info} filter={shownFilter} outputNote={selectedOutputNote} stepStart={selectedStepStart} rangeFrom={Number(range.from)} hidden={hiddenSelected} open={Boolean(selected)} sourceGone={!!selected?.source && sourceIDs !== null && !sourceIDs.includes(String(selected.source))} onclose={closeDetails} onnarrow={narrow} onask={(text) => { selected = null; askOpen = true; page.ask(text); }} onfailed={failedCommands} onraw={raw} onloadstep={loadWholeStep} onclear={clearHidden} />

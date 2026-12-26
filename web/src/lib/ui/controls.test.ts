@@ -10,14 +10,14 @@ describe('form controls', () => {
   it('draws one chevron for every select in place of the arrow of the browser', () => {
     const select = rule('  select.input');
     expect(select).toContain('appearance: none');
-    expect(select).toContain('padding-right: 30px');
+    expect(select).toContain('padding-right: 32px');
     expect(select).toContain('background-position: right 10px center');
-    expect(select).toContain('background-size: 14px');
+    expect(select).toContain('background-size: 16px');
     expect(select).toContain('text-overflow: ellipsis');
-    // The glyph and the colour of Icon name="chevron" with text-faint.
-    expect(select).toContain("stroke='%236f74a0'");
+    // The glyph and the colour of Icon name="chevron" with text-muted.
+    expect(select).toContain("stroke='%23a3a7c7'");
     expect(select).toContain("d='m8 10 4 4 4-4'");
-    expect(css).toContain('--color-faint: #6f74a0');
+    expect(css).toContain('--color-muted: #a3a7c7');
     expect(read('src/lib/ui/IconSprite.svelte')).toContain('<symbol id="i-chevron" viewBox="0 0 24 24"><path d="m8 10 4 4 4-4"/>');
   });
 

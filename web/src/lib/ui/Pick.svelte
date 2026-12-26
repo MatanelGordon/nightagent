@@ -17,7 +17,7 @@
 
 <!-- A button as wide as what it shows. The real select lies over it, unseen, so the phone's picker and the keyboard work as always. -->
 <span data-pick data-set={value ? '' : undefined} class={pickLook}>
-  <span class="min-w-0 truncate" aria-hidden="true">{chosen?.label ?? label}</span><Icon name="chevron" size="size-3.5 text-faint" />
+  <span class="min-w-0 truncate" aria-hidden="true">{chosen?.label ?? label}</span><Icon name="chevron" size="text-muted" />
   <select {...$$restProps} aria-label={label} {value} disabled={!options.length} class="absolute inset-0 size-full cursor-pointer appearance-none opacity-0 disabled:cursor-not-allowed" on:change={(event) => onchange(event.currentTarget.value)}>
     <option value="">{all}</option>
     {#each options as option (option.value)}<option value={option.value}>{option.label}{option.count === undefined ? '' : ` (${option.count.toLocaleString('en-US')})`}</option>{/each}

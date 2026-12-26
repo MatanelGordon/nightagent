@@ -31,6 +31,15 @@ describe('The bars above the list of Logs', () => {
     expect(screen.getByRole('button', { name: 'info 123,456' }).querySelector('[data-count]')).toHaveClass('w-[4ch]');
   });
 
+  it('says no number while the counts are not there yet, and 0 for a range without rows', async () => {
+    const view = render(Filters, { counts: EMPTY, counted: false, value: {} });
+    const all = screen.getByRole('button', { name: 'All' });
+    expect(all.querySelector('[data-count]')).toHaveAttribute('data-count', '');
+    expect(all.querySelector('[data-count]')).toHaveClass('w-[4ch]');
+    await view.rerender({ counted: true });
+    expect(screen.getByRole('button', { name: 'All 0' }).querySelector('[data-count]')).toHaveAttribute('data-count', '0');
+  });
+
   it('has every control before the counts arrive, and switches off what has nothing to choose', async () => {
     const view = render(Filters, { counts: EMPTY, value: {} });
     const names = () => within(screen.getByRole('group', { name: 'Level' })).getAllByRole('button').map((button) => button.textContent);

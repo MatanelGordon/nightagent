@@ -105,7 +105,7 @@
     <select id="logs-range" data-log="preset" aria-label="Range" value={preset} on:change={(event) => choosePreset(event.currentTarget.value)} class="h-11 w-full appearance-none rounded-t-[5px] bg-ink-950 pl-9 pr-[4.25rem] font-medium text-fg hover:bg-ink-800 tab:h-[34px] tab:rounded-l-[5px] tab:rounded-r-none">
       <option value="quarter">Last 15 minutes</option><option value="hour">Last hour</option><option value="six-hours">Last 6 hours</option><option value="day">Last 24 hours</option><option value="week">Last 7 days</option>{#if lastRun}<option value="run">Last run</option>{/if}<option value="custom">Custom…</option>
     </select>
-    <Icon name="chevron" size="pointer-events-none absolute right-11 top-1/2 z-10 size-3.5 -translate-y-1/2 text-faint" />
+    <Icon name="chevron" size="pointer-events-none absolute right-10 top-1/2 z-10 -translate-y-1/2 text-muted" />
     <span class="absolute right-1 top-1/2 z-20 -translate-y-1/2"><TimeZone id="tz-logs" mode="display" value={zone} {zones} onchange={setZone} /></span>
   </span>
   {#if preset === 'custom'}<div class="col-span-3 flex h-11 min-w-0 items-center gap-1.5 bg-ink-950 px-2 tab:col-span-2 tab:h-[34px] desk:order-last">
