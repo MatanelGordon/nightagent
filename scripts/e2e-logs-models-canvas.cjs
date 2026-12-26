@@ -116,6 +116,8 @@ module.exports = {
       });
     assert.ok(hit.width >= 32 && hit.height >= 32, 'a connection target is smaller than 32px');
     await page.setViewportSize({width: 1440, height: 1000});
+    // The canvas is built again for the new size, and its handles with it.
+    await page.locator('[data-model-canvas].wide-canvas').waitFor();
 
     await drag(page, local, report);
     const reportEdge = await arrow(page, 'Report generation', 'Local model');

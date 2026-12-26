@@ -124,12 +124,13 @@ func (l *eventLog) walk(value any) any {
 	return value
 }
 
-// record sends a made record on: to seen, then, if its level is wanted and it
-// does not repeat an earlier one, to the journal and the file.
+// record sends a made record on: to seen and to the feed, then, if its level is
+// wanted and it does not repeat an earlier one, to the journal and the file.
 func (l *eventLog) record(r record) {
 	if l.seen != nil {
 		l.seen(r)
 	}
+	l.feed.take(r)
 	if !l.wanted(r) || r.def.Folds && l.state == logOpen && l.folded(r) {
 		return
 	}

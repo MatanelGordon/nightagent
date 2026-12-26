@@ -32,6 +32,8 @@ func stageQueueCandidates(ctx context.Context, s *settings, candidates []queueCa
 			switch {
 			case entry.From == "source":
 				path = filepath.Join(s.folder("inbox"), filesFolder(entry.File))
+			case entry.From == "upload":
+				path = candidate.uploadFiles
 			case candidate.historyFiles:
 				path, err = archivedFilesDir(s, entry.RerunOf.Run, entry.RerunOf.Step)
 			}

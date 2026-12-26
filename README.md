@@ -268,7 +268,7 @@ To switch to Codex, Copilot or Pi, open Settings and pick it under **Fill in a h
 
 ## Configuration
 
-One YAML file holds every path, time, limit, pattern, command and template. Any key can be overridden with `NIGHTAGENT_<SECTION>_<KEY>`, for example `NIGHTAGENT_SERVER_PORT=9080`. The Settings page edits the same file and shows which values come from the environment. **LLM models** manages the connections for Report generation and Logs inquiry.
+One YAML file holds every path, time, limit, pattern, command and template. Any key can be overridden with `NIGHTAGENT_<SECTION>_<KEY>`, for example `NIGHTAGENT_SERVER_PORT=9080`. The Settings page edits the same file and shows which values come from the environment. **LLM models** manages the connections for Report generation, Logs inquiry and the two assistants.
 
 ```yaml
 schedule:
@@ -290,6 +290,16 @@ server:
 
 The commented [nightagent.example.yaml](nightagent.example.yaml) lists every option, and [Configuration](docs/CONFIG.md) explains them.
 
+### Connect a Claude session
+
+NightAgent is an MCP server, so a Claude Code session on your own computer can ask what happened last night, wait for a step and queue prompts. Switch it on and make a token under **Settings › Connect an AI**, then:
+
+```sh
+claude mcp add --transport http nightagent https://night.example.com/mcp --header "Authorization: Bearer YOUR_TOKEN"
+```
+
+It has five tools, and every change is shown as a plan before it is done. NightAgent can also call an address or run a command when a step or run ends. See [Connect an AI session](docs/MCP.md).
+
 ### Commands
 
 | Command | What it does |
@@ -302,6 +312,7 @@ The commented [nightagent.example.yaml](nightagent.example.yaml) lists every opt
 | `schedule` | Lists, adds, enables and disables [recurring prompts](docs/CONFIG.md#the-schedule-command). |
 | `claude-setup` | Merges NightAgent's Claude settings into yours. Try `-dry-run` first. |
 | `claude-import` | Copies missing Claude settings and variables from another account. The installer runs it. |
+| `mcp` | Connects an MCP client that starts local commands to a NightAgent elsewhere, see [Connect an AI session](docs/MCP.md#a-client-that-starts-a-command). |
 | `version` | Prints the version. |
 
 Run any of them as `nightagent -config PATH COMMAND`. Add `-environment PATH` before the command to use the variables in `nightagent.env`.
@@ -386,6 +397,7 @@ Every pull request to `main` runs `make test`, the log tests with the race detec
 | [Events](docs/EVENTS.md) | Every event of the log, with its fields and what to do |
 | [Migration](docs/MIGRATION.md) | A guide for an AI model that moves an installed 0.1.1 to this release |
 | [Docker and SSH](docs/DOCKER.md) | The Docker image, running the harness on another machine over SSH, and how files come back |
+| [Connect an AI session](docs/MCP.md) | The MCP server: tokens, tools, being told of events, hooks and security |
 | [HTTP API](docs/API.md) | The endpoints behind the web UI |
 | [Decisions](docs/DECISIONS.md) | Why NightAgent works the way it does |
 | [Changelog](CHANGELOG.md) | What changed in each release |

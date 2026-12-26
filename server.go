@@ -107,6 +107,10 @@ func (e *engine) route(w *answerWriter, r *http.Request, base string) (quiet boo
 	e.mu.Lock()
 	s := e.s
 	e.mu.Unlock()
+	if r.URL.Path == base+"/mcp" { // It has tokens of its own instead of the login.
+		e.serveMCP(w, r, s)
+		return true
+	}
 	if !authorized(w, r, s) {
 		return false
 	}
@@ -235,6 +239,10 @@ func (e *engine) api(w http.ResponseWriter, r *http.Request, parts []string) {
 	}
 	if len(parts) > 0 && parts[0] == "sources" { // Source handlers perform their own bounded I/O.
 		e.sourcesAPI(w, r, parts[1:])
+		return
+	}
+	if len(parts) > 0 && parts[0] == "connect" {
+		e.connectAPI(w, r, parts[1:])
 		return
 	}
 	if len(parts) > 0 && parts[0] == "models" {

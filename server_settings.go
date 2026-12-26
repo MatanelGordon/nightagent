@@ -33,14 +33,57 @@ func (e *engine) saveSettings(w http.ResponseWriter, r *http.Request, s *setting
 		refuseSettings(w, r, err)
 		return
 	}
-	stored, contextSet, next, runtime, restart := draft.stored, draft.contextSet, draft.next, draft.runtime, draft.restart
-	if err := e.chainNeedsWeekday(r, s, runtime); err != nil {
+	if err := e.chainNeedsWeekday(r, s, draft.runtime); err != nil {
 		respondError(w, r, err)
 		return
 	}
+	if err := e.storeSettings(draft); err != nil {
+		failedRequest(r, 500, err)
+		apiError(w, 500, err)
+		return
+	}
+	view := e.settingsView()
+	view["restart_required"] = draft.restart
+	respondSettings(w, view)
+}
+
+// hostSettings refuses what this API may not change: some settings belong to
+// whoever runs the computer, and the access tokens are made by api/connect.
+func hostSettings(input config, s, pending *settings) error {
+	if allowed, ok := input["recurring"]["scripts_enabled"]; ok && allowed != s.flag("recurring", "scripts_enabled") {
+		return errors.New("recurring.scripts_enabled can only be changed in the configuration file or environment")
+	}
+	if allowed, ok := input["mcp"]["hook_commands"]; ok && allowed != s.flag("mcp", "hook_commands") {
+		return errors.New("mcp.hook_commands can only be changed in the configuration file or environment")
+	}
+	for _, scope := range []string{"read", "write"} {
+		key := mcpTokenSetting(scope)
+		if digest, ok := input["mcp"][key]; ok && digest != pending.str("mcp", key) {
+			return fmt.Errorf("mcp.%s cannot be set here. Make a new token on Settings, Connect an AI", key)
+		}
+	}
+	if hooks, ok := input["mcp"]["hooks"].([]hookConfig); ok && !s.flag("mcp", "hook_commands") && hookCommandsChanged(pending.hooks(), hooks) {
+		return errors.New("mcp.hooks: a hook may run a command only when mcp.hook_commands is true in the configuration file or environment. A url needs no permission")
+	}
+	return nil
+}
+
+// applySettings stores a change that NightAgent itself makes, such as the
+// digest of a new token, and uses it. The caller holds e.mu.
+func (e *engine) applySettings(input config) error {
+	draft, err := draftOf(e.pending, e.s, input)
+	if err != nil {
+		return err
+	}
+	return e.storeSettings(draft)
+}
+
+// storeSettings writes a draft to the settings file and uses it. The caller holds e.mu.
+func (e *engine) storeSettings(draft savedDraft) error {
+	s, stored, next, runtime := e.s, draft.stored, draft.next, draft.runtime
 	// Saving an unrelated setting must not opt an upgraded layout into context.
 	disk := cloneConfig(stored)
-	if !contextSet {
+	if !draft.contextSet {
 		delete(disk["folders"], "context")
 	}
 	backup, existed, err := readSettingsBackup(s.file)
@@ -54,9 +97,7 @@ func (e *engine) saveSettings(w http.ResponseWriter, r *http.Request, s *setting
 		}
 	}
 	if err != nil {
-		failedRequest(r, 500, err)
-		apiError(w, 500, err)
-		return
+		return err
 	}
 	changes := settingChanges(e.pending, next)
 	contextChanged := s.str("folders", "context") != runtime.str("folders", "context")
@@ -65,15 +106,13 @@ func (e *engine) saveSettings(w http.ResponseWriter, r *http.Request, s *setting
 	events.configure(runtime)
 	e.ensureContext(contextChanged)
 	if len(changes) > 0 {
-		events.emit(settingsChanged, where{}, settingsMessage(changes, restart), fields{"changes": changes, "restart_required": restart})
+		events.emit(settingsChanged, where{}, settingsMessage(changes, draft.restart), fields{"changes": changes, "restart_required": draft.restart})
 	}
 	if e.recurring != nil {
 		e.recurring.refresh(time.Now())
 	}
 	e.notify()
-	view := e.settingsView()
-	view["restart_required"] = restart
-	respondSettings(w, view)
+	return nil
 }
 
 var settingsETagKey = newModelsETagKey()
@@ -81,10 +120,14 @@ var settingsETagKey = newModelsETagKey()
 // settingsETag changes with every change of a setting on the Settings page, also
 // of a secret, and with a restart. The connection of the built-in model is left
 // out: it belongs to the models, which have a tag of their own as the sources do.
+// So are the access tokens, which api/connect makes while the page is open.
 func settingsETag(s *settings) string {
 	values := cloneConfig(s.stored)
 	for _, key := range modelReportKeys() {
 		delete(values["report"], key)
+	}
+	for _, scope := range []string{"read", "write"} {
+		delete(values["mcp"], mcpTokenSetting(scope))
 	}
 	return secretETag(settingsETagKey, values)
 }
@@ -153,7 +196,6 @@ func draftSettings(saved, running *settings, input config) (savedDraft, error) {
 	if err := settingsReportCredentialsAllowed(saved, input); err != nil {
 		return savedDraft{}, err
 	}
-	stored := cloneConfig(saved.stored)
 	for section, keys := range input {
 		for key, v := range keys {
 			if running.env[section+"."+key] != "" || isSecretSetting(section, key) && v == maskedSecret {
@@ -161,9 +203,22 @@ func draftSettings(saved, running *settings, input config) (savedDraft, error) {
 			}
 		}
 	}
-	if allowed, ok := input["recurring"]["scripts_enabled"]; ok && allowed != running.flag("recurring", "scripts_enabled") {
-		return savedDraft{}, errors.New("recurring.scripts_enabled can only be changed in the configuration file or environment")
+	if raw, ok := input["mcp"]["hooks"]; ok {
+		hooks, err := withHookURLs(raw, saved.hooks())
+		if err != nil {
+			return savedDraft{}, err
+		}
+		input["mcp"]["hooks"] = hooks
 	}
+	if err := hostSettings(input, running, saved); err != nil {
+		return savedDraft{}, err
+	}
+	return draftOf(saved, running, input)
+}
+
+// draftOf is what a change makes of the saved settings, whoever asked for it.
+func draftOf(saved, running *settings, input config) (savedDraft, error) {
+	stored := cloneConfig(saved.stored)
 	if err := merge(stored, input); err != nil {
 		return savedDraft{}, err
 	}
@@ -217,6 +272,7 @@ func settingChanges(before, after *settings) []map[string]any {
 		} else if section == "report" && key == "url" {
 			from, to = publicModelURL(fieldText(from)), publicModelURL(fieldText(to))
 		}
+		from, to = hookNames(from), hookNames(to)
 		changes = append(changes, map[string]any{"key": name, "from": from, "to": to})
 	}
 	return changes
@@ -230,7 +286,7 @@ func sameValue(a, b any) bool {
 
 // secretSettings are the settings whose values are secrets: masked in the
 // browser, hidden in settings.changed.
-var secretSettings = [][2]string{{"report", "token"}, {"server", "password"}}
+var secretSettings = [][2]string{{"report", "token"}, {"server", "password"}, {"mcp", "read_token_sha256"}, {"mcp", "write_token_sha256"}}
 
 func isSecretSetting(section, key string) bool {
 	return slices.Contains(secretSettings, [2]string{section, key})
@@ -273,6 +329,7 @@ func (e *engine) settingsView() map[string]any {
 func settingsView(s *settings) map[string]any {
 	values := cloneConfig(s.values)
 	values["report"]["url"] = publicModelURL(fieldText(values["report"]["url"]))
+	values["mcp"]["hooks"] = publicHooks(s.hooks())
 	for _, key := range secretSettings {
 		if values[key[0]][key[1]] != "" {
 			values[key[0]][key[1]] = maskedSecret

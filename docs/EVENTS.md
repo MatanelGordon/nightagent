@@ -11,7 +11,7 @@ Every record in NightAgent's log files names one of the events below. [LOGS.md](
 - Names of fields end in their unit: `_ms`, `_s`, `_at` (a time in UTC), `_bytes`. Others are counts, names or words.
 - `debug` events are written only when `logs.level` is `debug`. `service.*` events are written at every level.
 
-101 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Logs page](#the-chat-of-the-logs-page) · [Schedules](#schedules) · [The log itself](#the-log-itself) · [source](#source) · [ui](#ui) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
+106 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Logs page](#the-chat-of-the-logs-page) · [Schedules](#schedules) · [MCP and hooks](#mcp-and-hooks) · [The log itself](#the-log-itself) · [source](#source) · [ui](#ui) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
 
 ## Service and web server
 
@@ -837,7 +837,7 @@ What to do: Open the answer on the step page. Regenerate the report if the cause
 | `duration_ms` | How long the call took. |
 | `prompt_tokens` (optional) | Tokens sent, as the server counted them. |
 | `completion_tokens` (optional) | Tokens of the answer, as the server counted them. |
-| `purpose` | report, chat, settings or test. |
+| `purpose` | report, chat, settings, mcp or test. |
 
 ### `model.test_passed`
 
@@ -1094,6 +1094,75 @@ What to do: Read the error, then restart NightAgent.
 
 | Field | Meaning |
 |---|---|
+| `err` | The full error text, at most 2,000 characters. |
+
+## MCP and hooks
+
+### `mcp.confirmed`
+
+**info**. A session confirmed a plan over MCP, and the change was made. The records of the change itself follow it or came just before.
+
+| Field | Meaning |
+|---|---|
+| `action` | add, remove, start, rerun, pause, resume or cancel. |
+| `entry` (optional) | The entry of the chain that was added or removed. |
+
+### `mcp.asked`
+
+**info**. The MCP assistant answered a session or prepared a plan for it. It changed nothing. Never the request or the answer.
+
+| Field | Meaning |
+|---|---|
+| `request_chars` | How many characters the request had. |
+| `calls` | How many calls of the model it took. |
+| `actions` | What the model did, such as look run or plan add. |
+| `outcome` | answer or plan. |
+| `duration_ms` | How long it took. |
+
+### `mcp.ask_failed`
+
+**warn**. The MCP assistant could not answer a session. Never the request or the answer.
+
+What to do: Test the model of the use MCP assistant in Settings › LLM models, or choose another. Without one, sessions use the other tools.
+
+| Field | Meaning |
+|---|---|
+| `request_chars` | How many characters the request had. |
+| `calls` | How many calls of the model it took. |
+| `actions` | What the model did, such as look run or bad reply. |
+| `kind` | model_error, timeout, bad_answer, gave_up or internal_error. |
+| `status` (optional) | The HTTP status of the model server, if it answered with an error. |
+| `duration_ms` | How long it took. |
+| `err` | The full error text, at most 2,000 characters. |
+
+### `hook.delivered`
+
+**info**. A hook of Settings › Connect an AI was told of an event: its command ended well, or its address answered with a 2xx status.
+
+| Field | Meaning |
+|---|---|
+| `hook` | The ID of the hook. |
+| `type` | command or webhook. |
+| `for` | The event, by its MCP name such as step_finished. |
+| `test` (optional) | true for a test from the page. |
+| `status` (optional) | The HTTP status of the address. |
+| `duration_ms` | How long it took. |
+
+### `hook.failed`
+
+**warn**. A hook could not be told of an event. There is no second try. Never the command or the address.
+
+What to do: Use Test on Settings › Connect an AI. A command needs its full path and mcp.hook_commands.
+
+| Field | Meaning |
+|---|---|
+| `hook` | The ID of the hook. |
+| `type` | command or webhook. |
+| `for` | The event, by its MCP name such as step_finished. |
+| `test` (optional) | true for a test from the page. |
+| `kind` | timeout, unreachable, http_status, exit_status, not_started, commands_off, bad_argument, rate_limit or too_many. |
+| `status` (optional) | The HTTP status of the address. |
+| `duration_ms` | How long it took. |
 | `err` | The full error text, at most 2,000 characters. |
 
 ## The log itself

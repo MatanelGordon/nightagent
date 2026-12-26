@@ -154,7 +154,7 @@ func (e *engine) dispatchChain(now time.Time) {
 		events.emit(scheduleTriggered, where{}, "The chain starts what can run", fields{"kind": "nightly", "due_at": due.UTC(), "late_s": int(now.Sub(due).Seconds())})
 	}
 	seen := e.chainSeen(now)
-	_, err := e.triggerOnce("schedule", now, !e.chain.busy.IsZero() && now.Sub(e.chain.busy) >= chainRetry)
+	_, err := e.triggerOnce("schedule", now, !e.chain.busy.IsZero() && now.Sub(e.chain.busy) >= chainRetry, nil)
 	var failed *startError
 	if errors.As(err, &failed) && failed.Busy {
 		if e.chain.busy.IsZero() {

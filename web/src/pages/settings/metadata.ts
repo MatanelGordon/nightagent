@@ -1,18 +1,19 @@
 export type SettingsValues = Record<string, Record<string, unknown>>;
-export type SectionID = 'schedule' | 'budget' | 'harness' | 'models' | 'logs' | 'recurring' | 'folders' | 'server' | 'sources' | 'assistant';
+export type SectionID = 'schedule' | 'budget' | 'harness' | 'models' | 'logs' | 'recurring' | 'folders' | 'server' | 'sources' | 'assistant' | 'mcp';
 export type Section = { id: SectionID; title: string; description: string };
 
 export const sections: Section[] = [
   { id: 'schedule', title: 'Working hours', description: 'When prompts of the chain start by themselves. Also parallel prompts and branch placeholders.' },
   { id: 'budget', title: 'Budget & retries', description: 'Usage-limit waits and ordinary failure retries.' },
   { id: 'harness', title: 'Harness', description: 'The coding agent, resuming and Claude Code setup.' },
-  { id: 'models', title: 'LLM models', description: 'Connections used for reports, questions about logs and the Settings assistant.' },
+  { id: 'models', title: 'LLM models', description: 'Connections used for reports, questions about logs, the Settings assistant and the MCP assistant.' },
   { id: 'logs', title: 'Logs', description: 'Retention, output limits and Ask.' },
   { id: 'recurring', title: 'Recurring prompts', description: 'Automatic schedule scanning and script capability.' },
   { id: 'folders', title: 'Folders & history', description: 'Where NightAgent keeps prompts, answers, reports and past prompts.' },
   { id: 'server', title: 'Server', description: 'Listener, login and reverse-proxy path.' },
   { id: 'sources', title: 'Sources', description: 'Places where prompts wait: shared folders and S3 buckets.' },
-  { id: 'assistant', title: 'Settings assistant', description: 'The instructions of the assistant that proposes settings from a sentence.' }
+  { id: 'assistant', title: 'Settings assistant', description: 'The instructions of the assistant that proposes settings from a sentence.' },
+  { id: 'mcp', title: 'Connect an AI', description: 'Let a Claude session or another MCP client see and use NightAgent, and call out when something happened.' }
 ];
 
 const labels: Record<string, string> = {
@@ -28,6 +29,7 @@ const labels: Record<string, string> = {
   'files.max_mb': 'Files of one prompt up to', 'files.max_count': 'Files per prompt',
   'history.keep_days': 'Keep prompt copies for', 'harness.join_note': 'Join note',
   'assistant.prompt': 'Instructions', 'assistant.template': 'Shipped instructions file',
+  'mcp.enabled': 'Let AI sessions connect', 'mcp.read_token_sha256': 'Read token', 'mcp.write_token_sha256': 'Read and change token', 'mcp.assistant': 'Helper model', 'mcp.hooks': 'Hooks', 'mcp.hook_commands': 'Hooks may run commands',
   'server.bind': 'Listen on', 'server.port': 'Port', 'server.username': 'User name', 'server.password': 'Password', 'server.base_path': 'Base path'
 };
 

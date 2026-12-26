@@ -61,13 +61,14 @@ const (
 	logClosed
 )
 
-// Lock order: recurring.files, then engine.mu, then eventLog.mu. The log never
-// calls the engine.
+// Lock order: recurring.files, then engine.mu, then eventLog.mu, then the lock
+// of the feed. The log never calls the engine.
 type eventLog struct {
 	mu       sync.Mutex
 	journal  io.Writer
 	now      func() time.Time
 	seen     func(record) // tests: every record, of every level, before folding
+	feed     *eventFeed   // what sessions and hooks are told; it has a lock of its own, taken last
 	openFile func(path string, flag int, perm os.FileMode) (logFile, error)
 	every    time.Duration // how often its goroutine ticks; 0 starts none
 
@@ -101,7 +102,7 @@ type eventLog struct {
 }
 
 func newEventLog(journal io.Writer) *eventLog {
-	l := &eventLog{journal: journal, now: time.Now, openFile: openLogFile, every: logTickEvery, level: "info", limits: logLimits{zone: time.UTC}, secrets: map[string]bool{}, environ: secretEnviron, reread: rereadEnviron, folds: map[string]fold{}}
+	l := &eventLog{journal: journal, now: time.Now, feed: newEventFeed(), openFile: openLogFile, every: logTickEvery, level: "info", limits: logLimits{zone: time.UTC}, secrets: map[string]bool{}, environ: secretEnviron, reread: rereadEnviron, folds: map[string]fold{}}
 	l.env = environmentSecrets(l.environ())
 	l.rebuild()
 	return l

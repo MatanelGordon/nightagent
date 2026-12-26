@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -100,6 +101,17 @@ func (e *engine) postInboxRun(w http.ResponseWriter, req *http.Request) {
 }
 
 func (e *engine) postDirectRun(w http.ResponseWriter, req *http.Request, input runsPostInput) {
+	body, err := e.startDirectRun(req.Context(), input, nil)
+	if err != nil {
+		respondError(w, req, err)
+		return
+	}
+	respondCreatedRun(w, body)
+}
+
+// startDirectRun begins a run of one origin and gives it as JSON. agree, when it
+// is set, has a last look at what would run, under e.mu.
+func (e *engine) startDirectRun(ctx context.Context, input runsPostInput, agree func([]prompt) error) ([]byte, error) {
 	queueInput := input.queueInput()
 	trigger := "immediate"
 	if input.History != nil || input.HistorySteps != nil {
@@ -107,34 +119,37 @@ func (e *engine) postDirectRun(w http.ResponseWriter, req *http.Request, input r
 	}
 	ran, end := e.scheduleWaiting()
 	defer end()
-	candidates, err := e.prepareQueuePost(req.Context(), queueInput)
+	candidates, err := e.prepareQueuePost(ctx, queueInput)
 	if err != nil {
 		e.noteStartError(trigger, err)
-		respondError(w, req, err)
-		return
+		return nil, err
 	}
 	empty := &queueState{Revision: newQueueRevision(), Chains: []string{}, Entries: []queueEntry{}}
 	build, err := e.buildQueueAdditions(empty, queueInput, candidates)
 	if err != nil {
 		e.noteStartError(trigger, err)
-		respondError(w, req, err)
-		return
+		return nil, err
 	}
 	e.mu.Lock()
 	s := e.s
 	e.mu.Unlock()
-	staged, err := stageQueueCandidates(req.Context(), s, candidates, &build, false)
+	staged, err := stageQueueCandidates(ctx, s, candidates, &build, false)
 	if err != nil {
 		e.noteStartError(trigger, err)
-		respondError(w, req, err)
-		return
+		return nil, err
 	}
 	defer removeQueueAPIStages(s, staged)
 	items := directPrompts(candidates, build.entries, staged)
 
 	e.mu.Lock()
+	defer e.mu.Unlock()
 	behind := e.slotOwner()
 	err = e.queueCandidatesKept(s, candidates, build.entries, ran)
+	if err == nil && agree != nil {
+		if err = agree(items); err != nil {
+			return nil, err
+		}
+	}
 	if err == nil && e.stopping() {
 		err = &startError{Reason: "error", Err: errStopping}
 	} else if err == nil {
@@ -147,20 +162,17 @@ func (e *engine) postDirectRun(w http.ResponseWriter, req *http.Request, input r
 			}
 			body, encodeErr := json.Marshal(answer)
 			if encodeErr == nil {
-				e.mu.Unlock()
-				respondCreatedRun(w, body)
-				return
+				return body, nil
 			}
 			err = encodeErr
 		}
 	}
 	e.noteStartError(trigger, err)
-	e.mu.Unlock()
 	var failed *startError
 	if errors.As(err, &failed) {
 		err = startAPIError(err)
 	}
-	respondError(w, req, err)
+	return nil, err
 }
 
 func respondCreatedRun(w http.ResponseWriter, body []byte) {

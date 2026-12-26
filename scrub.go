@@ -123,6 +123,8 @@ var secretForms = []secretForm{
 	// GitHub and GitLab
 	form(`\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})`, "", "gh", "github_pat_"),
 	form(`\bgl(?:pat|dt|rt|ptt|cbt|imt|soat|ft|oas|agent)-[A-Za-z0-9_-]{20,}`, "", "gl"),
+	// NightAgent's own tokens for its MCP endpoint
+	form(`\bnightagent_r[ow]_[A-Za-z0-9_-]{16,}`, "", "nightagent_r"),
 	// AWS: an access key, and a secret key with its name
 	form(`\b(?:AKIA|ASIA|ABIA|ACCA)[A-Z0-9]{16}\b`, "", "AKIA", "ASIA", "ABIA", "ACCA"),
 	form(`(?i)(aws_?secret_?access_?key["']?\s*[:=]\s*["']?)[A-Za-z0-9/+=]{20,}`, "${1}"+hidden, "aws", "AWS", "Aws"),

@@ -9,9 +9,7 @@ import (
 	"io/fs"
 	"mime"
 	"net/http"
-	"slices"
 	"strings"
-	"time"
 	"unicode/utf8"
 )
 
@@ -45,6 +43,7 @@ type queueCandidate struct {
 	raw                                    []byte
 	rerun                                  *rerunOf
 	files                                  source
+	uploadFiles                            string      // the folder with the files of an upload, or ""
 	waiting                                fs.FileInfo // the waiting file as it was read
 }
 type queueBuild struct {
@@ -372,187 +371,6 @@ func orderQueueCandidates(candidates []queueCandidate) ([]queueCandidate, error)
 	}
 	return result, nil
 }
-func (e *engine) buildQueueAdditions(q *queueState, input queuePostInput, candidates []queueCandidate) (queueBuild, error) {
-	next := cloneQueue(q)
-	if len(candidates) == 1 && input.HistorySteps == nil {
-		after, err := queueResolve(next, input.After)
-		if err == nil {
-			err = e.checkStepLinks(next, input.AfterSteps, nil)
-		}
-		if err != nil {
-			return queueBuild{}, err
-		}
-		chain := queueNewChain(next)
-		if !input.NewChain {
-			parents := map[string]bool{}
-			for _, id := range after {
-				parents[id] = true
-			}
-			for _, entry := range next.Entries {
-				if parents[entry.ID] {
-					chain = entry.Chain
-					break
-				}
-			}
-		}
-		entry := newQueueAPIEntry(next, candidates[0], chain, after)
-		entry.AfterSteps = slices.Clone(input.AfterSteps)
-		e.carryOn(next, &entry)
-		next, err = queueWith(next, entry)
-		if err != nil {
-			return queueBuild{}, err
-		}
-		return queueBuild{next: next, entries: []queueEntry{entry}}, nil
-	}
-
-	ids, chains := map[string]string{}, map[string]string{}
-	var build queueBuild
-	for _, candidate := range candidates {
-		var after []string
-		for _, parent := range candidate.parents {
-			if id := ids[parent]; id != "" {
-				after = append(after, id)
-			}
-		}
-		chain := queueHistoryChain(next, after, chains[candidate.chain])
-		if chains[candidate.chain] == "" {
-			chains[candidate.chain] = chain
-		}
-		entry := newQueueAPIEntry(next, candidate, chain, after)
-		var err error
-		next, err = queueWith(next, entry)
-		if err != nil {
-			return queueBuild{}, err
-		}
-		ids[candidate.rerun.Step] = entry.ID
-		build.entries = append(build.entries, entry)
-	}
-	build.next = next
-	return build, nil
-}
-func newQueueAPIEntry(q *queueState, candidate queueCandidate, chain string, after []string) queueEntry {
-	return queueEntry{ID: newQueueEntryID(q), Name: candidate.name, Chain: chain, Title: promptTitle(candidate.raw), After: slices.Clone(after),
-		Digest: digest(candidate.raw), Bytes: int64(len(candidate.raw)), Added: time.Now().UTC(), From: candidate.from, Source: candidate.source, File: candidate.file, RerunOf: candidate.rerun, Detached: candidate.detached}
-}
-
-// checkQueueRun checks the same start the page showed, under the queue lock.
-func (e *engine) checkQueueRun(required bool) error {
-	if !required {
-		return nil
-	}
-	nightly, _ := e.nightlyView(time.Now())
-	if nightly.OK {
-		return nil
-	}
-	message := "No weekday is chosen for the working hours. Choose a weekday and try again."
-	if nightly.Code == "fault" {
-		message = "NightAgent could not save its state. Restart it and check the Logs page."
-	}
-	return newScheduleError(http.StatusConflict, "no_run", message)
-}
-
-func (e *engine) queueAdd(w http.ResponseWriter, r *http.Request, _ string) (any, int, error) {
-	var input queuePostInput
-	if err := readScheduleBody(w, r, &input); err != nil {
-		return nil, 0, err
-	}
-	tag, err := queueOptionalTag(r)
-	if err != nil {
-		return nil, 0, err
-	}
-	e.mu.Lock()
-	err = e.checkQueueRun(input.RequireRun)
-	e.mu.Unlock()
-	if err != nil {
-		return nil, 0, err
-	}
-	ran, end := e.scheduleWaiting()
-	defer end()
-	candidates, err := e.prepareQueuePost(r.Context(), input)
-	if err != nil {
-		return nil, 0, err
-	}
-	queueSourceRead()
-	for {
-		e.mu.Lock()
-		if e.queueFault != nil {
-			fault := e.queueFault
-			e.mu.Unlock()
-			return nil, 0, queueUnavailableError(fault)
-		}
-		if err = queueCheckTag(e.queue, tag); err != nil {
-			e.mu.Unlock()
-			return nil, 0, err
-		}
-		revision, s := e.queue.Revision, e.s
-		build, buildErr := e.buildQueueAdditions(e.queue, input, candidates)
-		e.detachUnknownSources(build)
-		e.mu.Unlock()
-		if buildErr != nil {
-			return nil, 0, buildErr
-		}
-		staged, stageErr := stageQueueCandidates(r.Context(), s, candidates, &build, input.DryRun)
-		if stageErr != nil {
-			return nil, 0, stageErr
-		}
-		e.mu.Lock()
-		if err = e.checkQueueRun(input.RequireRun); err != nil || input.DryRun {
-			e.mu.Unlock()
-			removeQueueAPIStages(s, staged)
-			if err != nil {
-				return nil, 0, err
-			}
-			queueSetTag(w, build.next)
-			return e.queueAddAnswer(s, build.next, build.entries), http.StatusOK, nil
-		}
-		if e.queueFault != nil {
-			fault := e.queueFault
-			e.mu.Unlock()
-			removeQueueAPIStages(s, staged)
-			return nil, 0, queueUnavailableError(fault)
-		}
-		if e.queue.Revision != revision {
-			current := e.queue.Revision
-			e.mu.Unlock()
-			removeQueueAPIStages(s, staged)
-			if tag != "" {
-				return nil, 0, queueCheckTag(&queueState{Revision: current}, tag)
-			}
-			continue
-		}
-		err = e.queueCandidatesKept(s, candidates, build.entries, ran)
-		if err != nil {
-			e.mu.Unlock()
-			removeQueueAPIStages(s, staged)
-			return nil, 0, err
-		}
-		e.detachUnknownSources(build)
-		err = e.queueCommit(build.next, staged)
-		q := cloneQueue(e.queue)
-		e.mu.Unlock()
-		removeQueueAPIStages(s, staged)
-		if err != nil {
-			return nil, 0, err
-		}
-		queueSetTag(w, q)
-		return e.queueAddAnswer(s, q, build.entries), http.StatusCreated, nil
-	}
-}
-
-func (e *engine) queueAddAnswer(s *settings, q *queueState, entries []queueEntry) map[string]any {
-	answer := map[string]any{"queue": e.queueView(s, q)}
-	views := make([]queueEntryView, 0, len(entries))
-	for _, entry := range entries {
-		view, _ := e.queueEntryViewOf(s, q, entry.ID)
-		views = append(views, view)
-	}
-	if len(views) == 1 {
-		answer["entry"] = views[0]
-	} else {
-		answer["entries"] = views
-	}
-	return answer
-}
 func queueFind(q *queueState, id string) (queueEntry, bool) {
 	for _, entry := range q.Entries {
 		if entry.ID == id {
@@ -750,29 +568,39 @@ func (e *engine) queueDelete(w http.ResponseWriter, r *http.Request, id string) 
 	if err != nil {
 		return nil, 0, err
 	}
+	q, s, err := e.dropFromQueue(id, tag)
+	if err != nil {
+		return nil, 0, err
+	}
+	queueSetTag(w, q)
+	return e.queueView(s, q), 0, nil
+}
+
+// dropFromQueue removes an entry when the queue still has the revision tag, or
+// any when tag is empty. What waited for the entry waits for its parents then.
+func (e *engine) dropFromQueue(id, tag string) (*queueState, *settings, error) {
 	e.mu.Lock()
 	if e.queueFault != nil {
 		fault := e.queueFault
 		e.mu.Unlock()
-		return nil, 0, queueUnavailableError(fault)
+		return nil, nil, queueUnavailableError(fault)
 	}
-	if err = queueCheckTag(e.queue, tag); err != nil {
+	if err := queueCheckTag(e.queue, tag); err != nil {
 		e.mu.Unlock()
-		return nil, 0, err
+		return nil, nil, err
 	}
 	if _, ok := queueFind(e.queue, id); !ok {
 		e.mu.Unlock()
-		return nil, 0, newScheduleError(http.StatusNotFound, "not_found", "This prompt is not in the chain.")
+		return nil, nil, newScheduleError(http.StatusNotFound, "not_found", "This prompt is not in the chain.")
 	}
 	folders, err := e.queueDrop([]string{id})
 	q, s := cloneQueue(e.queue), e.s
 	e.mu.Unlock()
 	if err != nil {
-		return nil, 0, err
+		return nil, nil, err
 	}
 	for _, folder := range folders {
 		removeQueueAPIPath(s, folder, id)
 	}
-	queueSetTag(w, q)
-	return e.queueView(s, q), 0, nil
+	return q, s, nil
 }

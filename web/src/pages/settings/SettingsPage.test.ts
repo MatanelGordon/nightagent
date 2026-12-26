@@ -26,7 +26,8 @@ const values = {
   folders: { share: 'share', inbox: 'inbox', scheduled: 'scheduled', results: 'results', responses: 'responses', logs: 'logs', schedule_by_name: true },
   server: { bind: '127.0.0.1', port: 8080, username: '', password: '', base_path: '/night' },
   history: { keep_days: 7 },
-  assistant: { template: 'templates/settings_assistant.txt', prompt: '' }
+  assistant: { template: 'templates/settings_assistant.txt', prompt: '' },
+  mcp: { enabled: false, read_token_sha256: '', write_token_sha256: '', assistant: true, hooks: [], hook_commands: false }
 };
 
 describe('SettingsPage', () => {
@@ -74,7 +75,7 @@ describe('SettingsPage', () => {
     render(SettingsPage);
     expect(await screen.findByRole('heading', { name: 'Working hours' })).toBeVisible();
     const nav = screen.getByRole('navigation', { name: 'Settings sections' });
-    for (const section of ['Working hours', 'Budget & retries', 'Harness', 'LLM models', 'Logs', 'Recurring prompts', 'Folders & history', 'Server', 'Sources', 'Settings assistant']) {
+    for (const section of ['Working hours', 'Budget & retries', 'Harness', 'LLM models', 'Logs', 'Recurring prompts', 'Folders & history', 'Server', 'Sources', 'Settings assistant', 'Connect an AI']) {
       expect(nav).toHaveTextContent(section);
     }
     expect(nav).not.toHaveTextContent('Git');
@@ -96,7 +97,7 @@ describe('SettingsPage', () => {
     }
     expect(within(panel).queryByRole('textbox', { name: 'Server URL' })).toBeNull();
     expect(window.location.hash).toBe('#settings/models');
-    expect(within(panel).getAllByText('Connections used for reports, questions about logs and the Settings assistant.')).toHaveLength(1);
+    expect(within(panel).getAllByText('Connections used for reports, questions about logs, the Settings assistant and the MCP assistant.')).toHaveLength(1);
   });
 
   it('keeps unsaved report settings while List, Canvas, Back and Forward follow the address', async () => {
@@ -234,6 +235,25 @@ describe('SettingsPage', () => {
     expect(screen.queryByRole('alertdialog')).toBeNull();
     await goBack();
     expect(window.location.hash).toBe('#logs');
+  });
+
+  it('opens Connect an AI by its address, with every setting of the section on the page', async () => {
+    const connect = {
+      enabled: false, path: '/night/mcp', login: true, tokens: { read: false, write: false }, environment: {}, instructions: 'NightAgent runs prompts.',
+      tools: [], events: ['run_finished'], hooks: [], hook_commands: false, assistant_problem: 'No model has the use MCP assistant.'
+    };
+    const answer = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (input, init) => String(input).endsWith('/api/connect') ? new Response(JSON.stringify(connect)) : answer(input, init));
+    const user = userEvent.setup();
+    window.location.hash = '#settings/mcp';
+    render(SettingsPage);
+    expect(await screen.findByText('No model has the use MCP assistant.')).toBeVisible();
+    const shown = [...document.querySelectorAll<HTMLElement>('[data-key]')];
+    expect(shown.map((item) => item.dataset.key).sort()).toEqual(Object.keys(values.mcp).map((key) => `mcp.${key}`).sort());
+    for (const item of shown) expect(document.getElementById(item.getAttribute('aria-labelledby') ?? '')?.textContent, item.dataset.key).toBeTruthy();
+    await user.click(screen.getByRole('switch', { name: 'Let AI sessions connect' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.find(([, init]) => init?.method === 'PUT')?.[1]?.body).toBe(JSON.stringify({ mcp: { enabled: true } })));
   });
 
   it('has a place for every setting of the service', () => {

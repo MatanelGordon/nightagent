@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -32,6 +31,7 @@ type assistStandIn struct {
 	server   *httptest.Server
 	requests []modelTestRequest
 	answer   func(call int, body map[string]any) (status int, text string)
+	refusal  string // the message of a status that is not 200
 }
 
 func newAssistStandIn(t *testing.T, answer func(call int, body map[string]any) (int, string)) *assistStandIn {
@@ -48,7 +48,11 @@ func newAssistStandIn(t *testing.T, answer func(call int, body map[string]any) (
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
 		if status != http.StatusOK {
-			_, _ = io.WriteString(w, `{"error":{"message":"the stand-in failed"}}`)
+			message := stand.refusal
+			if message == "" {
+				message = "the stand-in failed"
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"message": message}})
 			return
 		}
 		encoded, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"message": map[string]any{"content": text}, "finish_reason": "stop"}}, "usage": map[string]any{"prompt_tokens": 10, "completion_tokens": 5}})

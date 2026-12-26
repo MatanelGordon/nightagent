@@ -116,7 +116,9 @@ scan_fakes() {
 scan_fakes 0 'no leaks found' "the made-up keys of the tests pass the scan"
 # Real-shaped keys, random and made here, in three of those files.
 printf '\nconst plantedToken = "%s"\n' "$(token)" >>"$fakes/logssecrets_test.go"
-printf '\nconst apiSecret = "%s"\n' "$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 40)" >>"$fakes/logsread_raw_secrets_test.go"
+# gitleaks passes over a value of this kind with a common word or name in it, and one of 70 random
+# values has one. So this one is made of digits and letters that spell none.
+printf '\nconst apiSecret = "%s"\n' "$(LC_ALL=C tr -dc '0-9jkqvwxzJKQVWXZ' </dev/urandom | head -c 40)" >>"$fakes/logsread_raw_secrets_test.go"
 # The markers are put together here, so this file holds no key block of its own.
 dashes=-----
 {

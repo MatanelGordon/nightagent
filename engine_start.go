@@ -57,8 +57,15 @@ func (e *startError) Unwrap() error { return e.Err }
 
 // trigger starts the inbox by hand. Any unfinished run blocks it.
 func (e *engine) trigger(by string, now time.Time) (*run, error) {
-	r, err := e.triggerOnce(by, now, false)
-	if err != nil {
+	return e.triggerAgreed(by, now, nil)
+}
+
+// triggerAgreed is trigger with a last look at the prompts and their files
+// before the run is made. What agree refuses is no failed start.
+func (e *engine) triggerAgreed(by string, now time.Time, agree func([]prompt) error) (*run, error) {
+	r, err := e.triggerOnce(by, now, false, agree)
+	var refused *toolError
+	if err != nil && !errors.As(err, &refused) {
 		e.noteStartError(by, err)
 	}
 	return r, err
@@ -67,14 +74,14 @@ func (e *engine) trigger(by string, now time.Time) (*run, error) {
 // triggerOnce is trigger without its record. It is the one way to start the
 // inbox: the chain (dispatchChain), POST runs and run-now call it. regardless
 // starts also while a prompt is being added.
-func (e *engine) triggerOnce(by string, now time.Time, regardless bool) (*run, error) {
+func (e *engine) triggerOnce(by string, now time.Time, regardless bool, agree func([]prompt) error) (*run, error) {
 	if e.slotOwner() != nil {
 		return nil, &startError{Reason: "run_active", Err: errors.New("a run is already active")}
 	}
 	if e.startToken != "" {
 		return nil, busyError("another start is collecting its prompts right now")
 	}
-	return e.startInbox(now, by, true, true, regardless)
+	return e.startInbox(now, by, true, true, regardless, agree)
 }
 
 // busyError is a start that is refused only for a moment.
@@ -121,14 +128,14 @@ func (e *engine) noteStartError(by string, err error) {
 }
 
 func (e *engine) snapshotInbox(now time.Time, by string) (*run, error) {
-	return e.startInbox(now, by, false, false, false)
+	return e.startInbox(now, by, false, false, false, nil)
 }
 
 // beingScheduled refuses a start that would take a prompt by its name while the
 // queue is copying it, since it would then run twice.
 const beingScheduled = "a prompt is being scheduled right now"
 
-func (e *engine) startInbox(now time.Time, by string, releaseLock, recheckSlot, regardless bool) (*run, error) {
+func (e *engine) startInbox(now time.Time, by string, releaseLock, recheckSlot, regardless bool, agree func([]prompt) error) (*run, error) {
 	if e.fault != nil { // Collecting would settle claims against runs that the restart may know better.
 		return nil, &startError{Reason: "error", Err: e.fault}
 	}
@@ -160,7 +167,7 @@ func (e *engine) startInbox(now time.Time, by string, releaseLock, recheckSlot, 
 			named = append(named, item.prompts...)
 		}
 	}
-	r, err := e.snapshotCollected(now, by, named, collected.firstSkipped, collected.token)
+	r, err := e.snapshotCollected(now, by, named, collected.firstSkipped, collected.token, agree)
 	var failed *startError
 	if errors.As(err, &failed) && failed.Written {
 		e.abandonStart(collected)
@@ -189,7 +196,7 @@ func noteSourceLeft(id string, sources map[string][]sourceLeft) {
 	}
 }
 
-func (e *engine) snapshotCollected(now time.Time, by string, named []prompt, skipped *startError, token string) (*run, error) {
+func (e *engine) snapshotCollected(now time.Time, by string, named []prompt, skipped *startError, token string, agree func([]prompt) error) (*run, error) {
 	if e.queueFault != nil {
 		return nil, &startError{Reason: "error", Err: fmt.Errorf("queue state %s is unavailable: %w", queuePath(e.s), e.queueFault)}
 	}
@@ -227,6 +234,11 @@ func (e *engine) snapshotCollected(now time.Time, by string, named []prompt, ski
 	}
 	if filesStaging != "" {
 		defer os.RemoveAll(filesStaging)
+	}
+	if agree != nil {
+		if err = agree(runnable); err != nil {
+			return nil, err
+		}
 	}
 	r, err := e.createRunWithToken(now, runnable, nil, nil, by, token)
 	if err != nil {
