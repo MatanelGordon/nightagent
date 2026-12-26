@@ -1,6 +1,7 @@
 <script lang="ts">
   import TimeZone from '../../lib/ui/TimeZone.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
+  import { notify } from '../../lib/notices';
   import type { LogRange } from '../engine';
   import { availableZones, timeOfWall, wallOf } from './time';
 
@@ -8,10 +9,9 @@
   export let lastRun: { from: number; to: number | null } | undefined = undefined;
   export let onchange: (range: LogRange) => void = () => undefined;
   export let zones = availableZones();
-  export let loading = false;
-  export let onstop: () => void = () => undefined;
 
   const DAY = 86_400_000;
+  const LAST_SOURCE = 'At least one source stays on.';
   const presetOf = (range: LogRange) => {
     if (range.preset) return range.preset;
     const to = Number(range.to);
@@ -51,7 +51,12 @@
   $: system = localSystem;
   $: ui = localUI;
   $: agent = localAgent;
-  $: selectedSources = Number(system) + Number(ui) + Number(agent);
+  $: sources = [
+    { name: 'system', label: 'System', icon: 'tonight', on: system },
+    { name: 'ui', label: 'UI', icon: 'event', on: ui },
+    { name: 'agent', label: 'Agent', icon: 'code', on: agent }
+  ] as const;
+  $: last = sources.filter((item) => item.on).length === 1;
 
   function emit(next: Partial<LogRange>) { onchange({ ...value, preset, ...next }); }
 
@@ -80,7 +85,7 @@
 
   function source(name: 'system' | 'ui' | 'agent') {
     const current = name === 'system' ? system : name === 'ui' ? ui : agent;
-    if (current && selectedSources === 1) return;
+    if (current && last) { notify({ tone: 'info', text: LAST_SOURCE, key: 'logs:last-source' }); return; }
     if (name === 'system') localSystem = !system;
     else if (name === 'ui') localUI = !ui;
     else localAgent = !agent;
@@ -97,12 +102,13 @@
   <label class="sr-only" for="logs-range">Range</label>
   <span class="relative col-span-3 min-w-44 tab:col-span-1">
     <Icon name="calendar" size="pointer-events-none absolute left-3 top-1/2 z-10 size-4 -translate-y-1/2 text-muted" />
-    <select id="logs-range" data-log="preset" aria-label="Range" value={preset} on:change={(event) => choosePreset(event.currentTarget.value)} class="h-11 w-full appearance-none rounded-t-[5px] bg-ink-950 pl-9 pr-14 font-medium text-fg hover:bg-ink-800 tab:h-9 tab:rounded-l-[5px] tab:rounded-r-none">
+    <select id="logs-range" data-log="preset" aria-label="Range" value={preset} on:change={(event) => choosePreset(event.currentTarget.value)} class="h-11 w-full appearance-none rounded-t-[5px] bg-ink-950 pl-9 pr-[4.25rem] font-medium text-fg hover:bg-ink-800 tab:h-[34px] tab:rounded-l-[5px] tab:rounded-r-none">
       <option value="quarter">Last 15 minutes</option><option value="hour">Last hour</option><option value="six-hours">Last 6 hours</option><option value="day">Last 24 hours</option><option value="week">Last 7 days</option>{#if lastRun}<option value="run">Last run</option>{/if}<option value="custom">Custom…</option>
     </select>
+    <Icon name="chevron" size="pointer-events-none absolute right-11 top-1/2 z-10 size-3.5 -translate-y-1/2 text-faint" />
     <span class="absolute right-1 top-1/2 z-20 -translate-y-1/2"><TimeZone id="tz-logs" mode="display" value={zone} {zones} onchange={setZone} /></span>
   </span>
-  {#if preset === 'custom'}<div class="col-span-3 flex h-11 min-w-0 items-center gap-1.5 bg-ink-950 px-2 tab:col-span-2 tab:h-9 desk:order-last">
+  {#if preset === 'custom'}<div class="col-span-3 flex h-11 min-w-0 items-center gap-1.5 bg-ink-950 px-2 tab:col-span-2 tab:h-[34px] desk:order-last">
     <label class="sr-only" for="logs-start">Start</label>
     <input id="logs-start" data-log="from" aria-label="Start" aria-describedby="logs-range-said" aria-invalid={validation ? 'true' : undefined} type="datetime-local" bind:value={start} on:input={typed} class="h-7 min-w-0 flex-1 rounded bg-transparent px-1 font-mono text-[12px] text-fg hover:bg-ink-800 focus:bg-ink-800 tab:w-[132px] tab:flex-none" />
     <Icon name="arrow" size="size-3.5 text-faint" />
@@ -110,10 +116,8 @@
     <input id="logs-end" data-log="to" aria-label="End" aria-describedby="logs-range-said" aria-invalid={validation ? 'true' : undefined} type="datetime-local" bind:value={end} on:input={typed} placeholder="now" class="h-7 min-w-0 flex-1 rounded bg-transparent px-1 font-mono text-[12px] text-fg hover:bg-ink-800 focus:bg-ink-800 tab:w-[132px] tab:flex-none" />
   </div>{/if}
   <div role="group" aria-label="Sources" class="col-span-3 grid grid-cols-3 gap-px tab:col-span-1 tab:col-start-2 tab:row-start-1 desk:flex">
-    <button type="button" data-source="system" aria-pressed={system} aria-disabled={system && selectedSources === 1 ? 'true' : undefined} title={system && selectedSources === 1 ? 'At least one source stays on' : "NightAgent's own records"} on:click={() => source('system')} class="group flex h-11 min-w-0 items-center justify-center gap-1.5 rounded-bl-[5px] bg-ink-950 px-3 text-faint hover:bg-ink-800 aria-pressed:bg-ink-700 aria-pressed:text-fg tab:h-9 desk:rounded-bl-none"><Icon name="tonight" size="size-3.5 group-aria-pressed:text-accent" />System</button>
-    <button type="button" data-source="ui" aria-pressed={ui} aria-disabled={ui && selectedSources === 1 ? 'true' : undefined} title={ui && selectedSources === 1 ? 'At least one source stays on' : 'Errors reported by the page'} on:click={() => source('ui')} class="group flex h-11 min-w-0 items-center justify-center gap-1.5 bg-ink-950 px-3 text-faint hover:bg-ink-800 aria-pressed:bg-ink-700 aria-pressed:text-fg tab:h-9"><Icon name="event" size="size-3.5 group-aria-pressed:text-accent" />UI</button>
-    <button type="button" data-source="agent" aria-busy={agent && loading} aria-pressed={agent} aria-disabled={agent && selectedSources === 1 ? 'true' : undefined} title={agent && selectedSources === 1 ? 'At least one source stays on' : 'Every coding-agent session in the range'} on:click={() => source('agent')} class="group flex h-11 min-w-0 items-center justify-center gap-1.5 rounded-br-[5px] bg-ink-950 px-3 text-faint hover:bg-ink-800 aria-pressed:bg-ink-700 aria-pressed:text-fg tab:h-9 desk:rounded-r-[5px]"><Icon name="code" size="size-3.5 group-aria-pressed:text-accent" />Agent{#if agent && loading}…{/if}</button>
+    {#each sources as item (item.name)}<button type="button" data-source={item.name} aria-pressed={item.on} aria-disabled={item.on && last ? 'true' : undefined} aria-describedby={item.on && last ? 'logs-last-source' : undefined} on:click={() => source(item.name)} class="group flex h-11 min-w-0 items-center justify-center gap-1.5 bg-ink-950 px-3 text-faint hover:bg-ink-800 aria-pressed:bg-ink-700 aria-pressed:text-fg first:rounded-bl-[5px] last:rounded-br-[5px] tab:h-[34px] desk:first:rounded-bl-none desk:last:rounded-r-[5px]"><Icon name={item.icon} size="size-3.5 group-aria-pressed:text-accent" />{item.label}</button>{/each}
   </div>
-  {#if loading}<button type="button" class="col-span-3 h-11 bg-ink-950 px-3 font-medium text-warn hover:bg-ink-800 tab:col-span-2 tab:h-9 desk:col-span-1" on:click={onstop}>Stop</button>{/if}
 </div>
+<span id="logs-last-source" class="sr-only">{LAST_SOURCE}</span>
 <p id="logs-range-said" class="order-last w-full basis-full shrink-0 text-[12px] text-bad" class:hidden={!validation} role={validation ? 'alert' : undefined}>{validation}</p>

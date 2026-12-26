@@ -18,7 +18,7 @@ describe('The Source filter of Logs', () => {
     const view = render(Filters, { counts, value: { levels: ['warn'], run: 'r1' }, onchange: change, onshowSql: showSql });
     const source = screen.getByRole('combobox', { name: 'Source' });
     const options = () => within(source).getAllByRole('option').map(option => option.textContent);
-    expect(options()).toEqual(['Source', 'lab (1)', 'team (1,200)']);
+    expect(options()).toEqual(['All sources', 'lab (1)', 'team (1,200)']);
     await userEvent.setup().selectOptions(source, 'team');
     const chosen = { levels: ['warn'], run: 'r1', source: 'team' };
     expect(change).toHaveBeenLastCalledWith(chosen);
@@ -27,16 +27,16 @@ describe('The Source filter of Logs', () => {
     await userEvent.setup().click(screen.getByRole('button', { name: 'Show as SQL' }));
     expect(showSql).toHaveBeenLastCalledWith(chosen);
     await view.rerender({ counts: { ...counts, sources: { team: 1200, bucket: 2, lab: 1 } } });
-    expect(options()).toEqual(['Source', 'bucket (2)', 'lab (1)', 'team (1,200)']);
+    expect(options()).toEqual(['All sources', 'bucket (2)', 'lab (1)', 'team (1,200)']);
     expect(source).toHaveValue('team');
     await userEvent.setup().selectOptions(source, '');
     expect(change).toHaveBeenLastCalledWith({ levels: ['warn'], run: 'r1' });
   });
 
-  it('shows the Source filter only when a row has a source or one is chosen', async () => {
+  it('switches the Source filter on only when a row has a source or one is chosen', async () => {
     const counts: CountsResult = { levels: {}, events: {}, runs: {}, steps: {}, sources: {}, total: 3 };
     const view = render(Filters, { counts, value: {} });
-    expect(screen.queryByRole('combobox', { name: 'Source' })).toBeNull();
+    expect(screen.getByRole('combobox', { name: 'Source' })).toBeDisabled();
     await view.rerender({ value: { source: 'team' } });
     expect(screen.getByRole('combobox', { name: 'Source' })).toHaveValue('team');
     expect(screen.getByRole('option', { name: 'team' })).toBeInTheDocument();
@@ -79,7 +79,7 @@ describe('The source in the log details', () => {
 });
 
 describe('Sources on the Logs page', () => {
-  it('adds the Source column and filter when following brings the first row of a source', async () => {
+  it('adds the Source column and switches its filter on when following brings the first row of a source', async () => {
     window.history.replaceState(null, '', '#logs');
     const rows = [row(1)];
     const none: CountsResult = { levels: { info: 1 }, events: { 'step.started': 1 }, runs: {}, steps: {}, sources: {}, total: 1 };
@@ -94,10 +94,11 @@ describe('Sources on the Logs page', () => {
     const fetcher = vi.fn(async () => Response.json({ rows: 1, bytes: 100, events: [], runs: [] }));
     render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
     await screen.findByText('message 1');
-    expect(screen.queryByRole('combobox', { name: 'Source' })).toBeNull();
+    const source = screen.getByRole('combobox', { name: 'Source' });
+    expect(source).toBeDisabled();
     expect(screen.queryByRole('columnheader', { name: 'Source' })).toBeNull();
     await fireEvent.click(screen.getByRole('button', { name: 'Follow' }));
-    const source = await screen.findByRole('combobox', { name: 'Source' });
+    await waitFor(() => expect(source).toBeEnabled());
     expect(screen.getByRole('columnheader', { name: 'Source' })).toBeInTheDocument();
     await userEvent.setup().selectOptions(source, 'team');
     await waitFor(() => expect(page.setFilter).toHaveBeenLastCalledWith({ source: 'team' }));

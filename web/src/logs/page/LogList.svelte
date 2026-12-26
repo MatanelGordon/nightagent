@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { onDestroy, onMount, tick } from 'svelte';
   import { plural } from '../../lib/format';
   import type { LogRow, LogsDB } from '../engine';
   import { clockTime } from './time';
@@ -21,10 +21,12 @@
   export let emptyAction = '';
   export let onemptyaction: () => void = () => undefined;
   export let onretry: () => void = () => undefined;
+  export let onstop: () => void = () => undefined;
 
   const DEFAULT_ROW = 36;
   const CAP = 4_000_000;
   const BUFFER = 30;
+  const SLOW_MS = 1000;
   let viewport: HTMLDivElement;
   let rows: LogRow[] = [];
   let first = 0;
@@ -37,7 +39,17 @@
   let priorCount = count;
   let priorRevision = revision;
   let unseen = 0;
+  let slow = false;
+  let slowTimer: number | undefined;
 
+  // A quick load shows nothing. One that takes longer says so in the footer, with Stop.
+  function watchLoad(on: boolean) {
+    window.clearTimeout(slowTimer);
+    slow = false;
+    if (on) slowTimer = window.setTimeout(() => slow = true, SLOW_MS);
+  }
+
+  $: watchLoad(loading);
   $: height = Math.min(CAP, count * rowHeight);
   $: if (ready && (count !== priorCount || revision !== priorRevision)) {
     if (revision === priorRevision && count > priorCount && viewport?.scrollTop > rowHeight / 2) {
@@ -157,6 +169,7 @@
   $: phoneColumns = showSource ? 'grid-cols-[60px_48px_minmax(0,1fr)_auto]' : 'grid-cols-[60px_48px_minmax(0,1fr)]';
 
   onMount(() => { ready = true; void loadAt(0); });
+  onDestroy(() => window.clearTimeout(slowTimer));
 </script>
 
 <div class="-mx-4 flex min-h-[360px] flex-col overflow-hidden border-y border-line bg-ink-950 tab:mx-0 tab:rounded-panel tab:border desk:min-h-0">
@@ -189,5 +202,5 @@
       </div>
     {/if}
   </div>
-  <p class="flex h-10 flex-none items-center gap-2 border-t border-line px-4 text-[12px] text-faint tab:px-3 desk:h-8"><span><span class="font-mono text-muted">{count.toLocaleString('en-US')}</span> of {plural(total, 'row')}</span>{#if rangeLoaded !== null}<span aria-hidden="true">·</span><span class="truncate">{rangeLoaded ? 'range loaded' : 'partial range'}</span>{/if}</p>
+  <p class="flex h-10 flex-none items-center gap-2 border-t border-line px-4 text-[12px] text-faint tab:px-3 desk:h-8"><span><span class="font-mono text-muted">{count.toLocaleString('en-US')}</span> of {plural(total, 'row')}</span>{#if rangeLoaded !== null}<span aria-hidden="true">·</span><span class="truncate">{rangeLoaded ? 'range loaded' : 'partial range'}</span>{/if}{#if slow}<span class="ml-auto flex h-full flex-none items-center gap-1"><span role="status">Loading…</span><button type="button" data-log="stop" class="h-full rounded-ctl px-2 font-medium text-muted hover:text-fg" on:click={onstop}>Stop</button></span>{/if}</p>
 </div>
