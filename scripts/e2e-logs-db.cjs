@@ -11,6 +11,10 @@
 
 const assert = require('node:assert/strict');
 const {ZONE, MINUTE, HOUR, sleep, wall, short, record, sessionRow, stateLine, endLine, body, logsPage, countReads, state, loads, settled, lastRange} = require('./logs-list-flows-common.cjs');
+const {limit} = require('./e2e-time.cjs');
+
+const STOP_MS = limit(1000); // Stop and a new range end what runs within a second on a machine that does nothing else
+const QUERY_MS = limit(60000);
 
 const RUN = '2026-12-18_1700';
 const STEP = '02a-refactor.md';
@@ -34,16 +38,16 @@ async function opened(t, serve) {
 }
 
 // The first two lines of the chat's overview for what is loaded now (section 9.5).
-const overviewHead = page => page.evaluate(() => logsChatParts.budget.overviewText(logsDB.state, logsDB.state.range.zone,
+const overviewHead = page => page.evaluate(() => logsPage.part('ask').test.overviewText(logsDB.state, logsDB.state.range.zone,
   {levels: [], kinds: [], sessions: [], steps: [], runs: [], failed: []}).split('\n').slice(0, 2));
 
 // A query that takes about ms on the rows now, and k times as long on k times the rows.
 async function slowQuery(page, ms) {
-  const perMillion = await page.evaluate(async () => {
+  const perMillion = await page.evaluate(async timeout => {
     const started = performance.now();
-    await logsDB.query('with recursive r(n) as (select 1 union all select n + 1 from r where n < 1000000) select count(*) from r', {owner: 'page', timeout: 60000});
+    await logsDB.query('with recursive r(n) as (select 1 union all select n + 1 from r where n < 1000000) select count(*) from r', {owner: 'page', timeout});
     return performance.now() - started;
-  });
+  }, QUERY_MS);
   const rows = (await state(page)).rows;
   const k = Math.max(1, Math.round(ms / perMillion * 1e6 / rows));
   return 'select id from logs where (with recursive r(n) as (select 1 union all select n + 1 from r where n < (select count(*) from logs) * ' + k + ') select count(*) from r) > 0';
@@ -62,15 +66,17 @@ async function loadFrom(t) {
   });
   const [second, third] = [tsOf(lines[20]), tsOf(lines[40])];
   const start = Number((await state(page)).range.from);
-  await banner(page).getByText('Loaded ' + short(start) + ' to ' + short(second) + '. The rest of the range is not loaded.').waitFor();
+  const firstLine = 'Loaded ' + short(start) + ' to ' + short(second) + '. The rest of the range is not loaded.';
+  await banner(page).getByText(firstLine, {exact: true}).waitFor();
   let before = await loads(page);
   await banner(page).getByRole('button', {name: 'Load from ' + short(second)}).click();
   await settled(page, before);
   assert.equal(lastRange(page).get('from'), iso(second), 'Load from did not ask from where the rows go on');
   let now = await state(page);
   assert.deepEqual([Number(now.range.from), now.complete, now.rows], [second, false, 20], 'after Load from the range does not start at its rows');
-  assert.equal(await page.getByLabel('From', {exact: true}).inputValue(), wall(second));
-  await banner(page).getByText('Loaded ' + short(second) + ' to ' + short(third) + '. The rest of the range is not loaded.').waitFor();
+  assert.equal(await page.getByLabel('Start', {exact: true}).inputValue(), wall(second));
+  const secondLine = 'Loaded up to ' + short(third) + '.';
+  await banner(page).getByText(secondLine, {exact: true}).waitFor();
   const head = await overviewHead(page);
   assert.ok(head[0].startsWith('RANGE ' + minuteText.format(second) + ' to ') && head[1] === 'COMPLETE no, loaded only up to ' + minuteText.format(third), head.join('\n'));
   before = await loads(page);
@@ -78,7 +84,7 @@ async function loadFrom(t) {
   await settled(page, before);
   now = await state(page);
   assert.deepEqual([Number(now.range.from), now.complete, now.rows], [third, true, 20]);
-  assert.equal(await page.getByLabel('From', {exact: true}).inputValue(), wall(third));
+  assert.equal(await page.getByLabel('Start', {exact: true}).inputValue(), wall(third));
   assert.equal(await banner(page).getByText(/The rest of the range is not loaded/).count(), 0);
   assert.equal((await overviewHead(page))[1], 'COMPLETE yes');
   await page.close();
@@ -110,7 +116,7 @@ async function race(t) {
     return {second: a.reason, follow: b.reason, third: c.reason, rows: c.rows, stopMs, most: window.rangeReads.most};
   }, HOUR);
   assert.deepEqual([out.second, out.follow, out.third, out.rows], ['replaced', 'replaced', 'stopped', 0], JSON.stringify(out));
-  assert.ok(out.stopMs < 1000, 'Stop took ' + out.stopMs + ' ms');
+  assert.ok(out.stopMs < STOP_MS, 'Stop took ' + out.stopMs + ' ms');
   assert.equal(out.most, 1, 'two ranges were read at once');
   // Stop still reaches the read that comes next.
   const again = await page.evaluate(async hour => {
@@ -137,7 +143,7 @@ async function newRange(t) {
   assert.deepEqual([result.reason, result.rows, result.complete], [null, 500, true], JSON.stringify(result));
   const started = Date.now();
   assert.equal(await page.evaluate(() => logsDB.query('select 1').then(answer => answer.rows[0][0])), 1);
-  assert.ok(Date.now() - started < 3000, 'a query waited ' + (Date.now() - started) + ' ms');
+  assert.ok(Date.now() - started < limit(3000), 'a query waited ' + (Date.now() - started) + ' ms');
   assert.equal((await state(page)).shown, 500);
   await page.close();
 }
@@ -146,11 +152,11 @@ async function newRange(t) {
 async function refill(t) {
   const start = Date.now() - 50 * MINUTE;
   const page = await opened(t, () => body(stateLine(RUN, {started: start, finished: start + HOUR}), rowsOf(5, start)));
-  const sql = await slowQuery(page, 2000);
-  await page.evaluate(async text => {
+  const sql = await slowQuery(page, 2 * STOP_MS); // a Stop that waited for it would be too late
+  await page.evaluate(async ([text, timeout]) => {
     await logsDB.view({sql: text}); // the list does not count by it, so nothing else runs it
-    await logsDB.query('select 1', {owner: 'page', timeout: 60000});
-  }, sql);
+    await logsDB.query('select 1', {owner: 'page', timeout});
+  }, [sql, QUERY_MS]);
   const out = await page.evaluate(async () => {
     const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
     const endless = logsDB.query('with recursive r(n) as (select 1 union all select n + 1 from r) select count(*) from r', {owner: 'chat'}).catch(error => error.kind);
@@ -166,7 +172,7 @@ async function refill(t) {
     return {chat, stopped, afterStopMs: performance.now() - pressed, totalMs: performance.now() - asked};
   });
   assert.deepEqual([out.chat, out.stopped], ['stopped', 'stopped'], JSON.stringify(out));
-  assert.ok(out.afterStopMs < 1000, 'Stop during a refill took ' + Math.round(out.afterStopMs) + ' ms');
+  assert.ok(out.afterStopMs < STOP_MS, 'Stop during a refill took ' + Math.round(out.afterStopMs) + ' ms');
   const replaced = await page.evaluate(async () => {
     const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
     const counts = logsDB.counts({}).then(() => 'ran', error => error.kind);
@@ -178,7 +184,7 @@ async function refill(t) {
     return {kind, waited, load: (await load).reason};
   });
   assert.equal(replaced.kind, 'replaced', JSON.stringify(replaced));
-  assert.ok(replaced.waited < 1000, 'a new range waited ' + Math.round(replaced.waited) + ' ms for a refill');
+  assert.ok(replaced.waited < STOP_MS, 'a new range waited ' + Math.round(replaced.waited) + ' ms for a refill');
   assert.equal(replaced.load, null);
   await page.close();
 }
@@ -189,19 +195,19 @@ async function wasm(t) {
   const start = Date.now() - 50 * MINUTE;
   const page = await opened(t, () => body(stateLine(RUN, {started: start, finished: start + HOUR}), rowsOf(5, start)));
   let blocked = true;
-  await page.route(url => url.pathname.endsWith('/sql-wasm.wasm'), route => blocked ? route.abort() : route.continue());
-  t.allow(/sql-wasm\.wasm|ERR_FAILED|SQLite could not be loaded/);
-  const out = await page.evaluate(async () => {
+  await page.route(url => /\/sql-wasm(?:-[^/]+)?\.wasm$/.test(url.pathname), route => blocked ? route.abort() : route.continue());
+  t.allow(/sql-wasm(?:-[^/]+)?\.wasm|ERR_FAILED|SQLite could not be loaded/);
+  const out = await page.evaluate(async answerMs => {
     const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
     const within = (promise, ms) => Promise.race([promise, wait(ms).then(() => ({kind: 'still waiting'}))]);
     const endless = logsDB.query('with recursive r(n) as (select 1 union all select n + 1 from r) select count(*) from r', {owner: 'chat'}).catch(() => null);
     await wait(300);
     await logsDB.stopQuery('chat');
     await endless;
-    const query = await within(logsDB.query('select 1', {owner: 'sql'}).then(() => ({kind: 'ran'}), error => ({kind: error.kind, message: error.message})), 10000);
-    const load = await within(logsPage.load({from: Date.now() - 3600000, to: Date.now(), app: true, steps: [], allSteps: false}).then(result => ({kind: result.reason, message: result.message})), 10000);
+    const query = await within(logsDB.query('select 1', {owner: 'sql'}).then(() => ({kind: 'ran'}), error => ({kind: error.kind, message: error.message})), answerMs);
+    const load = await within(logsPage.load({from: Date.now() - 3600000, to: Date.now(), app: true, steps: [], allSteps: false}).then(result => ({kind: result.reason, message: result.message})), answerMs);
     return {query, load};
-  });
+  }, limit(10000));
   assert.equal(out.query.kind, 'sql', JSON.stringify(out));
   assert.match(out.query.message, /SQLite could not be loaded/);
   assert.equal(out.load.kind, 'error', JSON.stringify(out));
@@ -249,26 +255,28 @@ async function bytes(t) {
   await page.close();
 }
 
-// page-16: a session that the chat or Failed commands added is named by the Sources
-// control, and stays chosen when the sources change there.
+// page-16: D13's Agent source covers every session and remains selected when
+// System and UI are turned off; addStep does not create another source control.
 async function sources(t) {
   const start = Date.now() - 50 * MINUTE;
   const page = await opened(t, url => {
-    const lines = [...(url.searchParams.get('app') ? rowsOf(5, start) : []), ...(url.searchParams.getAll('step').length ? [JSON.stringify(sessionRow(RUN, STEP, 1, start + 9000))] : [])];
+    const lines = [...(url.searchParams.get('app') ? rowsOf(5, start) : []), ...(url.searchParams.get('steps') === 'all' || url.searchParams.getAll('step').length ? [JSON.stringify(sessionRow(RUN, STEP, 1, start + 9000))] : [])];
     return body(stateLine(RUN, {started: start, finished: start + HOUR}, [{step: STEP, status: 'failed', session: 'kept'}]), lines);
   });
-  const control = page.locator('[data-area=range] summary');
-  assert.equal(await control.innerText(), 'Sources: NightAgent');
+  const system = page.locator('[data-source=system]');
+  const ui = page.locator('[data-source=ui]');
+  const agent = page.locator('[data-source=agent]');
+  assert.deepEqual([await system.getAttribute('aria-pressed'), await ui.getAttribute('aria-pressed'), await agent.getAttribute('aria-pressed')], ['true', 'true', 'true']);
   await page.evaluate(([run, step]) => logsPage.addStep(run, step), [RUN, STEP]);
-  await page.waitForFunction(() => document.querySelector('[data-area=range] summary').textContent === 'Sources: NightAgent, 1 step');
-  await control.click();
-  const box = page.locator('[data-area=range] input[value="' + RUN + '/' + STEP + '"]');
-  assert.equal(await box.isChecked(), true, 'the added session is not chosen in the Sources control');
-  await page.getByLabel('NightAgent', {exact: true}).uncheck();
-  const before = await loads(page);
-  await control.click();
+  let before = await loads(page);
+  await system.click();
   await settled(page, before);
-  assert.deepEqual([lastRange(page).get('app'), lastRange(page).getAll('step')], [null, [RUN + '/' + STEP]]);
+  assert.deepEqual([lastRange(page).get('app'), lastRange(page).get('ui'), lastRange(page).get('steps')], [null, '1', 'all']);
+  before = await loads(page);
+  await ui.click();
+  await settled(page, before);
+  assert.deepEqual([lastRange(page).get('app'), lastRange(page).get('ui'), lastRange(page).get('steps')], [null, null, 'all']);
+  assert.equal(await agent.getAttribute('aria-disabled'), 'true');
   await page.close();
 }
 
@@ -315,14 +323,9 @@ const FLOWS = {loadFrom, race, newRange, refill, wasm, trailing, bytes, sources,
 module.exports = {
   settings: {schedule: {timezone: ZONE}},
   async run(t) {
-    for (const [name, flow] of Object.entries(FLOWS)) {
-      if (only.size && !only.has(name)) continue;
-      try {
-        await flow(t);
-      } catch (error) {
-        error.message = name + ': ' + error.message;
-        throw error;
-      }
-    }
+    const flows = Object.entries(FLOWS)
+      .filter(([name]) => !only.size || only.has(name))
+      .map(([name, flow]) => ({name, run: () => flow(t)}));
+    await t.runFlows(flows);
   }
 };

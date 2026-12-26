@@ -191,7 +191,7 @@ var _ = addEventCases(
 		s := quietSettings(t, func(c config) { c["chains"]["max_parallel_chains"] = 1 })
 		e, id := startNight(t, s, map[string]string{
 			"1a-done.md": "Done", "1b-fail.md": "---\nmax_retries: 0\n---\n[FAIL] Fail", "2b-skipped.md": "Skipped",
-			"1c-cancel.md": "[SLEEP:5s] Canceled", "1d-late.md": "Never started",
+			"1c-cancel.md": "[SLEEP:5s] Canceled", "1d-late.md": "Went on in the chain",
 		})
 		finish(t, e, id, stepIn("1c-cancel.md", "running"))
 		locked(e, id, func(r *run) {
@@ -200,14 +200,15 @@ var _ = addEventCases(
 		})
 		finish(t, e, id, ended)
 		finished, started := runRecord(t, got, "run.finished", id), runRecord(t, got, "run.started", id)
+		// The step that made no attempt goes on in the chain: only a recurring run ends it as not started.
 		total := 0
-		for _, key := range []string{"done", "failed", "skipped", "canceled", "not_started"} {
+		for _, key := range []string{"done", "failed", "skipped", "canceled", "moved"} {
 			if !is(finished, key, 1) {
 				t.Errorf("%s: %+v", key, finished)
 			}
 			total++
 		}
-		if !is(started, "steps", total) || finished.Data["duration_s"] == nil {
+		if !is(started, "steps", total) || !is(finished, "not_started", 0) || finished.Data["duration_s"] == nil {
 			t.Fatalf("finished: %+v, started: %+v", finished, started)
 		}
 	}},

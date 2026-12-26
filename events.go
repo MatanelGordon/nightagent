@@ -15,11 +15,11 @@ import (
 
 // eventAreas are the words before the dot. The retired events of the Git
 // support keep their old areas, which no new event may use.
-var eventAreas = []string{"service", "server", "request", "login", "settings", "run", "step", "prompt", "queue", "history", "report", "model", "harness", "schedule", "log", "session", "chat"}
+var eventAreas = []string{"service", "server", "request", "login", "settings", "run", "step", "prompt", "source", "queue", "history", "report", "model", "harness", "schedule", "log", "session", "chat", "ui", "mcp", "hook"}
 
 // causeFields name the cause of a repeat. Records of a folding event are only
 // summed up when these, and run, step, schedule and err, are the same.
-var causeFields = []string{"address", "method", "path", "status", "file"}
+var causeFields = []string{"address", "method", "path", "status", "file", "page"}
 
 type fieldDef struct {
 	Name, Meaning string
@@ -178,6 +178,33 @@ var (
 			field("changes", "Each changed setting as key, from and to. Secret values are [hidden]"),
 			field("restart_required", "Whether a changed setting needs a restart"),
 		}})
+	settingsFileMissing = define(eventDef{Name: "settings.file_missing", Level: "warn",
+		Meaning: "The settings file does not exist, so NightAgent started with the defaults and has no prompt sources",
+		Hint:    "On a new installation, save the settings once. Otherwise check that the configuration folder is mounted, then restart NightAgent.",
+		Fields:  []fieldDef{field("path", "Where the settings file should be")}})
+	settingsAssistAsked = define(eventDef{Name: "settings.assist_asked", Level: "info",
+		Meaning: "The Settings assistant proposed changes to the form. Nothing was saved. Never the request, the instructions or the answer",
+		Fields: []fieldDef{
+			field("slot", "The use of the LLM models that was called: settings"),
+			field("request_chars", "How many characters the request had"),
+			field("changes", "How many changes were proposed"),
+			field("rejected", "How many proposals were left out because they were refused, unknown, invalid or no change"),
+			field("keys", "The settings of the proposed changes, never their values"),
+			field("duration_ms", "How long the model took"),
+		}})
+	settingsAssistFailed = define(eventDef{Name: "settings.assist_failed", Level: "warn",
+		Meaning: "The Settings assistant could not give changes. Never the request, the instructions or the answer",
+		Hint:    "Choose a model for Settings assistant in Settings › LLM models and test it there, or check that the model answers in JSON.",
+		Fields: []fieldDef{
+			field("slot", "The use of the LLM models that was called: settings"),
+			field("request_chars", "How many characters the request had"),
+			field("kind", "model_error, timeout, bad_answer or too_long"),
+			field("status?", "The HTTP status of the model server, if it answered"),
+		}})
+	settingsURLSecret = define(eventDef{Name: "settings.url_secret", Level: "warn",
+		Meaning: "A model URL contains credentials. It still works, but API answers hide the user information",
+		Hint:    "Move the credentials to the token field for that model.",
+		Fields:  []fieldDef{field("settings", "The URL settings that contain credentials")}})
 	settingsKeyRemoved = define(eventDef{Name: "settings.key_removed", Level: "warn",
 		Meaning: "A setting or a prompt option of an earlier release, such as chains.repo, was found. It is ignored",
 		Hint:    "Remove it from the configuration file, the environment or the prompt. The next save from Settings drops it from the file.",
@@ -194,7 +221,7 @@ var (
 	runStarted = define(eventDef{Name: "run.started", Level: "info",
 		Meaning: "A run was triggered and its prompts are archived",
 		Fields: []fieldDef{
-			field("trigger", "What started it: schedule, manual, recurring, or rerun for prompts that History runs again"),
+			field("trigger", "What started it: schedule, manual, recurring, immediate for one new prompt, or rerun for prompts that History runs again"),
 			field("steps", "How many prompts it has"),
 			field("chains", "How many chains it has"),
 			field("joins?", "How many steps wait for more than one parent"),
@@ -213,7 +240,7 @@ var (
 			"reason=error":          "Read the error. Check the free space and the permissions of the share.",
 		},
 		Fields: []fieldDef{
-			field("trigger", "What started it: schedule, manual, recurring, or rerun for prompts that History runs again"),
+			field("trigger", "What started it: schedule, manual, recurring, immediate for one new prompt, or rerun for prompts that History runs again"),
 			field("reason", "run_active: another run is working; invalid_prompt: a prompt has a mistake; error: the inbox or the share failed"),
 			field("file?", "The prompt with the mistake, for invalid_prompt"),
 			field("leftover?", "Folders of the failed start that could not be removed"),
@@ -226,6 +253,7 @@ var (
 			field("skipped", "Steps skipped because an earlier one of the chain did not finish"),
 			field("canceled", "Steps that the operator canceled"),
 			field("not_started", "Steps that the stop time kept from starting"),
+			field("moved?", "Steps that made no attempt before the working hours closed and went on in the chain; records of earlier releases have none"),
 			field("duration_s", "Seconds from the start of the run"),
 		}})
 	runPaused = define(eventDef{Name: "run.paused", Level: "info",
@@ -252,6 +280,9 @@ var (
 
 // 3. Steps
 
+// sourceOfStep is in every record of a step, unless its prompt came from the inbox.
+var sourceOfStep = field("source?", "The source the prompt came from. Left out for NightAgent's own inbox")
+
 var (
 	stepStarted = define(eventDef{Name: "step.started", Level: "info",
 		Meaning: "An attempt at a prompt began",
@@ -262,6 +293,7 @@ var (
 			field("model?", "The model asked for, if one is set"),
 			field("resuming", "Whether the attempt continues the saved session"),
 			field("note?", "Why a new session was needed"),
+			sourceOfStep,
 		}})
 	stepDone = define(eventDef{Name: "step.done", Level: "info",
 		Meaning: "The step finished and its answer is saved",
@@ -272,6 +304,7 @@ var (
 			field("commits?", "Commits on the chain branch, with a repository"),
 			field("files_changed?", "Files changed on the chain branch, with a repository"),
 			field("answer_bytes", "The size of the saved answer"),
+			sourceOfStep,
 		}})
 	stepWaiting = define(eventDef{Name: "step.waiting", Level: "warn",
 		Meaning: "A usage limit was hit. The step waits and tries again",
@@ -280,6 +313,7 @@ var (
 			field("exit_code?", "The exit code of the harness, if it ended"),
 			field("waits", "How often it has waited, this time included"),
 			field("retry_at", "When it tries again"),
+			sourceOfStep,
 		}})
 	stepRetrying = define(eventDef{Name: "step.retrying", Level: "warn",
 		Meaning: "An attempt failed and another one follows",
@@ -292,12 +326,13 @@ var (
 			field("max_retries", "How many retries are allowed"),
 			field("retry_at", "When it tries again"),
 			field("last_lines?", "The last lines of the attempt's output, secrets hidden: at most 8 of 300 characters"),
+			sourceOfStep,
 		}})
 	stepFailed = define(eventDef{Name: "step.failed", Level: "error",
 		Meaning: "The step ended with an error and is not tried again",
 		Hints: map[string]string{
 			"cause=attempt":          "Read the last lines, then look at the failed commands of this step.",
-			"cause=stop_time":        "Give the run more time on the Schedule tab, then rerun the step.",
+			"cause=stop_time":        "Set a later end under Settings › Working hours, then rerun the step.",
 			"cause=cutoff":           "The usage limit did not end before the cutoff. Rerun the step later.",
 			"cause=result_not_saved": "Free space on the share, then rerun the step.",
 		},
@@ -311,12 +346,14 @@ var (
 			field("duration_s", "Seconds from the start of the first attempt"),
 			field("answer_saved", "Whether an answer was saved"),
 			field("last_lines?", "The last lines of the attempt's output, secrets hidden: at most 8 of 300 characters"),
+			sourceOfStep,
 		}})
 	stepSkipped = define(eventDef{Name: "step.skipped", Level: "info",
 		Meaning: "An earlier step of the chain failed or was canceled",
 		Fields: []fieldDef{
 			field("chain", "The chain of the step"),
 			field("because", "The step of the chain that failed or was canceled"),
+			sourceOfStep,
 		}})
 	stepNotStarted = define(eventDef{Name: "step.not_started", Level: "warn",
 		Meaning: `The stop time came before the first attempt. err is "stop time reached"`,
@@ -324,24 +361,34 @@ var (
 		Fields: []fieldDef{
 			field("chain", "The chain of the step"),
 			field("stop_at", "The stop time of the run"),
+			sourceOfStep,
+		}})
+	stepMoved = define(eventDef{Name: "step.moved", Level: "info",
+		Meaning: "The step made no attempt before the working hours closed, so it went on in the chain as a prompt of its own and ended in its run",
+		Fields: []fieldDef{
+			field("chain", "The chain of the step"),
+			field("stop_at", "The stop time of the run"),
+			field("entry", "The chain entry it goes on as"),
+			sourceOfStep,
 		}})
 	stepCanceled = define(eventDef{Name: "step.canceled", Level: "info",
 		Meaning: "The operator canceled the step",
-		Fields:  []fieldDef{field("was", "Its state before")}})
+		Fields:  []fieldDef{field("was", "Its state before"), sourceOfStep}})
 	stepRequeued = define(eventDef{Name: "step.requeued", Level: "info",
 		Meaning: "The operator asked for a retry or a rerun. One record per step that runs again",
 		Fields: []fieldDef{
 			field("action", "retry or rerun"),
 			field("leftover?", "Old files of the step that could not be removed"),
+			sourceOfStep,
 		}})
 	stepInterrupted = define(eventDef{Name: "step.interrupted", Level: "warn",
 		Meaning: "NightAgent was stopped while the step ran. It runs again after the start",
 		Hint:    "Nothing to do. The step continues after the start.",
-		Fields:  []fieldDef{field("attempt", "The attempt that was stopped")}})
+		Fields:  []fieldDef{field("attempt", "The attempt that was stopped"), sourceOfStep}})
 	stepSessionLost = define(eventDef{Name: "step.session_lost", Level: "warn",
 		Meaning: "The saved session is gone, so the step starts over",
 		Hint:    "Nothing to do. What the earlier session had in mind is gone, its files are still there.",
-		Fields:  []fieldDef{field("harness", "The harness that lost it")}})
+		Fields:  []fieldDef{field("harness", "The harness that lost it"), sourceOfStep}})
 	stepDiffFailed = define(eventDef{Name: "step.diff_failed", Level: "warn", Retired: true,
 		Meaning: "The commits or the diff could not be read or saved. The answer is not affected",
 		Hint:    "Look at the branch with Git.",
@@ -352,11 +399,12 @@ var (
 		Fields: []fieldDef{
 			field("file", "The step log"),
 			field("lost_lines", "Lines that could not be written"),
+			sourceOfStep,
 		}})
 	stepLogFull = define(eventDef{Name: "step.log_full", Level: "warn",
 		Meaning: `The step's log reached its limit for this attempt. err is "limit of 200 MB reached"`,
 		Hint:    "Raise the limit on the Logs tab if you need the rest.",
-		Fields:  []fieldDef{field("limit_mb", "The limit for one attempt, in MB")}})
+		Fields:  []fieldDef{field("limit_mb", "The limit for one attempt, in MB"), sourceOfStep}})
 )
 
 // 4. Worktrees and Git. NightAgent no longer runs Git, so these events are retired. Old logs still hold them.
@@ -408,18 +456,20 @@ var (
 		Meaning: "A prompt was created, changed or renamed in the app",
 		Fields: []fieldDef{
 			field("file", "The name of the prompt"),
+			field("source?", "The waiting-file source; absent for folders.inbox"),
 			field("was?", "Its old name, after a rename"),
 			field("created", "Whether the prompt is new"),
 			field("bytes", "Its size"),
 		}})
 	promptDeleted = define(eventDef{Name: "prompt.deleted", Level: "info",
 		Meaning: "A prompt was deleted in the app",
-		Fields:  []fieldDef{field("file", "The name of the prompt")}})
+		Fields:  []fieldDef{field("file", "The name of the prompt"), field("source?", "The waiting-file source; absent for folders.inbox")}})
 	promptReordered = define(eventDef{Name: "prompt.reordered", Level: "info",
 		Meaning: "Two prompts changed places",
 		Fields: []fieldDef{
 			field("first", "The first prompt, by its name before"),
 			field("second", "The second prompt, by its name before"),
+			field("source?", "The waiting-file source; absent for folders.inbox"),
 		}})
 	promptSaveFailed = define(eventDef{Name: "prompt.save_failed", Level: "error",
 		Meaning: "A prompt or its files could not be written, renamed or removed",
@@ -427,13 +477,15 @@ var (
 		Fields: []fieldDef{
 			field("file", "The name of the prompt"),
 			field("action", "save, rename, delete, reorder or files"),
+			field("source?", "The waiting-file source; absent for folders.inbox"),
 		}})
 	promptKept = define(eventDef{Name: "prompt.kept", Level: "warn",
-		Meaning: "A started prompt stayed in the inbox, so it will run again next time",
-		Hint:    "If it should not run again, remove it from the inbox.",
+		Meaning: "A taken prompt stayed in its source; a changed prompt runs next time, while another exact object is held and its removal is retried",
+		Hint:    "For a changed prompt, check whether the edit should run. For another cause, check source access; NightAgent will not run that exact object twice.",
 		Fields: []fieldDef{
 			field("file", "The name of the prompt"),
-			field("why", "changed: it or its files changed after the run took them; unreadable: it could not be read again; not_removed: it could not be removed"),
+			field("why", "changed: it or its files changed after the run took them; unreadable: it could not be read again; not_removed: it could not be removed; unreachable: its source could not be reached; claim_kept: its claim could not be released"),
+			field("source?", "The waiting-file source; absent for folders.inbox"),
 		}})
 )
 
@@ -447,12 +499,12 @@ var (
 			field("calls", "Calls to the model server"),
 			field("prompt_tokens?", "Tokens sent, as the server counted them"),
 			field("completion_tokens?", "Tokens of the answers, as the server counted them"),
-			field("model", "The report model"),
+			field("model", "The model used for Report generation"),
 			field("estimated_tokens", "Whether lengths were estimated, because the server has no /tokenize"),
 		}})
 	reportFailed = define(eventDef{Name: "report.failed", Level: "warn", Folds: true,
 		Meaning: "A report failed and is tried again later",
-		Hint:    "Check address, token and model on the Report model tab with Test.",
+		Hint:    "Test the Report generation connection in Settings › LLM models.",
 		Fields: []fieldDef{
 			field("retry_at", "When it is tried again"),
 			field("calls", "Calls to the model server"),
@@ -472,19 +524,19 @@ var (
 			field("duration_ms", "How long the call took"),
 			field("prompt_tokens?", "Tokens sent, as the server counted them"),
 			field("completion_tokens?", "Tokens of the answer, as the server counted them"),
-			field("purpose", "report, chat or test"),
+			field("purpose", "report, chat, settings, mcp or test"),
 		}})
 	modelTestPassed = define(eventDef{Name: "model.test_passed", Level: "info",
 		Meaning: "The connection test of the model worked",
 		Fields: []fieldDef{
-			field("model", "The report model"),
+			field("model", "The model that was tested"),
 			field("duration_ms", "How long the test took"),
 		}})
 	modelTestFailed = define(eventDef{Name: "model.test_failed", Level: "warn",
 		Meaning: "The connection test of the model failed",
-		Hint:    "Check address, token and model on the Report model tab with Test.",
+		Hint:    "Test the connection in Settings › LLM models after checking its URL, token and model ID.",
 		Fields: []fieldDef{
-			field("model", "The report model"),
+			field("model", "The model that was tested"),
 			field("status?", "The HTTP status, if the server answered"),
 			field("duration_ms", "How long the test took"),
 		}})
@@ -509,10 +561,10 @@ var (
 
 var (
 	scheduleTriggered = define(eventDef{Name: "schedule.triggered", Level: "info",
-		Meaning: "A schedule starts its run: the nightly one or a recurring prompt. Written before the run is made, so it has no run. One of run.started, run.nothing_to_start or run.not_started follows",
+		Meaning: "A start comes due: of the chain, inside the working hours, or of a recurring prompt. Written before the run is made, so it has no run. One of run.started, run.nothing_to_start or run.not_started follows. A start of the chain that failed is tried again without this record",
 		Fields: []fieldDef{
-			field("kind", "nightly or recurring"),
-			field("due_at", "When it was due"),
+			field("kind", "nightly for the chain, or recurring"),
+			field("due_at", "When it was due: for the first start of the working hours, their opening"),
 			field("late_s", "Seconds between the due time and the start"),
 			field("revision?", "The version of the recurring prompt"),
 		}})
@@ -523,10 +575,10 @@ var (
 			field("active_run", "The run it waits for"),
 		}})
 	scheduleMissed = define(eventDef{Name: "schedule.missed", Level: "warn",
-		Meaning: `NightAgent was not running when the nightly run was due, so that night was left out. err is "NightAgent was not running at 17:00"`,
-		Hint:    "Start the run by hand if you still need it. Then look why NightAgent was off: the records before this one say how it stopped.",
+		Meaning: `NightAgent was not running in any part of the last working hours, so nothing started in them. What waits starts in the next ones. err is "NightAgent was not running from 17:00 to 07:30"`,
+		Hint:    "Use Run now if the work cannot wait for the next working hours. Then look why NightAgent was off: the records before this one say how it stopped.",
 		Fields: []fieldDef{
-			field("due_at", "The nightly start that was missed, the newest one if several were"),
+			field("due_at", "When the working hours that were missed opened, the newest ones if several were"),
 			field("last_record_at", "The time of the last record before this start"),
 		}})
 	scheduleSkipped = define(eventDef{Name: "schedule.skipped", Level: "info",
@@ -594,9 +646,9 @@ var (
 		Hint:    "Restore or remove the file, then restart NightAgent.",
 		Fields:  []fieldDef{field("file", "The state file")}})
 	scheduleStateFailed = define(eventDef{Name: "schedule.state_failed", Level: "error", Folds: true,
-		Meaning: "NightAgent could not read or write when the nightly run was last started",
-		Hint:    "Check the free space and permissions of the results folder. The nightly run itself is not affected.",
-		Fields:  []fieldDef{field("file", "The file that remembers the last nightly start")}})
+		Meaning: "NightAgent could not read or write when the working hours last started",
+		Hint:    "Check the free space and permissions of the results folder. Starts are not affected while NightAgent keeps running.",
+		Fields:  []fieldDef{field("file", "The file that remembers the first start of the working hours")}})
 	scheduleSuspended = define(eventDef{Name: "schedule.suspended", Level: "error",
 		Meaning: "No recurring prompt starts until the folder or its state works again",
 		Hint:    "Check that the scheduled folder can be read and written. It goes on by itself.",

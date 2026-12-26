@@ -107,6 +107,10 @@ func (e *engine) route(w *answerWriter, r *http.Request, base string) (quiet boo
 	e.mu.Lock()
 	s := e.s
 	e.mu.Unlock()
+	if r.URL.Path == base+"/mcp" { // It has tokens of its own instead of the login.
+		e.serveMCP(w, r, s)
+		return true
+	}
 	if !authorized(w, r, s) {
 		return false
 	}
@@ -158,7 +162,18 @@ func (e *engine) route(w *answerWriter, r *http.Request, base string) (quiet boo
 	if servePage(w, r, s, base, parts) {
 		return false
 	}
+	if path == "/theme.css" && (r.Method == "GET" || r.Method == "HEAD") {
+		serveTheme(w, r, s)
+		return true
+	}
 	if serveAsset(w, r, path) {
+		return true
+	}
+	// A stale browser tab may still ask for a file from an earlier UI build.
+	// It remains a 404, but like any other static request it stays out of the
+	// request log.
+	if _, static := assetFor(strings.TrimPrefix(path, "/")); static {
+		http.NotFound(w, r)
 		return true
 	}
 	http.NotFound(w, r)
@@ -176,11 +191,13 @@ func polled(method string, parts []string, status int) bool {
 	}
 	switch {
 	case len(parts) == 2:
-		return parts[1] == "status" || parts[1] == "prompts" || parts[1] == "schedules" || parts[1] == "queue"
+		return parts[1] == "status" || parts[1] == "prompts" || parts[1] == "schedules" || parts[1] == "queue" || parts[1] == "sources"
 	case len(parts) == 3:
 		return parts[1] == "runs" && status == http.StatusOK || parts[1] == "queue" && parts[2] == "waiting"
 	case len(parts) == 4 && parts[1] == "schedules":
 		return parts[3] == "status" || parts[3] == "runs"
+	case len(parts) == 4 && parts[1] == "sources":
+		return parts[3] == "prompts"
 	}
 	return false
 }
@@ -220,20 +237,66 @@ func (e *engine) api(w http.ResponseWriter, r *http.Request, parts []string) {
 			return
 		}
 	}
-	if parts[0] == "schedules" { // These handlers take the engine lock only briefly.
+	if len(parts) == 2 && parts[0] == "settings" && parts[1] == "assist" { // The model call must not hold the engine lock.
+		e.settingsAssistAPI(w, r)
+		return
+	}
+	if len(parts) > 0 && parts[0] == "sources" { // Source handlers perform their own bounded I/O.
+		e.sourcesAPI(w, r, parts[1:])
+		return
+	}
+	if len(parts) > 0 && parts[0] == "connect" {
+		e.connectAPI(w, r, parts[1:])
+		return
+	}
+	if len(parts) > 0 && parts[0] == "models" {
+		e.modelsAPI(w, r, parts[1:])
+		return
+	}
+	if len(parts) > 0 && parts[0] == "schedules" { // These handlers take the engine lock only briefly.
 		e.scheduleAPI(w, r, parts[1:])
 		return
 	}
-	if parts[0] == "history" { // These read the archive outside the engine lock.
+	if len(parts) > 0 && parts[0] == "history" { // These read the archive outside the engine lock.
 		e.historyAPI(w, r, parts[1:])
 		return
 	}
-	if parts[0] == "queue" { // Queue handlers take the engine lock only for state changes.
+	if len(parts) > 0 && parts[0] == "queue" { // Queue handlers take the engine lock only for state changes.
 		e.queueAPI(w, r, parts[1:])
 		return
 	}
+	if len(parts) > 0 && parts[0] == "folders" { // These look at folders that may not answer.
+		e.foldersAPI(w, r, parts[1:])
+		return
+	}
+	if len(parts) > 0 && parts[0] == "fs" {
+		e.fsAPI(w, r, parts[1:])
+		return
+	}
+	if len(parts) == 1 && parts[0] == "themes" && r.Method == "GET" { // It reads files, so not under the engine lock.
+		e.mu.Lock()
+		s := e.s
+		e.mu.Unlock()
+		themesAPI(w, r, s)
+		return
+	}
+	if len(parts) == 1 && parts[0] == "settings" && r.Method == "PUT" {
+		done, ok := e.settleFolders(w, r)
+		defer done()
+		if !ok {
+			return
+		}
+	}
 	if len(parts) >= 3 && parts[0] == "prompts" && parts[2] == "files" {
 		e.filesAPI(w, r, "prompt", parts[1:])
+		return
+	}
+	if len(parts) > 0 && parts[0] == "prompts" {
+		e.defaultSourcePromptsAPI(w, r, parts[1:])
+		return
+	}
+	if len(parts) == 1 && parts[0] == "runs" && r.Method == "POST" {
+		e.postRuns(w, r)
 		return
 	}
 	e.mu.Lock()
@@ -241,15 +304,20 @@ func (e *engine) api(w http.ResponseWriter, r *http.Request, parts []string) {
 	s := e.s
 	key := strings.Join(parts, "/")
 	switch {
-	case key == "runs" && r.Method == "POST":
-		run, err := e.trigger("manual", time.Now())
+	case len(parts) == 4 && parts[0] == "runs" && parts[3] == "copy" && r.Method == "POST":
+		var input struct{}
+		if err := readScheduleBody(w, r, &input); err != nil {
+			respondError(w, r, err)
+			return
+		}
+		publish, err := e.copyNow(parts[1], parts[2], time.Now())
 		if err != nil {
-			apiError(w, 409, err)
+			respondError(w, r, err)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(201)
-		respond(w, run)
+		w.WriteHeader(http.StatusAccepted)
+		respond(w, map[string]any{"publish": publish})
 		return
 	case len(parts) >= 3 && parts[0] == "runs" && r.Method == "POST":
 		run := e.getRun(parts[1])
@@ -275,37 +343,8 @@ func (e *engine) api(w http.ResponseWriter, r *http.Request, parts []string) {
 		}
 		respond(w, run)
 		return
-	case key == "prompts" && r.Method == "GET":
-		list, err := scanPrompts(s, s.folder("inbox"))
-		if err != nil {
-			failedRequest(r, 500, err)
-			apiError(w, 500, err)
-			return
-		}
-		respond(w, list)
-		return
-	case key == "prompts/reorder" && r.Method == "POST":
-		var input struct{ First, Second string }
-		if err := readJSON(w, r, &input); err != nil {
-			apiError(w, 400, err)
-			return
-		}
-		if err := swapPrompts(s, input.First, input.Second); err != nil {
-			var wrong wrongInput
-			if !errors.As(err, &wrong) {
-				promptFailed(input.First, "reorder", err)
-			}
-			apiError(w, 409, err)
-			return
-		}
-		events.emit(promptReordered, where{}, fmt.Sprintf("The prompts %s and %s changed places", input.First, input.Second), fields{"first": input.First, "second": input.Second})
-		respond(w, map[string]bool{"ok": true})
-		return
-	case len(parts) == 2 && parts[0] == "prompts":
-		e.promptAPI(w, r, parts[1])
-		return
 	case key == "settings" && r.Method == "GET":
-		respond(w, e.settingsView())
+		respondSettings(w, e.settingsView())
 		return
 	case key == "settings" && r.Method == "PUT":
 		e.saveSettings(w, r, s)

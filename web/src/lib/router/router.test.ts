@@ -1,0 +1,198 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { render } from '@testing-library/svelte';
+import { tick } from 'svelte';
+import { describe, expect, it, vi } from 'vitest';
+import { createHashRouter, parseHash, settingsAddress, settingsLocation } from './index';
+import RouterHarness from './RouterHarness.svelte';
+import { goBack, goForward, visit } from '../ui/test-history';
+
+const routerSource = readFileSync(resolve(process.cwd(), 'src/lib/router/index.ts'), 'utf8');
+
+describe('parseHash', () => {
+  it('does not import settings page types into the router library', () => {
+    expect(routerSource).not.toContain('/pages/settings/');
+  });
+
+  it('only owns the settings locations it can return', () => {
+    expect(routerSource).not.toContain('type SettingsSection');
+    expect(routerSource).toMatch(/settingsLocation\(hash: string\): \{ section: 'schedule' \| 'sources' \| 'models' \| 'mcp'; modelsView: ModelsView \}/);
+  });
+  it.each([
+    ['', 'prompts', 'Prompts'],
+    ['#prompts/chain', 'prompts', 'Prompts'],
+    ['#runs', 'runs', 'Runs'],
+    ['#run/2026-12-21_2239', 'run', 'Run'],
+    ['#step/run/1a-budget.md', 'step', 'Step'],
+    ['#step/run/1a-budget.md/rerun', 'step', 'Step'],
+    ['#report/run/1a-budget.md', 'report', 'Report'],
+    ['#page/run/1a-budget.md', 'page', 'Page'],
+    ['#raw/run/1a-budget.md', 'raw', 'Raw output'],
+    ['#night/run', 'night', 'Night report'],
+    ['#responses', 'responses', 'Reports'],
+    ['#prompts', 'prompts', 'Prompts'],
+    ['#schedules', 'schedules', 'Schedules'],
+    ['#schedules/new', 'schedule-new', 'New schedule'],
+    ['#schedules/release-watch', 'schedule', 'Schedule'],
+    ['#schedules/release-watch/edit', 'schedule-edit', 'Edit schedule'],
+    ['#settings', 'settings', 'Settings'],
+    ['#settings/sources', 'settings', 'Settings'],
+    ['#settings/models', 'settings', 'Settings'],
+    ['#settings/mcp', 'settings', 'Settings'],
+    ['#settings/models/canvas', 'settings', 'Settings'],
+    ['#logs', 'logs', 'Logs'],
+    ['#logs/run/2026-12-21_2239', 'logs-run', 'Logs'],
+    ['#logs/step/run/1a-budget.md', 'logs-step', 'Logs']
+  ])('maps %s to %s', (hash, id, title) => {
+    expect(parseHash(hash)).toMatchObject({ id, title, unknown: false });
+  });
+
+  it.each([
+    ['#prompts', {}],
+    ['#prompts/chain', { tab: 'chain' }],
+    ['#prompts/queue', { tab: 'queue' }],
+    ['#prompts/waiting', { tab: 'waiting' }],
+    ['#prompts/waiting/inbox', { tab: 'waiting', source: 'inbox' }],
+    ['#prompts/history', { tab: 'history' }],
+    ['#prompts/history/2026-12-21_2239', { tab: 'history', run: '2026-12-21_2239' }],
+    ['#prompts/history/2026-12-21_2239/1a-budget.md', { tab: 'history', run: '2026-12-21_2239', step: '1a-budget.md' }],
+    ['#prompts/add', { tab: 'add' }],
+    ['#prompts/add/waiting/team%20share/notes%2Fa.md', { tab: 'add', source: 'team share', name: 'notes/a.md' }],
+    ['#prompts/add/history-list/2026-12-21_2239/%5B%221a-fix%2Ctests.md%22%2C%222a-%25%23%20%D7%A9%D7%9C%D7%95%D7%9D.md%22%5D', { tab: 'add', history: 'history-list', run: '2026-12-21_2239', steps: '["1a-fix,tests.md","2a-%# שלום.md"]' }],
+    ['#prompts/add/history/2026-12-21_2239/1a.md,2a.md', { tab: 'add', run: '2026-12-21_2239', steps: '1a.md,2a.md' }]
+  ])('maps %s to the Prompts page with %o', (hash, params) => {
+    expect(parseHash(hash)).toMatchObject({ id: 'prompts', section: 'prompts', unknown: false, params });
+  });
+
+  it('names the addressed Settings section, and no other', () => {
+    expect(parseHash('#settings').params).toEqual({});
+    expect(parseHash('#settings/sources')).toMatchObject({ section: 'settings', params: { section: 'sources' } });
+    expect(parseHash('#settings/models')).toMatchObject({ section: 'settings', params: { section: 'models' } });
+    expect(parseHash('#settings/models/canvas')).toMatchObject({ section: 'settings', params: { section: 'models', view: 'canvas' } });
+    expect(parseHash('#settings/nope')).toMatchObject({ id: 'prompts', hash: '#prompts', unknown: true });
+  });
+
+  it('builds and reads the Settings section and model view in one place', () => {
+    expect(settingsAddress('models', 'list')).toBe('#settings/models');
+    expect(settingsAddress('models', 'canvas')).toBe('#settings/models/canvas');
+    expect(settingsAddress('folders')).toBe('#settings');
+    expect(settingsLocation('#settings/models/canvas')).toEqual({ section: 'models', modelsView: 'canvas' });
+    expect(settingsLocation('#settings/models')).toEqual({ section: 'models', modelsView: 'list' });
+  });
+
+  it('accepts a query on the Logs page only', () => {
+    expect(parseHash('#logs?range=six-hours&sources=system,ui&from=2026-12-21T20%3A00%3A00.000Z&to=2026-12-21T22%3A00%3A00.000Z')).toMatchObject({
+      id: 'logs',
+      section: 'logs',
+      unknown: false,
+      params: {
+        range: 'six-hours',
+        sources: 'system,ui',
+        from: '2026-12-21T20:00:00.000Z',
+        to: '2026-12-21T22:00:00.000Z'
+      }
+    });
+    expect(parseHash('#logs/run/r1?range=hour')).toMatchObject({ id: 'prompts', hash: '#prompts', unknown: true });
+    expect(parseHash('#logs/step/r1/a.md?range=hour')).toMatchObject({ id: 'prompts', hash: '#prompts', unknown: true });
+    expect(parseHash('#runs?range=hour')).toMatchObject({ id: 'prompts', hash: '#prompts', unknown: true });
+  });
+
+  it('sends an unknown Prompts tab to the queue', () => {
+    expect(parseHash('#prompts/nope')).toMatchObject({ id: 'prompts', hash: '#prompts', unknown: true });
+  });
+
+  it('falls back to Prompts for malformed encodings, unknown routes and the Tonight page of earlier versions', () => {
+    expect(parseHash('#nope')).toMatchObject({ id: 'prompts', hash: '#prompts', unknown: true });
+    expect(parseHash('#tonight')).toMatchObject({ id: 'prompts', hash: '#prompts', unknown: true });
+    expect(parseHash('#run/%E0%A4%A')).toMatchObject({ id: 'prompts', hash: '#prompts', unknown: true });
+  });
+});
+
+describe('createHashRouter', () => {
+  it('keeps the LLM models address through reload and Back and Forward', async () => {
+    window.history.replaceState(null, '', '/#prompts');
+    await visit('#runs', '#settings/models', '#settings/models/canvas', '#settings/sources');
+    const seen: Array<{ hash: string; section?: string }> = [];
+    let router = createHashRouter(window);
+    let stop = router.subscribe((route) => seen.push({ hash: route.hash, section: route.params.section }));
+    router.start();
+    expect(seen.at(-1)).toEqual({ hash: '#settings/sources', section: 'sources' });
+
+    await goBack();
+    expect(seen.at(-1)).toEqual({ hash: '#settings/models/canvas', section: 'models' });
+    router.stop();
+    stop();
+
+    router = createHashRouter(window);
+    stop = router.subscribe((route) => seen.push({ hash: route.hash, section: route.params.section }));
+    router.start();
+    expect(seen.at(-1)).toEqual({ hash: '#settings/models/canvas', section: 'models' });
+    await goForward();
+    expect(seen.at(-1)).toEqual({ hash: '#settings/sources', section: 'sources' });
+    router.stop();
+    stop();
+  });
+
+  it('normalizes an unknown address and publishes hash changes', async () => {
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    window.history.replaceState(null, '', '/night/#unknown');
+    const router = createHashRouter(window);
+    const seen: string[] = [];
+    const stop = router.subscribe(route => seen.push(route.id));
+    router.start();
+    expect(window.location.hash).toBe('#prompts');
+    window.history.replaceState(null, '', '/night/#runs');
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    expect(seen.at(-1)).toBe('runs');
+    await tick();
+    router.stop();
+    stop();
+    scrollTo.mockRestore();
+  });
+
+  it('restores scroll after the destination DOM is rendered', async () => {
+    let position = 0;
+    vi.spyOn(window, 'scrollTo').mockImplementation((options?: ScrollToOptions | number, y?: number) => {
+      const top = typeof options === 'number' ? (y ?? 0) : (options?.top ?? 0);
+      position = document.querySelector('[data-page="long"]') ? top : Math.min(top, 0);
+    });
+    Object.defineProperty(window, 'scrollY', { configurable: true, get: () => position });
+    window.history.replaceState(null, '', '/#runs');
+    const router = createHashRouter(window);
+    render(RouterHarness, { router });
+    router.start();
+    await tick();
+    position = 240;
+    window.history.replaceState(null, '', '/#settings');
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    await tick();
+    window.history.replaceState(null, '', '/#runs');
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    await tick();
+    expect(position).toBe(240);
+    router.stop();
+  });
+
+  it('sets the place on the page only once the page is shown, and tells the first route too', async () => {
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    window.history.replaceState(null, '', '/#runs');
+    const asked: string[] = [];
+    let arrived = () => undefined as void;
+    const router = createHashRouter(window, (route) => {
+      asked.push(route.hash);
+      return new Promise<void>((resolve) => { arrived = resolve; });
+    });
+    router.start();
+    expect(asked).toEqual(['#runs']);
+    window.history.replaceState(null, '', '/#settings');
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    await tick();
+    expect(asked).toEqual(['#runs', '#settings']);
+    expect(scrollTo).not.toHaveBeenCalled();
+    arrived();
+    await tick();
+    expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'instant' });
+    router.stop();
+    scrollTo.mockRestore();
+  });
+});

@@ -1,0 +1,439 @@
+# Prompt sources
+
+NightAgent can read waiting Markdown prompts from its own inbox, from shared
+folders and from S3-compatible storage. Each such place is a source: a library
+of files that wait until you schedule them. The local `archive`, `results` and
+`responses` folders keep the originals of every run. Answers are copied back to
+a source only when that source has an outputs location.
+
+- [Add, test and order sources](#add-test-and-order-sources)
+- [Health](#health)
+- [Starts and scheduling](#starts-and-scheduling)
+- [Claims and shared folders](#claims-and-shared-folders)
+- [Published outputs](#published-outputs)
+- [Turn a source off or remove it](#turn-a-source-off-or-remove-it)
+- [Keep your sources when the VM is rebuilt](#keep-your-sources-when-the-vm-is-rebuilt)
+- [Operations](#operations)
+
+The built-in source has the ID `default` and uses `folders.inbox`. It is named
+**Inbox** unless its entry in `nightagent.yaml` has a `name`. A configuration
+without a top-level `sources` list behaves as before. Additional sources are
+declared in `nightagent.yaml`, by **Settings › Sources** or by hand:
+
+```yaml
+sources:
+  - id: team
+    kind: folder
+    name: Team share
+    path: /mnt/team/nightagent
+    inbox: inbox
+    outputs: outputs
+    schedule_by_name: true
+    snapshot: move
+    timeout: 30s
+```
+
+[Configuration](CONFIG.md#sources) has every key, the environment overrides and
+how secrets are handled. [S3 sources](SOURCES-S3.md) has the permissions and
+settings of a bucket.
+
+**Whoever can write to a source's inbox can run commands on this machine.** The
+front matter of a prompt sets `workdir`, `model` and `extra_args`, and the
+prompt itself tells an unattended harness what to do. Give inbox write access
+only to people you would give the service account to.
+
+## Add, test and order sources
+
+**Settings › Sources** lists the sources, the built-in one first. The page also
+names the settings file that holds them. Changes apply without a restart.
+
+**Add source** asks for the kind first: a shared folder or S3-compatible
+storage. Settings that rarely change, such as the inbox and outputs locations
+and the time limit, are under **More options**.
+
+A connection is tested before it is saved. A new source, or a change to where
+or how NightAgent connects, needs a successful test of exactly those values. A
+test counts for ten minutes and one save. The name, the on/off switch,
+scheduling by name, what happens to a taken prompt, and the order need no test.
+A file you edit by hand is trusted: `nightagent validate` checks its form, and
+`nightagent doctor` tests the connections.
+
+The test runs these checks, and leaves out those that an earlier failure makes
+impossible:
+
+| Check     | Meaning                                                                                                     |
+| --------- | ----------------------------------------------------------------------------------------------------------- |
+| `reach`   | The folder exists, or the storage answers.                                                                  |
+| `sign_in` | The storage accepts the key. Not for folders.                                                               |
+| `list`    | The inbox can be listed.                                                                                    |
+| `write`   | A test file can be written to the source and deleted. Not for a read-only source.                           |
+| `outputs` | A test file can be written to the outputs and deleted. Not when outputs are off, or for a read-only source. |
+
+The test files have random names that begin with a dot, and are deleted at once.
+A warning, such as plain HTTP to another machine, does not stop you from saving.
+
+A stored key is never sent somewhere new. If you change the endpoint or the CA
+file of a source, enter its key again. A key from the environment goes only to
+the endpoint it was used with, to AWS when `endpoint` is empty, or to an
+endpoint that the environment sets as well.
+
+The arrows change the order in which sources are shown. A new source goes last.
+The order is only for display: it writes `priority` and leaves the list in the
+file as it is. If the environment sets a `priority` that would have to change,
+the order cannot be saved.
+
+On **Prompts › Add a prompt**, **From this device** uses the chosen file
+directly for the chain or for **Run now**. It leaves no copy in the
+Inbox; **Save as draft** is the explicit way to save it there. **From a
+share or bucket** searches every added source that is on, grouped in this
+display order.
+The Inbox files waiting on this machine remain available on the device side.
+For a waiting file, **Keep it as a draft** is available only after the list
+confirms that no copy is queued and no start takes the file by name.
+
+## Health
+
+NightAgent judges a source only by real use: listing its prompts, reading one,
+or collecting at a start. While the Prompts page is open and visible, it lists
+every source that is not on screen about once a minute, whatever its
+`refresh_interval` says, so that the counts of waiting files stay true. Opening **Add a prompt** shares
+any listing already in progress. Polling stops while the page is hidden.
+
+| Health  | Meaning                                                               |
+| ------- | --------------------------------------------------------------------- |
+| Off     | The source is turned off.                                             |
+| Unknown | It was not read since NightAgent started or its connection changed.   |
+| OK      | The last read worked.                                                 |
+| Slow    | The last read worked, but took more than half of `timeout`.           |
+| Down    | The last read failed: no connection, sign-in refused, or out of time. |
+
+A prompt with invalid content, a cached list, a connection test and a copy of
+answers do not change the health.
+
+## Starts and scheduling
+
+Only sources with `schedule_by_name: true` are collected automatically at a
+start. The default source follows `folders.schedule_by_name`. Scheduled queue
+entries run first, followed by the default inbox and then other sources in the
+order of the list in `nightagent.yaml`, whatever their display order.
+
+A source that takes its prompts away (`snapshot: move`, not read-only) is
+collected at every start. One that leaves them where they are is collected only
+at the first start of the working hours and at **Run now**, so each of its
+prompts runs once in the hours and not again with every later start.
+
+Every runnable prompt is collected; there is no per-start limit. A prompt from
+another source is named `<source>.<file>` in the run, while its original source
+and filename remain recorded. A waiting file whose copy is already in the chain is not
+collected a second time. If a name fits but a start would skip the file for
+now, **Waiting** explains that it is blocked. It can still run by name later.
+
+A source that is unavailable, too slow, or contains an invalid prompt is
+skipped until the next start. Other sources still run. The event log records
+`source.collected` or `source.skipped` with the source ID and outcome.
+
+On the [Logs page](LOGS.md#the-list), **Source** shows only the rows of one
+source, and the SQL table `logs` has a `source` column.
+
+## Claims and shared folders
+
+For a folder source in `move` mode that is scheduled by name, NightAgent takes
+an advisory lock named `.nightagent-claim.lock` in the inbox from collection
+through run creation and prompt removal. This prevents two NightAgent processes
+from taking the same waiting prompt concurrently. The lock pathname is removed
+after the operation; a file left by a crash is safe to reuse. S3 sources use
+[claim objects](SOURCES-S3.md#claims) instead.
+
+Before a run starts, NightAgent writes the prompts it takes to
+`.nightagent-claims-<instance>.json` in the inbox. Another NightAgent on the
+same folder holds those prompts, also after a crash. The owner settles them at
+its next start: a prompt that ran is removed, and one that did not is free
+again. If a prompt that ran cannot be removed, its claim stays, so it does not
+run again. A claim is for one exact prompt with its files: if you change
+either, it can run again.
+This rule does not apply to `keep`, `copy`, read-only, or non-by-name sources.
+
+Claims never expire. If the NightAgent that owns them never comes back,
+`held_by` on the source and the `source.collected` record name its claim file
+and machine. Make sure that it is really gone, remove the prompts that already
+ran, and then delete that file: every prompt still in the inbox can run after
+that. Do the same if you change the ID of a source, turn it off or switch it to
+`keep` while claims are open. A damaged claim file stops the whole source until
+you repair or delete it.
+
+A prompt that ran is moved to a hidden folder `.nightagent-taken-<instance>-…`
+in the inbox, checked, and then deleted. If NightAgent stops in between, its
+next start settles it. If that NightAgent never comes back, look into the
+folder: move back a prompt that did not run, and delete the rest.
+
+Two prompts that change places wait for a moment in a hidden folder
+`.nightagent-swap-<instance>-…`. If NightAgent stops in between, its next
+listing or start puts them back or finishes the change. If that NightAgent
+never comes back, move the prompts out by hand: `plan.json` in the folder has
+their names, in the order of `0.md` and `1.md`.
+
+Update every NightAgent that shares a folder: an older one does not see these
+claims. If they run under different accounts, a lock file left by a crash can
+be closed to the others, which then skip the source until its owner starts
+again or you delete `.nightagent-claim.lock`.
+
+Do not copy `results/.instance` between machines that both run. It identifies
+one NightAgent for source claims. A copied identity can make two installations
+look like the same claimant.
+
+The inbox filesystem must support advisory locks, atomic rename, hard links
+and file synchronization. The inbox and outputs must be apart from each other,
+from NightAgent's own folders, including `context`, and from those of other
+sources, also through links.
+
+"Does not respond" means that an earlier operation still waits for this folder.
+Check the mount; the next test works once it answers.
+
+NightAgent makes a missing outputs folder, but never the root or the inbox of a
+folder source, so a share that is not mounted shows up as an error. Create them
+yourself.
+
+## Published outputs
+
+When a source other than the default has an outputs location, NightAgent copies
+a step's available files after the step ends and again after its report is
+ready:
+
+```text
+results/<run>/<step>.md
+results/<run>/<step>.diff
+results/<run>/<step>/**
+responses/<run>/<step>.html
+```
+
+The answer, diff and report overwrite earlier copies but are never remotely
+deleted. When the local step output folder exists, files removed from that
+folder are also removed from its published copy. The run overview is not
+published because it may contain steps from several sources.
+
+Only regular files are copied. Symbolic links are neither followed nor
+published. This prevents a link in a harness output folder from exposing files
+elsewhere on the machine.
+
+At most two copies run at once and at most one runs per source. A copy has a
+15-minute limit. Failures retry after 1, 2, 4 and then progressively longer
+delays in minutes, capped at one hour. `source.publish_failed` records a retry;
+`source.published` is available at debug log level. A restart safely makes an
+interrupted copy wait again.
+
+**Copy now** on a step tries a waiting copy at once instead of at its next
+turn. Pressing it twice still makes one copy.
+
+A read-only source keeps its prompts untouched, but still receives answers when
+it has an outputs location. Set `outputs: ''` to write nothing there at all.
+
+## Turn a source off or remove it
+
+A source that is **off** is not listed and not collected. Copies of answers
+that still have to go there are held, including those of prompts that finish
+while it is off. A copy already under way finishes. Turn the source on again,
+and the held copies go on.
+
+**Removing** a source deletes its settings and nothing in the source itself:
+waiting prompts, published answers and claims stay. If NightAgent stops
+during a removal, its next start finishes it with your choice. If prompts of that source
+are in the chain, you choose:
+
+- **Keep them:** they still run from the copy in the chain. Their answers stay
+  on this machine, also when you later add a source with the same ID.
+  An old prompt that you run again from History after that goes by the ID:
+  its answer is copied to the new source.
+- **Drop them:** they leave the chain. The waiting originals stay in the source.
+
+Copies that were still waiting are skipped for good. To let them finish, wait
+until no copies are waiting before you remove the source.
+
+## Keep your sources when the VM is rebuilt
+
+Sources and their keys are in one place: `nightagent.yaml` in the configuration
+folder, readable only by the service account. NightAgent keeps no second copy
+and does not look for one.
+
+| What happens                                                     | Are the sources still there?                                                                                  |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| NightAgent or the VM restarts                                    | Yes.                                                                                                          |
+| `install.sh` runs again, or `uninstall.sh` and then `install.sh` | Yes. Both keep the configuration folder.                                                                      |
+| A container is recreated or its image rebuilt                    | Yes, while the `/config` volume stays. `docker compose down -v` deletes it.                                   |
+| The VM is rebuilt with an empty disk                             | Only if the configuration **folder** is on private storage that survives, or something writes the file again. |
+
+Private means that only the service account and administrators can read it. The
+folder holds `nightagent.yaml` and `nightagent.env`, with keys and passwords.
+Do not put it in a source, in the share, or in a network folder that others can
+open.
+
+One configuration folder belongs to one running NightAgent. Nothing stops two
+of them from using the same folder and overwriting each other's settings, so
+stop the old VM before the new one starts.
+
+Mount the folder, not the single file. NightAgent saves by writing a new file
+beside `nightagent.yaml` and renaming it, which a mounted file does not allow.
+
+By default the share is inside the configuration folder, so it survives as
+well. If `folders.share` is elsewhere, put it on storage that survives too: it
+holds the chain, the history and `results/.instance`. Without that identity,
+the claims of the old VM in a bucket look like those of another NightAgent, and
+the prompts they hold stay held until you
+[delete the claims](SOURCES-S3.md#claims).
+
+### The systemd service
+
+These steps use a disk or network folder that holds only NightAgent's
+configuration. Do steps 1 to 5 on every new VM: `/etc` and the accounts are on
+the disk that was lost.
+
+1. Mount the storage at `/opt/nightagent/config` **before** you run
+   `install.sh`. Put it in `/etc/fstab`, so that it returns after a restart.
+   Replace the device and type with your own:
+
+   ```text
+   /dev/disk/by-label/nightagent  /opt/nightagent/config  xfs  defaults,nofail  0 0
+   ```
+
+   ```sh
+   sudo mkdir -p /opt/nightagent/config
+   sudo systemctl daemon-reload
+   sudo mount /opt/nightagent/config
+   findmnt --mountpoint /opt/nightagent/config
+   ```
+
+   Go on only when `findmnt` prints the mount. To move an installation that
+   already runs, stop the service, copy the old folder to the new storage with
+   `sudo cp -a`, and mount the storage over it.
+
+2. A new VM can give the service account another number than the old one had.
+   The installer in step 4 handles that: when the settings belong to a number
+   that has no account on this VM, it gives that number's files in the folder
+   to the service account and prints a line that says so. Files of other owners
+   stay as they are. Two cases need you:
+
+   - If `stat -c %U /opt/nightagent/config` prints an account that is not the
+     service's, the old number is taken on this VM. The first installation
+     moves its files too, without a line about it. Check that nothing in the
+     folder is really that account's.
+   - On a network folder that does not let root change owners, change them on
+     the file server, or give the account a fixed number.
+
+3. Stop the service from ever starting on an empty folder. NightAgent treats a
+   missing `nightagent.yaml` as "use the defaults", so without the mount it
+   would run with no sources, and only the warning `settings.file_missing` in
+   the log would say so. Write
+   `/etc/systemd/system/nightagent.service.d/config-mount.conf`:
+
+   ```ini
+   [Unit]
+   RequiresMountsFor=/opt/nightagent/config
+   AssertPathIsMountPoint=/opt/nightagent/config
+   ```
+
+   ```sh
+   sudo mkdir -p /etc/systemd/system/nightagent.service.d
+   sudoedit /etc/systemd/system/nightagent.service.d/config-mount.conf
+   sudo systemctl daemon-reload
+   ```
+
+   The first line mounts the folder before the service starts and stops the
+   service when it goes. The second refuses the start when nothing is mounted
+   there. Add the path of `folders.share` to the first line if it is on another
+   mount.
+
+4. Install from the extracted release, with the same `--user` as before if you
+   used it. The installer keeps an existing `nightagent.yaml`, with its
+   `sources`, and `nightagent.env`, the templates and the share. It does not
+   replace your drop-in.
+
+   ```sh
+   sudo ./install.sh
+   ```
+
+5. Check, then start. The harness's sign-in is in the home of the service
+   account, not in this folder, so set it up again as for a
+   [first installation](README.md#install-on-the-linux-vm).
+
+   ```sh
+   sudo -u nightagent -H env PATH=/usr/local/bin:/usr/bin:/bin /opt/nightagent/bin/nightagent -environment /opt/nightagent/config/nightagent.env -config /opt/nightagent/config/nightagent.yaml doctor
+   sudo systemctl start nightagent
+   ```
+
+   **Settings › Sources** shows your sources again.
+
+### Docker
+
+Keep `/config` in a folder on private storage that survives, instead of the
+named volume, which is on the disk of the Docker host. Use a subfolder of the
+mounted storage, not its top folder:
+
+```sh
+sudo install -d -m 0700 -o 10001 -g 10001 /srv/private/nightagent/config
+```
+
+In `docker-compose.yml`, replace `- config:/config` with:
+
+```yaml
+- type: bind
+  source: /srv/private/nightagent/config
+  target: /config
+  bind:
+    create_host_path: false
+```
+
+With `create_host_path: false`, the container refuses to start when the storage
+is not mounted, because the subfolder is missing. The short form
+`./config:/config` would create an empty folder, and the container would write
+the default configuration there. Run the `install` command once, while the
+storage is mounted, and not again on a machine where it is missing.
+
+Do the same for `/share` if the chain, history and answers should survive. A
+container started with `docker run` takes
+`--mount type=bind,source=/srv/private/nightagent/config,target=/config`, which
+also refuses a missing folder.
+
+### Without storage that survives
+
+Let the tool that builds the VM write the configuration, and keep the keys in
+its secret store:
+
+1. Write `/opt/nightagent/config/nightagent.yaml` with the complete `sources`
+   list but no keys. An environment variable can fill in a source, but it
+   cannot add one.
+2. Write the keys to `/opt/nightagent/config/nightagent.env` as
+   `NIGHTAGENT_SOURCE_<ID>_<FIELD>`, with hyphens in the ID as underscores. For
+   a source with the ID `lab-minio`:
+
+   ```sh
+   NIGHTAGENT_SOURCE_LAB_MINIO_ACCESS_KEY_ID=replace-me
+   NIGHTAGENT_SOURCE_LAB_MINIO_SECRET_ACCESS_KEY=replace-me
+   ```
+
+3. Set mode 0750 on the folder and 0600 on both files, then run `install.sh` as
+   root. It keeps them, and gives files of root to the service account.
+
+In Docker, NightAgent does not read `nightagent.env`. Set the same variables
+under `environment:` in `docker-compose.yml`, with the values in `.env`.
+
+A source changed in Settings is then lost at the next rebuild, unless you bring
+the change back to that tool. The chain, history and answers are lost too.
+
+### Why no copy is kept on the share
+
+Everyone who can read the share would get the keys. Everyone who can write to
+it could send a key to another server, bring back a source you removed, or add
+one whose prompts then run here. And with two copies, NightAgent would have to
+guess which one is right.
+
+## Operations
+
+- Use `nightagent validate` after editing source configuration.
+- Use `nightagent doctor` to check source reachability and permissions.
+- Check `source.skipped` when one source contributes no prompts to a start.
+- Check `prompt.kept` when a taken prompt remains in its source.
+- Check `source.publish_failed` for output permissions, capacity or network
+  failures. Retrying is automatic, and **Copy now** retries at once.
+- Use lifecycle rules at the destination to expire published copies.
+  NightAgent never removes a complete published run on its own.
+- Before you go back to a release without sources, see
+  [Migration](MIGRATION.md#go-back-to-a-release-without-sources).

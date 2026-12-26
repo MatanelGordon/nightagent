@@ -2,12 +2,13 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 )
 
 func terminal(state string) bool {
-	return slices.Contains([]string{"done", "failed", "skipped", "not_started", "canceled"}, state)
+	return slices.Contains([]string{"done", "failed", "skipped", "not_started", "moved", "canceled"}, state)
 }
 
 // change is what happens to a step: its new state, the note on the step page,
@@ -36,10 +37,25 @@ func transition(r *run, p *step, c change, at time.Time) bool {
 		return false
 	}
 	if c.event != nil {
-		events.emitFrom(1, c.event, where{Run: r.ID, Step: p.Name}, c.message, c.fields)
+		events.emitFrom(1, c.event, where{Run: r.ID, Step: p.Name}, c.message, withSource(c.fields, p.Source))
 	}
 	return true
 }
+
+// withSource adds the ID of the source a step came from to the data of its
+// record. A step of the default source has the data as it is.
+func withSource(data fields, source string) fields {
+	if source == "" || source == defaultSourceID {
+		return data
+	}
+	with := maps.Clone(data)
+	if with == nil {
+		with = fields{}
+	}
+	with["source"] = source
+	return with
+}
+
 func (e *engine) dispatch(now time.Time) {
 	if e.fault != nil {
 		return
@@ -55,14 +71,24 @@ func (e *engine) dispatch(now time.Time) {
 			e.updateIndex(r)
 		}
 		for _, p := range r.Steps {
-			if e.s.str("report", "url") != "" && p.Report == "queued" && !p.ReportNext.After(now) && len(e.reports) < e.s.integer("report", "parallel") {
+			if _, reports := e.s.modelFor("report"); reports && p.Report == "queued" && !p.ReportNext.After(now) && len(e.reports) < e.s.integer("report", "parallel") {
 				e.launchReport(r, p)
 			}
 		}
 	}
-	e.dispatchInbox(now)
+	e.dispatchPublish(now)
+	// One run works at a time. Of the chain and the recurring prompts, the one
+	// that is due longer starts first.
+	starts := []func(time.Time){e.dispatchChain}
 	if e.recurring != nil {
-		e.recurring.dispatch(now)
+		starts = append(starts, e.recurring.dispatch)
+		chain, _ := e.chainDue(now)
+		if oldest := e.recurring.oldestDue(now); oldest != nil && oldest.record.Next.Before(chain) {
+			slices.Reverse(starts)
+		}
+	}
+	for _, start := range starts {
+		start(now)
 	}
 }
 
@@ -84,6 +110,7 @@ func (e *engine) advance(r *run, owner bool, now time.Time) bool {
 		}
 	}
 	allDone := true
+	var back []int // the steps that go on in the chain
 	for i, p := range r.Steps {
 		if e.fault != nil {
 			return false
@@ -109,8 +136,14 @@ func (e *engine) advance(r *run, owner bool, now time.Time) bool {
 			transition(r, p, change{event: stepSkipped, state: "skipped", note: "Earlier step in this chain failed or was canceled", message: fmt.Sprintf("%s was skipped, because %s did not finish", stepTitle(p), outputName(blockedBy, "")), fields: fields{"chain": p.Chain, "because": blockedBy}, save: save}, now)
 		case !idle:
 			moved = false
+		case p.Attempts == 0 && stopped && goesOn(r) && r.Paused:
+			// Who paused the run decides when its steps go on: until Resume the
+			// closing time does nothing to them, and the chain stays behind the run.
+			moved = false
+		case p.Attempts == 0 && stopped && goesOn(r):
+			back, moved = append(back, i), false
 		case p.Attempts == 0 && stopped:
-			transition(r, p, change{event: stepNotStarted, state: "not_started", note: "Past configured stop time", message: stepTitle(p) + " did not start, because the stop time of the run came first", fields: fields{"chain": p.Chain, "stop_at": r.Stop.UTC(), "err": "stop time reached"}, save: save}, now)
+			endNotStarted(r, p, save, "stop time reached", now)
 		case stopped:
 			e.queueReport(p)
 			transition(r, p, change{event: stepFailed, state: "failed", note: "Execution window closed before the next attempt", message: stepTitle(p) + " failed, because the stop time came before its next attempt", fields: endedByTime(p, "stop_time", "the stop time came before the next attempt", now), save: save}, now)
@@ -131,7 +164,7 @@ func (e *engine) advance(r *run, owner bool, now time.Time) bool {
 			if because[i] == "" {
 				because[i] = p.Name
 			}
-		case "not_started":
+		case "not_started", "moved":
 			state[i] = previous
 			if state[i] == "" {
 				state[i] = "pending"
@@ -151,6 +184,10 @@ func (e *engine) advance(r *run, owner bool, now time.Time) bool {
 	if e.fault != nil {
 		return false
 	}
+	if len(back) > 0 {
+		e.backToChain(r, back, now)
+		return e.fault == nil
+	}
 	if allDone {
 		r.Finished = now
 		if save() != nil {
@@ -164,7 +201,7 @@ func (e *engine) advance(r *run, owner bool, now time.Time) bool {
 
 // noteFinished writes run.finished with how each step ended.
 func noteFinished(r *run, now time.Time) {
-	finished := fields{"done": 0, "failed": 0, "skipped": 0, "canceled": 0, "not_started": 0, "duration_s": secondsSince(r.Started, now)}
+	finished := fields{"done": 0, "failed": 0, "skipped": 0, "canceled": 0, "not_started": 0, "moved": 0, "duration_s": secondsSince(r.Started, now)}
 	counts := map[string]int{}
 	for _, p := range r.Steps {
 		counts[p.Status]++

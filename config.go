@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 	_ "time/tzdata"
+	"unicode/utf8"
 
 	"go.yaml.in/yaml/v4"
 )
@@ -24,7 +25,7 @@ type config map[string]map[string]any
 func defaults() config {
 	claude := harnessPresets()[0]
 	return config{
-		"schedule": {"timezone": "Asia/Jerusalem", "days": []string{"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday"}, "start": "17:00", "stop_after": "07:30"},
+		"schedule": {"timezone": "Asia/Jerusalem", "days": []string{"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday"}, "start": "17:00", "stop_after": "07:30", "windows": []string{}},
 		"budget":   {"patterns": []string{`(?i)usage limit|hit your .*limit|rate.?limit|quota|budget|overloaded|\b429\b`}, "exit_codes": []int{}, "retry_minutes": 5.0, "cutoff": "", "max_retries": 3, "backoff": "15s", "lost_session_pattern": `(?i)(session.*(not found|does not exist)|no (conversation|rollout|session)\b.*\b(found|matched))`},
 		"chains":   {"max_parallel_chains": 2, "pattern": `^(\d+)([a-z]?)(?:[-_ ](.+))?\.md$`, "branch_pattern": "night/{date}/chain-{chain}"},
 		"harness":  {"command": claude.Command, "resume_command": claude.ResumeCommand, "resume_args": claude.ResumeArgs, "extra_args": []string{}, "dir_args": []string{}, "workdir": ".", "model": "", "timeout": "2h", "night_note": "templates/night-note.txt", "continue_prompt": "templates/continue.txt", "join_note": "templates/join.txt", "files_note": "templates/files.txt"},
@@ -36,7 +37,10 @@ func defaults() config {
 		"recurring": {"enabled": false, "scripts_enabled": false, "scan_interval": "5s"},
 		"logs":      {"level": "info", "file_mb": 10, "keep_days": 30, "total_mb": 200, "step_max_mb": 200, "step_keep_days": 7, "chat_context": 16000, "chat_rounds": 8, "chat_template": "templates/logs-chat.txt"},
 		"history":   {"keep_days": 7},
+		"assistant": {"template": "templates/settings_assistant.txt", "prompt": ""},
 		"files":     {"max_mb": 64, "max_count": 1000},
+		"ui":        {"theme": ""},
+		"mcp":       {"enabled": false, "read_token_sha256": "", "write_token_sha256": "", "assistant": true, "hooks": []hookConfig{}, "hook_commands": false},
 	}
 }
 
@@ -55,20 +59,36 @@ type settings struct {
 	stored config
 	env    map[string]string
 	zone   *time.Location
+	// windows are the rows of schedule.windows as readWindows read them. The
+	// rows in force are rows(): these, or else the one row that Simple says.
+	windows []window
 	// An implicit context folder may overlap an upgraded layout.
-	contextSet bool
+	contextSet       bool
+	sources          []sourceConfig
+	storedSources    []map[string]any
+	sourceEnv        map[string]string
+	unknownSourceEnv []string
+	models           []modelConfig
+	storedModels     []map[string]any
+	modelEnv         map[string]string
+	unknownModelEnv  []string
 	// removed are the settings of earlier releases that this one ignores.
 	removed []removedKey
+	// missing says why there was no settings file to read, or is nil.
+	missing error
 }
 
 func loadSettings(path string) (*settings, error) {
 	values := defaults()
 	var found []removedKey
+	var storedSources []map[string]any
+	var storedModels []map[string]any
 	contextSet := false
+	var missing error
 	content, err := os.ReadFile(path)
 	if err == nil {
 		var input config
-		if err = yaml.Unmarshal(content, &input); err != nil {
+		if input, storedSources, storedModels, err = splitSettingsDocument(content); err != nil {
 			return nil, err
 		}
 		if err = merge(values, input); err != nil {
@@ -78,12 +98,15 @@ func loadSettings(path string) (*settings, error) {
 		found = removedInFile(input)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
+	} else {
+		missing = err
 	}
-	s, err := effectiveWith(path, values, contextSet)
+	s, err := effectiveWith(path, values, contextSet, storedSources, storedModels)
 	if err != nil {
 		return nil, err
 	}
 	s.removed = append(found, removedInEnvironment(os.LookupEnv)...)
+	s.missing = missing
 	return s, nil
 }
 
@@ -122,7 +145,7 @@ func merge(values, input config) error {
 			if err != nil {
 				return err
 			}
-			converted, err := valueAs(old, b)
+			converted, err := settingAs(section, key, old, b)
 			if err != nil {
 				return fmt.Errorf("%s.%s: %w", section, key, err)
 			}
@@ -130,6 +153,21 @@ func merge(values, input config) error {
 		}
 	}
 	return nil
+}
+
+// settingAs reads the YAML of a setting as the type of old. A row of
+// schedule.windows that is not text is refused first: valueAs would drop an
+// empty one, and without rows Simple would count without a word.
+func settingAs(section, key string, old any, b []byte) (any, error) {
+	var rows []any
+	if section == "schedule" && key == "windows" && yaml.Unmarshal(b, &rows) == nil {
+		for i, row := range rows {
+			if _, text := row.(string); !text {
+				return nil, fmt.Errorf("row %d: %w", i+1, errWindowShape)
+			}
+		}
+	}
+	return valueAs(old, b)
 }
 
 func valueAs(old any, b []byte) (any, error) {
@@ -158,6 +196,8 @@ func valueAs(old any, b []byte) (any, error) {
 		var x []int
 		err := yaml.Unmarshal(b, &x)
 		return x, err
+	case []hookConfig:
+		return hookList(b)
 	}
 	return nil, fmt.Errorf("unsupported type")
 }
@@ -175,11 +215,25 @@ func envNames(section, key string) []string {
 }
 
 func effective(path string, stored config) (*settings, error) {
-	return effectiveWith(path, stored, stored["folders"]["context"] != "context")
+	return effectiveWith(path, stored, stored["folders"]["context"] != "context", nil)
 }
 
-func effectiveWith(path string, stored config, contextSet bool) (*settings, error) {
-	s := &settings{file: path, stored: stored, values: defaults(), env: map[string]string{}, contextSet: contextSet}
+func effectiveWith(path string, stored config, contextSet bool, lists ...[]map[string]any) (*settings, error) {
+	var sources, models []map[string]any
+	if len(lists) > 0 {
+		sources = lists[0]
+	}
+	if len(lists) > 1 {
+		models = lists[1]
+	} else if content, err := os.ReadFile(path); err == nil {
+		_, _, models, err = splitSettingsDocument(content)
+		if err != nil {
+			return nil, err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	s := &settings{file: path, stored: stored, values: defaults(), env: map[string]string{}, contextSet: contextSet, storedSources: cloneSourceMaps(sources), storedModels: cloneSourceMaps(models)}
 	for section, keys := range stored {
 		for key, value := range keys {
 			for _, name := range envNames(section, key) {
@@ -191,7 +245,7 @@ func effectiveWith(path string, stored config, contextSet bool) (*settings, erro
 					value = raw
 				} else {
 					var err error
-					value, err = valueAs(value, []byte(raw))
+					value, err = settingAs(section, key, value, []byte(raw))
 					if err != nil {
 						return nil, fmt.Errorf("%s: %w", name, err)
 					}
@@ -201,6 +255,10 @@ func effectiveWith(path string, stored config, contextSet bool) (*settings, erro
 			}
 			s.values[section][key] = value
 		}
+	}
+	s.simpleByEnvironment()
+	if err := s.prepareModels(); err != nil {
+		return nil, err
 	}
 	return s, s.validate()
 }
@@ -292,6 +350,9 @@ func (s *settings) validate() error {
 	if s.str("schedule", "start") == "" {
 		return errors.New("schedule.start is required")
 	}
+	if err = s.readWindows(); err != nil {
+		return err
+	}
 	for _, key := range [][2]string{{"harness", "timeout"}, {"budget", "backoff"}, {"report", "request_timeout"}, {"report", "retry_interval"}} {
 		if s.duration(key[0], key[1]) <= 0 {
 			return fmt.Errorf("%s.%s must be a positive duration", key[0], key[1])
@@ -356,10 +417,16 @@ func (s *settings) validate() error {
 		{outside(s.integer("logs", "chat_context"), 8000, 32000), "logs.chat_context must be from 8000 to 32000"},
 		{outside(s.integer("logs", "chat_rounds"), 1, 12), "logs.chat_rounds must be from 1 to 12"},
 		{s.str("logs", "chat_template") == "", "logs.chat_template must name a file"},
+		{s.str("assistant", "template") == "", "assistant.template must name a file"},
+		{s.str("ui", "theme") != "" && !themeName.MatchString(s.str("ui", "theme")), "ui.theme must be the name of a file in the themes folder without .css: small letters, digits and hyphens, at most 40"},
+		{utf8.RuneCountInString(s.str("assistant", "prompt")) > assistPromptChars, fmt.Sprintf("assistant.prompt must have at most %d characters", assistPromptChars)},
 	} {
 		if limit.wrong {
 			return errors.New(limit.text)
 		}
+	}
+	if err = validateMCP(s); err != nil {
+		return err
 	}
 	if effort := s.str("report", "reasoning_effort"); !slices.Contains([]string{"", "none", "minimal", "low", "medium", "high", "xhigh"}, effort) {
 		return errors.New("report.reasoning_effort must be empty, none, minimal, low, medium, high or xhigh")
@@ -385,7 +452,10 @@ func (s *settings) validate() error {
 	if !safeName(time.Now().Format(s.str("folders", "run_id_format"))) {
 		return errors.New("folders.run_id_format must produce a single filename")
 	}
-	return nil
+	if err = s.validateModels(); err != nil {
+		return err
+	}
+	return s.validateSources()
 }
 
 func outside(n, low, high int) bool { return n < low || n > high }
@@ -450,31 +520,35 @@ func decodeYAML(b []byte, value any) error {
 	return d.Decode(value)
 }
 
-func wall(day time.Time, clock string) time.Time {
+// clockMinutes is a time of day such as "07:30" in minutes.
+func clockMinutes(clock string) int {
 	t, _ := time.Parse("15:04", clock)
+	return t.Hour()*60 + t.Minute()
+}
+
+// noon is the middle of the date of t. Days are counted from it, because a
+// clock change can skip midnight, and a day added to a skipped time is not
+// the next date.
+func noon(t time.Time) time.Time {
+	y, m, d := t.Date()
+	return time.Date(y, m, d, 12, 0, 0, 0, t.Location())
+}
+
+// wall is a time of day on the date of day: the first one when the clock
+// repeats it, and the first valid minute after it when the clock skips it,
+// also at midnight (firstOnDate).
+func wall(day time.Time, clock string) time.Time {
 	y, m, d := day.Date()
-	// Choose the first occurrence of a repeated time, and the first valid minute after a DST gap.
-	start := time.Date(y, m, d, 0, 0, 0, 0, day.Location())
-	for candidate := start; candidate.Day() == d; candidate = candidate.Add(time.Minute) {
-		if candidate.Hour()*60+candidate.Minute() >= t.Hour()*60+t.Minute() {
-			return candidate
-		}
+	minute := clockMinutes(clock)
+	rule := calendarRule{minutes: 1 << (minute % 60), hours: 1 << (minute / 60), zone: day.Location()}
+	if at, ok := rule.firstOnDate(time.Date(y, m, d, 0, 0, 0, 0, time.UTC), time.Time{}); ok {
+		return at
 	}
-	return start.AddDate(0, 0, 1)
+	return time.Date(y, m, d, 0, minute, 0, 0, day.Location()) // The zone has no such date.
 }
-func (s *settings) next(now time.Time) time.Time {
-	now = now.In(s.zone)
-	for i := 0; i < 8; i++ {
-		day := now.AddDate(0, 0, i)
-		if slices.Contains(s.list("schedule", "days"), day.Weekday().String()) {
-			candidate := wall(day, s.str("schedule", "start"))
-			if candidate.After(now) {
-				return candidate
-			}
-		}
-	}
-	return time.Time{}
-}
+
+// next is when a row of working hours opens next, or zero when there are none.
+func (s *settings) next(now time.Time) time.Time { return s.hoursAfter(now).open }
 func (s *settings) deadline(start time.Time, clock string) time.Time {
 	if clock == "" {
 		return time.Time{}
@@ -482,7 +556,7 @@ func (s *settings) deadline(start time.Time, clock string) time.Time {
 	local := start.In(s.zone)
 	candidate := wall(local, clock)
 	if candidate.Before(local.Truncate(time.Minute)) {
-		return wall(local.AddDate(0, 0, 1), clock)
+		return wall(noon(local).AddDate(0, 0, 1), clock)
 	}
 	return candidate
 }

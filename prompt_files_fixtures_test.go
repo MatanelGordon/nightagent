@@ -219,7 +219,7 @@ func TestPromptFilesWaitingImport(t *testing.T) {
 	reply := queueCall(t, e, "POST", "/api/queue/import", `{}`)
 	queueWant(t, reply, 422, "invalid_files")
 	must(t, os.Remove(filepath.Join(root, "linked")))
-	added, _, err := e.queueImport("", "import", "api", time.Now())
+	added, _, err := e.queueImport(t.Context(), "", "import", false, time.Now())
 	must(t, err)
 	if len(added) != 1 || added[0].Files == nil {
 		t.Fatalf("import: %+v", added)
@@ -256,7 +256,7 @@ func TestPromptFilesImportRace(t *testing.T) {
 					t.Errorf("%s answered %d: %s", test.name, reply.Code, reply.Body)
 				}
 			}
-			added, _, err := e.queueImport("", "import", "api", time.Now())
+			added, _, err := e.queueImport(t.Context(), "", "import", false, time.Now())
 			// The change committed first, so the prompt and files read before it are stale.
 			if err == nil || len(added) != 0 || len(e.queue.Entries) != 0 {
 				t.Fatalf("import over a change: %v, %+v", err, added)
@@ -392,6 +392,26 @@ func TestPromptFilesByName(t *testing.T) {
 		}
 		if _, err := os.Stat(filepath.Join(s.folder("inbox"), "1a-large.md")); err != nil || len(got.named("prompt.files_refused")) != 1 {
 			t.Fatalf("refused prompt changed or event missing: %v, %+v", err, got.all())
+		}
+	})
+
+	t.Run("over limit in one source", func(t *testing.T) {
+		team := t.TempDir()
+		must(t, os.Mkdir(filepath.Join(team, "inbox"), 0750))
+		write(t, filepath.Join(team, "inbox", "1a-small.md"), "Small")
+		s := quietSettings(t, func(c config) { c["files"]["max_mb"] = 1 })
+		s, err := effectiveWith(s.file, s.stored, s.contextSet, []map[string]any{{"id": "team", "kind": "folder", "path": team, "schedule_by_name": true}})
+		must(t, err)
+		scheduleFile(t, s, "1a-large.md", "Large")
+		addPromptFiles(t, s, "1a-large.md", map[string]string{"large.bin": strings.Repeat("x", (1<<20)+1)})
+		got := captureEvents(t)
+		e := idleEngine(t, s)
+		if r := startQueuedNight(t, e); len(r.Steps) != 1 || r.Steps[0].Name != "team.1a-small.md" {
+			t.Fatalf("steps = %+v", r.Steps)
+		}
+		skipped := got.named("source.skipped")
+		if len(skipped) != 1 || !is(skipped[0], "source", defaultSourceID) || !is(skipped[0], "reason", "invalid_prompt") || !is(skipped[0], "file", "1a-large.md") {
+			t.Fatalf("skipped = %+v", skipped)
 		}
 	})
 
@@ -540,7 +560,7 @@ func TestPromptFilesEnqueue(t *testing.T) {
 			write(t, to, "Other")
 			return original(from, to)
 		}
-		err := e.enqueuePrompt(context.Background(), "", "1a-back.md", []byte("Back"), source)
+		err := e.enqueuePrompt(context.Background(), "", "1a-back.md", []byte("Back"), source, false)
 		if !errors.Is(err, fs.ErrExist) || exists(promptFilesPath(s, "1a-back.md")) {
 			t.Fatalf("failed link left the folder: %v", err)
 		}
@@ -560,7 +580,7 @@ func TestPromptFilesEnqueue(t *testing.T) {
 		e := idleEngine(t, s)
 		source := filepath.Join(t.TempDir(), "kept")
 		writeFilesTree(t, source, map[string][]byte{"data.txt": []byte("data")})
-		if err := e.enqueuePrompt(context.Background(), "", "1a-again.md", []byte("Again"), source); err != nil {
+		if err := e.enqueuePrompt(context.Background(), "", "1a-again.md", []byte("Again"), source, false); err != nil {
 			t.Fatal(err)
 		}
 		if got, err := os.ReadFile(filepath.Join(promptFilesPath(s, "1a-again.md"), "data.txt")); err != nil || string(got) != "data" {
@@ -574,7 +594,7 @@ func TestPromptFilesEnqueue(t *testing.T) {
 		source := filepath.Join(t.TempDir(), "kept")
 		writeFilesTree(t, source, map[string][]byte{"data.txt": []byte("data")})
 		must(t, os.Mkdir(promptFilesPath(s, "1a-again.md"), 0750))
-		err := e.enqueuePrompt(context.Background(), "", "1a-again.md", []byte("Again"), source)
+		err := e.enqueuePrompt(context.Background(), "", "1a-again.md", []byte("Again"), source, false)
 		if !errors.Is(err, fs.ErrExist) || exists(filepath.Join(s.folder("inbox"), "1a-again.md")) {
 			t.Fatalf("taken folder: %v", err)
 		}
@@ -586,7 +606,7 @@ func TestPromptFilesEnqueue(t *testing.T) {
 		source := filepath.Join(t.TempDir(), "kept")
 		writeFilesTree(t, source, map[string][]byte{"data.txt": []byte("data")})
 		scheduleFile(t, s, "1a-again.md", "Existing")
-		err := e.enqueuePrompt(context.Background(), "", "1a-again.md", []byte("Again"), source)
+		err := e.enqueuePrompt(context.Background(), "", "1a-again.md", []byte("Again"), source, false)
 		if !errors.Is(err, fs.ErrExist) || exists(promptFilesPath(s, "1a-again.md")) {
 			t.Fatalf("taken prompt: %v, folder=%t", err, exists(promptFilesPath(s, "1a-again.md")))
 		}

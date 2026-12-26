@@ -30,6 +30,40 @@ func (e *engine) queueReport(p *step) {
 		p.Report = "queued"
 		p.ReportNext = time.Time{}
 	}
+	e.queuePublish(p)
+}
+
+func (e *engine) copyNow(runID, stepName string, now time.Time) (*publishState, error) {
+	r := e.getRun(runID)
+	if r == nil {
+		return nil, newScheduleError(404, "not_found", "This run does not exist.")
+	}
+	p := r.getStep(stepName)
+	if p == nil {
+		return nil, newScheduleError(404, "not_found", "This step does not exist.")
+	}
+	src, exists := e.currentSources().byID[p.Source]
+	if !exists {
+		return nil, newScheduleError(409, "source_gone", "This source is no longer configured.")
+	}
+	if !src.Config().Enabled {
+		return nil, newScheduleError(409, "source_off", "Switch this source on before copying its outputs.")
+	}
+	if p.Publish != nil && p.Publish.State == "publishing" {
+		return nil, newScheduleError(409, "copy_running", "This copy is already running.")
+	}
+	if p.Publish == nil || p.Publish.State != "queued" {
+		return nil, newScheduleError(409, "copy_not_pending", "This step has no copy waiting to run.")
+	}
+	previous := p.Publish.Next
+	p.Publish.Next = now
+	if err := e.persist(r); err != nil {
+		p.Publish.Next = previous
+		return nil, err
+	}
+	e.notify()
+	copy := *p.Publish
+	return &copy, nil
 }
 func resetStep(p *step, now time.Time) {
 	p.Session = ""
@@ -79,50 +113,9 @@ func (e *engine) control(r *run, p *step, action string) error {
 			return saveErr
 		}
 	case "retry", "rerun":
-		if p == nil || !terminal(p.Status) {
-			return errors.New("select a finished step")
-		}
-		if r.Archive != nil {
-			return fmt.Errorf("the prompts of run %s were removed %d days after it ended (history.keep_days), so it cannot run again", r.ID, r.Archive.KeepDays)
-		}
-		for _, other := range e.runs {
-			if other != r && other.Finished.IsZero() {
-				return errors.New("another run is active")
-			}
-		}
-		at := 0
-		for i, q := range r.Steps {
-			if q == p {
-				at = i
-				break
-			}
-		}
-		for _, i := range runAncestors(r, at) {
-			if r.Steps[i].Status != "done" {
-				return errors.New("requeue the first unfinished step before it")
-			}
-		}
-		descendants := runDescendants(r, at)
-		for _, i := range descendants {
-			if !terminal(r.Steps[i].Status) {
-				return errors.New("wait for the steps after it to finish")
-			}
-		}
-		affected := []*step{p}
-		for _, i := range descendants {
-			q := r.Steps[i]
-			if action == "rerun" || q.Status == "skipped" || q.Status == "not_started" {
-				affected = append(affected, q)
-			}
-		}
-		for _, q := range affected {
-			j := job{r.ID, q.Name}
-			if e.workers[j] != nil || e.reports[j] {
-				return errors.New("wait for the step worker or report to finish")
-			}
-			if err := e.archivedCopy(r, q); err != nil {
-				return err
-			}
+		affected, err := e.requeues(r, p, action)
+		if err != nil {
+			return err
 		}
 		r.Finished = time.Time{}
 		r.Stop = time.Time{}
@@ -161,6 +154,61 @@ func (e *engine) control(r *run, p *step, action string) error {
 	e.updateIndex(r)
 	e.notify()
 	return nil
+}
+
+// requeues are the steps that a retry or a rerun of p queues again, or why it
+// is refused now. It changes nothing, so it also says whether Retry can be
+// offered (canRetry).
+func (e *engine) requeues(r *run, p *step, action string) ([]*step, error) {
+	if p == nil || !terminal(p.Status) {
+		return nil, errors.New("select a finished step")
+	}
+	if p.Status == "moved" {
+		return nil, errors.New("this step went on in the chain, where it runs by itself")
+	}
+	if r.Archive != nil {
+		return nil, fmt.Errorf("the prompts of run %s were removed %d days after it ended (history.keep_days), so it cannot run again", r.ID, r.Archive.KeepDays)
+	}
+	for _, other := range e.runs {
+		if other != r && other.Finished.IsZero() {
+			return nil, errors.New("another run is active")
+		}
+	}
+	at := 0
+	for i, q := range r.Steps {
+		if q == p {
+			at = i
+			break
+		}
+	}
+	for _, i := range runAncestors(r, at) {
+		if r.Steps[i].Status != "done" {
+			return nil, errors.New("requeue the first unfinished step before it")
+		}
+	}
+	descendants := runDescendants(r, at)
+	for _, i := range descendants {
+		if !terminal(r.Steps[i].Status) {
+			return nil, errors.New("wait for the steps after it to finish")
+		}
+	}
+	affected := []*step{p}
+	for _, i := range descendants {
+		q := r.Steps[i]
+		if q.Status != "moved" && (action == "rerun" || q.Status == "skipped" || q.Status == "not_started") {
+			affected = append(affected, q)
+		}
+	}
+	for _, q := range affected {
+		j := job{r.ID, q.Name}
+		if e.workers[j] != nil || e.reports[j] {
+			return nil, errors.New("wait for the step worker or report to finish")
+		}
+		if err := e.archivedCopy(r, q); err != nil {
+			return nil, err
+		}
+	}
+	return affected, nil
 }
 
 // archivedCopy refuses a step whose prompt copy is not a file in the archive

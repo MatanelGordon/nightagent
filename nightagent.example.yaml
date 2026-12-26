@@ -1,12 +1,24 @@
 schedule:
   # IANA timezone. The binary embeds a timezone database.
   timezone: Asia/Jerusalem
-  # Local names of days to run. [] disables automatic runs.
+  # Working hours: from start on each of these days until the next stop_after.
+  # Inside them a prompt of the chain starts by itself. [] means none: prompts
+  # then start only with Run now.
   days: [Sunday, Monday, Tuesday, Wednesday, Thursday]
-  # Local start time (24-hour HH:MM).
+  # When working hours open, in local time (24-hour HH:MM).
   start: '17:00'
-  # Stop starting attempts at this local time. In-flight attempts can finish. Empty disables the limit.
+  # When they close; it may be on the next day. Nothing new begins after it,
+  # and an attempt that is running can finish. Empty means 24 hours.
   stop_after: '07:30'
+  # Different hours on different days (Advanced in Settings): one row for each
+  # group of days, as days, a space and start-stop. Days are Sun Mon Tue Wed Thu
+  # Fri Sat as a range (Sun-Thu), a list (Mon,Wed,Fri) or Every day. A stop that
+  # is not later than the start is on the next day. At most 14 rows. While there
+  # is at least one row, the rows are the working hours, and days, start and
+  # stop_after above are kept and not used.
+  # windows:
+  #   - Sun-Thu 18:30-07:30
+  #   - Fri-Sat 00:00-23:00
 
 recurring:
   # Run the prompts in folders.scheduled automatically. Each folder has its own timetable.
@@ -85,7 +97,8 @@ claude:
   settings_prompt: templates/claude-settings-merge.txt
 
 report:
-  # vLLM server URL (root or /v1). VLLM_URL overrides.
+  # The built-in LLM model. Existing installations can keep these settings.
+  # Server URL (root or /v1). VLLM_URL overrides.
   url: ''
   # Optional bearer token. VLLM_TOKEN overrides.
   token: ''
@@ -115,6 +128,24 @@ report:
   # Go html/template file with the validated report data.
   html_template: templates/report.html
 
+# Additional OpenAI-compatible endpoints. IDs use lowercase letters, digits and hyphens.
+# Assign each use to at most one model. Settings tests a connection before saving it.
+models: []
+# models:
+#   - id: night-qwen
+#     kind: openai
+#     name: Night Qwen
+#     url: http://vllm:8000
+#     model: qwen/qwen3
+#     token: ''
+#     context_window: 64000
+#     reserved_output: 4096
+#     reasoning_effort: ''
+#     temperature: 0.2
+#     request_timeout: 2m
+#     chars_per_token: 3
+#     uses: [report, logs, settings, mcp]
+
 logs:
   # NightAgent's own records, as JSON lines in folders.logs. None of these needs a restart.
   # error, warn, info or debug. debug adds every model call and request.
@@ -130,12 +161,39 @@ logs:
   # The output of steps is removed this many days after their run. Answers and reports stay. 0 keeps it.
   step_keep_days: 7
   # The most tokens one call of the chat on the Logs page may use, reply included. 8000 to 32000,
-  # and never more than report.context_window.
+  # and never more than the context window of the Logs inquiry model.
   chat_context: 16000
   # Lookups the model may do for one question before it must answer. 1 to 12.
   chat_rounds: 8
   # The instructions for the chat. Keep the words in braces.
   chat_template: templates/logs-chat.txt
+
+assistant:
+  # The instructions of the Settings assistant on the Settings page. The model it asks is the one
+  # that Settings › LLM models gives the use Settings assistant, the built-in model unless another takes it.
+  template: templates/settings_assistant.txt
+  # Your own instructions, written on the Settings assistant tab. When set, they replace the file.
+  # prompt: ''
+
+mcp:
+  # Let AI sessions such as Claude Code connect at /mcp. See docs/MCP.md. Needs a token below.
+  enabled: false
+  # SHA-256 of each access token. Settings › Connect an AI makes the tokens and fills these in.
+  read_token_sha256: ''
+  write_token_sha256: ''
+  # Offer night_ask, which answers plain words with the model that has the use mcp (MCP assistant).
+  assistant: true
+  # Let hooks run commands as the service account. Only here or in the environment, never from the page.
+  hook_commands: false
+  # Call an address or run a command when something happened. They work without enabled, too.
+  hooks: []
+  # hooks:
+  #   - id: tell-me
+  #     events: [step_failed, run_finished]
+  #     command: [/usr/local/bin/notify, '{message}']
+  #   - id: chat
+  #     events: [run_finished]
+  #     url: https://chat.example.com/hooks/night
 
 history:
   # The exact copy of every prompt a run took stays in folders.archive, so it can run again.
@@ -148,21 +206,59 @@ history:
 #   max_mb: 64
 #   max_count: 1000
 
+# Extra libraries of waiting prompts. The default source remains folders.inbox.
+# Settings > Sources edits this list and tests each connection. This file is the only
+# place that holds it: docs/SOURCES.md says how to keep it when the VM is rebuilt.
+# Whoever can write to an inbox can run commands here. NightAgent does not create the
+# folders of a source. See docs/SOURCES-S3.md for S3 permissions and lifecycle rules.
+# sources:
+#   - id: team-share
+#     kind: folder
+#     name: Team share
+#     path: /mnt/team/nightagent
+#     inbox: inbox
+#     outputs: outputs
+#     schedule_by_name: false
+#     snapshot: move
+#     timeout: 30s
+#   - id: lab-minio
+#     kind: s3
+#     name: Lab MinIO
+#     endpoint: https://minio.example.com
+#     region: us-east-1
+#     bucket: nightagent
+#     addressing: path
+#     prefix: team-a/
+#     inbox: inbox/
+#     outputs: outputs/
+#     access_key_id: nightagent
+#     # Prefer NIGHTAGENT_SOURCE_LAB_MINIO_SECRET_ACCESS_KEY in the service environment.
+#     secret_access_key: ''
+#     session_token: ''
+#     ca_file: /etc/nightagent/minio-ca.pem
+#     refresh_interval: 1m
+#     read_only: false
+#     schedule_by_name: true
+#     snapshot: move
+#     timeout: 30s
+
 folders:
-  # Root of the share. Relative paths start at the config directory.
+  # The Data folder. Everything below is inside it. A relative path starts at the config directory.
   share: share
-  # Children of share, or absolute paths.
+  # A name is a folder inside the Data folder. A full path is used as it is.
   inbox: inbox
   # One folder per recurring prompt. Keep it apart from the other folders.
   scheduled: scheduled
   results: results
   responses: responses
-  archive: archive
+  # History: an exact copy of every prompt that ran, see history.keep_days.
+  archive: history
   # Shared reference files every prompt can read, live. Empty disables it.
   context: context
   # NightAgent's own log files. It makes the folder, and runs without it.
   logs: logs
-  # move removes matching prompt originals. keep and copy retain them.
+  # What happens to a prompt that a run takes by its name. move: it leaves the inbox and only
+  # History keeps it. keep: it stays in the inbox too. copy is the same as keep.
   snapshot: move
   # Fresh installs keep inbox files waiting until the Prompts page or API schedules them.
   # Earlier configuration files omit this key and keep the old by-name behavior.
@@ -180,3 +276,9 @@ server:
   # Set both values for HTTP basic authentication.
   username: ''
   password: ''
+
+# The look of the pages, see docs/THEMES.md. A theme is a CSS file in the folder
+# themes beside this file, and its name is the file without .css. Without a
+# theme the pages have the built-in look.
+# ui:
+#   theme: cyber

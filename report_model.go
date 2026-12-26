@@ -19,6 +19,7 @@ import (
 
 type reportModel struct {
 	s                    *settings
+	config               modelConfig
 	client               *http.Client
 	calls                int
 	usage                modelUsage
@@ -26,10 +27,39 @@ type reportModel struct {
 	at                   where // the step of a report, for the records of its calls
 }
 
+type hiddenModelClientError struct {
+	err  error
+	text string
+}
+
+func (e hiddenModelClientError) Error() string { return e.text }
+func (e hiddenModelClientError) Unwrap() error { return e.err }
+
+func (m *reportModel) hideClientError(err error) error {
+	if err == nil {
+		return nil
+	}
+	values := []string{m.config.Token}
+	if written, decoded, ok := modelURLCredential(m.config.URL); ok {
+		values = append(values, written, decoded)
+	}
+	return hiddenModelClientError{err: err, text: newScrubber(values).text(err.Error())}
+}
+
 func newReportModel(s *settings) *reportModel {
+	config, _ := s.modelFor("report")
+	model := newModelClient(config)
+	selected := *s
+	selected.values = cloneConfig(s.values)
+	selected.setReportModel(config)
+	model.s = &selected
+	return model
+}
+
+func newModelClient(config modelConfig) *reportModel {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = nil
-	return &reportModel{s: s, client: &http.Client{Transport: transport, Timeout: s.duration("report", "request_timeout"), CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	return &reportModel{config: config, client: &http.Client{Transport: transport, Timeout: config.RequestTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 }
 
 // completions is the endpoint of an answer.
@@ -38,7 +68,7 @@ const completions = "/v1/chat/completions"
 // post sends one request to the model server. It returns the response of a
 // 200, or an error with the status and the message of the server.
 func (m *reportModel) post(ctx context.Context, endpoint string, input any) (*http.Response, error) {
-	base := strings.TrimRight(m.s.str("report", "url"), "/")
+	base := strings.TrimRight(m.config.URL, "/")
 	if base == "" {
 		return nil, errors.New("report.url is not configured")
 	}
@@ -52,12 +82,12 @@ func (m *reportModel) post(ctx context.Context, endpoint string, input any) (*ht
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if token := m.s.str("report", "token"); token != "" {
+	if token := m.config.Token; token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
 	response, err := m.client.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, m.hideClientError(err)
 	}
 	if response.StatusCode != http.StatusOK {
 		defer response.Body.Close()
@@ -348,8 +378,8 @@ func (m *reportModel) complete(ctx context.Context, text string) (string, error)
 
 // ask sends one question with the settings of the report model.
 func (m *reportModel) ask(ctx context.Context, purpose, text string) (string, error) {
-	data := map[string]any{"model": m.s.str("report", "model"), "messages": []map[string]string{{"role": "user", "content": text}}, "max_tokens": m.s.integer("report", "reserved_output"), "temperature": m.s.decimal("report", "temperature")}
-	if effort := m.s.str("report", "reasoning_effort"); effort != "" {
+	data := map[string]any{"model": m.config.Model, "messages": []map[string]string{{"role": "user", "content": text}}, "max_tokens": m.config.ReservedOutput, "temperature": m.config.Temperature}
+	if effort := m.config.ReasoningEffort; effort != "" {
 		// vLLM reads reasoning_effort, the Responses style of OpenAI reads reasoning.
 		data["reasoning"] = map[string]string{"effort": effort}
 		data["reasoning_effort"] = effort
@@ -381,7 +411,7 @@ func (m *reportModel) tokens(ctx context.Context, text string) int {
 			Count  int
 			Tokens []int
 		}
-		if m.request(ctx, "report", "/tokenize", map[string]string{"model": m.s.str("report", "model"), "prompt": text}, &reply) == nil {
+		if m.request(ctx, "report", "/tokenize", map[string]string{"model": m.config.Model, "prompt": text}, &reply) == nil {
 			if n := max(reply.Count, len(reply.Tokens)); n > 0 {
 				return n
 			}
@@ -389,5 +419,5 @@ func (m *reportModel) tokens(ctx context.Context, text string) int {
 			m.tokenizerUnavailable = true
 		}
 	}
-	return int(math.Ceil(float64(len(text)) / m.s.decimal("report", "chars_per_token")))
+	return int(math.Ceil(float64(len(text)) / m.config.CharsPerToken))
 }

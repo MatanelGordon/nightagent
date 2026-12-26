@@ -1,0 +1,50 @@
+// moved: the step made no attempt before the working hours closed and went on in the chain.
+export type FlowState = 'running' | 'queued' | 'waiting' | 'done' | 'failed' | 'skipped' | 'moved' | 'canceled';
+export type EdgeState = 'done' | 'running' | 'blocked' | 'queued' | 'dependency';
+
+export type ChainNode = {
+  id: string;
+  lane: string;
+  order: number;
+  // row: its line in the graph, where that is not the place of its lane. Lanes then only group the lists.
+  row?: number;
+  label: string;
+  state: FlowState;
+  summary?: string;
+  // standing: where it stands, in words, such as "Next" or "After 2b tests.md". Shown in place of what it waits for.
+  standing?: string;
+  // opens: its name opens it on this page (onopen), for a prompt that has no page of its own.
+  opens?: boolean;
+  attempts?: number;
+  maxAttempts?: number;
+  duration?: string;
+  wait?: string;
+  href?: string;
+  logHref?: string;
+  reportHref?: string;
+  selectable?: boolean;
+  selected?: boolean;
+  // chip: a short tag shown on the node, such as where a prompt came from.
+  chip?: string;
+  // pickLabel: the accessible name of the pick button, such as "Run after 2b retry-docs.md".
+  pickLabel?: string;
+};
+
+export type ChainEdge = {
+  id: string;
+  source: string;
+  target: string;
+  state?: EdgeState;
+  label?: string;
+};
+
+export type ChainLane = {
+  id: string;
+  label: string;
+  summary?: string;
+  order?: number;
+};
+
+export type PositionedNode = ChainNode & { position: { x: number; y: number } };
+export type PositionedEdge = ChainEdge & { class: string; animated: boolean };
+export type ChainLayout = { nodes: PositionedNode[]; edges: PositionedEdge[]; width: number; height: number };

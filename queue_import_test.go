@@ -17,6 +17,29 @@ import (
 func importedMarker(s *settings) string { return filepath.Join(queueDir(s), "imported") }
 
 func TestQueueImport(t *testing.T) {
+	t.Run("non-default source", func(t *testing.T) {
+		s := quietSettings(t, nil)
+		config := sourceConfig{ID: "remote", Kind: "memory", Name: "Remote", Enabled: true, Timeout: 30 * time.Second, Fields: map[string]any{}}
+		src := newMemorySource(config)
+		src.prompts["1a-first.md"] = []byte("First")
+		src.prompts["2a-second.md"] = []byte("Second")
+		src.files["2a-second.md"] = map[string][]byte{"data.txt": []byte("data")}
+		e := withSources(t, s, src)
+		answer := queueWant(t, queueCall(t, e, http.MethodPost, "/api/queue/import", `{"source":"remote"}`), http.StatusOK, "")
+		entries, _ := answer["entries"].([]any)
+		if len(entries) != 2 || len(e.queue.Entries) != 2 {
+			t.Fatalf("remote import = %v, queue %+v", answer, e.queue.Entries)
+		}
+		for _, entry := range e.queue.Entries {
+			if entry.Source != "remote" || entry.File == "" {
+				t.Fatalf("remote queue entry = %+v", entry)
+			}
+		}
+		if e.queue.Entries[1].Files == nil || string(src.prompts["1a-first.md"]) != "First" || string(src.prompts["2a-second.md"]) != "Second" {
+			t.Fatalf("remote import lost files or waiting originals: %+v", e.queue.Entries)
+		}
+	})
+
 	t.Run("fresh install", func(t *testing.T) {
 		s := quietSettings(t, func(c config) { c["folders"]["schedule_by_name"] = false })
 		scheduleFile(t, s, "1a-wait.md", "Wait")
@@ -68,12 +91,12 @@ func TestQueueImport(t *testing.T) {
 		s := quietSettings(t, nil)
 		scheduleFile(t, s, "1a-once.md", "Once")
 		e := idleEngine(t, s)
-		added, _, err := e.queueImport("", "upgrade", "upgrade", time.Now())
+		added, _, err := e.queueImport(t.Context(), "", "upgrade", false, time.Now())
 		must(t, err)
 		if len(added) != 1 {
 			t.Fatalf("first import: %+v", added)
 		}
-		added, _, err = e.queueImport("", "upgrade", "upgrade", time.Now())
+		added, _, err = e.queueImport(t.Context(), "", "upgrade", false, time.Now())
 		must(t, err)
 		if len(added) != 0 || len(e.queue.Entries) != 1 {
 			t.Fatalf("repeat import: added=%+v queue=%+v", added, e.queue.Entries)
@@ -85,13 +108,13 @@ func TestQueueImport(t *testing.T) {
 		scheduleFile(t, s, "1a-held.md", "Held")
 		e := idleEngine(t, s)
 		withQueue(t, e, queuedPrompt(20, "held.md", "a", "source", "1a-held.md", "Held"))
-		added, _, err := e.queueImport("", "import", "api", time.Now())
+		added, _, err := e.queueImport(t.Context(), "", "import", false, time.Now())
 		must(t, err)
 		if len(added) != 0 || len(e.queue.Entries) != 1 {
 			t.Fatalf("same digest imported: %+v %+v", added, e.queue.Entries)
 		}
 		scheduleFile(t, s, "1a-held.md", "Changed")
-		added, _, err = e.queueImport("", "import", "api", time.Now())
+		added, _, err = e.queueImport(t.Context(), "", "import", false, time.Now())
 		must(t, err)
 		if len(added) != 1 || len(e.queue.Entries) != 2 || added[0].Name == e.queue.Entries[0].Name {
 			t.Fatalf("changed copy: added=%+v queue=%+v", added, e.queue.Entries)
@@ -104,7 +127,7 @@ func TestQueueImport(t *testing.T) {
 		scheduleFile(t, s, "1-default.md", "Default")
 		e := idleEngine(t, s)
 		withQueue(t, e, queuedPrompt(30, "existing.md", "a", "upload", "", "Existing"))
-		added, _, err := e.queueImport("", "import", "api", time.Now())
+		added, _, err := e.queueImport(t.Context(), "", "import", false, time.Now())
 		must(t, err)
 		if len(added) != 2 || added[0].Chain != "b" || added[1].Chain != "c" {
 			t.Fatalf("import chains: %+v", added)
@@ -116,7 +139,7 @@ func TestQueueImport(t *testing.T) {
 		scheduleFile(t, s, "1a-plan.md", "Plan")
 		e := idleEngine(t, s)
 		withQueue(t, e, queuedPrompt(31, "1A-PLAN.md", "a", "upload", "", "Uploaded"))
-		added, _, err := e.queueImport("", "import", "api", time.Now())
+		added, _, err := e.queueImport(t.Context(), "", "import", false, time.Now())
 		must(t, err)
 		if len(added) != 1 || added[0].Name != "1a-plan-2.md" || added[0].File != "1a-plan.md" {
 			t.Fatalf("import kept a queued name in another case: %+v", added)
@@ -193,7 +216,7 @@ func TestQueueImport(t *testing.T) {
 		scheduleFile(t, s, long, "Long")
 		scheduleFile(t, s, "1b-short.md", "Short")
 		e := idleEngine(t, s)
-		added, left, err := e.queueImport("", "upgrade", "upgrade", time.Now())
+		added, left, err := e.queueImport(t.Context(), "", "upgrade", false, time.Now())
 		if err != nil || len(added) != 1 || added[0].File != "1b-short.md" || !slices.Equal(left, []string{long}) {
 			t.Fatalf("upgrade: added=%+v left=%v err=%v", added, left, err)
 		}
@@ -211,7 +234,7 @@ func TestQueueImport(t *testing.T) {
 			if len(e.queue.Entries) != 0 || !strings.Contains(fmt.Sprint(fields["1a-huge.md"]), "8 MiB") {
 				t.Fatalf("an import with a file over 8 MiB: %v, queue %+v", answer, e.queue.Entries)
 			}
-			added, left, err := e.queueImport("", "upgrade", "upgrade", time.Now())
+			added, left, err := e.queueImport(t.Context(), "", "upgrade", false, time.Now())
 			if err != nil || len(added) != 1 || added[0].File != "1b-small.md" || !slices.Equal(left, []string{"1a-huge.md"}) {
 				t.Fatalf("upgrade: added=%+v left=%v err=%v", added, left, err)
 			}
@@ -239,7 +262,7 @@ func TestQueueImport(t *testing.T) {
 				t.Fatalf("a torn read was imported: %+v", e.queue.Entries)
 			}
 			readWaitingFile = read
-			added, _, err := e.queueImport("", "import", "api", time.Now())
+			added, _, err := e.queueImport(t.Context(), "", "import", false, time.Now())
 			if err != nil || len(added) != 1 || added[0].Digest != digest([]byte("Second version, saved over the first one meanwhile\n")) {
 				t.Fatalf("the import after the save: added=%+v err=%v", added, err)
 			}
@@ -251,7 +274,7 @@ func TestQueueImport(t *testing.T) {
 		scheduleFile(t, s, "1a-good.md", "Good")
 		scheduleFile(t, s, "2a-bad.md", "---\ninvalid: true\n---\nBad")
 		e := idleEngine(t, s)
-		added, left, err := e.queueImport("", "import", "api", time.Now())
+		added, left, err := e.queueImport(t.Context(), "", "import", false, time.Now())
 		var issue *scheduleError
 		if len(added) != 0 || len(left) != 2 || !errors.As(err, &issue) || issue.Code != "invalid_prompt" || len(e.queue.Entries) != 0 {
 			t.Fatalf("invalid import: added=%+v left=%v err=%v queue=%+v", added, left, err, e.queue.Entries)
@@ -270,7 +293,7 @@ func TestQueueImport(t *testing.T) {
 			go func() {
 				defer wg.Done()
 				<-start
-				added, _, err := e.queueImport("", "import", "api", time.Now())
+				added, _, err := e.queueImport(t.Context(), "", "import", false, time.Now())
 				if err != nil {
 					results <- -1
 					return

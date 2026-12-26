@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 400" width="1280" height="400" role="img" aria-labelledby="title desc">
   <title id="title">NightAgent</title>
-  <desc id="desc">Queue coding-agent prompts before you leave. Wake up to finished work and a morning report.</desc>
+  <desc id="desc">Add coding-agent prompts before you leave. Wake up to finished work and a morning report.</desc>
   <defs>
     <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#0a0c1b"/>
@@ -106,7 +106,7 @@
     <path transform="translate(150 124) scale(6)" fill="#f2b84b" d="M19.1 15.2A8 8 0 0 1 8.8 4.9a8.2 8.2 0 1 0 10.3 10.3ZM17 3l.7 2.1L20 6l-2.3.8L17 9l-.8-2.2L14 6l2.2-.9L17 3Z"/>
     <g font-family="Inter, 'Segoe UI', Roboto, 'Helvetica Neue', Helvetica, Arial, sans-serif">
       <text x="378" y="160" font-size="88" font-weight="800" letter-spacing="-2.5" fill="url(#ink)">NightAgent</text>
-      <text x="382" y="208" font-size="26" fill="#a3a7c7">Queue coding-agent prompts before you leave.</text>
+      <text x="382" y="208" font-size="26" fill="#a3a7c7">Add coding-agent prompts before you leave.</text>
       <text x="382" y="242" font-size="26" fill="#a3a7c7">Wake up to finished work and a morning report.</text>
     </g>
     <g transform="translate(382 278)">

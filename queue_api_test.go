@@ -121,6 +121,7 @@ func testQueueAPIRoutes(t *testing.T) {
 		{http.MethodPut, "/api/queue", "GET,POST"},
 		{http.MethodPost, "/api/queue/waiting", "GET"},
 		{http.MethodGet, "/api/queue/import", "POST"},
+		{http.MethodGet, "/api/queue/drafts", "POST"},
 		{http.MethodPost, "/api/queue/" + id + "/raw", "GET"},
 	} {
 		response := queueCall(t, e, test.method, test.path, `{}`)
@@ -468,7 +469,7 @@ func testQueueAPIImport(t *testing.T) {
 		if len(e.queue.Entries) != 0 {
 			t.Fatalf("invalid import changed queue: %+v", e.queue.Entries)
 		}
-		queueWant(t, queueCall(t, e, http.MethodPost, "/api/queue/import", `{"source":"other"}`), http.StatusNotFound, "not_found")
+		queueWant(t, queueCall(t, e, http.MethodPost, "/api/queue/import", `{"source":"other"}`), http.StatusConflict, "source_gone")
 	})
 }
 

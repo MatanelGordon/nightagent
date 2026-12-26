@@ -11,7 +11,7 @@ Every record in NightAgent's log files names one of the events below. [LOGS.md](
 - Names of fields end in their unit: `_ms`, `_s`, `_at` (a time in UTC), `_bytes`. Others are counts, names or words.
 - `debug` events are written only when `logs.level` is `debug`. `service.*` events are written at every level.
 
-85 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Logs page](#the-chat-of-the-logs-page) · [Schedules](#schedules) · [The log itself](#the-log-itself) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
+106 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Logs page](#the-chat-of-the-logs-page) · [Schedules](#schedules) · [MCP and hooks](#mcp-and-hooks) · [The log itself](#the-log-itself) · [source](#source) · [ui](#ui) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
 
 ## Service and web server
 
@@ -108,6 +108,55 @@ What to do: If this was not you, check who can reach NightAgent.
 | `changes` | Each changed setting as key, from and to. Secret values are [hidden]. |
 | `restart_required` | Whether a changed setting needs a restart. |
 
+### `settings.file_missing`
+
+**warn**. The settings file does not exist, so NightAgent started with the defaults and has no prompt sources.
+
+What to do: On a new installation, save the settings once. Otherwise check that the configuration folder is mounted, then restart NightAgent.
+
+| Field | Meaning |
+|---|---|
+| `path` | Where the settings file should be. |
+| `err` | The full error text, at most 2,000 characters. |
+
+### `settings.assist_asked`
+
+**info**. The Settings assistant proposed changes to the form. Nothing was saved. Never the request, the instructions or the answer.
+
+| Field | Meaning |
+|---|---|
+| `slot` | The use of the LLM models that was called: settings. |
+| `request_chars` | How many characters the request had. |
+| `changes` | How many changes were proposed. |
+| `rejected` | How many proposals were left out because they were refused, unknown, invalid or no change. |
+| `keys` | The settings of the proposed changes, never their values. |
+| `duration_ms` | How long the model took. |
+
+### `settings.assist_failed`
+
+**warn**. The Settings assistant could not give changes. Never the request, the instructions or the answer.
+
+What to do: Choose a model for Settings assistant in Settings › LLM models and test it there, or check that the model answers in JSON.
+
+| Field | Meaning |
+|---|---|
+| `slot` | The use of the LLM models that was called: settings. |
+| `request_chars` | How many characters the request had. |
+| `kind` | model_error, timeout, bad_answer or too_long. |
+| `status` (optional) | The HTTP status of the model server, if it answered. |
+| `err` | The full error text, at most 2,000 characters. |
+
+### `settings.url_secret`
+
+**warn**. A model URL contains credentials. It still works, but API answers hide the user information.
+
+What to do: Move the credentials to the token field for that model.
+
+| Field | Meaning |
+|---|---|
+| `settings` | The URL settings that contain credentials. |
+| `err` | The full error text, at most 2,000 characters. |
+
 ### `settings.key_removed`
 
 **warn**. A setting or a prompt option of an earlier release, such as chains.repo, was found. It is ignored.
@@ -129,7 +178,7 @@ What to do: Remove it from the configuration file, the environment or the prompt
 
 | Field | Meaning |
 |---|---|
-| `trigger` | What started it: schedule, manual, recurring, or rerun for prompts that History runs again. |
+| `trigger` | What started it: schedule, manual, recurring, immediate for one new prompt, or rerun for prompts that History runs again. |
 | `steps` | How many prompts it has. |
 | `chains` | How many chains it has. |
 | `joins` (optional) | How many steps wait for more than one parent. |
@@ -158,7 +207,7 @@ What to do:
 
 | Field | Meaning |
 |---|---|
-| `trigger` | What started it: schedule, manual, recurring, or rerun for prompts that History runs again. |
+| `trigger` | What started it: schedule, manual, recurring, immediate for one new prompt, or rerun for prompts that History runs again. |
 | `reason` | run_active: another run is working; invalid_prompt: a prompt has a mistake; error: the inbox or the share failed. |
 | `file` (optional) | The prompt with the mistake, for invalid_prompt. |
 | `leftover` (optional) | Folders of the failed start that could not be removed. |
@@ -175,6 +224,7 @@ What to do:
 | `skipped` | Steps skipped because an earlier one of the chain did not finish. |
 | `canceled` | Steps that the operator canceled. |
 | `not_started` | Steps that the stop time kept from starting. |
+| `moved` (optional) | Steps that made no attempt before the working hours closed and went on in the chain; records of earlier releases have none. |
 | `duration_s` | Seconds from the start of the run. |
 
 ### `run.paused`
@@ -237,6 +287,7 @@ What to do: Reports and answers are not affected. Check the share.
 | `model` (optional) | The model asked for, if one is set. |
 | `resuming` | Whether the attempt continues the saved session. |
 | `note` (optional) | Why a new session was needed. |
+| `source` (optional) | The source the prompt came from. Left out for NightAgent's own inbox. |
 
 ### `step.done`
 
@@ -250,6 +301,7 @@ What to do: Reports and answers are not affected. Check the share.
 | `commits` (optional) | Commits on the chain branch, with a repository. |
 | `files_changed` (optional) | Files changed on the chain branch, with a repository. |
 | `answer_bytes` | The size of the saved answer. |
+| `source` (optional) | The source the prompt came from. Left out for NightAgent's own inbox. |
 
 ### `step.waiting`
 
@@ -262,6 +314,7 @@ What to do: Nothing to do. It tries again at the time shown.
 | `exit_code` (optional) | The exit code of the harness, if it ended. |
 | `waits` | How often it has waited, this time included. |
 | `retry_at` | When it tries again. |
+| `source` (optional) | The source the prompt came from. Left out for NightAgent's own inbox. |
 | `err` | The full error text, at most 2,000 characters. |
 
 ### `step.retrying`
@@ -279,6 +332,7 @@ What to do: Nothing to do. It tries again at the time shown.
 | `max_retries` | How many retries are allowed. |
 | `retry_at` | When it tries again. |
 | `last_lines` (optional) | The last lines of the attempt's output, secrets hidden: at most 8 of 300 characters. |
+| `source` (optional) | The source the prompt came from. Left out for NightAgent's own inbox. |
 | `err` | The full error text, at most 2,000 characters. |
 
 ### `step.failed`
@@ -290,7 +344,7 @@ What to do:
 - when `cause` is `attempt`: Read the last lines, then look at the failed commands of this step.
 - when `cause` is `cutoff`: The usage limit did not end before the cutoff. Rerun the step later.
 - when `cause` is `result_not_saved`: Free space on the share, then rerun the step.
-- when `cause` is `stop_time`: Give the run more time on the Schedule tab, then rerun the step.
+- when `cause` is `stop_time`: Set a later end under Settings › Working hours, then rerun the step.
 
 | Field | Meaning |
 |---|---|
@@ -303,6 +357,7 @@ What to do:
 | `duration_s` | Seconds from the start of the first attempt. |
 | `answer_saved` | Whether an answer was saved. |
 | `last_lines` (optional) | The last lines of the attempt's output, secrets hidden: at most 8 of 300 characters. |
+| `source` (optional) | The source the prompt came from. Left out for NightAgent's own inbox. |
 | `err` | The full error text, at most 2,000 characters. |
 
 ### `step.skipped`
@@ -313,6 +368,7 @@ What to do:
 |---|---|
 | `chain` | The chain of the step. |
 | `because` | The step of the chain that failed or was canceled. |
+| `source` (optional) | The source the prompt came from. Left out for NightAgent's own inbox. |
 
 ### `step.not_started`
 
@@ -324,7 +380,19 @@ What to do: Start earlier, or allow more chains at once.
 |---|---|
 | `chain` | The chain of the step. |
 | `stop_at` | The stop time of the run. |
+| `source` (optional) | The source the prompt came from. Left out for NightAgent's own inbox. |
 | `err` | The full error text, at most 2,000 characters. |
+
+### `step.moved`
+
+**info**. The step made no attempt before the working hours closed, so it went on in the chain as a prompt of its own and ended in its run.
+
+| Field | Meaning |
+|---|---|
+| `chain` | The chain of the step. |
+| `stop_at` | The stop time of the run. |
+| `entry` | The chain entry it goes on as. |
+| `source` (optional) | The source the prompt came from. Left out for NightAgent's own inbox. |
 
 ### `step.canceled`
 
@@ -333,6 +401,7 @@ What to do: Start earlier, or allow more chains at once.
 | Field | Meaning |
 |---|---|
 | `was` | Its state before. |
+| `source` (optional) | The source the prompt came from. Left out for NightAgent's own inbox. |
 
 ### `step.requeued`
 
@@ -342,6 +411,7 @@ What to do: Start earlier, or allow more chains at once.
 |---|---|
 | `action` | retry or rerun. |
 | `leftover` (optional) | Old files of the step that could not be removed. |
+| `source` (optional) | The source the prompt came from. Left out for NightAgent's own inbox. |
 
 ### `step.interrupted`
 
@@ -352,6 +422,7 @@ What to do: Nothing to do. The step continues after the start.
 | Field | Meaning |
 |---|---|
 | `attempt` | The attempt that was stopped. |
+| `source` (optional) | The source the prompt came from. Left out for NightAgent's own inbox. |
 | `err` | The full error text, at most 2,000 characters. |
 
 ### `step.session_lost`
@@ -363,6 +434,7 @@ What to do: Nothing to do. What the earlier session had in mind is gone, its fil
 | Field | Meaning |
 |---|---|
 | `harness` | The harness that lost it. |
+| `source` (optional) | The source the prompt came from. Left out for NightAgent's own inbox. |
 | `err` | The full error text, at most 2,000 characters. |
 
 ### `step.diff_failed`
@@ -386,6 +458,7 @@ What to do: Check the share. The session on the step page is incomplete.
 |---|---|
 | `file` | The step log. |
 | `lost_lines` | Lines that could not be written. |
+| `source` (optional) | The source the prompt came from. Left out for NightAgent's own inbox. |
 | `err` | The full error text, at most 2,000 characters. |
 
 ### `step.log_full`
@@ -397,6 +470,7 @@ What to do: Raise the limit on the Logs tab if you need the rest.
 | Field | Meaning |
 |---|---|
 | `limit_mb` | The limit for one attempt, in MB. |
+| `source` (optional) | The source the prompt came from. Left out for NightAgent's own inbox. |
 | `err` | The full error text, at most 2,000 characters. |
 
 ## Worktrees and Git
@@ -477,6 +551,7 @@ What to do: Check folders.context and its permissions.
 | Field | Meaning |
 |---|---|
 | `file` | The name of the prompt. |
+| `source` (optional) | The waiting-file source; absent for folders.inbox. |
 | `was` (optional) | Its old name, after a rename. |
 | `created` | Whether the prompt is new. |
 | `bytes` | Its size. |
@@ -488,6 +563,7 @@ What to do: Check folders.context and its permissions.
 | Field | Meaning |
 |---|---|
 | `file` | The name of the prompt. |
+| `source` (optional) | The waiting-file source; absent for folders.inbox. |
 
 ### `prompt.reordered`
 
@@ -497,6 +573,7 @@ What to do: Check folders.context and its permissions.
 |---|---|
 | `first` | The first prompt, by its name before. |
 | `second` | The second prompt, by its name before. |
+| `source` (optional) | The waiting-file source; absent for folders.inbox. |
 
 ### `prompt.save_failed`
 
@@ -508,18 +585,20 @@ What to do: Check the permissions and free space of the inbox folder.
 |---|---|
 | `file` | The name of the prompt. |
 | `action` | save, rename, delete, reorder or files. |
+| `source` (optional) | The waiting-file source; absent for folders.inbox. |
 | `err` | The full error text, at most 2,000 characters. |
 
 ### `prompt.kept`
 
-**warn**. A started prompt stayed in the inbox, so it will run again next time.
+**warn**. A taken prompt stayed in its source; a changed prompt runs next time, while another exact object is held and its removal is retried.
 
-What to do: If it should not run again, remove it from the inbox.
+What to do: For a changed prompt, check whether the edit should run. For another cause, check source access; NightAgent will not run that exact object twice.
 
 | Field | Meaning |
 |---|---|
 | `file` | The name of the prompt. |
-| `why` | changed: it or its files changed after the run took them; unreadable: it could not be read again; not_removed: it could not be removed. |
+| `why` | changed: it or its files changed after the run took them; unreadable: it could not be read again; not_removed: it could not be removed; unreachable: its source could not be reached; claim_kept: its claim could not be released. |
+| `source` (optional) | The waiting-file source; absent for folders.inbox. |
 | `err` | The full error text, at most 2,000 characters. |
 
 ### `prompt.enqueued`
@@ -545,6 +624,18 @@ What to do: Check the permissions and free space of the inbox folder.
 | `source` (optional) | The source that was meant to hold the waiting file; absent for folders.inbox. |
 | `err` | The full error text, at most 2,000 characters. |
 
+### `prompt.enqueue_refused`
+
+**info**. A past prompt was not put back, because its name or step number is taken or cannot be used.
+
+What to do: Choose another name, or a step number that is free.
+
+| Field | Meaning |
+|---|---|
+| `file` | The file name NightAgent tried. |
+| `source` (optional) | The source that was meant to hold the waiting file; absent for folders.inbox. |
+| `why` | name_taken, position_taken, no_free_name or invalid_name. |
+
 ### `prompt.files_changed`
 
 **info**. A file beside a waiting prompt was saved or deleted.
@@ -560,42 +651,44 @@ What to do: Check the permissions and free space of the inbox folder.
 
 ### `queue.added`
 
-**info**. A prompt was copied into the queue for the next run.
+**info**. A prompt was added to the chain.
 
 | Field | Meaning |
 |---|---|
-| `entry` | The stable queue entry ID. |
-| `file` | The prompt name in the queue. |
-| `chain` | The queue chain. |
+| `entry` | The stable chain entry ID. |
+| `file` | The prompt name in the chain. |
+| `chain` | The letter of its line in the chain. |
 | `after` (optional) | The labels of the entries it waits for. |
-| `from` | upload, source, history, import, or upgrade. |
+| `after_steps` (optional) | The steps of runs it waits for, each as run/step. |
+| `from` | upload, source, history, import, upgrade, or run for a step that went on in the chain. |
 | `source` (optional) | The waiting-file source; absent for folders.inbox. |
 | `join` | Whether the entry waits for several parents. |
 
 ### `queue.changed`
 
-**info**. The name or copied text of a queued prompt changed.
+**info**. The name or copied text of a prompt in the chain changed, or the steps of runs it waits for.
 
 | Field | Meaning |
 |---|---|
-| `entry` | The queue entry ID. |
+| `entry` | The chain entry ID. |
 | `file` | The current prompt name. |
 | `bytes` | The current prompt size. |
 | `was` (optional) | The earlier name, when it changed. |
+| `after_steps` (optional) | How many steps of runs it waits for now, when that changed. |
 
 ### `queue.removed`
 
-**info**. A prompt was removed from the queue and its successor was spliced to its parents.
+**info**. A prompt was removed from the chain and its successor was spliced to its parents.
 
 | Field | Meaning |
 |---|---|
-| `entry` | The removed queue entry ID. |
+| `entry` | The removed chain entry ID. |
 | `file` | The removed prompt name. |
 | `spliced` | How many parent links were put on its successor. |
 
 ### `queue.imported`
 
-**info**. Waiting files were copied into the queue by an upgrade or an explicit import.
+**info**. Waiting files were added to the chain by an upgrade or an explicit import.
 
 | Field | Meaning |
 |---|---|
@@ -604,9 +697,22 @@ What to do: Check the permissions and free space of the inbox folder.
 | `chains` | How many chains were added. |
 | `left` (optional) | Up to 20 waiting files that stayed waiting, because their chain has an issue or the queue could not take them all. |
 
+### `queue.held`
+
+**warn**. A start left a prompt in the chain, because it cannot run. The prompts that wait for it stay too, and the others started. It is tried again when the chain or the settings change.
+
+What to do: Open the prompt on the Prompts page and correct or remove it.
+
+| Field | Meaning |
+|---|---|
+| `entry` | The chain entry ID. |
+| `file` | The prompt name in the chain. |
+| `behind` | How many prompts stay in the chain because they wait for one that cannot run. |
+| `err` | The full error text, at most 2,000 characters. |
+
 ### `queue.save_failed`
 
-**error**. A queue change could not be saved.
+**error**. A change of the chain could not be saved.
 
 What to do: Check the permissions and free space of the results folder.
 
@@ -618,7 +724,7 @@ What to do: Check the permissions and free space of the results folder.
 
 ### `queue.state_failed`
 
-**error**. The saved queue could not be loaded or was invalid, so no run starts.
+**error**. The saved chain could not be loaded or was invalid, so no run starts.
 
 What to do: Fix or remove the file and restart NightAgent; until then nothing starts.
 
@@ -628,6 +734,29 @@ What to do: Fix or remove the file and restart NightAgent; until then nothing st
 | `err` | The full error text, at most 2,000 characters. |
 
 ## History
+
+### `history.copied`
+
+**info**. folders.archive changed, and the prompt copies of earlier runs were copied to the new folder. The old folder is as it was.
+
+| Field | Meaning |
+|---|---|
+| `from` | The folder before. |
+| `to` | The folder now. |
+| `runs` | The runs copied. |
+
+### `history.copy_failed`
+
+**warn**. folders.archive changed, but not all prompt copies of earlier runs could be copied to the new folder. The next start tries again.
+
+What to do: The copies are safe in the old folder. Check that its disk is mounted, that both folders can be read and written and that there is free space, then restart NightAgent.
+
+| Field | Meaning |
+|---|---|
+| `from` | The folder before. |
+| `to` | The folder now. |
+| `runs` | The runs copied before the problem. |
+| `err` | The full error text, at most 2,000 characters. |
 
 ### `history.removed`
 
@@ -664,7 +793,7 @@ What to do: Check the permissions and free space of the archive folder.
 | `calls` | Calls to the model server. |
 | `prompt_tokens` (optional) | Tokens sent, as the server counted them. |
 | `completion_tokens` (optional) | Tokens of the answers, as the server counted them. |
-| `model` | The report model. |
+| `model` | The model used for Report generation. |
 | `estimated_tokens` | Whether lengths were estimated, because the server has no /tokenize. |
 
 ### `report.failed`
@@ -673,7 +802,7 @@ What to do: Check the permissions and free space of the archive folder.
 
 Repeats fold when `run`, `step`, `schedule`, `err` and `status` are the same.
 
-What to do: Check address, token and model on the Report model tab with Test.
+What to do: Test the Report generation connection in Settings › LLM models.
 
 | Field | Meaning |
 |---|---|
@@ -708,7 +837,7 @@ What to do: Open the answer on the step page. Regenerate the report if the cause
 | `duration_ms` | How long the call took. |
 | `prompt_tokens` (optional) | Tokens sent, as the server counted them. |
 | `completion_tokens` (optional) | Tokens of the answer, as the server counted them. |
-| `purpose` | report, chat or test. |
+| `purpose` | report, chat, settings, mcp or test. |
 
 ### `model.test_passed`
 
@@ -716,18 +845,18 @@ What to do: Open the answer on the step page. Regenerate the report if the cause
 
 | Field | Meaning |
 |---|---|
-| `model` | The report model. |
+| `model` | The model that was tested. |
 | `duration_ms` | How long the test took. |
 
 ### `model.test_failed`
 
 **warn**. The connection test of the model failed.
 
-What to do: Check address, token and model on the Report model tab with Test.
+What to do: Test the connection in Settings › LLM models after checking its URL, token and model ID.
 
 | Field | Meaning |
 |---|---|
-| `model` | The report model. |
+| `model` | The model that was tested. |
 | `status` (optional) | The HTTP status, if the server answered. |
 | `duration_ms` | How long the test took. |
 | `err` | The full error text, at most 2,000 characters. |
@@ -772,7 +901,7 @@ What to do: Run the command as the service account on the VM.
 
 **warn**. A model call of the chat failed.
 
-What to do: Check address, token and model on the Report model tab with Test.
+What to do: Test the Logs inquiry connection in Settings › LLM models.
 
 | Field | Meaning |
 |---|---|
@@ -784,12 +913,12 @@ What to do: Check address, token and model on the Report model tab with Test.
 
 ### `schedule.triggered`
 
-**info**. A schedule starts its run: the nightly one or a recurring prompt. Written before the run is made, so it has no run. One of run.started, run.nothing_to_start or run.not_started follows.
+**info**. A start comes due: of the chain, inside the working hours, or of a recurring prompt. Written before the run is made, so it has no run. One of run.started, run.nothing_to_start or run.not_started follows. A start of the chain that failed is tried again without this record.
 
 | Field | Meaning |
 |---|---|
-| `kind` | nightly or recurring. |
-| `due_at` | When it was due. |
+| `kind` | nightly for the chain, or recurring. |
+| `due_at` | When it was due: for the first start of the working hours, their opening. |
 | `late_s` | Seconds between the due time and the start. |
 | `revision` (optional) | The version of the recurring prompt. |
 
@@ -804,13 +933,13 @@ What to do: Check address, token and model on the Report model tab with Test.
 
 ### `schedule.missed`
 
-**warn**. NightAgent was not running when the nightly run was due, so that night was left out. err is "NightAgent was not running at 17:00"
+**warn**. NightAgent was not running in any part of the last working hours, so nothing started in them. What waits starts in the next ones. err is "NightAgent was not running from 17:00 to 07:30"
 
-What to do: Start the run by hand if you still need it. Then look why NightAgent was off: the records before this one say how it stopped.
+What to do: Use Run now if the work cannot wait for the next working hours. Then look why NightAgent was off: the records before this one say how it stopped.
 
 | Field | Meaning |
 |---|---|
-| `due_at` | The nightly start that was missed, the newest one if several were. |
+| `due_at` | When the working hours that were missed opened, the newest ones if several were. |
 | `last_record_at` | The time of the last record before this start. |
 | `err` | The full error text, at most 2,000 characters. |
 
@@ -927,15 +1056,15 @@ What to do: Restore or remove the file, then restart NightAgent.
 
 ### `schedule.state_failed`
 
-**error**, folds. NightAgent could not read or write when the nightly run was last started.
+**error**, folds. NightAgent could not read or write when the working hours last started.
 
 Repeats fold when `run`, `step`, `schedule`, `err` and `file` are the same.
 
-What to do: Check the free space and permissions of the results folder. The nightly run itself is not affected.
+What to do: Check the free space and permissions of the results folder. Starts are not affected while NightAgent keeps running.
 
 | Field | Meaning |
 |---|---|
-| `file` | The file that remembers the last nightly start. |
+| `file` | The file that remembers the first start of the working hours. |
 | `err` | The full error text, at most 2,000 characters. |
 
 ### `schedule.suspended`
@@ -965,6 +1094,75 @@ What to do: Read the error, then restart NightAgent.
 
 | Field | Meaning |
 |---|---|
+| `err` | The full error text, at most 2,000 characters. |
+
+## MCP and hooks
+
+### `mcp.confirmed`
+
+**info**. A session confirmed a plan over MCP, and the change was made. The records of the change itself follow it or came just before.
+
+| Field | Meaning |
+|---|---|
+| `action` | add, remove, start, rerun, pause, resume or cancel. |
+| `entry` (optional) | The entry of the chain that was added or removed. |
+
+### `mcp.asked`
+
+**info**. The MCP assistant answered a session or prepared a plan for it. It changed nothing. Never the request or the answer.
+
+| Field | Meaning |
+|---|---|
+| `request_chars` | How many characters the request had. |
+| `calls` | How many calls of the model it took. |
+| `actions` | What the model did, such as look run or plan add. |
+| `outcome` | answer or plan. |
+| `duration_ms` | How long it took. |
+
+### `mcp.ask_failed`
+
+**warn**. The MCP assistant could not answer a session. Never the request or the answer.
+
+What to do: Test the model of the use MCP assistant in Settings › LLM models, or choose another. Without one, sessions use the other tools.
+
+| Field | Meaning |
+|---|---|
+| `request_chars` | How many characters the request had. |
+| `calls` | How many calls of the model it took. |
+| `actions` | What the model did, such as look run or bad reply. |
+| `kind` | model_error, timeout, bad_answer, gave_up or internal_error. |
+| `status` (optional) | The HTTP status of the model server, if it answered with an error. |
+| `duration_ms` | How long it took. |
+| `err` | The full error text, at most 2,000 characters. |
+
+### `hook.delivered`
+
+**info**. A hook of Settings › Connect an AI was told of an event: its command ended well, or its address answered with a 2xx status.
+
+| Field | Meaning |
+|---|---|
+| `hook` | The ID of the hook. |
+| `type` | command or webhook. |
+| `for` | The event, by its MCP name such as step_finished. |
+| `test` (optional) | true for a test from the page. |
+| `status` (optional) | The HTTP status of the address. |
+| `duration_ms` | How long it took. |
+
+### `hook.failed`
+
+**warn**. A hook could not be told of an event. There is no second try. Never the command or the address.
+
+What to do: Use Test on Settings › Connect an AI. A command needs its full path and mcp.hook_commands.
+
+| Field | Meaning |
+|---|---|
+| `hook` | The ID of the hook. |
+| `type` | command or webhook. |
+| `for` | The event, by its MCP name such as step_finished. |
+| `test` (optional) | true for a test from the page. |
+| `kind` | timeout, unreachable, http_status, exit_status, not_started, commands_off, bad_argument, rate_limit or too_many. |
+| `status` (optional) | The HTTP status of the address. |
+| `duration_ms` | How long it took. |
 | `err` | The full error text, at most 2,000 characters. |
 
 ## The log itself
@@ -1014,6 +1212,105 @@ What to do: The missing records are in the system journal.
 |---|---|
 | `missed` | Records that went to the journal only. |
 | `since_at` | When writing began to fail. |
+| `err` | The full error text, at most 2,000 characters. |
+
+## source
+
+### `source.collected`
+
+**info**. A by-name source was read and its runnable prompts were taken for this start.
+
+| Field | Meaning |
+|---|---|
+| `source` | The source ID. |
+| `taken` | The runnable prompts taken. |
+| `held` | The prompts held by another NightAgent. |
+| `duration_ms` | Milliseconds spent collecting the source. |
+
+### `source.skipped`
+
+**warn**. A by-name source was skipped, while the start continued with other sources.
+
+What to do: Check the source status and its waiting prompt, then start another run.
+
+| Field | Meaning |
+|---|---|
+| `source` | The source ID. |
+| `reason` | unavailable, timeout, invalid_prompt, too_many, or name_clash. |
+| `file` (optional) | The invalid prompt, when one caused the skip. |
+| `duration_ms` | Milliseconds spent before the source was skipped. |
+| `err` | The full error text, at most 2,000 characters. |
+
+### `source.publish_failed`
+
+**warn**, folds. A step's outputs could not be copied to its source and are queued for another try.
+
+Repeats fold when `run`, `step`, `schedule`, `err` and `source` are the same.
+
+What to do: Check the source's output access and free space; NightAgent retries automatically.
+
+| Field | Meaning |
+|---|---|
+| `source` | The source ID. |
+| `retry_at` | When the next copy is due. |
+| `tries` | Failed copy attempts. |
+| `duration_ms` | Milliseconds spent copying outputs. |
+| `err` | The full error text, at most 2,000 characters. |
+
+### `source.published`
+
+**debug**. A step's outputs were copied to its source.
+
+| Field | Meaning |
+|---|---|
+| `source` | The source ID. |
+| `files` | Regular files copied. |
+| `duration_ms` | Milliseconds spent copying outputs. |
+
+## ui
+
+### `ui.error`
+
+**error**, folds. The page had an uncaught error or unhandled promise rejection; the record has its kind and source place, not its free text.
+
+Repeats fold when `run`, `step`, `schedule`, `err` and `page` are the same.
+
+What to do: Reload the page. If it happens again, download this range and report it.
+
+| Field | Meaning |
+|---|---|
+| `page` | The hash route where the error happened. |
+| `detail` (optional) | More information supplied by the page, cut. |
+| `err` | The full error text, at most 2,000 characters. |
+
+### `ui.request_failed`
+
+**warn**, folds. A call made by the page failed; a call with form values records only a fixed refusal, its code and field names, never the server reason.
+
+Repeats fold when `run`, `step`, `schedule`, `err`, `method`, `path`, `status` and `page` are the same.
+
+What to do: Try the action again. If it keeps failing, check nearby records for the cause.
+
+| Field | Meaning |
+|---|---|
+| `method` | The HTTP method. |
+| `path` | The path of the request, without its query. |
+| `status` | The HTTP status, or 0 when no answer arrived. |
+| `page` | The hash route where the call failed. |
+| `err` | The full error text, at most 2,000 characters. |
+
+### `ui.notice`
+
+**warn**, folds. The page showed an error notice; its fixed visible text is recorded without the notice detail.
+
+Repeats fold when `run`, `step`, `schedule`, `err` and `page` are the same.
+
+What to do: Follow the notice. Check nearby records when it does not explain the cause.
+
+| Field | Meaning |
+|---|---|
+| `page` | The hash route where the notice appeared. |
+| `detail` (optional) | More information supplied by the notice, cut. |
 | `err` | The full error text, at most 2,000 characters. |
 
 ## Rows of a step's session

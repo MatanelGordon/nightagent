@@ -490,15 +490,23 @@ func previewWarnings(s *settings, ruleType string, rule timeRule, dates []previe
 		warn(0, "high_frequency", fmt.Sprintf("This can start up to %d runs a day.", 24*time.Hour.Milliseconds()/interval.every))
 	}
 	calendar, isCalendar := rule.(calendarRule)
+	stops := "This is the minute schedule.stop_after closes the window, so the run would not start any work."
+	if s.advanced() {
+		// The run of the closing minute itself gets the next hours (stopAhead).
+		stops = "The working hours close less than a minute after this, so the run would start hardly any work."
+	}
 	for i, date := range dates {
 		if isCalendar && calendar.shifted(date.At) {
 			warn(i+1, "clock_change", "The clock skips the chosen time on this date, so the run moves to the next valid minute.")
 		}
-		for _, limit := range []struct{ section, key, message string }{
-			{"schedule", "stop_after", "This is the minute schedule.stop_after closes the window, so the run would not start any work."},
-			{"budget", "cutoff", "This is the minute budget.cutoff ends retries, so a usage limit would fail the run."},
+		for _, limit := range []struct {
+			closes  time.Time
+			message string
+		}{
+			{s.stopAhead(date.At, true), stops},
+			{s.deadline(date.At, s.str("budget", "cutoff")), "This is the minute budget.cutoff ends retries, so a usage limit would fail the run."},
 		} {
-			if closes := s.deadline(date.At, s.str(limit.section, limit.key)); !closes.IsZero() && closes.Sub(date.At) < time.Minute {
+			if !limit.closes.IsZero() && limit.closes.Sub(date.At) < time.Minute {
 				warn(i+1, "window_closing", limit.message)
 			}
 		}

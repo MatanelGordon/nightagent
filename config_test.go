@@ -17,6 +17,8 @@ func TestSettingsErrorsNameTheSetting(t *testing.T) {
 		{"schedule.start", "25:00"},
 		{"schedule.start", ""},
 		{"schedule.stop_after", "7:3"},
+		{"schedule.windows", []string{"Sunn 18:30-07:30"}},
+		{"schedule.windows", make([]string, maxWindows+1)},
 		{"budget.cutoff", "late"},
 		{"budget.backoff", "soon"},
 		{"budget.patterns", []string{"fine", "("}},

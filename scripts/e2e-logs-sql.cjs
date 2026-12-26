@@ -9,15 +9,16 @@ const assert = require('node:assert/strict');
 const {createReadStream} = require('node:fs');
 const {readFile} = require('node:fs/promises');
 const path = require('node:path');
+const {limit} = require('./e2e-time.cjs');
 
-const MONACO = /\/vendor\/monaco-0\.58\.0\//;
-const MONACO_FILES = ['vs/loader.js', 'vs/editor.js', 'vs/editor-CG9c2pE-.js', 'vs/toggleHighContrast-CmI6H2gJ.js', 'vs/editor/editor.main.css'];
+// Monaco is now an ESM lazy chunk emitted by Vite, with its module worker beside it.
+const MONACO = /\/assets\/(?:monaco|editor(?:\.api|\.worker)?)-[^/]+\.(?:js|css)$/;
 const PHONE = 390;
 const RESULT_ROWS = 10000; // shown of one result
 const BIG = 25000; // rows of the load that has more than that
 const EXPORT_CHARACTERS = 200 * 1024 * 1024; // of one download
 const QUERY_MS = 15000; // the time limit of the operator's queries
-const TIMEOUT_MS = 40000;
+const TIMEOUT_MS = limit(40000);
 const REFUSED = 'Only SELECT, WITH and EXPLAIN work here.';
 const ONE_STATEMENT = 'Only one statement works here.';
 // Every way round the guard of A15, and what the page says to it.
@@ -89,7 +90,7 @@ async function sqlPage(t, width, body, {blockMonaco = false} = {}) {
   return page;
 }
 
-const loaded = page => page.waitForFunction(() => logsDB.state.load > 0 && !logsDB.state.loading && logsPage.info?.events?.length > 0, undefined, {timeout: TIMEOUT_MS});
+const loaded = page => page.waitForFunction(() => window.logsPage && logsDB.state.load > 0 && !logsDB.state.loading && logsPage.info?.events?.length > 0, undefined, {timeout: TIMEOUT_MS});
 const part = page => page.locator('[data-area=sql]');
 const monacoRequests = page => page.requested.filter(url => MONACO.test(new URL(url).pathname));
 const selectedTab = page => page.locator('[data-log-tab][aria-selected=true]').getAttribute('data-log-tab');
@@ -102,41 +103,20 @@ async function openSql(page, width, wanted = width === PHONE ? 'plain' : 'monaco
 }
 
 // Puts text into the editor and selects from..to of it (both default to its end).
-const setQuery = (page, text, from = text.length, to = from) => page.evaluate(([text, from, to]) => new Promise((resolve, reject) => {
-  if (document.querySelector('.logs-sql').dataset.editor !== 'monaco') {
-    const plain = document.querySelector('.logs-sql-plain');
-    plain.value = text;
-    plain.focus();
-    plain.setSelectionRange(from, to);
-    resolve();
-    return;
-  }
-  require(['vs/editor'], monaco => {
-    const editor = monaco.editor.getEditors()[0];
-    editor.setValue(text);
-    const model = editor.getModel();
-    const start = model.getPositionAt(from);
-    const end = model.getPositionAt(to);
-    editor.setSelection(new monaco.Selection(start.lineNumber, start.column, end.lineNumber, end.column));
-    editor.focus();
-    resolve();
-  }, reject);
-}), [text, from, to]);
+const setQuery = (page, text, from = text.length, to = from) => page.evaluate(([text, from, to]) => {
+  logsPage.part('sql').test.setText(text, from, to);
+}, [text, from, to]);
 
-const getQuery = page => page.evaluate(() => new Promise((resolve, reject) => {
-  if (document.querySelector('.logs-sql').dataset.editor !== 'monaco') resolve(document.querySelector('.logs-sql-plain').value);
-  else require(['vs/editor'], monaco => resolve(monaco.editor.getEditors()[0].getValue()), reject);
-}));
+const getQuery = page => page.evaluate(() => logsPage.part('sql').test.getText());
 
 // The test empties the status and the message, so that a run that did not happen shows.
 const clearOutput = page => page.evaluate(() => {
-  document.querySelector('.logs-sql-status').textContent = '';
-  document.querySelector('.logs-sql-message').textContent = '';
+  logsPage.part('sql').test.clearOutput();
 });
 
 const finished = page => page.waitForFunction(() => {
   const root = document.querySelector('.logs-sql');
-  return root.getAttribute('aria-busy') !== 'true' && (root.querySelector('.logs-sql-status').textContent || root.querySelector('.logs-sql-message').textContent);
+  return root.getAttribute('aria-busy') !== 'true' && (root.querySelector('.logs-sql-status')?.textContent || root.querySelector('.logs-sql-message')?.textContent);
 }, undefined, {timeout: TIMEOUT_MS});
 
 // What the tab shows: message, status, the line about more rows, columns, the
@@ -166,7 +146,13 @@ async function runQuery(page, sql, {keys = false, from, to} = {}) {
   await clearOutput(page);
   if (keys) await page.keyboard.press('Control+Enter');
   else await part(page).locator('[data-log=sql-run]').click();
-  await finished(page);
+  try { await finished(page); }
+  catch (error) {
+    const state = await page.evaluate(() => ({active: document.activeElement?.outerHTML?.slice(0, 300), kind: logsPage.part('sql')?.test?.kind,
+      busy: document.querySelector('.logs-sql')?.getAttribute('aria-busy'), status: document.querySelector('.logs-sql-status')?.textContent,
+      message: document.querySelector('.logs-sql-message')?.textContent, text: logsPage.part('sql')?.test?.getText?.()}));
+    throw new Error(error.message + ' SQL state: ' + JSON.stringify(state), {cause: error});
+  }
   return shown(page);
 }
 
@@ -227,11 +213,11 @@ async function suggestions(page) {
   return rows.evaluateAll(items => items.map(item => (item.querySelector('.label-name') || item).textContent.trim()));
 }
 
-const markers = page => page.evaluate(() => new Promise((resolve, reject) => require(['vs/editor'], monaco => resolve(monaco.editor.getModelMarkers({owner: 'sqlite'})
-  .map(({message, startLineNumber, startColumn, endLineNumber, endColumn}) => ({message, startLineNumber, startColumn, endLineNumber, endColumn}))), reject)));
+const markers = page => page.evaluate(() => logsPage.part('sql').test.markers()
+  .map(({message, startLineNumber, startColumn, endLineNumber, endColumn}) => ({message, startLineNumber, startColumn, endLineNumber, endColumn})));
 
 async function markedAs(page, wanted) {
-  const deadline = Date.now() + 5000;
+  const deadline = Date.now() + limit(5000);
   let found;
   while (Date.now() < deadline) {
     found = await markers(page);
@@ -256,14 +242,15 @@ async function examples(t, width, night) {
     assert.equal(await part(page).locator('.logs-sql-plain').isVisible(), true);
     assert.equal(await part(page).locator('.monaco-editor').count(), 0);
   } else {
-    for (const file of MONACO_FILES) assert.ok(asked.some(address => address.endsWith('/vendor/monaco-0.58.0/' + file)), file + ' was not loaded');
-    assert.ok(asked.every(address => address.startsWith(new URL(t.url).pathname + 'vendor/')), 'an address of Monaco is not relative to the page');
+    assert.ok(asked.some(address => /editor\.worker-/.test(address)), 'the Monaco ESM worker was not loaded');
+    assert.ok(asked.some(address => !/editor\.worker-/.test(address)), 'the Monaco ESM editor chunk was not loaded');
+    assert.ok(asked.every(address => address.startsWith(new URL(t.url).pathname + 'assets/')), 'a Monaco asset is not relative to the base path');
     assert.equal(await part(page).locator('.logs-sql-plain').isVisible(), false);
   }
   const first = await getQuery(page);
   assert.match(first, /from logs/, 'the editor has no example query');
   let result = await runQuery(page, first, {keys: true});
-  assert.deepEqual([result.message, result.count], ['', night.problems]);
+  assert.deepEqual([result.message, result.count], ['', night.problems], 'load state: ' + JSON.stringify(await page.evaluate(() => logsDB.state)) + '; requests: ' + page.requested.join(', '));
   assert.match(result.status, /^\d[\d,]* rows? · \d+ ms$/);
   // Back to the list and again: Monaco is not asked for again.
   const before = monacoRequests(page).length;
@@ -305,9 +292,9 @@ async function examples(t, width, night) {
   // Another page and back in the same tab: the same query and result, and Monaco is not loaded again.
   const query = await getQuery(page);
   const requests = monacoRequests(page).length;
-  await page.locator('.sidebar a[href="#runs"]').click();
+  await page.getByRole('link', {name: 'Runs', exact: true}).click();
   await page.waitForFunction(() => location.hash === '#runs');
-  await page.locator('.sidebar a[data-page=logs]').click();
+  await page.getByRole('link', {name: 'Logs', exact: true}).click();
   await part(page).waitFor();
   assert.equal(await getQuery(page), query);
   assert.deepEqual((await shown(page)).rows, answers[answers.length - 1].rows);
@@ -344,7 +331,7 @@ async function running(t, width, night) {
   result = await runQuery(page, SLOW);
   const took = Date.now() - started;
   assert.match(result.message, /ran longer than 15 seconds/);
-  assert.ok(took >= QUERY_MS && took < QUERY_MS + 5000, 'stopped after ' + took + ' ms');
+  assert.ok(took >= QUERY_MS && took < QUERY_MS + limit(5000), 'stopped after ' + took + ' ms');
   result = await runQuery(page, 'select count(*) from logs');
   assert.deepEqual([result.message, result.rows], ['', [[String(night.rows)]]]);
   // Stop does the same earlier.
@@ -353,11 +340,10 @@ async function running(t, width, night) {
   await part(page).locator('[data-log=sql-run]').click();
   const stop = part(page).locator('[data-log=sql-stop]');
   await page.waitForFunction(() => !document.querySelector('[data-log=sql-stop]').disabled);
-  await sleep(300);
   const stopping = Date.now();
   await stop.click();
   await finished(page);
-  assert.ok(Date.now() - stopping < 3000, 'Stop took ' + (Date.now() - stopping) + ' ms');
+  assert.ok(Date.now() - stopping < limit(3000), 'Stop took ' + (Date.now() - stopping) + ' ms');
   assert.match((await shown(page)).message, /stopped/);
   assert.equal(await stop.isDisabled(), true);
   result = await runQuery(page, 'select count(*) from logs');
@@ -373,11 +359,11 @@ async function running(t, width, night) {
   // A new range stops the query that runs and empties the result; the query stays.
   await setQuery(page, SLOW);
   await part(page).locator('[data-log=sql-run]').click();
-  await sleep(300);
+  await page.waitForFunction(() => !document.querySelector('[data-log=sql-stop]').disabled);
   const loading = Date.now();
   await page.evaluate(() => logsPage.load({...logsDB.state.range}));
   await page.waitForFunction(() => document.querySelector('.logs-sql').getAttribute('aria-busy') !== 'true');
-  assert.ok(Date.now() - loading < 5000, 'the new range waited ' + (Date.now() - loading) + ' ms for the query');
+  assert.ok(Date.now() - loading < limit(5000), 'the new range waited ' + (Date.now() - loading) + ' ms for the query');
   result = await shown(page);
   assert.deepEqual([result.message, result.status, result.columns], ['', '', []]);
   assert.equal(await getQuery(page), SLOW);
@@ -402,7 +388,7 @@ async function results(t, width, big) {
   assert.equal(await selectedTab(page), 'list');
   assert.equal(await part(page).isVisible(), false);
   // On a phone the details of the opened row cover the screen (spec section 5).
-  if (width === PHONE) await page.getByRole('button', {name: '← Back'}).click();
+  if (width === PHONE) await page.getByRole('button', {name: 'Back', exact: true}).click();
   // Show in list takes every row of the query, not only the 10,000 shown.
   await page.locator('[data-log-tab=sql]').click();
   const filtered = page.evaluate(() => new Promise(resolve => { const off = logsPage.on('filter', value => { off(); resolve({count: value.count, sql: value.filter.sql}); }); }));
@@ -488,7 +474,6 @@ async function keyboard(t, width, night) {
   await finished(page);
   const result = await shown(page);
   assert.deepEqual([result.message, result.count], ['', night.errors]);
-  await sleep(300); // a completion that the last key started would show by now
   assert.equal(await part(page).locator('.suggest-widget.visible').count(), 0, 'Ctrl+Enter left the completion open');
   // Tab leaves the editor, Shift+Tab too.
   await page.keyboard.press('Tab');
@@ -496,6 +481,7 @@ async function keyboard(t, width, night) {
   assert.deepEqual([at.editor, at.sql], [false, true], 'Tab did not leave the editor: ' + JSON.stringify(at));
   await page.keyboard.press('Shift+Tab');
   assert.equal((await focus()).editor, true, 'Shift+Tab did not come back to the editor');
+  assert.equal(await part(page).locator('.suggest-widget.visible').count(), 0, 'Ctrl+Enter opened a completion after focus returned');
   await page.keyboard.press('Shift+Tab');
   at = await focus();
   assert.deepEqual([at.editor, at.sql], [false, true], 'Shift+Tab did not leave the editor');
@@ -556,7 +542,7 @@ async function editing(t, night) {
   await setQuery(page, 'delete from logs');
   await markedAs(page, [{message: REFUSED, startLineNumber: 1, startColumn: 1, endLineNumber: 1, endColumn: 17}]);
   // Monaco's helper runs from its own file under the policy, not from a blob: address.
-  assert.ok(page.requested.some(url => url.endsWith('/vendor/monaco-0.58.0/vs/assets/editor.worker-Dpo8bqBT.js')), 'Monaco did not start its helper');
+  assert.ok(page.requested.some(url => /\/assets\/editor\.worker-[^/]+\.js$/.test(new URL(url).pathname)), 'Monaco did not start its ESM helper');
   assert.deepEqual(page.warnings.filter(text => /worker|Content Security Policy|blob:/i.test(text)), []);
   await t.sideways(page);
   await page.close();

@@ -1,0 +1,151 @@
+@import "tailwindcss";
+
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("../fonts/inter.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 400 500;
+  font-display: swap;
+  src: url("../fonts/jetbrains-mono.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Space Grotesk";
+  font-style: normal;
+  font-weight: 500 700;
+  font-display: swap;
+  src: url("../fonts/space-grotesk.woff2") format("woff2");
+}
+
+@theme {
+  --color-ink-950: #090b18; --color-ink-900: #0e1022; --color-ink-850: #11142b; --color-ink-800: #161936;
+  --color-ink-700: #1d2143; --color-ink-600: #262b52;
+  --color-line: #2b3055; --color-line-strong: #3a416c;
+  --color-fg: #ecedf6; --color-muted: #a3a7c7; --color-faint: #6f74a0;
+  --color-accent: #f2b84b; --color-accent-hi: #ffcd70; --color-accent-ink: #1a1722;
+  --color-info: #9b9fff; --color-ok: #4fd18b; --color-bad: #ffa1a9; --color-warn: #ffd37d;
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --font-display: "Space Grotesk", "Inter", ui-sans-serif, sans-serif;
+  --radius-ctl: 6px; --radius-panel: 10px; --radius-float: 14px;
+  /* What lies inside a control, and a small thing of its own, follow the control. A theme need not set them. */
+  --radius-in: max(0px, calc(var(--radius-ctl) - 1px)); --radius-tight: max(0px, calc(var(--radius-ctl) - 2px));
+  --shadow-float: 0 24px 60px #000b, 0 0 0 1px #ffffff08;
+  --breakpoint-tab: 620px; --breakpoint-desk: 1100px;
+}
+
+@layer base {
+  :root { color-scheme: dark; }
+  html, body { background: var(--color-ink-900); color: var(--color-fg); }
+  body { margin: 0; font-family: var(--font-sans); font-size: 13px; line-height: 1.45; -webkit-font-smoothing: antialiased; }
+  button, input, select, textarea { font: inherit; }
+  button, a { -webkit-tap-highlight-color: transparent; }
+  :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; border-radius: var(--radius-tight); }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+}
+
+@layer components {
+  .i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .btn-primary { @apply inline-flex h-8 items-center gap-1.5 rounded-ctl bg-accent px-3 text-[13px] font-semibold text-accent-ink hover:bg-accent-hi disabled:cursor-not-allowed disabled:opacity-50; }
+  .btn { @apply inline-flex h-8 items-center gap-1.5 rounded-ctl border border-line px-3 text-[13px] font-medium text-fg hover:bg-ink-700 disabled:cursor-not-allowed disabled:opacity-50; }
+  .btn-quiet { @apply inline-flex h-8 items-center gap-1.5 rounded-ctl px-2.5 text-[13px] font-medium text-muted hover:bg-ink-700 hover:text-fg; }
+  .btn-icon { @apply inline-grid size-8 place-items-center rounded-ctl text-muted hover:bg-ink-700 hover:text-fg; }
+  .seg { @apply inline-flex items-stretch rounded-ctl border border-line bg-ink-950/50 p-0.5; }
+  .seg-item { @apply inline-flex h-7 items-center gap-1.5 rounded-in px-2.5 text-[12.5px] font-medium text-muted hover:text-fg; }
+  .seg-item[aria-pressed="true"], .seg-item[aria-selected="true"] { @apply bg-ink-700 text-fg; }
+  .tabs { @apply flex gap-1 border-b border-line; }
+  .tab { @apply -mb-px inline-flex h-9 items-center gap-1.5 border-b-2 border-transparent px-3 text-[13px] font-medium text-muted hover:text-fg; }
+  .tab[aria-selected="true"], .tab[aria-current="page"] { @apply border-accent text-fg; }
+  .chip { @apply inline-flex h-7 items-center gap-1.5 rounded-full border border-line px-2.5 text-[12px] text-muted hover:border-line-strong hover:text-fg; }
+  .chip[aria-pressed="true"] { @apply border-accent/50 bg-accent/10 text-fg; }
+  .st { @apply inline-flex items-center gap-1.5 whitespace-nowrap text-[12px] text-muted; }
+  .dot { @apply inline-block size-1.5 flex-none rounded-full; }
+  .label { @apply text-[12px] font-medium text-muted; }
+  .input { @apply h-8 w-full rounded-ctl border border-line-strong bg-ink-950 px-2.5 text-[13px] text-fg placeholder:text-faint enabled:hover:border-faint focus:border-accent/60 focus:outline-none enabled:hover:focus:border-accent/60 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-bad aria-invalid:enabled:hover:border-bad; }
+  .input[readonly] { color: var(--color-muted); }
+  /* A select shows a chevron as Icon draws it, in place of the browser's arrow: 5.33 px wide, with its middle
+     18 px from the edge. A picture in a URL cannot read a variable, so two lines of --color-muted draw it. */
+  select.input {
+    --chevron: transparent calc(50% - 0.55px), var(--color-muted) calc(50% - 0.55px) calc(50% + 0.55px), transparent calc(50% + 0.55px);
+    appearance: none; cursor: pointer; padding-right: 32px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    background-image: linear-gradient(45deg, var(--chevron)), linear-gradient(135deg, var(--chevron));
+    background-repeat: no-repeat; background-position: right 18px center, right 15.33px center; background-size: 2.67px 2.67px;
+  }
+  select.input option { background: var(--color-ink-800); color: var(--color-fg); }
+  /* The browser's own marks inside a field, as quiet as the app's icons. */
+  input[type="search"]::-webkit-search-cancel-button {
+    appearance: none; width: 14px; height: 14px; margin: 0 0 0 6px; cursor: pointer; background: var(--color-faint);
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round'%3E%3Cpath d='M6 6l12 12M18 6 6 18'/%3E%3C/svg%3E") center / contain no-repeat;
+  }
+  input[type="search"]::-webkit-search-cancel-button:hover { background: var(--color-fg); }
+  input::-webkit-calendar-picker-indicator { cursor: pointer; opacity: 0.55; }
+  input::-webkit-calendar-picker-indicator:hover { opacity: 1; }
+  /* Below 800 px a finger must hit a field, and a button that stands after one in a row is as high. */
+  @media (width < 800px) {
+    input.input, select.input,
+    :is(.input, label:has(> .input)) ~ :is(.btn, .btn-primary, .btn-quiet, .btn-icon),
+    .input ~ [data-tz] > summary { min-height: 44px; }
+  }
+  /* A box or a radio with the text it belongs to: the mark is centred on the first line of the text. */
+  .choice { @apply flex items-start gap-2; }
+  .choice > :is(input[type="checkbox"], input[type="radio"]) { margin-top: calc((1lh - 1rem) / 2); }
+  .field-radio, input[type="radio"] { width: 1rem; height: 1rem; flex: none; appearance: none; border: 1px solid var(--color-faint); border-radius: 9999px; background: var(--color-ink-800); }
+  .field-radio:checked, input[type="radio"]:checked { border-color: var(--color-accent); background: var(--color-accent); box-shadow: inset 0 0 0 3px var(--color-ink-800); }
+  .help { @apply text-[12px] text-faint; }
+  .kv { @apply grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-1.5 text-[13px]; }
+  .kv dt { @apply text-faint; } .kv dd { @apply m-0 min-w-0 break-words text-fg; }
+  .tbl { @apply w-full border-collapse text-[13px]; }
+  .tbl th { @apply h-8 whitespace-nowrap border-b border-line px-3 text-left text-[11px] font-semibold uppercase tracking-wider text-faint; }
+  .tbl td { @apply h-9 border-b border-line/60 px-3 align-middle; }
+  .tbl tbody tr:hover { @apply bg-ink-800; }
+  .tbl tr[aria-selected="true"] { @apply bg-ink-700 shadow-[inset_2px_0_0_var(--color-accent)]; }
+  .panel { @apply rounded-panel border border-line bg-ink-800; }
+  .float { @apply rounded-float border border-line-strong bg-ink-800 shadow-float; }
+  .kbd { @apply inline-grid h-5 min-w-5 place-items-center rounded-tight border border-line px-1 font-mono text-[11px] text-faint; }
+  .rail-link { @apply flex h-9 items-center gap-3 rounded-ctl px-2.5 text-[13px] font-medium text-muted hover:bg-ink-700 hover:text-fg; }
+  .rail-link[aria-current="page"] { @apply bg-ink-700 text-fg shadow-[inset_2px_0_0_var(--color-accent)]; }
+  .tabbar-link { @apply flex flex-1 flex-col items-center justify-center gap-1 text-[11px] font-medium text-faint; }
+  .tabbar-link[aria-current="page"] { @apply text-accent; }
+}
+
+html, body, #app { min-height: 100%; }
+body { min-width: 0; overflow-x: hidden; }
+
+input[type="checkbox"] {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+  appearance: none;
+  display: inline-grid;
+  place-content: center;
+  vertical-align: middle;
+  border: 1px solid var(--color-faint);
+  border-radius: max(0px, calc(var(--radius-ctl) - 3px));
+  background: var(--color-ink-800);
+}
+input[type="checkbox"]::before {
+  width: 0.5rem;
+  height: 0.28rem;
+  content: "";
+  border: solid transparent;
+  border-width: 0 0 2px 2px;
+  transform: translateY(-0.06rem) rotate(-45deg) scale(0);
+}
+input[type="checkbox"]:checked { border-color: var(--color-accent); background: var(--color-accent); }
+input[type="checkbox"]:checked::before { border-color: var(--color-accent-ink); transform: translateY(-0.06rem) rotate(-45deg) scale(1); }
+input[type="checkbox"]:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+input[type="checkbox"]:disabled, input[type="radio"]:disabled { cursor: not-allowed; opacity: 0.5; }
+
+@media (forced-colors: active) {
+  input[type="checkbox"] { appearance: auto; border: initial; background: initial; accent-color: auto; }
+  input[type="checkbox"]::before { content: none; }
+  select.input { appearance: auto; padding-right: 0.625rem; background-image: none; }
+  input[type="search"]::-webkit-search-cancel-button { appearance: auto; background: none; mask: none; }
+}

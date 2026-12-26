@@ -6,7 +6,7 @@ NightAgent is a systemd service that runs Markdown prompts overnight through a c
 
 **The goal:** the new binary is running, every setting, prompt, run and report is still there, and the harness answers a test prompt.
 
-**The name trap:** three zips are called `nightagent-0.1.1.zip` and their binaries print `NightAgent 0.1.1`: the old one (saves its command under `claude:`), the middle one (has `harness:`, but its installer is the old one) and the last one (has the new installer, but not the log). The new release is `nightagent-0.2.0.zip`, and its binary prints `NightAgent 0.2.0`. A file can be renamed, so never tell the zips apart by their name. Step 1 has a command that tells them apart by content, and step 3 tells which release is installed.
+**The name trap:** three zips are called `nightagent-0.1.1.zip` and their binaries print `NightAgent 0.1.1`: the old one (saves its command under `claude:`), the middle one (has `harness:`, but its installer is the old one) and the last one (has the new installer, but not the log). The new production release is `nightagent-0.2.0.zip`, and its binary prints `NightAgent 0.2.0`. `nightagent-0.2.0-dev.zip` is the larger offline development archive; do not use it for this migration. A file can be renamed, so never tell the zips apart by their name. Step 1 has a command that tells them apart by content, and step 3 tells which release is installed.
 
 ## Rules
 
@@ -15,7 +15,7 @@ NightAgent is a systemd service that runs Markdown prompts overnight through a c
 3. **Never run the `nightagent` binary as root.** It can create folders that the service then cannot write to. Use the `as-service` helper from step 2.
 4. **Ask the user before you** interrupt an unfinished run, add a flag that skips permission checks, switch to another harness, let the new release remove old step output (step 5), let the installer copy their Claude connection to the service (step 7), or delete the backup. Ask them to do any sign-in themselves.
 5. **Stop at the first result that differs** from what a step expects. Look the message up in [Troubleshooting](#troubleshooting). If it is not there, tell the user what you saw. If step 7 already ran, [roll back](#roll-back) first. For a problem in step 8 or 9, undo only that step. Before step 7, nothing is installed, so there is nothing to roll back.
-6. **Run each block as it is**, on the VM itself. Change only the marked values: the zip path, `OPTIONS` in step 7, the new command in step 8 and the template path in step 9. Shell variables do not survive between your tool calls, so every block sets its own.
+6. **Run each block as it is**, on the VM itself. Change only the marked values: the zip path, `OPTIONS` in step 7, the new command in step 8, and the installed release and any configured template paths in step 9. Shell variables do not survive between your tool calls, so every block sets its own.
 
 ## Where things are
 
@@ -26,6 +26,7 @@ NightAgent is a systemd service that runs Markdown prompts overnight through a c
 | `/opt/nightagent/config/nightagent.yaml` | Settings | Keeps it |
 | `/opt/nightagent/config/nightagent.env` | Secrets and overrides for the service | Keeps it. May add a block of Claude variables (step 7) |
 | `/opt/nightagent/config/templates/` | Editable prompts and the report page | Keeps existing files, adds missing ones |
+| `/opt/nightagent/config/themes/` | The [themes](THEMES.md) of the pages, new in this release | Keeps existing files, adds missing ones |
 | `/opt/nightagent/config/CLAUDE.md.template` | An example for the user to adapt | Overwrites it. Step 7 puts the user's copy back |
 | `/opt/nightagent/config/share/` | Inbox, results, reports (unless `folders` says otherwise). An old `worktrees` folder stays and is no longer used | Keeps the contents, the group and the mode. If the folder belongs to root, the service account becomes its owner |
 | `share/results/<run>/.state/<step>.log` | The full output of each step | Nothing. The new release removes it 7 days after its run as soon as it starts, unless the user keeps it (step 5). Answers and reports stay |
@@ -66,11 +67,11 @@ for path in sys.argv[1:]:
         known = 'nightagent.example.yaml' in names and 'install.sh' in names
         text = bundle.read('nightagent.example.yaml') if known else b''
         installer = bundle.read('install.sh') if known else b''
-    print('NEW' if b'\nlogs:' in text else 'last' if b'--import-claude' in installer else 'middle' if b'\nharness:' in text else 'old' if known else 'not NightAgent', path)
+    print('DEV' if 'src/web/package.json' in names else 'NEW' if b'\nlogs:' in text else 'last' if b'--import-claude' in installer else 'middle' if b'\nharness:' in text else 'old' if known else 'not NightAgent', path)
 EOF
 ```
 
-`NEW` is 0.2.0, the release to install. Its example settings have the `logs:` section. `old`, `middle` and `last` are the three 0.1.1 zips. `middle` has the `harness:` section but the old installer. `last` is the 0.1.1 that `main` ships in `release/`: it has the new installer, but not the log. Do not install any of these three. If there is no `NEW` zip, ask the user to copy `nightagent-0.2.0.zip` to the VM. On RHEL without `python3`, use `/usr/libexec/platform-python`.
+`NEW` is the 0.2.0 production release to install. Its example settings have the `logs:` section. `DEV` is the development archive; keep it for source work, not this migration. `old`, `middle` and `last` are the three 0.1.1 zips. `middle` has the `harness:` section but the old installer. `last` is the 0.1.1 that `main` ships in `release/`: it has the new installer, but not the log. Do not install any of these four. If there is no `NEW` zip, ask the user to copy `nightagent-0.2.0.zip` to the VM. On RHEL without `python3`, use `/usr/libexec/platform-python`.
 
 ### 2. Create three helpers
 
@@ -176,7 +177,7 @@ Decide from the output:
 | `"harness":`, the release line names `-environment`, and `"version": "0.1.1"` | The last 0.1.1 is installed, the one that `main` ships in `release/`. Continue. The backup in step 5 then holds it, and rolling back brings it back. |
 | `"harness":`, the release line names `-environment`, and `"version": "0.2.0"` | The new binary is already on disk from an earlier attempt. Continue anyway: the steps can be repeated. If step 5 makes its first backup now, read the note about this case in [Roll back](#roll-back). |
 | A run with `"finished": "0001-01-01T00:00:00Z"` | That run is not finished. Wait for it, or ask the user. See the note below. |
-| `next_run` is less than 30 minutes after `date` | Wait until that run has started and finished. A run whose start minute passes while the service is down is skipped, not started late. `next_run` is in the time zone of the schedule, `date` in the one of the VM. `0001-01-01` means that no run is scheduled. |
+| `next_run` is less than 30 minutes after `date` | Wait until that run has started and finished. 0.1.1 skips a run whose start minute passes while the service is down. The new release starts it late instead: when it comes up inside the working hours, from `schedule.start` until `schedule.stop_after`, whatever waits in the inbox by its name starts at once. `next_run` is in the time zone of the schedule, `date` in the one of the VM. `0001-01-01` means that no run is scheduled. |
 | A number above 0 for lines that may hold a secret | Do not run steps 6 and 8 yet, because they print the harness command. Ask the user to look at those lines. A secret must not be part of the command. The harness has to read it from its own variable in `nightagent.env`, such as `ANTHROPIC_AUTH_TOKEN`, or a wrapper script has to add it. |
 | `NIGHTAGENT_CLAUDE_...` among the names | These still work and win over the YAML file. Remember them for step 8. |
 | `No such file` for the Claude settings of the service account | Normal when the service connects through `nightagent.env`, or has no settings yet. Step 7 says what the installer does about it. |
@@ -271,7 +272,7 @@ ROOT
 Expect `OK harness executable (claude)`, then the two commands that NightAgent will run, then only `OK` lines, and one line about Claude settings (`OK Claude settings PATH`, or `NOTE` when the service account has none yet). The name in brackets is the file name of the configured program, so a wrapper shows its own name.
 
 - A `WARN` about flags after `--` does not block you. Step 8 fixes it.
-- `vLLM URL is unset` is fine if the user does not use generated reports.
+- `No model is assigned to Report generation. Reports will remain queued.` is fine if the user does not use generated reports.
 - A `FAIL` that step 3 did not show blocks you. Nothing is installed yet, so fix the cause first. `FAIL Claude settings` or a file that the service account cannot use is new: the `doctor` of the old and the middle release did not look. The message says how to fix it. `FAIL logs writable` is new in 0.2.0: the service account cannot write `share/logs`. Give that folder to it like the rest of the share.
 - `NOTE: the user edited the service file`: the installer keeps that file and writes the standard one to `/opt/nightagent/nightagent.service.new`. `as-service` already uses its variables. If the edit changes `WorkingDirectory` or `ExecStart`, put the same change into `as-service` and run this block again.
 
@@ -440,29 +441,179 @@ Expect `active` and `HTTP 200`. To undo only this step, run the `install` line f
 
 Leave the `NIGHTAGENT_CLAUDE_...` names in `nightagent.env` as they are. They keep working, and the old release does not know the new names, so renaming them would break a rollback.
 
-### 9. Update the report page
+### 9. Update the report templates
 
-The installer never overwrites templates, so reports would lack the Harness row that came after the old release. This makes the two changes in place and keeps the user's own edits. The page of the middle and the last 0.1.1 has the row already, so the block changes nothing there. If `report.html_template` in the YAML file names another file, change `T`.
+The installer never overwrites an existing template. The backup from step 5 holds the templates in the default folder, including any edits. Step 9 separately backs up every configured template path before it changes anything there, and rollback restores those paths. These are the SHA-256 hashes of the templates in the three 0.1.1 packages, and of the one that changed since the earlier builds of 0.2.0:
+
+| Package | `final.txt` | `map.txt` | `reduce.txt` | `report.html` |
+| --- | --- | --- | --- | --- |
+| old | `ead9aebdf4a4d5b87fc89a5df9373479a3b97cb4fba28bc437b61329ec1d3e3b` | `5f93b58d6884f4270c2ae92baefef4c7ab438390272cde3cb94ccb4c243fc001` | `6f4f8a68313aba72ec9380de11ff32a549f9298ce2361c40b4fb1fda69bda6bf` | `ffb3949cde918ba0c97104c4ffff75053f56fc0689c661330124ead93169b2d9` |
+| middle | `ead9aebdf4a4d5b87fc89a5df9373479a3b97cb4fba28bc437b61329ec1d3e3b` | `5f93b58d6884f4270c2ae92baefef4c7ab438390272cde3cb94ccb4c243fc001` | `6f4f8a68313aba72ec9380de11ff32a549f9298ce2361c40b4fb1fda69bda6bf` | `eacf51cb76c27b07f6b1656267f479891226eb84340649045d471eca5cd824ff` |
+| last | `ead9aebdf4a4d5b87fc89a5df9373479a3b97cb4fba28bc437b61329ec1d3e3b` | `5f93b58d6884f4270c2ae92baefef4c7ab438390272cde3cb94ccb4c243fc001` | `6f4f8a68313aba72ec9380de11ff32a549f9298ce2361c40b4fb1fda69bda6bf` | `eacf51cb76c27b07f6b1656267f479891226eb84340649045d471eca5cd824ff` |
+| 0.2.0 build | `5271b7bb9d14383d7b3517ca8da0ef4d1ad42a1afd43b1ff9fe6126e741116f1` | as in the release | as in the release | as in the release |
+
+Set `FROM` to `old`, `middle` or `last`, using step 3, not the zip's name; for an earlier build of 0.2.0, use `last`. Without other edits, this block uses the four default paths. It replaces only a file with a hash from this table. It leaves an edited file in place, writes `<path>.new`, and shows the difference. It records every effective path and its original file for rollback.
 
 ```sh
-sudo sh -eu <<'ROOT'
-T=/opt/nightagent/config/templates/report.html
-W=/root/nightagent-migration
-if ! grep -q 'Step.Harness' "$T"; then
-  cp -p "$T" "$W/backup/report.before.html"
-  printf '%s\n' "$T" > "$W/backup/report.path"
-  sed -i \
-    -e 's|{{if .Step.Session}}<dt>Session</dt>|{{if .Step.Harness}}<dt>Harness</dt><dd>{{.Step.Harness}}</dd>{{end}}&|' \
-    -e 's|Raw Claude output|Raw output|' "$T"
+sudo env P=/opt/nightagent W=/root/nightagent-migration \
+  FROM=REPLACE_WITH_OLD_MIDDLE_OR_LAST sh -eu <<'ROOT'
+C=$P/config/templates
+B=$W/backup
+FD=$B/report-templates
+FM=$B/report-templates.tsv
+CURRENT=$B/report-templates-current.$$
+case "$FROM" in
+  old)
+    from=old
+    ;;
+  middle|last)
+    from=later
+    ;;
+  *)
+    echo 'STOP: set FROM to the installed release found in step 3: old, middle or last.'
+    exit 1
+    ;;
+esac
+mkdir -p "$FD"
+if [ ! -f "$FM" ]; then
+  : > "$FM"
 fi
-ls -l "$T"
-if ! grep -q 'Step.Harness' "$T"; then echo 'NOT ADDED: the user changed that part of the page'; fi
-if cmp -s "$T" "$W/release/templates/report.html"; then echo 'same as the new release'
-else echo 'remaining differences, which should all be edits by the user:'; diff "$T" "$W/release/templates/report.html" || :; fi
+: > "$CURRENT"
+trap 'rm -f "$CURRENT"' 0 1 2 15
+backup_report_template() {
+  name=$1
+  path=$2
+  recorded=
+  while IFS="$(printf '\t')" read -r saved_name saved_backup saved_path; do
+    if [ "$saved_name" = "$name" ] && [ "$saved_path" = "$path" ]; then
+      recorded=1
+      break
+    fi
+  done < "$FM"
+  if [ "$recorded" ]; then
+    return
+  fi
+  backup=$name
+  number=1
+  while [ -e "$FD/$backup" ] || [ -e "$FD/$backup.missing" ]; do
+    number=$((number + 1))
+    backup=$name-$number
+  done
+  if [ -f "$path" ]; then
+    cp -p -- "$path" "$FD/$backup.part"
+    mv "$FD/$backup.part" "$FD/$backup"
+  elif [ ! -e "$path" ]; then
+    : > "$FD/$backup.missing.part"
+    mv "$FD/$backup.missing.part" "$FD/$backup.missing"
+  else
+    echo "STOP: $path is not a regular file."
+    exit 1
+  fi
+  printf '%s\t%s\t%s\n' "$name" "$backup" "$path" >> "$FM"
+}
+remember_report_template() {
+  name=$1
+  path=$2
+  backup_report_template "$name" "$path"
+  printf '%s\t%s\n' "$name" "$path" >> "$CURRENT"
+}
+remember_report_template final "${FINAL_TEMPLATE:-$C/final.txt}"
+remember_report_template map "${MAP_TEMPLATE:-$C/map.txt}"
+remember_report_template reduce "${REDUCE_TEMPLATE:-$C/reduce.txt}"
+remember_report_template report "${HTML_TEMPLATE:-$C/report.html}"
+put() {
+  if [ -f "$T" ]; then
+    mode=$(stat -c %a "$T")
+    owner=$(stat -c %u "$T")
+    group=$(stat -c %g "$T")
+  else
+    mode=0640
+    owner=$(stat -c %u "$P/config/nightagent.yaml")
+    group=$(stat -c %g "$P/config/nightagent.yaml")
+  fi
+  mkdir -p "$(dirname "$2")"
+  if [ "$(id -u)" -eq 0 ]; then
+    install -m "$mode" -o "$owner" -g "$group" "$1" "$2"
+  else
+    cp "$1" "$2"
+    chmod "$mode" "$2"
+  fi
+}
+while IFS="$(printf '\t')" read -r name path; do
+  case "$name" in
+    final)
+      file=final.txt
+      ;;
+    map)
+      file=map.txt
+      ;;
+    reduce)
+      file=reduce.txt
+      ;;
+    report)
+      file=report.html
+      ;;
+    *)
+      echo "STOP: unknown template $name"
+      exit 1
+      ;;
+  esac
+  R=$W/release/templates/$file
+  T=$path
+  if [ ! -f "$R" ]; then
+    echo "STOP: $R is missing. Restore the release copy, then run this block again."
+    exit 1
+  fi
+  sum=
+  if [ -f "$T" ]; then
+    sum=$(sha256sum "$T")
+    sum=${sum%% *}
+  fi
+  case "$file:$sum:$from" in
+    final.txt:ead9aebdf4a4d5b87fc89a5df9373479a3b97cb4fba28bc437b61329ec1d3e3b:*|final.txt:5271b7bb9d14383d7b3517ca8da0ef4d1ad42a1afd43b1ff9fe6126e741116f1:*|map.txt:5f93b58d6884f4270c2ae92baefef4c7ab438390272cde3cb94ccb4c243fc001:*|reduce.txt:6f4f8a68313aba72ec9380de11ff32a549f9298ce2361c40b4fb1fda69bda6bf:*|report.html:ffb3949cde918ba0c97104c4ffff75053f56fc0689c661330124ead93169b2d9:old|report.html:eacf51cb76c27b07f6b1656267f479891226eb84340649045d471eca5cd824ff:later) known=1 ;;
+    *) known= ;;
+  esac
+  if [ ! -e "$T" ]; then
+    put "$R" "$T"
+    echo "INSTALLED: $T"
+  elif cmp -s "$R" "$T"; then
+    echo "ALREADY CURRENT: $T"
+  elif [ "$known" ]; then
+    put "$R" "$T"
+    echo "UPDATED: $T"
+  else
+    if ! cmp -s "$R" "$T.new"; then
+      put "$R" "$T.new"
+    fi
+    echo "EDITED: $T was left in place. The release copy is $T.new."
+    if diff -u "$T" "$T.new"; then
+      :
+    else
+      result=$?
+      if [ "$result" -ne 1 ]; then
+        exit "$result"
+      fi
+    fi
+    echo "ASK USER: merge the changes or replace the installed file, then remove $T.new."
+  fi
+done < "$CURRENT"
+rm -f "$CURRENT"
+trap - 0 1 2 15
 ROOT
 ```
 
-Expect the owner of the service account, no `NOT ADDED`, and either `same as the new release` or only edits by the user (lines with `<`). `NOT ADDED` is harmless: reports work without the row. New reports use the page at once. Old ones change only if somebody presses Regenerate report.
+If a `report.*_template` setting names another file, use the same block with this opening instead. Supply all four effective paths; quotes make spaces safe.
+
+```sh
+sudo env P=/opt/nightagent W=/root/nightagent-migration \
+  FROM=REPLACE_WITH_OLD_MIDDLE_OR_LAST \
+  FINAL_TEMPLATE='/full/path/final.txt' \
+  MAP_TEMPLATE='/path with spaces/map.txt' \
+  REDUCE_TEMPLATE='/full/path/reduce.txt' \
+  HTML_TEMPLATE='/full/path/report.html' sh -eu <<'ROOT'
+```
+
+Expect `UPDATED`, `INSTALLED` or `ALREADY CURRENT` for unchanged or absent files. For every `EDITED` file, ask the user whether to merge or replace it; do not choose. Each text template must contain `{input}`; `report.html` must parse as a Go HTML template. A later run backs up and records a configured path that is not recorded yet, without overwriting any recorded backup. New reports use accepted replacements at once. To update an old report, open its step and press **Regenerate report**. Rollback uses `report-templates.tsv`; an originally absent configured file is removed again.
 
 ### 10. Offer the new options
 
@@ -509,7 +660,7 @@ Then tell the user:
 
 - what you changed, and the final `new session:` command;
 - whether old step output is kept, and that NightAgent now keeps its own log in `share/logs/`, which the new **Logs** page of the app shows;
-- that **Ask** on the Logs page sends the question, an overview and excerpts of the log to the report model at `report.url`, with known secrets hidden, that hiding cannot catch every secret, and that the chat has not been tried with a real model yet;
+- that **Ask** on the Logs page sends the question, an overview and excerpts of the log to the model assigned **Logs inquiry**, with known secrets hidden, that hiding cannot catch every secret, and that the chat has not been tried with a real model yet;
 - when the next run starts, and that the first overnight run is the real test;
 - that the backup is in `/root/nightagent-migration/`, contains secrets, and that this folder can go after a good night;
 - what you skipped, and any warning you saw.
@@ -529,8 +680,17 @@ A=$(systemctl show -p User nightagent | cut -d= -f2)
 S=$(cat "$B/settings.path")
 K=/root/nightagent-migration/replaced.$(date +%Y%m%d-%H%M%S)
 mkdir "$K"
+if [ -f "$B/report-templates.tsv" ]; then
+  while IFS="$(printf '\t')" read -r name backup path; do
+    if [ -f "$path" ]; then
+      cp -p -- "$path" "$K/report-template-$backup"
+    fi
+  done < "$B/report-templates.tsv"
+fi
 for file in /etc/systemd/system/nightagent.service /opt/nightagent/config/nightagent.yaml \
-  /opt/nightagent/config/nightagent.env /opt/nightagent/config/CLAUDE.md.template "$S" "$(cat "$B/report.path" 2>/dev/null || :)"; do
+  /opt/nightagent/config/nightagent.env /opt/nightagent/config/CLAUDE.md.template "$S" \
+  /opt/nightagent/config/templates/final.txt /opt/nightagent/config/templates/map.txt \
+  /opt/nightagent/config/templates/reduce.txt /opt/nightagent/config/templates/report.html; do
   [ ! -f "$file" ] || cp -p "$file" "$K/"
 done
 install -m 0755 "$B/nightagent" /opt/nightagent/bin/.nightagent.old
@@ -538,9 +698,36 @@ mv -f /opt/nightagent/bin/.nightagent.old /opt/nightagent/bin/nightagent
 install -m 0600 -o "$A" -g "$(id -gn "$A")" "$B/config/nightagent.yaml" "$C/nightagent.yaml"
 install -m 0600 -o "$A" -g "$(id -gn "$A")" "$B/config/nightagent.env" "$C/nightagent.env"
 if [ -e "$B/settings.filled" ]; then # only what the installer wrote is undone
-  if [ -f "$B/settings.json" ]; then install -m 0600 -o "$A" -g "$(id -gn "$A")" "$B/settings.json" "$S"; else rm -f "$S"; fi
+  if [ -f "$B/settings.json" ]; then
+    install -m 0600 -o "$A" -g "$(id -gn "$A")" "$B/settings.json" "$S"
+  else
+    rm -f "$S"
+  fi
 fi
-if [ -f "$B/report.path" ]; then cat "$B/report.before.html" > "$(cat "$B/report.path")"; fi
+restore_report_templates() {
+  fallback_source=$1
+  fallback_target=$2
+  if [ ! -f "$B/report-templates.tsv" ]; then
+    for file in final.txt map.txt reduce.txt report.html; do
+      cp -p "$fallback_source/$file" "$fallback_target/$file"
+      rm -f "$fallback_target/$file.new"
+    done
+    return
+  fi
+  while IFS="$(printf '\t')" read -r name backup path; do
+    rm -f -- "$path.new"
+    if [ -f "$B/report-templates/$backup" ]; then
+      mkdir -p "$(dirname "$path")"
+      cp -p -- "$B/report-templates/$backup" "$path"
+    elif [ -f "$B/report-templates/$backup.missing" ]; then
+      rm -f -- "$path"
+    else
+      echo "STOP: backup for $path is missing"
+      exit 1
+    fi
+  done < "$B/report-templates.tsv"
+}
+restore_report_templates "$B/config/templates" "$C/templates"
 install -m 0644 "$B/nightagent.service" /etc/systemd/system/nightagent.service
 rm -f /opt/nightagent/bin/nightagent.new /opt/nightagent/bin/nightagent-node "$C/nightagent.yaml.new" /run/nightagent-migration.env
 [ ! -f "$B/config/CLAUDE.md.template" ] || cp -p "$B/config/CLAUDE.md.template" "$C/"
@@ -604,7 +791,7 @@ EOF
 
 Then ask the user how they start NightAgent (a terminal, `tmux`, cron, a user service). Run `diagnostics` again right before the restart, and wait if a run is unfinished or `next_run` is close. Restart it the same way, and ask the user to press the harness test button in Settings.
 
-**Settings.** The old names keep working. To fix prompts that start with a dash, copy `nightagent.yaml`, replace only the `command` under `claude:` by the rules in step 8, run `doctor` on the copy, move it into place and restart. For the report page, run the block of step 9 without `sudo`, with your own `T` and `W`.
+**Settings.** The old names keep working. To fix prompts that start with a dash, copy `nightagent.yaml`, replace only the `command` under `claude:` by the rules in step 8, run `doctor` on the copy, move it into place and restart. Then run step 9 without `sudo`, opening it with `env P=/absolute/path/to/prefix W=$HOME/nightagent-migration FROM=REPLACE_WITH_OLD_MIDDLE_OR_LAST sh -eu <<'ROOT'`. Set `FROM` from step 3 and add any configured template variables shown there. Its hashes, `.new` files and user question work the same way.
 
 **Roll back,** then restart NightAgent:
 
@@ -618,7 +805,30 @@ cp -p "$B/nightagent" "$P/bin/.nightagent.old"
 mv -f "$P/bin/.nightagent.old" "$P/bin/nightagent"
 rm -f "$P/bin/nightagent-node"
 cp -p "$B/nightagent.yaml" "$P/config/nightagent.yaml"
-if [ -f "$B/report.path" ]; then cat "$B/report.before.html" > "$(cat "$B/report.path")"; fi
+restore_report_templates() {
+  fallback_source=$1
+  fallback_target=$2
+  if [ ! -f "$B/report-templates.tsv" ]; then
+    for file in final.txt map.txt reduce.txt report.html; do
+      cp -p "$fallback_source/$file" "$fallback_target/$file"
+      rm -f "$fallback_target/$file.new"
+    done
+    return
+  fi
+  while IFS="$(printf '\t')" read -r name backup path; do
+    rm -f -- "$path.new"
+    if [ -f "$B/report-templates/$backup" ]; then
+      mkdir -p "$(dirname "$path")"
+      cp -p -- "$B/report-templates/$backup" "$path"
+    elif [ -f "$B/report-templates/$backup.missing" ]; then
+      rm -f -- "$path"
+    else
+      echo "STOP: backup for $path is missing"
+      exit 1
+    fi
+  done < "$B/report-templates.tsv"
+}
+restore_report_templates "$B/templates" "$P/config/templates"
 EOF
 ```
 
@@ -697,7 +907,7 @@ EOF
 
 **`exec: "claude": executable file not found in $PATH`**. The service only searches `/usr/local/bin`, `/usr/bin` and `/bin`, or the `PATH` in `nightagent.env` if there is one. It does not use yours. Put the full path in `harness.command`, or link the program into `/usr/local/bin`. A Node program that cannot find `node` fails the same way.
 
-**`stat /home/someone/.local/bin/claude: permission denied`**. The program is in a person's home folder, which the `nightagent` user cannot enter. Install it somewhere shared, such as `/usr/local` or `/opt`. Do not open up the home folder.
+**`stat /home/night/.local/bin/claude: permission denied`**. The program is in a person's home folder, which the `nightagent` user cannot enter. Install it somewhere shared, such as `/usr/local` or `/opt`. Do not open up the home folder.
 
 **`Not logged in · Please run /login`**. The `nightagent` user is not signed in. Your own sign-in does not count. Either the provider variables are missing from `nightagent.env`, or the user has to sign in as that account in their own terminal: `sudo -u nightagent -H claude`, with the full path if needed. Test with `as-service` or the `api` helper, never from your own account.
 
@@ -733,7 +943,7 @@ EOF
 
 **`fatal: detected dubious ownership in repository`**. The repository belongs to another user than `nightagent`. Give the service account access to it, or ask the user whether to add the folder to that account's Git `safe.directory`.
 
-**Last night's run never started.** Look in the log around the start time for `schedule.triggered`, then `run.nothing_to_start` (the inbox was empty) or `run.not_started` (another run was still active, or a prompt is wrong), which give the reason. `schedule.missed` means the service was down in the minute when the run should have started. The user can start it from the web page. `sudo journalctl -u nightagent --since yesterday -o cat | grep -E 'schedule\.|run\.n'` shows them.
+**Last night's run never started.** Look in the log since the working hours opened (`schedule.start`) for `schedule.triggered`, then `run.nothing_to_start` (the inbox was empty) or `run.not_started` (a prompt is wrong, or the start failed and is tried again after five minutes), which give the reason. `schedule.missed` means the service was down for the whole of the working hours. The user can start it with **Run now** on the Prompts page. `sudo journalctl -u nightagent --since yesterday -o cat | grep -E 'schedule\.|run\.n'` shows them.
 
 **`ERROR log.write_failed`** in the journal. The service cannot write its log folder, usually `share/logs`, because of its owner, a full disk or a mount that refuses it. The runs go on and the records stay in the journal. Give the folder to the service account like the rest of the share. Within ten seconds `log.write_resumed` says how many records are only in the journal.
 
@@ -753,3 +963,24 @@ The steps and the rollback were run on Ubuntu 24.04 on arm64 with a stand-in har
 - **RHEL 8 and x86_64.** The commands were checked with the RHEL 8 versions of the shell tools, but not with its systemd.
 - **A share on a network mount.** See "The installer stopped halfway" above.
 - **Coming from 0.1.0.** The steps should be the same, because the installer adds the templates that 0.1.1 introduced.
+
+## Go back to a release without sources
+
+This is for a later step back, from a release with [prompt sources](SOURCES.md) to 0.2.0 or another release that does not know them. Such a release refuses to start with `sources` in `nightagent.yaml`. After 0.1.1, the [roll back](#roll-back) above restores the old file, but steps 1 to 3 here still apply.
+
+Do steps 1 to 3 while the release with sources still runs:
+
+1. Let the runs end, and wait until no copies are waiting: `copies_waiting` and `publishing` are 0 for every source in `GET /api/sources`. A copy that still waits is not made by the older release. The answers themselves are safe in `share/results`.
+2. Empty the chain of prompts from sources: let them run, or remove them. An older release with a queue may refuse the new fields in `results/.queue`, and one without a queue ignores it.
+3. Prompts that wait in a source stay there and do not run. Copy those you need into the inbox.
+4. Stop the service. Save a private copy of the settings; it can hold keys:
+
+   ```sh
+   sudo systemctl stop nightagent
+   sudo cp -p /opt/nightagent/config/nightagent.yaml /opt/nightagent/config/nightagent.yaml.with-sources
+   ```
+
+5. Remove the whole `sources` list from `nightagent.yaml`, and every `NIGHTAGENT_SOURCE_*` line from `nightagent.env`.
+6. Follow [Go back to an earlier release](OPERATIONS.md#go-back-to-an-earlier-release) for the other settings the older release refuses. Then install it, run its `validate`, and start the service.
+
+`results/.instance` and `results/.sources/` can stay: older releases ignore them. When you update again, put the `sources` list and the variables back, then delete the copy. Keep `results/.sources/` for that, or a prompt that ran but could not be removed from a source runs again.

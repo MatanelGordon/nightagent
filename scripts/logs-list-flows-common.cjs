@@ -8,16 +8,16 @@
 const {writeFile} = require('node:fs/promises');
 const http = require('node:http');
 const path = require('node:path');
+const {limit} = require('./e2e-time.cjs');
 
 const ZONE = 'Asia/Jerusalem';
 const STEP = '1a-check.md';
 const BIG = 200000; // rows of one full load
 const JUMPS = 20;
-const JUMP_MS = 100; // median of a jump, A11
 const CAP_PX = 4000000; // the list is never higher than this, whatever the number of rows
 const MINUTE = 60000;
 const HOUR = 60 * MINUTE;
-const TIMEOUT_MS = 30000;
+const TIMEOUT_MS = limit(30000);
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 // ---- Rows made by the test -------------------------------------------------------
@@ -27,12 +27,10 @@ const clock = new Intl.DateTimeFormat('en-US', {timeZone: ZONE, hourCycle: 'h23'
 const partsOf = ms => Object.fromEntries(clock.formatToParts(new Date(ms)).map(({type, value}) => [type, value]));
 // The value of a datetime-local field for a time, in NightAgent's timezone.
 const wall = ms => { const p = partsOf(ms); return p.year + '-' + p.month + '-' + p.day + 'T' + p.hour + ':' + p.minute; };
-// 02:14 today, 17 Dec 08:00 on another day: how the page names a time in a sentence.
+// 17 Dec 08:00: how the Svelte page names a time in a sentence.
 function short(ms) {
   const p = partsOf(ms);
-  const today = partsOf(Date.now());
-  const hm = p.hour + ':' + p.minute;
-  return p.year + p.month + p.day === today.year + today.month + today.day ? hm : Number(p.day) + ' ' + MONTHS[p.month - 1] + ' ' + hm;
+  return Number(p.day) + ' ' + MONTHS[p.month - 1] + ' ' + p.hour + ':' + p.minute;
 }
 
 // A record of NightAgent, or with ref s:… a session row, with what over says.
@@ -101,7 +99,7 @@ async function finishedRun(t) {
 // A page whose range, size, raw lines and GET api/logs are answered by the test,
 // with every request counted. Handlers that are not set reach the service.
 async function logsPage(t, width, options = {}) {
-  const page = await t.page({width, ...options});
+  const page = await t.page({width, timezoneId: ZONE, ...options});
   const seen = {ranges: [], sizes: [], raws: []};
   const handlers = {};
   const answer = async (route, status, contentType, text) => {
@@ -161,7 +159,7 @@ function countReads() {
   const real = window.fetch;
   window.rangeReads = {open: 0, most: 0, urls: []};
   window.fetch = async function (input, init) {
-    if (!String(input).startsWith('api/logs/range')) return real.call(this, input, init);
+    if (!new URL(String(input), location.href).pathname.endsWith('/api/logs/range')) return real.call(this, input, init);
     const reads = window.rangeReads;
     let closed = false;
     const close = () => { if (!closed) { closed = true; reads.open--; } };
@@ -205,8 +203,8 @@ const bytesRead = (page, bytes) => page.waitForFunction(n => window.bytesRead >=
 
 const state = page => page.evaluate(() => JSON.parse(JSON.stringify(logsDB.state)));
 const loads = page => page.evaluate(() => logsDB.state.load);
-// Waits until a load after the given one has ended.
-const settled = (page, after = 0) => page.waitForFunction(before => logsDB.state.load > before && !logsDB.state.loading, after, {timeout: TIMEOUT_MS});
+// Waits until a load after the given one has ended and its scope filter is ready.
+const settled = (page, after = 0) => page.waitForFunction(before => window.logsDB && logsDB.state.load > before && !logsDB.state.loading && document.querySelector('[data-log-page][data-scope-loaded="true"]'), after, {timeout: TIMEOUT_MS});
 const lastRange = page => page.seen.ranges.at(-1).searchParams;
 const viewport = page => page.locator('[data-area=list] .logs-viewport');
 // The ids of the drawn rows, from the top.
@@ -266,7 +264,7 @@ function whenText(ms, seconds = false) {
 }
 
 module.exports = {
-  ZONE, STEP, BIG, JUMPS, JUMP_MS, CAP_PX, MINUTE, HOUR, TIMEOUT_MS, sleep,
+  ZONE, STEP, BIG, JUMPS, CAP_PX, MINUTE, HOUR, TIMEOUT_MS, sleep,
   MONTHS, partsOf, wall, short, record, sessionRow, many, stateLine, endLine, body,
   json, api, finishedRun, logsPage, streamed, countReads, countBytes, bytesRead, state, loads, settled, lastRange, viewport, drawn,
   listed, ODD, STEPS, mixed, RUN, A, B, D, stepOf, rowByText,

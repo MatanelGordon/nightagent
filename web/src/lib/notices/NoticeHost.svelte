@@ -1,0 +1,50 @@
+<script lang="ts">
+  import IconButton from '../ui/IconButton.svelte';
+  import { dismiss, noticeLift, notices, pause, resume } from './index';
+
+  let host: HTMLElement;
+
+  function keydown(event: KeyboardEvent) {
+    if (event.key !== 'Escape' || !host?.contains(document.activeElement)) return;
+    const newest = $notices[0];
+    if (newest) dismiss(newest.id);
+  }
+
+  function focusIn(id: string, event: FocusEvent) {
+    if (!event.currentTarget || (event.currentTarget as HTMLElement).contains(event.relatedTarget as Node)) return;
+    pause(id);
+  }
+
+  function focusOut(id: string, event: FocusEvent) {
+    if (!event.currentTarget || (event.currentTarget as HTMLElement).contains(event.relatedTarget as Node)) return;
+    resume(id);
+  }
+</script>
+
+<svelte:window on:keydown={keydown} />
+<!-- The host follows the content edge, above phone navigation. Its existing z-index keeps sheets and Ask in front. -->
+<section bind:this={host} style:--notice-lift={`${$noticeLift}px`} class="pointer-events-none fixed mb-[var(--notice-lift)] bottom-[calc(5rem+env(safe-area-inset-bottom))] left-4 z-50 flex max-h-[calc(100dvh-9rem-env(safe-area-inset-bottom)-var(--notice-lift))] w-[calc(100vw-2rem)] flex-col gap-2 overflow-y-auto overscroll-contain tab:bottom-4 tab:left-20 tab:max-h-[calc(100dvh-5rem-var(--notice-lift))] tab:w-[min(360px,calc(100vw-6rem))] desk:left-[248px] desk:w-[360px]" aria-label="Notices">
+  {#each $notices as notice (notice.id)}
+    <div
+      class="float pointer-events-auto flex items-start gap-3 px-3 py-2"
+      role={notice.tone === 'error' ? 'alert' : 'status'}
+      on:mouseenter={() => pause(notice.id)}
+      on:mouseleave={() => resume(notice.id)}
+      on:focusin={(event) => focusIn(notice.id, event)}
+      on:focusout={(event) => focusOut(notice.id, event)}
+    >
+      <i class={`dot mt-1.5 ${notice.tone === 'error' ? 'bg-bad' : notice.tone === 'success' ? 'bg-ok' : 'bg-info'}`} aria-hidden="true"></i>
+      <div class="min-w-0 flex-1">
+        <p>{notice.text}</p>
+        {#if notice.detail}<p class="mt-0.5 text-[12px] text-muted">{notice.detail}</p>{/if}
+        {#if notice.link || notice.action}
+          <div class="mt-1.5 flex flex-wrap gap-3 text-[12px]">
+            {#if notice.link}<a class="text-info hover:underline" href={notice.link.href}>{notice.link.label}</a>{/if}
+            {#if notice.action}<button class="text-info hover:underline" type="button" on:click={notice.action.run}>{notice.action.label}</button>{/if}
+          </div>
+        {/if}
+      </div>
+      <IconButton label="Dismiss message" icon="x" onclick={() => dismiss(notice.id)} />
+    </div>
+  {/each}
+</section>

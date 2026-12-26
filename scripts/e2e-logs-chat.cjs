@@ -9,13 +9,15 @@
 const assert = require('node:assert/strict');
 const {existsSync, readFileSync} = require('node:fs');
 const path = require('node:path');
+const {limit} = require('./e2e-time.cjs');
 
 const RUN = '2026-12-18_1700';
 const FAILED = '02a-refactor.md';
 const WHY = 'Why did 02a-refactor fail?';
 const START = Date.parse('2026-12-18T15:00:00Z');
 const NIGHT = path.join(__dirname, '..', 'testdata', 'logs', 'range.jsonl');
-const ANSWER_MS = 60000;
+const ANSWER_MS = limit(60000);
+const STOP_MS = limit(1000); // A19: a second on a machine that does nothing else
 const CALLS = 16;
 const PWNED = '<img src=x onerror="window.chatPwned=1">';
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -80,7 +82,7 @@ function rangeAnswer(night, url) {
 
 // The Logs page with the night loaded and the chat in front, unless the keys
 // of the test are to bring it there.
-async function chatPage(t, width, night, {keys = false} = {}) {
+async function chatPage(t, width, night, {keys = false, systemOnly = false} = {}) {
   const page = await t.page({width});
   const chat = {requests: [], statuses: []};
   page.chat = chat;
@@ -107,10 +109,23 @@ async function chatPage(t, width, night, {keys = false} = {}) {
     return route.fulfill({json: {text: text.slice(offset, offset + length), next: offset + length < text.length ? offset + length : 0, total: text.length}});
   });
   await page.goto(t.url + '#logs');
-  await page.waitForFunction(() => logsDB.state.load > 0 && !logsDB.state.loading && logsDB.state.rows > 0 && logsPage.info?.chat, undefined, {timeout: ANSWER_MS});
+  await page.waitForFunction(() => window.logsPage && logsDB.state.load > 0 && !logsDB.state.loading && logsDB.state.rows > 0 && logsPage.info?.chat, undefined, {timeout: ANSWER_MS});
+  if (systemOnly) {
+    const before = await page.evaluate(() => logsDB.state.load);
+    await page.locator('[data-source=agent][aria-pressed=true]').click();
+    await page.waitForFunction(load => logsDB.state.load > load && !logsDB.state.loading && !logsDB.state.range.allSteps, before);
+  }
   if (keys) return page;
   await openAsk(page, width);
   await page.locator('#chat-question').waitFor();
+  if (width < 621) {
+    assert.equal(await page.evaluate(() => {
+      const toggle = document.querySelector('[aria-label="Views of the log"]');
+      const panel = document.querySelector('#logs-panel-ask');
+      const box = toggle.getBoundingClientRect();
+      return panel.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+    }), true, 'the List/SQL switch shows through phone Ask');
+  }
   return page;
 }
 
@@ -119,7 +134,7 @@ const lastEntry = page => page.evaluate(() => {
   const entry = [...document.querySelectorAll('.chat-entry')].pop();
   if (!entry) return null;
   return {
-    steps: [...entry.querySelectorAll('.chat-step summary')].map(item => item.textContent),
+    steps: [...entry.querySelectorAll('.chat-step summary')].map(item => item.querySelector('span:last-child')?.textContent || ''),
     answer: entry.querySelector('.chat-answer').textContent,
     links: [...entry.querySelectorAll('.chat-answer .chat-row')].map(item => Number(item.dataset.chatRow)),
     unchecked: [...entry.querySelectorAll('.chat-answer .chat-unchecked')].map(item => item.textContent),
@@ -129,9 +144,8 @@ const lastEntry = page => page.evaluate(() => {
   };
 });
 
-// Ask is a tab on a narrow screen. On a wide one it floats, starts closed, and its launcher opens it.
-async function openAsk(page, width) {
-  if (width < 1100) return page.locator('[data-log-tab="ask"]').click();
+// Ask opens from the Logs header at every width; it is a full-screen sheet on a phone.
+async function openAsk(page) {
   const launcher = page.locator('[data-log="open-ask"]');
   if (await launcher.isVisible()) await launcher.click();
 }
@@ -162,6 +176,22 @@ async function modelCalls(t, forget) {
   return calls;
 }
 
+// Wait until the page's next chat request is held by the model server.
+async function waitForModelCall(t, page, sent) {
+  if (page.chat.requests.length === sent) {
+    await page.waitForEvent('request', {predicate: request => request.url().endsWith('/api/logs/chat'), timeout: ANSWER_MS});
+  }
+  assert.equal(page.chat.requests.length, sent + 1, 'the slow question did not make exactly one page request');
+  for (const deadline = Date.now() + ANSWER_MS; Date.now() < deadline;) {
+    const calls = await modelCalls(t, false);
+    if (!calls.length) continue;
+    assert.equal(calls.length, 1, 'the slow question made more than one model call');
+    assert.equal(calls[0].kind, 'action', 'the slow question reached the model with the wrong call');
+    return;
+  }
+  assert.fail('the page request did not reach the model server');
+}
+
 // Every call to the model server within the limit of section 9.3.
 async function withinLimit(t, page, context) {
   const chat = await page.evaluate(() => logsPage.info.chat);
@@ -183,7 +213,7 @@ async function why(t, width, night, {run = RUN, step = FAILED, question = WHY} =
   const {entry, calls} = await ask(page, question);
   assert.deepEqual(calls.map(call => call.body.kind), ['action', 'action', 'action', 'action', 'answer'], 'load, sql, read, answer, then the answer');
   assert.match(entry.steps[0], /^Looked over [\d,]+ loaded rows$/);
-  assert.match(entry.steps[1], new RegExp('^Added the session of ' + step.replace(/\.md$/, '') + ': [\\d,]+ rows$'));
+  assert.match(entry.steps[1], new RegExp('^Added the session of ' + step.replace(/\.md$/, '') + ': [\\d,]+ rows, loaded already$'));
   assert.match(entry.steps[2], /^Ran SQL: [\d,]+ rows?$/);
   const id = await firstFailed(page, step);
   assert.equal(entry.steps[3], 'Read row ' + id);
@@ -219,15 +249,8 @@ async function keyboard(t, width, night) {
     }
     assert.fail('the keyboard did not get there at ' + width + ' pixels');
   };
-  if (width < 1100) {
-    await press('Tab', item => item.tab === 'list');
-    await page.keyboard.press('ArrowRight');
-    await page.keyboard.press('ArrowRight');
-    assert.equal((await focused()).tab, 'ask');
-  } else {
-    await press('Tab', item => item.log === 'open-ask'); // Ask floats, closed, on a wide screen
-    await page.keyboard.press('Enter');
-  }
+  await press('Tab', item => item.log === 'open-ask');
+  await page.keyboard.press('Enter');
   await press('Tab', item => item.id === 'chat-question');
   await page.keyboard.type(WHY);
   await page.keyboard.press('Enter');
@@ -329,18 +352,19 @@ async function stopping(t, width, night) {
   const page = await chatPage(t, width, night);
   const failed = [];
   page.on('requestfailed', request => { if (request.url().endsWith('/api/logs/chat')) failed.push(Date.now()); });
+  await modelCalls(t, true);
+  const sent = page.chat.requests.length;
   await ask(page, 'SLOW, please', {wait: false});
-  await page.waitForFunction(() => document.querySelector('.chat-step summary')?.textContent.startsWith('Looked over'));
-  await sleep(500);
+  await waitForModelCall(t, page, sent);
   // The clock starts when the page gets the click, not when Playwright begins to
   // act: under load its checks before a click can take longer than the page.
   await page.locator('[data-chat="stop"]').evaluate(button => button.addEventListener('click', () => { window.stopClickedAt = Date.now(); }, {capture: true, once: true}));
   await page.locator('[data-chat="stop"]').click();
   await ended(page);
   const pressed = await page.evaluate(() => window.stopClickedAt);
-  assert.ok(Date.now() - pressed < 1000, 'Stop took ' + (Date.now() - pressed) + ' ms');
-  for (const deadline = Date.now() + 2000; !failed.length && Date.now() < deadline;) await sleep(20);
-  assert.ok(failed.length === 1 && failed[0] - pressed < 1000, 'the request to the server did not end: ' + JSON.stringify({failed: failed.map(at => at - pressed), sent: page.chat.requests.map(item => [item.body.kind, item.at - pressed])}));
+  assert.ok(Date.now() - pressed < STOP_MS, 'Stop took ' + (Date.now() - pressed) + ' ms');
+  for (const deadline = Date.now() + limit(2000); !failed.length && Date.now() < deadline;) await sleep(20);
+  assert.ok(failed.length === 1 && failed[0] - pressed < STOP_MS, 'the request to the server did not end: ' + JSON.stringify({failed: failed.map(at => at - pressed), sent: page.chat.requests.map(item => [item.body.kind, item.at - pressed])}));
   assert.match((await lastEntry(page)).problem, /^Stopped/);
   const {entry} = await ask(page, WHY); // the model server is free again
   assert.match(entry.answer, /The step failed because/);
@@ -363,12 +387,18 @@ async function newRange(t, width, night) {
   });
   await ask(page, WHY, {wait: false});
   for (const deadline = Date.now() + ANSWER_MS; !held; await sleep(20)) assert.ok(Date.now() < deadline, 'the second call did not come');
+  const heldRequest = held.request();
+  const released = Promise.race([
+    page.waitForEvent('requestfinished', {predicate: request => request === heldRequest}),
+    page.waitForEvent('requestfailed', {predicate: request => request === heldRequest})
+  ]);
   await modelCalls(t, true);
   const sent = page.chat.requests.length;
   await page.evaluate(() => logsPage.load({from: Date.now() - 3600000, to: Date.now(), app: true, steps: [], allSteps: false}));
   await ended(page);
   await held.continue().catch(() => {});
-  await sleep(500);
+  await released;
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   assert.equal(page.chat.requests.length, sent, 'a call was sent after the new range');
   assert.deepEqual(await modelCalls(t, true), [], 'the model server got a call after the new range');
   assert.equal((await lastEntry(page)).problem, 'A new range was chosen, so this question ended.');
@@ -390,13 +420,17 @@ async function waitsForSql(t, width, night) {
   await page.close();
 }
 
-// No report model: one sentence and a link to the settings; the rest works.
+// No Logs inquiry model: the off state and the LLM models link are separate; the rest works.
 async function noModel(t, width, night) {
   await t.restart({report: {url: ''}});
   const page = await chatPage(t, width, night, {keys: true});
   await openAsk(page, width);
-  await page.getByText(/^No report model is set\./).waitFor();
-  assert.equal(await page.locator('.chat-off a').getAttribute('href'), '#settings');
+  const off = page.locator('.chat-off');
+  await off.waitFor();
+  assert.equal(await off.evaluate(element => element.firstChild?.textContent?.trim()), 'Ask is off.');
+  const models = off.getByRole('link', {name: 'Choose a model for Logs inquiry', exact: true});
+  await models.waitFor();
+  assert.equal(await models.getAttribute('href'), '#settings/models');
   assert.equal(await page.locator('#chat-question').isVisible(), false);
   assert.ok(await one(page, 'select count(*) from logs') > 0, 'the rows are not there without a model');
   await t.sideways(page);
@@ -415,7 +449,7 @@ async function noModel(t, width, night) {
 module.exports = {
   fixture: {fixtureNight, rangeAnswer}, // for scripts/logs-chat-check.cjs
   flows: {why, keyboard, words, rendered, scanning, stopping, newRange, waitsForSql, noModel},
-  helpers: {madeNight, chatPage, ask, ended, lastEntry, one, firstFailed, modelCalls, withinLimit, WHY, RUN, FAILED, CALLS, ANSWER_MS, sleep}, // for scripts/e2e-logs-chat-calls.cjs
+  helpers: {madeNight, chatPage, ask, ended, lastEntry, one, firstFailed, modelCalls, waitForModelCall, withinLimit, WHY, RUN, FAILED, CALLS, ANSWER_MS, sleep}, // for scripts/e2e-logs-chat-calls.cjs
   settings: t => ({schedule: {timezone: 'Asia/Jerusalem'}, logs: {chat_template: path.join(t.root, 'templates', 'logs-chat.txt')}}),
   async run(t) {
     t.allow(/status of 409/); // another tab asks: the page tries again

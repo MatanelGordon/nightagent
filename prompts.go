@@ -1,10 +1,10 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
@@ -43,6 +43,9 @@ type prompt struct {
 	RerunOf     *rerunOf       `json:"-"`                // set only on prompts that History runs again
 	After       []string       `json:"after,omitempty"`  // names of the prompts this one waits for in its run
 	Entry       string         `json:"-"`                // queue entry this prompt came from
+	AfterSteps  []stepRef      `json:"-"`                // the steps of earlier runs it waited for in the chain
+	Number      int            `json:"-"`                // its number on its line of the chain
+	Line        *runLine       `json:"-"`                // the line of an earlier run it carries on
 	Preamble    string         `json:"-"`                // text before the body of a new session
 	Files       *filesManifest `json:"files,omitempty"`
 	FilesDir    string         `json:"-"`
@@ -76,31 +79,34 @@ func parsePrompt(pattern *regexp.Regexp, name string, raw []byte) prompt {
 	return p
 }
 
+// frontMatter is the YAML between the two --- lines and the text after them.
+// closed is false when the second line is missing.
+func frontMatter(text string) (front, body string, closed bool) {
+	lines := strings.Split(text, "\n")
+	for i, line := range lines[1:] {
+		if line == "---" {
+			return strings.Join(lines[1:i+1], "\n"), strings.Join(lines[i+2:], "\n"), true
+		}
+	}
+	return "", "", false
+}
+
 // parseMarkdown splits optional YAML front matter from the prompt body and
 // validates both. The issue is empty when the prompt can run.
 func parseMarkdown(raw []byte) (body string, options overrides, issue string) {
 	body = strings.ReplaceAll(string(raw), "\r\n", "\n")
 	if strings.HasPrefix(body, "---\n") {
-		lines := strings.Split(body, "\n")
-		close := 0
-		for i, line := range lines[1:] {
-			if line == "---" {
-				close = i + 1
-				break
-			}
-		}
-		if close == 0 {
+		front, rest, closed := frontMatter(body)
+		if !closed {
 			return "", options, "Front matter is missing its closing delimiter"
 		}
-		if err := decodeYAML([]byte(strings.Join(lines[1:close], "\n")), &options); err != nil {
+		if err := decodeYAML([]byte(front), &options); err != nil {
 			return "", options, err.Error()
 		}
-		body = strings.Join(lines[close+1:], "\n")
+		body = rest
 	}
-	if options.Timeout != "" {
-		if d, err := time.ParseDuration(options.Timeout); err != nil || d <= 0 {
-			issue = "timeout must be a positive duration"
-		}
+	if options.Timeout != "" && !positiveDuration(options.Timeout) {
+		issue = "timeout must be a positive duration"
 	}
 	if options.MaxRetries != nil && *options.MaxRetries < 0 {
 		issue = "max_retries must be nonnegative"
@@ -109,6 +115,40 @@ func parseMarkdown(raw []byte) (body string, options overrides, issue string) {
 		issue = "Prompt is empty"
 	}
 	return body, options, issue
+}
+
+func positiveDuration(text string) bool {
+	d, err := time.ParseDuration(text)
+	return err == nil && d > 0
+}
+
+var promptOptionLine = regexp.MustCompile(`(?m)^(timeout|max_retries):.*$`)
+
+// promptSaveIssue refuses a wrong timeout or max_retries before any store writes
+// the text. Each is read on its own line, whatever else is wrong. Any other problem
+// is saved and shown with the prompt: the editor has no field to mend it.
+func promptSaveIssue(content string) *scheduleError {
+	text := strings.ReplaceAll(content, "\r\n", "\n")
+	if !strings.HasPrefix(text, "---\n") {
+		return nil
+	}
+	front, _, _ := frontMatter(text)
+	for _, line := range promptOptionLine.FindAllString(front, -1) {
+		var option struct {
+			Timeout    *string `yaml:"timeout"`
+			MaxRetries *int    `yaml:"max_retries"`
+		}
+		err := yaml.Unmarshal([]byte(line), &option)
+		switch {
+		case !strings.HasPrefix(line, "timeout"):
+			if err != nil || option.MaxRetries != nil && *option.MaxRetries < 0 {
+				return fieldError("invalid_prompt", "max_retries", "Max retries must be zero or a positive whole number.")
+			}
+		case err != nil || option.Timeout != nil && *option.Timeout != "" && !positiveDuration(*option.Timeout):
+			return fieldError("invalid_prompt", "timeout", "Timeout must be a positive duration, such as 25m or 1h15m.")
+		}
+	}
+	return nil
 }
 
 // A prompt can be replaced between the inbox listing and a read, or between
@@ -130,7 +170,21 @@ func readInboxPrompt(path string) ([]byte, error) {
 }
 
 func scanPrompts(s *settings, dir string) ([]prompt, error) {
-	return scanPromptsWith(s, dir, func(name string) ([]byte, error) { return readInboxPrompt(filepath.Join(dir, name)) })
+	config := s.defaultSource()
+	src, err := openFolderSource(config, sourceEnv{Settings: s})
+	if err != nil {
+		return nil, err
+	}
+	folder := src.(*folderSource)
+	folder.inbox = dir
+	entries, err := folder.List(context.Background())
+	if err != nil {
+		return nil, err
+	}
+	return checkPrompts(s, entries, func(entry sourceEntry) ([]byte, error) {
+		raw, _, err := folder.Read(context.Background(), entry)
+		return raw, err
+	}, folder)
 }
 
 // scanPromptsWith is scanPrompts with read giving the bytes of each file whose
@@ -140,24 +194,40 @@ func scanPromptsWith(s *settings, dir string, read func(name string) ([]byte, er
 	if err != nil {
 		return nil, err
 	}
-	items := make([]prompt, 0, len(entries))
-	pattern := regexp.MustCompile(s.str("chains", "pattern"))
-	files := filesFromListing(s, entries)
+	listed := make([]sourceEntry, 0, len(entries))
 	for _, entry := range entries {
 		if !safeName(entry.Name()) || !entry.Type().IsRegular() {
 			continue
 		}
-		if !pattern.MatchString(entry.Name()) {
-			item := parsePrompt(pattern, entry.Name(), nil)
+		info, infoErr := entry.Info()
+		if infoErr != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		listed = append(listed, sourceEntry{Name: entry.Name(), Version: folderVersion(info), Size: info.Size(), Changed: info.ModTime()})
+	}
+	return checkPrompts(s, listed, func(entry sourceEntry) ([]byte, error) { return read(entry.Name) }, filesFromListing(s, entries))
+}
+
+// checkPrompts parses and orders a source listing. read is called only for
+// names that match chains.pattern; ignored regular files keep their old shape.
+func checkPrompts(s *settings, entries []sourceEntry, read func(sourceEntry) ([]byte, error), files promptFilesStore) ([]prompt, error) {
+	items := make([]prompt, 0, len(entries))
+	pattern := regexp.MustCompile(s.str("chains", "pattern"))
+	for _, entry := range entries {
+		if !safeName(entry.Name) {
+			continue
+		}
+		if !pattern.MatchString(entry.Name) {
+			item := parsePrompt(pattern, entry.Name, nil)
 			item.HasFiles = files.HasFiles(item.Name)
 			items = append(items, item)
 			continue
 		}
-		b, err := read(entry.Name())
+		b, err := read(entry)
 		if err != nil {
 			return nil, err
 		}
-		item := parsePrompt(pattern, entry.Name(), b)
+		item := parsePrompt(pattern, entry.Name, b)
 		item.HasFiles = files.HasFiles(item.Name)
 		items = append(items, item)
 	}

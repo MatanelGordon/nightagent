@@ -12,10 +12,10 @@
 
 const {spawn} = require('node:child_process');
 const {cp, mkdtemp, rm, writeFile} = require('node:fs/promises');
-const net = require('node:net');
 const {tmpdir} = require('node:os');
 const path = require('node:path');
-const {chromium} = require(process.env.NIGHTAGENT_PLAYWRIGHT || 'playwright-core');
+const {launch} = require('./e2e-browser.cjs');
+const {allocatePorts} = require('./e2e-port.cjs');
 const {fixture} = require('./e2e-logs-chat.cjs');
 
 const root = path.resolve(__dirname, '..');
@@ -30,7 +30,7 @@ const QUESTIONS = [
   ['Why did 02a-refactor fail?', /legacy-cart/i],
   ['Which step took the longest?', /03b-docs/i],
   ['How much time was lost waiting for usage limits?', /\b10\s*min/i],
-  ['Did the nightly run start on time?', /\b3\s*s(ec(ond)?s?)?\b/i],
+  ['Did the runs start on time?', /\b3\s*s(ec(ond)?s?)?\b/i],
   ['Why did the schedule weekly-audit not run?', /time ?limit|timed? ?out/i],
   ['Were there problems with the model server?', /503[\s\S]*\b7\b|\b7\b[\s\S]*503|seven/i],
   ['What did the agent change in 01a-tests?', /cart\.test\.js/i],
@@ -40,19 +40,6 @@ const QUESTIONS = [
 ];
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-
-// A port that nothing listens on: the one asked for, or any. Another service on
-// it would answer in place of this one.
-function freePort(wanted = 0) {
-  return new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.on('error', error => reject(new Error('Port ' + wanted + ' is taken: ' + error.message)));
-    server.listen(wanted, '127.0.0.1', () => {
-      const {port} = server.address();
-      server.close(() => resolve(port));
-    });
-  });
-}
 
 async function service(dir, port) {
   const share = path.join(dir, 'share');
@@ -88,7 +75,7 @@ async function nightPage(browser, port) {
     await page.route(url => url.pathname.endsWith('/api/logs/range'), route => route.fulfill({status: 200, contentType: 'application/x-ndjson', body: fixture.rangeAnswer(night, new URL(route.request().url()))}));
   }
   await page.goto('http://127.0.0.1:' + port + '/#logs');
-  await page.waitForFunction(() => logsPage.info?.chat && !logsDB.state.loading, undefined, {timeout: READY_MS});
+  await page.waitForFunction(() => window.logsPage?.info?.chat && !logsDB.state.loading, undefined, {timeout: READY_MS});
   const chat = await page.evaluate(() => logsPage.info.chat);
   if (!chat.ready) throw new Error('The chat is not ready: ' + chat.reason);
   const loaded = await page.evaluate(range => logsPage.load({...range, app: true, steps: [], allSteps: false}), RANGE);
@@ -122,12 +109,12 @@ async function main() {
     return;
   }
   const dir = await mkdtemp(path.join(tmpdir(), 'nightagent-chat-check-'));
-  const port = await freePort(Number(process.env.NIGHTAGENT_CHECK_PORT) || 0);
+  const [port] = await allocatePorts(1, {requested: [Number(process.env.NIGHTAGENT_CHECK_PORT) || 0]});
   let child = null;
   let browser = null;
   try {
     child = await service(dir, port);
-    browser = await chromium.launch(process.env.NIGHTAGENT_CHROMIUM ? {executablePath: process.env.NIGHTAGENT_CHROMIUM} : {});
+    browser = await launch();
     const page = await nightPage(browser, port);
     const results = [];
     for (const [i, [question, fact]] of QUESTIONS.entries()) {
