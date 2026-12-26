@@ -143,7 +143,7 @@ func merge(values, input config) error {
 			if err != nil {
 				return err
 			}
-			converted, err := valueAs(old, b)
+			converted, err := settingAs(section, key, old, b)
 			if err != nil {
 				return fmt.Errorf("%s.%s: %w", section, key, err)
 			}
@@ -151,6 +151,21 @@ func merge(values, input config) error {
 		}
 	}
 	return nil
+}
+
+// settingAs reads the YAML of a setting as the type of old. A row of
+// schedule.windows that is not text is refused first: valueAs would drop an
+// empty one, and without rows Simple would count without a word.
+func settingAs(section, key string, old any, b []byte) (any, error) {
+	var rows []any
+	if section == "schedule" && key == "windows" && yaml.Unmarshal(b, &rows) == nil {
+		for i, row := range rows {
+			if _, text := row.(string); !text {
+				return nil, fmt.Errorf("row %d: %w", i+1, errWindowShape)
+			}
+		}
+	}
+	return valueAs(old, b)
 }
 
 func valueAs(old any, b []byte) (any, error) {
@@ -226,7 +241,7 @@ func effectiveWith(path string, stored config, contextSet bool, lists ...[]map[s
 					value = raw
 				} else {
 					var err error
-					value, err = valueAs(value, []byte(raw))
+					value, err = settingAs(section, key, value, []byte(raw))
 					if err != nil {
 						return nil, fmt.Errorf("%s: %w", name, err)
 					}
@@ -497,17 +512,31 @@ func decodeYAML(b []byte, value any) error {
 	return d.Decode(value)
 }
 
-func wall(day time.Time, clock string) time.Time {
+// clockMinutes is a time of day such as "07:30" in minutes.
+func clockMinutes(clock string) int {
 	t, _ := time.Parse("15:04", clock)
+	return t.Hour()*60 + t.Minute()
+}
+
+// noon is the middle of the date of t. Days are counted from it, because a
+// clock change can skip midnight, and a day added to a skipped time is not
+// the next date.
+func noon(t time.Time) time.Time {
+	y, m, d := t.Date()
+	return time.Date(y, m, d, 12, 0, 0, 0, t.Location())
+}
+
+// wall is a time of day on the date of day: the first one when the clock
+// repeats it, and the first valid minute after it when the clock skips it,
+// also at midnight (firstOnDate).
+func wall(day time.Time, clock string) time.Time {
 	y, m, d := day.Date()
-	// Choose the first occurrence of a repeated time, and the first valid minute after a DST gap.
-	start := time.Date(y, m, d, 0, 0, 0, 0, day.Location())
-	for candidate := start; candidate.Day() == d; candidate = candidate.Add(time.Minute) {
-		if candidate.Hour()*60+candidate.Minute() >= t.Hour()*60+t.Minute() {
-			return candidate
-		}
+	minute := clockMinutes(clock)
+	rule := calendarRule{minutes: 1 << (minute % 60), hours: 1 << (minute / 60), zone: day.Location()}
+	if at, ok := rule.firstOnDate(time.Date(y, m, d, 0, 0, 0, 0, time.UTC), time.Time{}); ok {
+		return at
 	}
-	return start.AddDate(0, 0, 1)
+	return time.Date(y, m, d, 0, minute, 0, 0, day.Location()) // The zone has no such date.
 }
 
 // next is when a row of working hours opens next, or zero when there are none.
@@ -519,7 +548,7 @@ func (s *settings) deadline(start time.Time, clock string) time.Time {
 	local := start.In(s.zone)
 	candidate := wall(local, clock)
 	if candidate.Before(local.Truncate(time.Minute)) {
-		return wall(local.AddDate(0, 0, 1), clock)
+		return wall(noon(local).AddDate(0, 0, 1), clock)
 	}
 	return candidate
 }

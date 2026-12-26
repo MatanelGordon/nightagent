@@ -492,7 +492,8 @@ func previewWarnings(s *settings, ruleType string, rule timeRule, dates []previe
 	calendar, isCalendar := rule.(calendarRule)
 	stops := "This is the minute schedule.stop_after closes the window, so the run would not start any work."
 	if s.advanced() {
-		stops = "This is the minute the working hours close, so the run would not start any work."
+		// The run of the closing minute itself gets the next hours (stopAhead).
+		stops = "The working hours close less than a minute after this, so the run would start hardly any work."
 	}
 	for i, date := range dates {
 		if isCalendar && calendar.shifted(date.At) {

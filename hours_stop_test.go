@@ -67,11 +67,12 @@ func TestRunStopWindows(t *testing.T) {
 }
 
 // TestRunStopWindowsPreview: the dates of a recurring prompt warn in the
-// minute its run would stop: with Simple at schedule.stop_after, with rows in
-// the last minute that the hours are open.
+// minute its run would stop: with Simple at schedule.stop_after, as before the
+// rows. With rows the run of the closing minute itself gets the next hours,
+// so the warning is for the seconds before, in which a little work can start.
 func TestRunStopWindowsPreview(t *testing.T) {
 	const simple = "This is the minute schedule.stop_after closes the window, so the run would not start any work."
-	const rows = "This is the minute the working hours close, so the run would not start any work."
+	const rows = "The working hours close less than a minute after this, so the run would start hardly any work."
 	for name, test := range map[string]struct {
 		rows      []string
 		at, warns string

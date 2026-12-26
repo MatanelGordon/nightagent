@@ -106,6 +106,38 @@ func TestSettingsWindowsErrors(t *testing.T) {
 	}
 }
 
+// TestSettingsWindowsNotText: a row that is not text is refused with its
+// number, in the file and in the environment, and is never read as no row:
+// then Simple would count without a word.
+func TestSettingsWindowsNotText(t *testing.T) {
+	for name, test := range map[string]struct {
+		rows string
+		row  int
+	}{
+		"nothing":               {"[null]", 1},
+		"nothing after a row":   {"[Mon 09:00-17:00, ~]", 2},
+		"a number":              {"[5]", 1},
+		"a list":                {"[Mon 09:00-17:00, [Tue 09:00-17:00]]", 2},
+		"a map":                 {"[{days: Mon, start: '09:00'}]", 1},
+		"true after two rows":   {"[Mon 09:00-17:00, Tue 09:00-17:00, true]", 3},
+		"nothing, as the lines": {"\n    -\n", 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			want := fmt.Sprintf(`row %d: write it as days and hours, such as "Sun-Thu 18:30-07:30"`, test.row)
+			file := filepath.Join(t.TempDir(), "nightagent.yaml")
+			write(t, file, "schedule:\n  windows: "+test.rows+"\n")
+			if _, err := loadSettings(file); err == nil || err.Error() != "schedule.windows: "+want {
+				t.Errorf("the file: %v, want schedule.windows: %s", err, want)
+			}
+			write(t, file, windowsFile)
+			t.Setenv("NIGHTAGENT_SCHEDULE_WINDOWS", strings.TrimSpace(test.rows))
+			if _, err := loadSettings(file); err == nil || err.Error() != "NIGHTAGENT_SCHEDULE_WINDOWS: "+want {
+				t.Errorf("the environment: %v, want NIGHTAGENT_SCHEDULE_WINDOWS: %s", err, want)
+			}
+		})
+	}
+}
+
 // TestSettingsWindowsEnvironment: a variable that sets the hours of Simple
 // goes before the rows of the file and locks them; the variable of the rows
 // goes before everything.

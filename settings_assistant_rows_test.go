@@ -149,3 +149,40 @@ func TestSettingsAssistWindowsLocked(t *testing.T) {
 		t.Errorf("locked = %v", sent.Locked)
 	}
 }
+
+// TestSettingsAssistWindowsUnused: while rows are the working hours, a
+// proposal for a setting of Simple would change nothing that anybody sees. It
+// is refused with the way out, wherever it stands in the answer. Together
+// with a proposal of no rows it stands.
+func TestSettingsAssistWindowsUnused(t *testing.T) {
+	const why = "The rows of schedule.windows are the working hours, so this setting is not in use. Change the rows, or propose schedule.windows as [] to use it again."
+	for name, test := range map[string]struct {
+		saved            []string
+		changes          []any
+		unused, proposed string
+	}{
+		"rows are saved":             {ownersHours, []any{assistProposes("schedule.start", "20:00"), assistProposes("budget.max_retries", 5)}, "schedule.start", "budget.max_retries"},
+		"rows come after it":         {nil, []any{assistProposes("schedule.stop_after", "06:00"), assistProposes("schedule.windows", ownersHours)}, "schedule.stop_after", "schedule.windows"},
+		"rows come before it":        {nil, []any{assistProposes("schedule.windows", ownersHours), assistProposes("schedule.days", []string{"Monday"})}, "schedule.days", "schedule.windows"},
+		"no rows come after it":      {ownersHours, []any{assistProposes("schedule.start", "22:00"), assistProposes("schedule.windows", []string{})}, "", "schedule.start"},
+		"Simple counts and is saved": {nil, []any{assistProposes("schedule.start", "22:00")}, "", "schedule.start"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			stand := assistAnswers(t, map[string]any{"changes": test.changes})
+			e := assistEngine(t, stand.server.URL, func(c config) { c["schedule"]["windows"] = test.saved })
+			_, reply := assistCall(t, e, map[string]any{"request": "other hours"})
+			if _, proposed := reply.change(test.proposed); !proposed || len(reply.Changes)+len(reply.Rejected) != len(test.changes) {
+				t.Errorf("answer %+v, want %s proposed", reply, test.proposed)
+			}
+			if test.unused == "" {
+				if len(reply.Rejected) != 0 {
+					t.Errorf("rejected %+v", reply.Rejected)
+				}
+				return
+			}
+			if got, _ := reply.rejection(test.unused); got.Kind != "refused" || got.Reason != why {
+				t.Errorf("rejection of %s = %+v", test.unused, got)
+			}
+		})
+	}
+}

@@ -46,8 +46,8 @@ type chainTry struct {
 // chain just goes on.
 type chainState struct {
 	// read is the opening of the working hours that openingFile was read for,
-	// and opened the one whose first start is settled.
-	read, opened string
+	// and opened the newest one whose first start is settled.
+	read, opened time.Time
 	// busy is since when a start is refused for a moment, or zero.
 	busy time.Time
 	// failed is the last start that failed. The same one waits chainRetry.
@@ -192,33 +192,32 @@ func (e *engine) takesKept(by string, now time.Time) bool {
 func (e *engine) openingPath() string { return filepath.Join(e.s.folder("results"), openingFile) }
 
 // openingSettled says whether the first start of these working hours is
-// settled. The file is read once for each opening: it knows a start from
-// before a restart.
+// settled: theirs, or that of a later opening, so that an opening does not
+// start again when the row of the one after it is removed. The file is read
+// once for each opening: it knows a start from before a restart.
 func (e *engine) openingSettled(current hours) bool {
-	key := current.open.Format(time.RFC3339)
-	if e.chain.read != key {
-		e.chain.read = key
+	if !e.chain.read.Equal(current.open) {
+		e.chain.read = current.open
 		b, err := os.ReadFile(e.openingPath())
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			noteOpeningState(e.openingPath(), err)
 		}
-		if string(b) == key {
-			e.chain.opened = key
+		if settled, err := time.Parse(time.RFC3339, string(b)); err == nil && settled.After(e.chain.opened) {
+			e.chain.opened = settled
 		}
 	}
-	return e.chain.opened == key
+	return !e.chain.opened.Before(current.open)
 }
 
 // settleOpening remembers that the first start of these working hours made
 // its run or found nothing. A file that cannot be written is remembered in
 // memory, so the start happens once.
 func (e *engine) settleOpening(current hours) {
-	key := current.open.Format(time.RFC3339)
-	if e.chain.opened == key {
+	if e.openingSettled(current) {
 		return
 	}
-	e.chain.read, e.chain.opened = key, key
-	if err := atomic(e.openingPath(), []byte(key), 0600); err != nil {
+	e.chain.opened = current.open
+	if err := atomic(e.openingPath(), []byte(current.open.Format(time.RFC3339)), 0600); err != nil {
 		noteOpeningState(e.openingPath(), savedError(e.openingPath(), err))
 	}
 }

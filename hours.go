@@ -14,15 +14,19 @@ func (h hours) hold(now time.Time) bool { return !now.Before(h.open) && now.Befo
 
 // hoursNear are the hours of every row in force on each of its days, from
 // ahead days after today back to back days before it: the newest opening
-// first, and of two that open together the longer first.
+// first, and of two that open together the longer first. Hours that a clock
+// change leaves without a minute are no hours.
 func (s *settings) hoursNear(now time.Time, ahead, back int) []hours {
-	local, rows := now.In(s.zone), s.rows()
+	today, rows := noon(now.In(s.zone)), s.rows()
 	var found []hours
 	for offset := ahead; offset >= -back; offset-- {
-		day := local.AddDate(0, 0, offset)
+		day := today.AddDate(0, 0, offset)
 		for _, row := range rows {
-			if row.days[day.Weekday()] {
-				found = append(found, row.hoursOf(day))
+			if !row.days[day.Weekday()] {
+				continue
+			}
+			if h := row.hoursOf(day); h.close.After(h.open) {
+				found = append(found, h)
 			}
 		}
 	}
@@ -35,13 +39,12 @@ func (s *settings) hoursNear(now time.Time, ahead, back int) []hours {
 // hoursAt says whether the working hours are open now, and which: open is
 // their newest opening that is not ahead, close is when they really close:
 // the end of the stretch of all rows that overlap or touch. close is zero
-// when they never close, which is when they stay open for seven days from now.
+// when they never close, which the rows say (alwaysOpen).
 //
 // It runs several times a second, and every hour of a row costs up to 0.2 ms
 // (wall), so it looks at yesterday and today, and at a later day only when
 // the stretch reaches it.
 func (s *settings) hoursAt(now time.Time) (hours, bool) {
-	local := now.In(s.zone)
 	near := s.hoursNear(now, 0, 1)
 	var current hours
 	for _, h := range near {
@@ -52,24 +55,27 @@ func (s *settings) hoursAt(now time.Time) (hours, bool) {
 			current.close = h.close
 		}
 	}
-	if current.close.IsZero() {
+	switch {
+	case current.close.IsZero():
 		return hours{}, false
+	case alwaysOpen(s.rows()):
+		return hours{open: current.open}, true
 	}
-	year, month, today := local.Date()
-	for ahead := 1; ; ahead++ {
+	day := noon(now.In(s.zone))
+	// A clock change can take the gap of one week away, never of the next one too.
+	for range 15 {
 		for _, h := range slices.Backward(near) { // The oldest first, so one pass joins them all.
 			if !h.open.After(current.close) && h.close.After(current.close) {
 				current.close = h.close
 			}
 		}
-		switch {
-		case !current.close.Before(local.AddDate(0, 0, 7)):
-			return hours{open: current.open}, true
-		case current.close.Before(time.Date(year, month, today+ahead, 0, 0, 0, 0, s.zone)):
-			return current, true
+		day = day.AddDate(0, 0, 1)
+		if current.close.Before(wall(day, "00:00")) {
+			break
 		}
-		near = s.hoursNear(local.AddDate(0, 0, ahead), 0, 0)
+		near = s.hoursNear(day, 0, 0)
 	}
+	return current, true
 }
 
 // hoursAfter are the hours of the row that opens next after now, also while

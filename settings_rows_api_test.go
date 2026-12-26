@@ -44,6 +44,8 @@ func TestSettingsWindowsSave(t *testing.T) {
 		`{"schedule":{"windows":["Sun-Thu 18:30-07:30"," 18:30-07:30"]}}`: "schedule.windows: row 2: pick at least one day",
 		`{"schedule":{"windows":["Mon 25:00-07:30"]}}`:                    `schedule.windows: row 1: "25:00" is not a time such as 07:30`,
 		`{"schedule":{"windows":"Mon 01:00-02:00"}}`:                      "",
+		`{"schedule":{"windows":[null]}}`:                                 `schedule.windows: row 1: write it as days and hours, such as "Sun-Thu 18:30-07:30"`,
+		`{"schedule":{"windows":["Mon 01:00-02:00",5]}}`:                  `schedule.windows: row 2: write it as days and hours, such as "Sun-Thu 18:30-07:30"`,
 	} {
 		response := queueCall(t, e, http.MethodPut, "/api/settings", body)
 		var answer map[string]string

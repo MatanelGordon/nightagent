@@ -476,7 +476,7 @@ func assistParse(text, finish string) (assistAnswer, string) {
 func (e *engine) assistCheck(s, pending *settings, answer assistAnswer) ([]assistChange, []assistRejected) {
 	changes, rejected := []assistChange{}, []assistRejected{}
 	hide := events.scrubber()
-	stored := cloneConfig(pending.stored)
+	stored, after := cloneConfig(pending.stored), pending
 	seen := map[string]bool{}
 	for _, proposal := range answer.Changes {
 		key := strings.TrimSpace(proposal.Key)
@@ -520,10 +520,21 @@ func (e *engine) assistCheck(s, pending *settings, answer assistAnswer) ([]assis
 			reject("unchanged", "It already has this value.")
 			continue
 		}
-		stored = trial
+		stored, after = trial, next
 		changes = append(changes, assistChange{Key: key, Value: next.values[section][name], Reason: cutText(strings.TrimSpace(hide.fresh().text(proposal.Reason)), 300)})
 	}
-	return changes, rejected
+	if !after.advanced() {
+		return changes, rejected
+	}
+	// With all proposals rows are the working hours: one for a setting of
+	// Simple would change nothing that anybody sees, wherever it stands.
+	return slices.DeleteFunc(changes, func(change assistChange) bool {
+		unused := slices.Contains(simpleHours, change.Key)
+		if unused {
+			rejected = append(rejected, assistRejected{Key: change.Key, Kind: "refused", Reason: "The rows of schedule.windows are the working hours, so this setting is not in use. Change the rows, or propose schedule.windows as [] to use it again."})
+		}
+		return unused
+	}), rejected
 }
 
 // assistProblem is the error of a check, for the owner.

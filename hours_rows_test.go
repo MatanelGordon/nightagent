@@ -25,12 +25,17 @@ func windowSettings(t *testing.T, zone string, rows []string, change func(config
 var ownersHours = []string{"Sun-Thu 18:30-07:30", "Fri-Sat 00:00-23:00"}
 
 // TestWindowText: every row of the file that the page tests read too is read,
-// stored and refused as the file says.
+// stored and refused as the file says, and Simple is the row that it says.
 func TestWindowText(t *testing.T) {
 	var file struct {
 		Rows []struct {
 			Text, Row, Start, Stop, Error string
 			Days                          []string
+		}
+		Simple []struct {
+			Days       []string
+			Start, Row string
+			StopAfter  string `json:"stop_after"`
 		}
 	}
 	must(t, json.Unmarshal(mustRead(t, filepath.Join("testdata", "schedule-windows.json")), &file))
@@ -56,6 +61,15 @@ func TestWindowText(t *testing.T) {
 		}
 		if again, err := parseWindow(got.String()); err != nil || again != got {
 			t.Errorf("%q: its exact form %q reads as %q (%v)", row.Text, got, again, err)
+		}
+	}
+	if len(file.Simple) == 0 {
+		t.Fatal("the file has nothing of Simple")
+	}
+	for _, simple := range file.Simple {
+		s := simpleSettings(t, "UTC", simple.Days, simple.Start, simple.StopAfter)
+		if got := s.windowTexts(); !slices.Equal(got, []string{simple.Row}) {
+			t.Errorf("Simple on %v from %q to %q is %q, want %q", simple.Days, simple.Start, simple.StopAfter, got, simple.Row)
 		}
 	}
 }

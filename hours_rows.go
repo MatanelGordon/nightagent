@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // The rows of schedule.windows: different working hours on different days.
@@ -28,13 +29,19 @@ type window struct {
 // windowShape parts a row into its days, its start and its stop.
 var windowShape = regexp.MustCompile(`^(.*?)\s*([0-9:]*)\s*-\s*([0-9:]*)$`)
 
+// errWindowShape is what a row that cannot be parted has to hear.
+var errWindowShape = errors.New(`write it as days and hours, such as "Sun-Thu 18:30-07:30"`)
+
 // parseWindow reads a row however a person writes it: full or short names of
-// days in any case, "7:30", spaces, an en dash. The error says what to do, as
-// the text after "schedule.windows: row N: ".
+// days in any case, "7:30", an en dash, and white space of any kind, which
+// reads as one space, as on the page (hours-windows.ts): what unicode.IsSpace
+// says and the byte order mark. The error says what to do, as the text after
+// "schedule.windows: row N: ".
 func parseWindow(text string) (window, error) {
-	parts := windowShape.FindStringSubmatch(strings.ReplaceAll(strings.TrimSpace(text), "–", "-"))
+	text = strings.Join(strings.FieldsFunc(text, func(r rune) bool { return unicode.IsSpace(r) || r == '\uFEFF' }), " ")
+	parts := windowShape.FindStringSubmatch(strings.ReplaceAll(text, "–", "-"))
 	if parts == nil {
-		return window{}, errors.New(`write it as days and hours, such as "Sun-Thu 18:30-07:30"`)
+		return window{}, errWindowShape
 	}
 	days, err := parseDays(parts[1])
 	switch {
@@ -128,14 +135,51 @@ func (w window) String() string {
 	return strings.Join(runs, ",") + " " + w.start + "-" + w.stop
 }
 
-// hoursOf are the hours of this row that open on the date of day.
+// hoursOf are the hours of this row that open on the date of day, which is
+// its noon. They close on the next date when the stop is not after the start
+// by the clock. A clock change can leave them without a minute.
 func (w window) hoursOf(day time.Time) hours {
-	open := wall(day, w.start)
-	if stop := wall(day, w.stop); stop.After(open) {
-		return hours{open, stop}
+	if clockMinutes(w.stop) <= clockMinutes(w.start) {
+		return hours{wall(day, w.start), wall(day.AddDate(0, 0, 1), w.stop)}
 	}
-	return hours{open, wall(day.AddDate(0, 0, 1), w.stop)}
+	return hours{wall(day, w.start), wall(day, w.stop)}
 }
+
+// alwaysOpen says whether the rows leave no minute of the week closed, as
+// their times say it. Then the working hours never close; a week in which a
+// clock change takes a gap away does not say that.
+func alwaysOpen(rows []window) bool {
+	var spans [][2]int // From and to, in minutes of the week.
+	for _, row := range rows {
+		from, to := clockMinutes(row.start), clockMinutes(row.stop)
+		if to <= from {
+			to += minutesPerDay
+		}
+		for day, on := range row.days {
+			if on {
+				spans = append(spans, [2]int{day*minutesPerDay + from, day*minutesPerDay + to})
+			}
+		}
+	}
+	if len(spans) == 0 {
+		return false
+	}
+	slices.SortFunc(spans, func(a, b [2]int) int { return a[0] - b[0] })
+	// No span begins before the first, so the week is covered when the spans
+	// that follow it without a gap come round to where it began.
+	end := spans[0][1]
+	for _, span := range spans {
+		if span[0] > end {
+			return false
+		}
+		end = max(end, span[1])
+	}
+	return end >= spans[0][0]+7*minutesPerDay
+}
+
+// simpleHours are the settings of Simple, which are the working hours while
+// schedule.windows has no row.
+var simpleHours = []string{"schedule.days", "schedule.start", "schedule.stop_after"}
 
 // simpleByEnvironment lets a variable that sets the hours of Simple go before
 // the rows of the file: the rows are not used, and the variable holds
@@ -145,7 +189,7 @@ func (s *settings) simpleByEnvironment() {
 	if s.env["schedule.windows"] != "" {
 		return
 	}
-	for _, key := range []string{"schedule.days", "schedule.start", "schedule.stop_after"} {
+	for _, key := range simpleHours {
 		if variable := s.env[key]; variable != "" {
 			s.env["schedule.windows"], s.values["schedule"]["windows"] = variable, []string{}
 			return
@@ -183,8 +227,10 @@ func (s *settings) rows() []window {
 	if len(s.windows) > 0 {
 		return s.windows
 	}
-	start := s.str("schedule", "start")
-	simple := window{start: start, stop: cmp.Or(s.str("schedule", "stop_after"), start)}
+	// Both in the exact form: "7:30" is a valid start, and a row says 07:30.
+	start, _ := parseClock(s.str("schedule", "start"))
+	stop, _ := parseClock(s.str("schedule", "stop_after"))
+	simple := window{start: start, stop: cmp.Or(stop, start)}
 	for _, name := range s.list("schedule", "days") {
 		if day := slices.Index(weekdays, name); day >= 0 {
 			simple.days[day] = true
