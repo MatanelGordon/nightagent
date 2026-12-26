@@ -73,7 +73,7 @@
 </script>
 
 <svelte:window on:keydown={(event) => event.key === 'Escape' && closeToggle()} />
-<section data-route="schedules" aria-label={title} class="min-w-0 overflow-x-hidden px-4 py-5 [&_input]:min-h-11 [&_select]:min-h-11 tab:px-6 tab:py-6 tab:[&_input]:min-h-8 tab:[&_select]:min-h-8">
+<section data-route="schedules" aria-label={title} class="min-w-0 overflow-x-hidden px-4 py-5 tab:px-6 tab:py-6">
   <h1 class="sr-only">{title}</h1>
   <div class="flex items-start justify-between gap-4">
     <p class="pt-1.5 text-[13px] text-muted">{data ? `${data.items.filter((item) => item.enabled).length} of ${data.items.length} enabled` : 'Recurring prompts'}</p>

@@ -224,10 +224,21 @@ describe('shared UI', () => {
       id: 'tz-test', mode: 'rule', time: '08:30', value: 'Asia/Jerusalem',
       deviceZone: 'UTC', zones: ['UTC', 'Asia/Jerusalem'], onchange: changed
     });
-    await user.click(screen.getByLabelText('Time zone', { selector: 'summary' }));
+    const control = screen.getByLabelText('Time zone', { selector: 'summary' });
+    expect(control.querySelector('use')).toHaveAttribute('href', '#i-globe');
+    expect(control).toHaveTextContent('Asia/Jerusalem');
+    await user.click(control);
     expect(screen.getByText('Asia/Jerusalem', { selector: '[data-tz-diff]' })).toBeVisible();
     await user.selectOptions(screen.getByRole('combobox', { name: 'Time zone' }), 'UTC');
     expect(changed).toHaveBeenCalledWith('UTC');
+  });
+
+  it('TimeZone is the globe alone where the times of a page are shown', () => {
+    render(TimeZone, { id: 'tz-test', mode: 'display', value: 'UTC', deviceZone: 'UTC', zones: ['UTC'] });
+    const control = screen.getByLabelText('Time zone', { selector: 'summary' });
+    expect(control.querySelector('use')).toHaveAttribute('href', '#i-globe');
+    expect(control).toHaveTextContent('');
+    expect(control).toHaveClass('size-7');
   });
 
   it('Field connects its label and help text to the input', () => {
