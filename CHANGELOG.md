@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Dropdowns have the app's own arrow with room around it and cut a long value with …. The filters of **Schedules** have the search field of History, keep their width, and sit in two tidy rows on a phone. The clear cross of a search field and the clock of a time field are as quiet as the other icons.
 - A step whose `workdir` does not exist fails with an error that names the folder, instead of blaming the harness. A missing harness program has its own error.
 - **Schedule all by name** (`POST /api/queue/import`) answers 409 `source_gone` while the Inbox is switched off, as scheduling one file does.
 - **Waiting** no longer shows a file that was removed a moment ago as a draft.

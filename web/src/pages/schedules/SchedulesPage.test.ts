@@ -51,6 +51,21 @@ describe('schedule pages', () => {
     expect(screen.getByRole('alertdialog', { name: 'Disable schedule' })).toBeVisible();
   });
 
+  it('filters with the shared search field and two selects that ask the server again', async () => {
+    render(SchedulesPage);
+    const filters = screen.getByRole('search', { name: 'Filter schedules' });
+    const search = within(filters).getByRole('searchbox', { name: 'Search by name or ID' });
+    expect(search.parentElement?.querySelector('use')).toHaveAttribute('href', '#i-search');
+    const state = within(filters).getByRole('combobox', { name: 'State' });
+    const type = within(filters).getByRole('combobox', { name: 'Rule type' });
+    for (const select of [state, type]) expect(select).toHaveClass('input', 'tab:w-auto');
+    const user = userEvent.setup();
+    await user.type(search, 'build');
+    await user.selectOptions(state, 'problem');
+    await user.selectOptions(type, 'weekly');
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.map(([url]) => String(url)).at(-1)).toContain('schedules?q=build&state=problem&type=weekly'));
+  });
+
   it('renders an empty state and an error state', async () => {
     vi.mocked(fetch).mockResolvedValueOnce(json({ capabilities, items: [], next_cursor: '' }));
     const view = render(SchedulesPage);
