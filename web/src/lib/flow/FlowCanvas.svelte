@@ -61,7 +61,8 @@
 {/key}
 
 <style>
-  :global(.svelte-flow__node-chain) { border: 0; background: transparent; padding: 0; }
+  /* A solid ground: a line that runs behind a faded step does not cross its text. */
+  :global(.svelte-flow__node-chain) { border: 0; border-radius: var(--radius-panel); background: var(--color-ink-900); padding: 0; }
   :global(.svelte-flow__edge.edge-running path) { stroke-dasharray: 7 6; }
   :global(.svelte-flow__edge.edge-blocked .svelte-flow__edge-textbg) { fill: var(--color-ink-900); }
 </style>
