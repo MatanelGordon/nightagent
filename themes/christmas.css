@@ -1,0 +1,51 @@
+/* Christmas */
+
+/* Deep evergreen and warm cream, with cranberry and a little gold. A storybook serif for the names.
+   To make your own theme, copy this file to a new name in this folder and change the values. */
+
+:root {
+  /* Grounds, from the darkest (fields) to the lightest (a pressed or chosen thing). */
+  --color-ink-950: #06130e;
+  --color-ink-900: #0a1b14;
+  --color-ink-850: #0d2119;
+  --color-ink-800: #11291f;
+  --color-ink-700: #19392b;
+  --color-ink-600: #234f3c;
+
+  /* Lines: between things, and around a field. */
+  --color-line: #244838;
+  --color-line-strong: #5f927a;
+
+  /* Text in cream: main, quieter, quietest. */
+  --color-fg: #f6ecd9;
+  --color-muted: #c8c4a9;
+  --color-faint: #98a690;
+
+  /* The accent is cranberry. The ink is the text on it. */
+  --color-accent: #f47c88;
+  --color-accent-hi: #ff9ea6;
+  --color-accent-ink: #2b0a10;
+
+  /* States. A failure is orange, so that nobody takes the cranberry for one; a warning is gold. */
+  --color-info: #9ecbff;
+  --color-ok: #86e0b0;
+  --color-bad: #ff9d5c;
+  --color-warn: #f2d680;
+
+  /* The names are set in a serif that the computer has; nothing is downloaded. */
+  --font-display: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif;
+
+  /* Corners: of a control, a panel, and what floats above the page. */
+  --radius-ctl: 4px;
+  --radius-panel: 6px;
+  --radius-float: 10px;
+
+  --shadow-float: 0 24px 60px #000b, 0 0 0 1px #f6ecd914;
+}
+
+/* The little gold: the mark beside the name. */
+aside[aria-label='Main'] > a:first-child > span:first-child {
+  color: var(--color-warn);
+  border-color: color-mix(in srgb, var(--color-warn) 40%, transparent);
+  background: color-mix(in srgb, var(--color-warn) 12%, transparent);
+}

@@ -82,7 +82,7 @@
       const language = sqlite?.language?.(monaco);
       editor = monaco.editor.create(monacoBox, {
         value, language: language?.id || 'plaintext', theme: language?.theme || 'vs-dark', ariaLabel: 'SQL query', automaticLayout: true,
-        minimap: { enabled: false }, scrollBeyondLastLine: false, wordWrap: 'on', fontSize: 13, fontFamily: '"JetBrains Mono", monospace',
+        minimap: { enabled: false }, scrollBeyondLastLine: false, wordWrap: 'on', fontSize: 13, fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--font-mono') || '"JetBrains Mono", monospace',
         renderLineHighlight: 'line', overviewRulerLanes: 0, padding: { top: 8, bottom: 8 }, tabFocusMode: true,
         quickSuggestions: { other: 'on', comments: 'off', strings: 'on' }, suggestOnTriggerCharacters: true, hover: { delay: 300 }
       });
@@ -230,7 +230,7 @@
 <section bind:this={root} class="logs-sql min-w-0" class:hidden={!active} data-area="sql" aria-label="SQL editor" aria-busy={busy} data-editor={editorKind}>
   <div class="-mx-4 overflow-visible border-y border-line bg-ink-950 tab:mx-0 tab:rounded-panel tab:border">
     <div class="flex flex-wrap items-center gap-1 border-b border-line px-2 py-1.5">
-      <button type="button" class="btn-primary" data-log="sql-run" aria-keyshortcuts="Control+Enter Meta+Enter" disabled={busy} on:click={() => run()}>Run <span class="hidden rounded border border-accent-ink/25 px-1 font-mono text-[11px] text-accent-ink/70 tab:inline" aria-hidden="true">⌘↵</span></button>
+      <button type="button" class="btn-primary" data-log="sql-run" aria-keyshortcuts="Control+Enter Meta+Enter" disabled={busy} on:click={() => run()}>Run <span class="hidden rounded-tight border border-accent-ink/25 px-1 font-mono text-[11px] text-accent-ink/70 tab:inline" aria-hidden="true">⌘↵</span></button>
       <button type="button" class="btn" data-log="sql-stop" disabled={!owner} on:click={stop}>Stop</button>
       <SqlMenu name="examples" label="Examples" items={SQL_EXAMPLES.map(example => ({ label: example.title, detail: example.sql.split('\n')[0], value: example.sql }))} onselect={(sql) => { setSQL(sql); void run(sql); }} />
       <SqlMenu name="recent" label="Recent" items={recent.map(recentItem)} empty="No queries yet. The last 20 that ran are kept in this browser." onselect={(sql) => { setSQL(sql); void run(sql); }} />

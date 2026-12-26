@@ -1,4 +1,5 @@
 import type { LogEventInfo } from './types';
+import { editorTheme } from './editor-theme';
 
 const ID = 'sqlite';
 const OWNER = 'sqlite';
@@ -288,6 +289,8 @@ export function createSQLiteLanguage(deps: {
 }) {
   let installed: { id: string; theme: string; watch(editor: Editor): { check(): void; dispose(): void } } | null = null;
   function language(monaco: Monaco) {
+    // Each time an editor opens, so that it has the colours of the theme that the page has by then.
+    monaco.editor.defineTheme(THEME, editorTheme());
     if (installed) return installed;
     monaco.languages.register({ id: ID, aliases: ['SQLite'] });
     monaco.languages.setLanguageConfiguration(ID, { comments: { lineComment: '--', blockComment: ['/*', '*/'] }, brackets: [['(', ')']],
@@ -296,13 +299,6 @@ export function createSQLiteLanguage(deps: {
     monaco.languages.setMonarchTokensProvider(ID, tokens);
     monaco.languages.registerCompletionItemProvider(ID, { triggerCharacters: ["'", '.', '$'], provideCompletionItems: (model: Model, position: Position) => complete(monaco, deps.registry(), model, position) });
     monaco.languages.registerHoverProvider(ID, { provideHover: (model: Model, position: Position) => hover(deps.registry(), model, position) });
-    monaco.editor.defineTheme(THEME, { base: 'vs-dark', inherit: true, rules: [
-      { token: 'keyword', foreground: 'F2B84B' }, { token: 'type', foreground: 'FFA1A9' }, { token: 'predefined', foreground: '9B9FFF' },
-      { token: 'string', foreground: '73E3A8' }, { token: 'string.binary', foreground: 'FFD37D' }, { token: 'number', foreground: 'FFD37D' },
-      { token: 'comment', foreground: '8A8FB8', fontStyle: 'italic' }, { token: 'identifier.quoted', foreground: 'C8CCEF' },
-      { token: 'variable', foreground: 'FFA1A9' }, { token: 'operator', foreground: 'A3A7C7' }, { token: 'delimiter', foreground: 'A3A7C7' }
-    ], colors: { 'editor.background': '#0F1229', 'editor.lineHighlightBackground': '#161936', 'editorLineNumber.foreground': '#5A6090',
-      'editorLineNumber.activeForeground': '#A3A7C7', 'editorCursor.foreground': '#F2B84B', 'editor.selectionBackground': '#3A416C' } });
     installed = { id: ID, theme: THEME, watch(editor) {
       const model = editor.getModel();
       let timer: ReturnType<typeof setTimeout> | null = null;

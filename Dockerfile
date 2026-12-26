@@ -25,6 +25,7 @@ RUN apk add --no-cache openssh-client-default tar \
 COPY --from=build /out/nightagent /usr/local/bin/nightagent
 COPY --chmod=755 remote/nightagent-ssh docker/nightagent-entrypoint /usr/local/bin/
 COPY templates/ /opt/nightagent/templates/
+COPY themes/ /opt/nightagent/themes/
 COPY docker/nightagent.yaml /opt/nightagent/nightagent.yaml
 COPY docker/night-note.txt /opt/nightagent/templates/night-note-ssh.txt
 # --chmod would also take the search bit off the folders, so set modes here.

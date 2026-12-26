@@ -35,6 +35,8 @@
   --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
   --font-display: "Space Grotesk", "Inter", ui-sans-serif, sans-serif;
   --radius-ctl: 6px; --radius-panel: 10px; --radius-float: 14px;
+  /* What lies inside a control, and a small thing of its own, follow the control. A theme need not set them. */
+  --radius-in: max(0px, calc(var(--radius-ctl) - 1px)); --radius-tight: max(0px, calc(var(--radius-ctl) - 2px));
   --shadow-float: 0 24px 60px #000b, 0 0 0 1px #ffffff08;
   --breakpoint-tab: 620px; --breakpoint-desk: 1100px;
 }
@@ -45,7 +47,7 @@
   body { margin: 0; font-family: var(--font-sans); font-size: 13px; line-height: 1.45; -webkit-font-smoothing: antialiased; }
   button, input, select, textarea { font: inherit; }
   button, a { -webkit-tap-highlight-color: transparent; }
-  :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; border-radius: 4px; }
+  :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; border-radius: var(--radius-tight); }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 }
 
@@ -56,7 +58,7 @@
   .btn-quiet { @apply inline-flex h-8 items-center gap-1.5 rounded-ctl px-2.5 text-[13px] font-medium text-muted hover:bg-ink-700 hover:text-fg; }
   .btn-icon { @apply inline-grid size-8 place-items-center rounded-ctl text-muted hover:bg-ink-700 hover:text-fg; }
   .seg { @apply inline-flex items-stretch rounded-ctl border border-line bg-ink-950/50 p-0.5; }
-  .seg-item { @apply inline-flex h-7 items-center gap-1.5 rounded-[5px] px-2.5 text-[12.5px] font-medium text-muted hover:text-fg; }
+  .seg-item { @apply inline-flex h-7 items-center gap-1.5 rounded-in px-2.5 text-[12.5px] font-medium text-muted hover:text-fg; }
   .seg-item[aria-pressed="true"], .seg-item[aria-selected="true"] { @apply bg-ink-700 text-fg; }
   .tabs { @apply flex gap-1 border-b border-line; }
   .tab { @apply -mb-px inline-flex h-9 items-center gap-1.5 border-b-2 border-transparent px-3 text-[13px] font-medium text-muted hover:text-fg; }
@@ -68,12 +70,13 @@
   .label { @apply text-[12px] font-medium text-muted; }
   .input { @apply h-8 w-full rounded-ctl border border-line-strong bg-ink-950 px-2.5 text-[13px] text-fg placeholder:text-faint enabled:hover:border-faint focus:border-accent/60 focus:outline-none enabled:hover:focus:border-accent/60 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-bad aria-invalid:enabled:hover:border-bad; }
   .input[readonly] { color: var(--color-muted); }
-  /* A select shows the chevron of Icon at 16 px, 10 px from the edge, in place of the browser's arrow.
-     A picture in a URL cannot read a variable: its stroke is --color-muted. */
+  /* A select shows a chevron as Icon draws it, in place of the browser's arrow: 5.33 px wide, with its middle
+     18 px from the edge. A picture in a URL cannot read a variable, so two lines of --color-muted draw it. */
   select.input {
+    --chevron: transparent calc(50% - 0.55px), var(--color-muted) calc(50% - 0.55px) calc(50% + 0.55px), transparent calc(50% + 0.55px);
     appearance: none; cursor: pointer; padding-right: 32px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a3a7c7' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m8 10 4 4 4-4'/%3E%3C/svg%3E");
-    background-repeat: no-repeat; background-position: right 10px center; background-size: 16px;
+    background-image: linear-gradient(45deg, var(--chevron)), linear-gradient(135deg, var(--chevron));
+    background-repeat: no-repeat; background-position: right 18px center, right 15.33px center; background-size: 2.67px 2.67px;
   }
   select.input option { background: var(--color-ink-800); color: var(--color-fg); }
   /* The browser's own marks inside a field, as quiet as the app's icons. */
@@ -105,7 +108,7 @@
   .tbl tr[aria-selected="true"] { @apply bg-ink-700 shadow-[inset_2px_0_0_var(--color-accent)]; }
   .panel { @apply rounded-panel border border-line bg-ink-800; }
   .float { @apply rounded-float border border-line-strong bg-ink-800 shadow-float; }
-  .kbd { @apply inline-grid h-5 min-w-5 place-items-center rounded border border-line px-1 font-mono text-[11px] text-faint; }
+  .kbd { @apply inline-grid h-5 min-w-5 place-items-center rounded-tight border border-line px-1 font-mono text-[11px] text-faint; }
   .rail-link { @apply flex h-9 items-center gap-3 rounded-ctl px-2.5 text-[13px] font-medium text-muted hover:bg-ink-700 hover:text-fg; }
   .rail-link[aria-current="page"] { @apply bg-ink-700 text-fg shadow-[inset_2px_0_0_var(--color-accent)]; }
   .tabbar-link { @apply flex flex-1 flex-col items-center justify-center gap-1 text-[11px] font-medium text-faint; }
@@ -124,7 +127,7 @@ input[type="checkbox"] {
   place-content: center;
   vertical-align: middle;
   border: 1px solid var(--color-faint);
-  border-radius: 3px;
+  border-radius: max(0px, calc(var(--radius-ctl) - 3px));
   background: var(--color-ink-800);
 }
 input[type="checkbox"]::before {

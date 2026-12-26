@@ -1,9 +1,10 @@
 export type SettingsValues = Record<string, Record<string, unknown>>;
-export type SectionID = 'schedule' | 'budget' | 'harness' | 'models' | 'logs' | 'recurring' | 'folders' | 'server' | 'sources' | 'assistant' | 'mcp';
+export type SectionID = 'schedule' | 'appearance' | 'budget' | 'harness' | 'models' | 'logs' | 'recurring' | 'folders' | 'server' | 'sources' | 'assistant' | 'mcp';
 export type Section = { id: SectionID; title: string; description: string };
 
 export const sections: Section[] = [
   { id: 'schedule', title: 'Working hours', description: 'When prompts of the chain start by themselves. Also parallel prompts and branch placeholders.' },
+  { id: 'appearance', title: 'Appearance', description: '' },
   { id: 'budget', title: 'Budget & retries', description: 'Usage-limit waits and ordinary failure retries.' },
   { id: 'harness', title: 'Harness', description: 'The coding agent, resuming and Claude Code setup.' },
   { id: 'models', title: 'LLM models', description: 'Connections used for reports, questions about logs, the Settings assistant and the MCP assistant.' },
@@ -28,7 +29,7 @@ const labels: Record<string, string> = {
   'folders.share': 'Data folder', 'folders.inbox': 'Inbox', 'folders.scheduled': 'Recurring prompts', 'folders.results': 'Results', 'folders.responses': 'Reports', 'folders.archive': 'History folder', 'folders.context': 'Shared context', 'folders.logs': 'NightAgent’s logs', 'folders.snapshot': 'When a run starts', 'folders.run_id_format': 'Run names', 'folders.schedule_by_name': 'Run new inbox files by their names',
   'files.max_mb': 'Files of one prompt up to', 'files.max_count': 'Files per prompt',
   'history.keep_days': 'Keep prompt copies for', 'harness.join_note': 'Join note',
-  'assistant.prompt': 'Instructions', 'assistant.template': 'Shipped instructions file',
+  'assistant.prompt': 'Instructions', 'assistant.template': 'Shipped instructions file', 'ui.theme': 'Theme',
   'mcp.enabled': 'Let AI sessions connect', 'mcp.read_token_sha256': 'Read token', 'mcp.write_token_sha256': 'Read and change token', 'mcp.assistant': 'Helper model', 'mcp.hooks': 'Hooks', 'mcp.hook_commands': 'Hooks may run commands',
   'server.bind': 'Listen on', 'server.port': 'Port', 'server.username': 'User name', 'server.password': 'Password', 'server.base_path': 'Base path'
 };
@@ -73,6 +74,7 @@ export function sectionFor(section: string, key: string): SectionID {
   if (section === 'claude') return 'harness';
   if (section === 'files' || section === 'history') return 'folders';
   if (section === 'report') return 'models';
+  if (section === 'ui') return 'appearance';
   return section as SectionID;
 }
 

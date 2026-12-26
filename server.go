@@ -162,6 +162,10 @@ func (e *engine) route(w *answerWriter, r *http.Request, base string) (quiet boo
 	if servePage(w, r, s, base, parts) {
 		return false
 	}
+	if path == "/theme.css" && (r.Method == "GET" || r.Method == "HEAD") {
+		serveTheme(w, r, s)
+		return true
+	}
 	if serveAsset(w, r, path) {
 		return true
 	}
@@ -267,6 +271,13 @@ func (e *engine) api(w http.ResponseWriter, r *http.Request, parts []string) {
 	}
 	if len(parts) > 0 && parts[0] == "fs" {
 		e.fsAPI(w, r, parts[1:])
+		return
+	}
+	if len(parts) == 1 && parts[0] == "themes" && r.Method == "GET" { // It reads files, so not under the engine lock.
+		e.mu.Lock()
+		s := e.s
+		e.mu.Unlock()
+		themesAPI(w, r, s)
 		return
 	}
 	if len(parts) == 1 && parts[0] == "settings" && r.Method == "PUT" {

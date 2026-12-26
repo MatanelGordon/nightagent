@@ -22,7 +22,7 @@
 </script>
 
 <li class:opacity-60={entry.earlier} class="chat-entry">
-  <div class="mt-5 flex justify-end"><p class="chat-question max-w-[85%] rounded-panel rounded-br-[4px] bg-ink-700 px-3 py-2 text-[14px] text-fg">{entry.question}</p></div>
+  <div class="mt-5 flex justify-end"><p class="chat-question max-w-[85%] rounded-panel rounded-br-tight bg-ink-700 px-3 py-2 text-[14px] text-fg">{entry.question}</p></div>
   {#if entry.lookups.length}
     <ol class="chat-steps mt-4 list-none p-0" aria-label="What the model looked up">
       {#each entry.lookups as lookup}
@@ -39,7 +39,7 @@
       {/each}
     </ol>
   {/if}
-  <div class="chat-answer mt-3 space-y-2.5 text-[14px] leading-relaxed text-fg [&_code]:rounded [&_code]:bg-ink-950 [&_code]:px-1 [&_code]:font-mono [&_li]:ml-5 [&_ol]:list-decimal [&_p]:my-2 [&_ul]:list-disc" aria-busy={entry.running} use:rowLinks>{@html html}</div>
+  <div class="chat-answer mt-3 space-y-2.5 text-[14px] leading-relaxed text-fg [&_code]:rounded-tight [&_code]:bg-ink-950 [&_code]:px-1 [&_code]:font-mono [&_li]:ml-5 [&_ol]:list-decimal [&_p]:my-2 [&_ul]:list-disc" aria-busy={entry.running} use:rowLinks>{@html html}</div>
   {#if entry.recommended.length}
     <div class="chat-queries mt-3 space-y-2">
       {#each entry.recommended as query}

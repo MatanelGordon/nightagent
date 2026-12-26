@@ -9,7 +9,7 @@
 
 <aside class="hidden border-r border-line bg-ink-850 tab:sticky tab:top-0 tab:flex tab:h-screen tab:flex-col tab:gap-6 tab:px-3 tab:py-4" aria-label="Main">
   <a href={firstPage} class="flex h-9 items-center gap-2.5 px-1.5" aria-label="NightAgent">
-    <span class="grid size-8 place-items-center rounded-[9px] border border-[#625035] bg-[#2d2530] text-accent"><Icon name="moon-mark" size="size-5" /></span>
+    <span class="grid size-8 place-items-center rounded-[max(0px,calc(var(--radius-panel)-1px))] border border-accent/35 bg-accent/15 text-accent"><Icon name="moon-mark" size="size-5" /></span>
     <span class="hidden font-display text-[17px] font-bold tracking-tight desk:inline">NightAgent</span>
   </a>
   <nav class="flex flex-col gap-0.5">

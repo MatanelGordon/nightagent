@@ -25,7 +25,8 @@ module.exports = [
     ],
     logs: [],
   },
-  {scripts: [], logs: ['list']},
+  // themes is in the shard that had only one part of Logs when it was added.
+  {scripts: ['themes'], logs: ['list']},
   // hours is in the shard that ended first when it was added.
   {scripts: ['hours'], logs: ['sql', 'settings', 'uifix']},
   // chain waits for working hours that really close, which takes about two minutes.

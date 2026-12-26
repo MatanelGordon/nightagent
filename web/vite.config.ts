@@ -23,6 +23,18 @@ export default defineConfig({
       }
     },
     {
+      // The theme's sheet goes after the styles of the app: where both say something, the theme has the last word.
+      name: 'nightagent-theme-last',
+      transformIndexHtml: {
+        order: 'post',
+        handler(html) {
+          const link = /^\s*<link rel="stylesheet" href="\.\/theme\.css" data-theme-sheet>\n/m.exec(html);
+          if (!link) throw new Error('index.html does not link theme.css.');
+          return html.replace(link[0], '').replace(/^\s*<\/head>/m, (end) => link[0] + end);
+        }
+      }
+    },
+    {
       // The entry and the chunk of the first page, each with what it imports statically and its CSS. This is also
       // all that index.html preloads.
       name: 'nightagent-first-load',
