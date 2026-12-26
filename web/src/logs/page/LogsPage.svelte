@@ -118,7 +118,8 @@
   $: shownFilter = Object.keys(routeFilter).length ? { ...filter, ...routeFilter } : filter;
   $: problemsOnly = shownFilter.levels?.length === 2 && shownFilter.levels.includes('error') && shownFilter.levels.includes('warn') && Object.keys(shownFilter).every((key) => key === 'levels');
   $: newest = Date.parse(String(info?.log?.newest || ''));
-  $: emptyTitle = dbState.rows
+  $: waitingForFirstRange = !scopeLoaded && !pending && !error && !infoError;
+  $: emptyTitle = !scopeLoaded || error || !dbState.rows && !dbState.complete ? '' : dbState.rows
     ? problemsOnly ? 'No problems in this range' : 'No rows match'
     : `No records between ${shortTime(range.from, zone)} and ${shortTime(range.to ?? Date.now(), zone)}.`;
   $: emptyDescription = !dbState.rows && Number.isFinite(newest) ? `The newest record is from ${shortTime(newest, zone, true)}.` : '';
@@ -708,7 +709,7 @@
 </script>
 
 <svelte:window on:hashchange={hashChanged} on:keydown={windowKey} on:resize={() => compact = window.innerWidth < 620} />
-<section bind:this={frame} data-route={route} data-log-page data-scope-loaded={scopeLoaded} aria-label={title} aria-busy={loading} class="min-w-0 desk:flex desk:min-h-[calc(100dvh-100px)] desk:flex-col">
+<section bind:this={frame} data-route={route} data-log-page data-scope-loaded={scopeLoaded} aria-label={title} aria-busy={loading || waitingForFirstRange} class="min-w-0 desk:flex desk:min-h-[calc(100dvh-100px)] desk:flex-col">
   <!-- On a wide screen the page fills the window below the top bar (52px) and inside the padding of main (48px); list and details take what the bars leave. -->
   <div class="min-w-0">
   <h1 class="sr-only">{title}</h1>
@@ -727,7 +728,7 @@
     {#if actionNote}<p data-log="said" class="text-[12px] text-muted" role="status" aria-live="polite">{actionNote}</p>{/if}
     <Filters {counts} counted={counts !== EMPTY_COUNTS} value={shownFilter} {zone} onchange={applyFilter} onshowSql={showSQL} />
     <div class={`desk:grid desk:min-h-[440px] desk:grow desk:basis-0 desk:grid-rows-[minmax(0,1fr)] desk:gap-4 ${selected ? 'desk:grid-cols-[minmax(0,1fr)_408px]' : 'desk:grid-cols-1'}`}>
-      <LogList {db} {zone} showSource={Object.keys(counts.sources).length > 0} count={dbState.shown} total={dbState.rows} rangeLoaded={dbState.range ? dbState.complete : null} revision={listRevision} {loading} onstop={() => db.stopLoad()} error="" {selected} {emptyTitle} {emptyDescription} {emptyAction} onemptyaction={emptyAct} onselect={(row) => void selectRow(row)} />
+      <LogList {db} {zone} showSource={Object.keys(counts.sources).length > 0} count={dbState.shown} total={dbState.rows} rangeLoaded={dbState.range ? dbState.complete : null} revision={listRevision} {loading} awaitingFirst={waitingForFirstRange} onstop={() => db.stopLoad()} error="" {selected} {emptyTitle} {emptyDescription} {emptyAction} onemptyaction={emptyAct} onselect={(row) => void selectRow(row)} />
       <Details {zone} {rawError} row={selected} {info} filter={shownFilter} outputNote={selectedOutputNote} stepStart={selectedStepStart} rangeFrom={Number(range.from)} hidden={hiddenSelected} open={Boolean(selected)} sourceGone={!!selected?.source && sourceIDs !== null && !sourceIDs.includes(String(selected.source))} onclose={closeDetails} onnarrow={narrow} onask={(text) => { selected = null; askOpen = true; page.ask(text); }} onfailed={failedCommands} onraw={raw} onloadstep={loadWholeStep} onclear={clearHidden} />
     </div>
   </div>

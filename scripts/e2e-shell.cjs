@@ -7,7 +7,7 @@ const {tmpdir} = require('node:os');
 const path = require('node:path');
 const {launch} = require('./e2e-browser.cjs');
 const {atRest, until} = require('./e2e-locator.cjs');
-const {timeoutFrom, timeoutMessage} = require('./e2e-shell-support.cjs');
+const {checkWidth, timeoutFrom, timeoutMessage} = require('./e2e-shell-support.cjs');
 const {endsWithin, limit} = require('./e2e-time.cjs');
 const {moreAction} = require('./e2e-step-actions.cjs');
 
@@ -29,11 +29,20 @@ const routes = [
   ['#night/2026-12-21_2239', 'night', 'Night report'],
   ['#responses', 'responses', 'Reports'],
   ['#prompts', 'prompts', 'Prompts'],
+  ['#prompts/chain', 'prompts', 'Prompts'],
+  ['#prompts/queue', 'prompts', 'Prompts'],
+  ['#prompts/waiting', 'prompts', 'Prompts'],
+  ['#prompts/history', 'prompts', 'Prompts'],
+  ['#prompts/add', 'prompts', 'Prompts'],
   ['#schedules', 'schedules', 'Schedules'],
   ['#schedules/new', 'schedule-new', 'New schedule'],
   ['#schedules/shell', 'schedule', 'Schedule', 'Shell browser check'],
   ['#schedules/shell/edit', 'schedule-edit', 'Edit schedule', 'Edit Shell browser check'],
   ['#settings', 'settings', 'Settings'],
+  ['#settings/sources', 'settings', 'Settings'],
+  ['#settings/models', 'settings', 'Settings'],
+  ['#settings/models/canvas', 'settings', 'Settings'],
+  ['#settings/mcp', 'settings', 'Settings'],
   ['#logs', 'logs', 'Logs'],
   ['#logs/run/2026-12-21_2239', 'logs-run', 'Logs'],
   ['#logs/step/2026-12-21_2239/1a-budget.md', 'logs-step', 'Logs'],
@@ -237,11 +246,13 @@ async function checkBase(browser, temp, port, basePath) {
       });
     });
 
-    for (const width of [1440, 390]) {
-      await page.setViewportSize({width, height: width === 390 ? 844 : 900});
+    for (const width of [1440, 390, 320]) {
+      await page.setViewportSize({width, height: width < 620 ? 844 : 900});
       for (const [hash, route, title, heading] of routes) {
         await page.goto(address + hash, {waitUntil: 'networkidle'});
-        await page.locator(`[data-route="${route}"]`).waitFor({state: 'attached'});
+        await page
+          .locator(`[data-route="${route}"]:not([aria-busy="true"])`)
+          .waitFor({state: 'attached'});
         if (heading) await page.getByRole('heading', {name: heading, exact: true}).waitFor();
         assert.equal(
           await page.locator('[data-page-title]').innerText(),
@@ -250,12 +261,8 @@ async function checkBase(browser, temp, port, basePath) {
         );
         assert.equal(await page.title(), `${title} · NightAgent`);
         assert.deepEqual(await page.evaluate(() => window.__nightagentCSP), []);
-        if (width === 390) {
-          assert.ok(
-            await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
-            `${basePath || '/'} ${hash || '(empty)'} overflows at 390px`,
-          );
-        }
+        if (width < 620)
+          await checkWidth(page, `${basePath || '/'} ${hash || '(empty)'} at ${width}px`);
       }
       // Control+k opens nothing, and the top bar has no search button.
       const topBar = page.locator('header').first();
@@ -303,12 +310,16 @@ async function checkBase(browser, temp, port, basePath) {
       retryable: false,
     });
 
-    for (const width of [1440, 390]) {
-      await page.setViewportSize({width, height: width === 390 ? 844 : 900});
+    for (const width of [1440, 390, 320]) {
+      await page.setViewportSize({width, height: width < 620 ? 844 : 900});
       const expected = `#prompts/add/history/${runID}/1a-shell.md`;
 
       await page.goto(address + `#run/${runID}`);
       await page.getByRole('heading', {name: runID, exact: true}).waitFor();
+      if (width < 620) {
+        await page.getByRole('list', {name: 'Steps', exact: true}).waitFor();
+        await checkWidth(page, `run ${runID} at ${width}px`);
+      }
       await page.getByRole('button', {name: 'Run again', exact: true}).click();
       await page
         .getByRole('menu', {name: 'Run again'})
@@ -322,6 +333,7 @@ async function checkBase(browser, temp, port, basePath) {
 
       await page.goto(address + `#step/${runID}/1a-shell.md`);
       await page.getByRole('heading', {name: '1a-shell.md', exact: true}).waitFor();
+      if (width < 620) await checkWidth(page, `step of ${runID} at ${width}px`);
       assert.equal(
         await (await moreAction(page, 'Run again')).getAttribute('href'),
         expected,
@@ -355,11 +367,7 @@ async function checkBase(browser, temp, port, basePath) {
         String(before !== 'true'),
         `${basePath || '/'} folder scheduling switch was not saved`,
       );
-      if (width === 390)
-        assert.ok(
-          await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
-          `${basePath || '/'} Settings switch overflows at 390px`,
-        );
+      if (width < 620) await checkWidth(page, `${basePath || '/'} Settings switch at ${width}px`);
     }
     assert.ok(
       await page.evaluate(() => document.fonts.check('13px Inter')),
@@ -391,7 +399,7 @@ async function main() {
       '/night',
     );
     console.log(
-      `Shell loaded ${routes.length} routes at 1440px and 390px under / and /night/ with the real CSP and no outside requests.`,
+      `Shell loaded ${routes.length} routes at 1440px, 390px and 320px under / and /night/ with the real CSP and no outside requests.`,
     );
   } finally {
     if (browser) await browser.close();

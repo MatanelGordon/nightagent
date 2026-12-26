@@ -127,6 +127,20 @@ describe('PromptsPage', () => {
     expect(reads()).toBe(first + 2);
   });
 
+  it('counts an unfinished step in the Queue even after it leaves the queue entries', async () => {
+    const normal = mockAPI();
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      if (String(input).endsWith('/api/queue')) return json({ ...queue, entries: [], chains: [] });
+      if (String(input).endsWith('/api/status')) return json({ runs: [
+        { id: 'run', started: opening, finished: '', steps: [{ name: 'work.md', status: 'running', events: [] }] },
+        { id: 'previous', started: opening, finished: opening, steps: [{ name: 'done.md', status: 'done', events: [] }] }
+      ] });
+      return normal(input, init);
+    });
+    render(PromptsPage, { props: { poll: false } });
+    expect(await screen.findByRole('tab', { name: /Queue\s*1/ })).toBeVisible();
+  });
+
   it('uses the shared start state type', () => {
     expect(promptsPageSource).toContain("import type { StartState } from '../../lib/runs';");
     expect(promptsPageSource).toContain('let start: StartState | undefined;');
@@ -138,8 +152,8 @@ describe('PromptsPage', () => {
     render(PromptsPage, { props: { poll: false } });
     expect(await screen.findByRole('heading', { name: 'The chain' })).toBeInTheDocument();
     expect(await details('2a follow-up.md')).toBeVisible();
-    expect(screen.getAllByRole('tab').map((tab) => tab.textContent?.replace(/\s*\d+$/, '').trim())).toEqual(['Chain', 'Waiting', 'History']);
-    expect(screen.getByRole('tab', { name: /Chain\s*3/ })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent?.replace(/\s*\d+$/, '').trim())).toEqual(['Queue', 'Waiting', 'History']);
+    expect(screen.getByRole('tab', { name: /Queue\s*3/ })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tab', { name: /Waiting\s*2/ })).toBeVisible();
 
     await user.click(screen.getByRole('tab', { name: /Waiting\s*2/ }));
@@ -190,10 +204,10 @@ describe('PromptsPage', () => {
     expect(screen.queryByText(/Run now starts/)).toBeNull();
   });
 
-  it('shows the Chain tab while a prompt is added, and the Waiting tab for a waiting file', async () => {
+  it('shows the Queue tab while a prompt is added, and the Waiting tab for a waiting file', async () => {
     const view = render(PromptsPage, { props: { params: { tab: 'add' }, poll: false } });
     expect(await screen.findByRole('heading', { name: 'Add a prompt' })).toBeVisible();
-    expect(screen.getByRole('tab', { name: /^Chain/ })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: /^Queue/ })).toHaveAttribute('aria-selected', 'true');
     // Add a prompt is open already, and nothing starts from here.
     expect(document.querySelector('[data-page-actions]')).toBeNull();
 
@@ -355,7 +369,7 @@ describe('PromptsPage', () => {
       return normal(input, init);
     });
     const view = render(PromptsPage, { props: { params: { tab: 'add', run: '2026-12-21_2239', steps: '1a-old.md' } } });
-    const runNow = await screen.findByRole('button', { name: 'Run now instead' });
+    const runNow = await screen.findByRole('radio', { name: 'Run now' });
     expect(runNow).toHaveAccessibleDescription('Starts as soon as run 2026-12-24_1000 finishes.');
 
     poll();
@@ -366,7 +380,7 @@ describe('PromptsPage', () => {
 
     poll();
     await waitFor(() => expect(get(notices).find(({ key }) => key === 'load:prompts-status')).toBeUndefined());
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Run now instead' })).toHaveAccessibleDescription('Starts now, as a run of its own.'));
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'Run now' })).toHaveAccessibleDescription('Starts now, as a run of its own.'));
 
     view.unmount();
     expect(get(notices).find(({ key }) => key === 'load:prompts-status')).toBeUndefined();
@@ -434,7 +448,7 @@ describe('PromptsPage', () => {
     });
 
     render(PromptsPage, { props: { params: { tab: 'add', run: '2026-12-21_2239', steps: '1a-old.md' }, poll: false } });
-    expect(await screen.findByRole('button', { name: 'Run now instead' })).toHaveAccessibleDescription('Starts as soon as run 2026-12-24_1000 finishes.');
+    expect(await screen.findByRole('radio', { name: 'Run now' })).toHaveAccessibleDescription('Starts as soon as run 2026-12-24_1000 finishes.');
   });
 
   it("says when working hours begin in the service's time zone", async () => {
@@ -494,7 +508,7 @@ describe('PromptsPage', () => {
     });
   });
 
-  it('carries a file dropped on the Chain tab into the Add flow', async () => {
+  it('carries a file dropped on the Queue tab into the Add flow', async () => {
     const user = userEvent.setup();
     render(PromptsPage, { props: { poll: false } });
     await screen.findByRole('heading', { name: 'The chain' });
@@ -588,7 +602,7 @@ describe('PromptsPage', () => {
     await user.click(await screen.findByRole('button', { name: 'Edit merge.md' }));
     await user.type(await screen.findByLabelText('Prompt text'), ' and more');
 
-    await user.click(screen.getByRole('tab', { name: /Chain/ }));
+    await user.click(screen.getByRole('tab', { name: /Queue/ }));
     expect(screen.getByRole('alertdialog', { name: 'Discard unsaved prompt changes?' })).toBeVisible();
     expect(screen.getByLabelText('Prompt text')).toHaveValue('# Merge both answers and more');
     await user.click(screen.getByRole('button', { name: 'Keep editing' }));

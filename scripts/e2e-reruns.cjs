@@ -157,12 +157,12 @@ async function main() {
 
     // A normal add waits for the working hours. Without a pick the prompt waits for nothing and Add prompt works.
     const whenItStarts = page.getByRole('status', {name: 'When it starts', exact: true});
-    const runNowInstead = page.getByRole('button', {name: 'Run now instead', exact: true});
-    const keepAsDraft = page.getByRole('button', {name: 'Keep as a draft', exact: true});
+    const runNowChoice = page.getByRole('radio', {name: 'Run now', exact: true});
+    const draftChoice = page.getByRole('radio', {name: 'Save as draft', exact: true});
     const addPrompt = page.getByRole('button', {name: 'Add prompt', exact: true});
     // Each of the two other choices says what it does.
     async function explained() {
-      for (const choice of [runNowInstead, keepAsDraft]) {
+      for (const choice of [runNowChoice, draftChoice]) {
         await choice.waitFor();
         const explanation = await choice.evaluate((element) =>
           document.getElementById(element.getAttribute('aria-describedby'))?.textContent.trim(),
@@ -172,7 +172,7 @@ async function main() {
     }
     await goto('prompts/add');
     await heading('Add a prompt').waitFor();
-    await expectCount(page.getByRole('radio'), 0);
+    await expectCount(page.getByRole('radio'), 2);
     await page.getByRole('option', {name: /normal\.md, Normal prompt/}).click();
     await page
       .getByText('Nothing can be picked now, so it runs on its own.', {exact: true})
@@ -334,12 +334,13 @@ async function main() {
       .click();
     await heading('Run again').waitFor();
 
-    // Run now instead starts a new run and leaves the chain unchanged.
+    // Run now starts a new run and leaves the chain unchanged.
     const queueBeforeImmediate = await json('/queue');
     const immediateResponse = page.waitForResponse(
       (reply) => reply.url().endsWith('/api/runs') && reply.request().method() === 'POST',
     );
-    await runNowInstead.click();
+    await runNowChoice.check();
+    await page.getByRole('button', {name: 'Run now', exact: true}).click();
     const immediateRun = await (await immediateResponse).json();
     await heading(immediateRun.id).waitFor();
     assert.deepEqual((await json('/queue')).entries, queueBeforeImmediate.entries);
@@ -366,13 +367,14 @@ async function main() {
     // Keeping a draft restores a waiting file instead of changing the chain.
     await goto(`step/${original.id}/skipped.md`);
     await (await moreAction(page, 'Run again')).click();
-    await page.waitForFunction((button) => !button.disabled, await keepAsDraft.elementHandle());
-    await keepAsDraft.click();
+    await page.waitForFunction((button) => !button.disabled, await draftChoice.elementHandle());
+    await draftChoice.check();
+    await page.getByRole('button', {name: 'Save as draft', exact: true}).click();
     await page.getByRole('button', {name: 'Edit skipped.md', exact: true}).waitFor();
     assert.ok((await json('/queue/waiting')).items.some((item) => item.name === 'skipped.md'));
     assert.deepEqual((await json('/queue')).entries, []);
 
-    // Run now instead waits behind the active run and says so without touching the chain.
+    // Run now waits behind the active run and says so without touching the chain.
     await json('/queue', 'POST', {
       name: 'active.md',
       content: '# Active prompt\n\n[HOLD:active]\n',
@@ -387,7 +389,8 @@ async function main() {
     const behindResponse = page.waitForResponse(
       (reply) => reply.url().endsWith('/api/runs') && reply.request().method() === 'POST',
     );
-    await runNowInstead.click();
+    await runNowChoice.check();
+    await page.getByRole('button', {name: 'Run now', exact: true}).click();
     const behind = await (await behindResponse).json();
     assert.equal(behind.behind, active.id);
     await heading(behind.id).waitFor();

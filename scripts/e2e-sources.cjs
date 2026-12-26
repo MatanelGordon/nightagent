@@ -317,7 +317,8 @@ async function main() {
 
     await openAdd();
     await chooseDevice('kept-device.md', '# Kept from this device.\n');
-    await page.getByRole('button', {name: 'Keep as a draft', exact: true}).click();
+    await page.getByRole('radio', {name: 'Save as draft', exact: true}).check();
+    await page.getByRole('button', {name: 'Save as draft', exact: true}).click();
     await page.getByRole('heading', {name: 'Waiting files'}).waitFor();
     assert.ok(
       (await readdir(inbox)).includes('kept-device.md'),

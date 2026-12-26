@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dismiss, notices } from '../../../lib/notices';
 import type { When } from '../../../lib/queue';
 import AddPrompt from './AddPrompt.svelte';
-import { api, empty, history, historyThree, inboxNamedSource, json, lab, nextNight, noDays, noTail, props, sent, share } from './test-fixtures';
+import { api, confirmTiming, empty, history, historyThree, inboxNamedSource, json, lab, nextNight, noDays, noTail, props, sent, share } from './test-fixtures';
 
 const button = (name: string) => screen.getByRole('button', { name });
 const whenItStarts = () => screen.getByRole('status', { name: 'When it starts' });
@@ -53,13 +53,13 @@ describe('AddPrompt', () => {
     await waitFor(() => expect(button('Add prompt')).toBeEnabled());
     expect(whatItWaitsFor()).toHaveTextContent('They keep the links between them and wait for nothing else.');
     expect(whenItStarts()).toHaveTextContent(atTheOpening);
-    expect(button('Keep as a draft')).toBeEnabled();
+    expect(screen.getByRole('radio', { name: 'Save as draft' })).toBeEnabled();
 
     await user.click(within(first).getByRole('button', { name: 'View text' }));
     expect(within(first).getByText('# Check the budget')).toBeVisible();
     expect(within(first).getByRole('link', { name: 'Download original' })).toHaveAttribute('href', expect.stringContaining('/raw'));
 
-    await user.click(button('Run now instead'));
+    await confirmTiming(user, 'Run now');
     await waitFor(() => expect(sent('POST', '/api/runs')).toEqual([{ history_steps: { run: history[0].run, steps: history.map((item) => item.step) } }]));
   });
 
@@ -87,13 +87,13 @@ describe('AddPrompt', () => {
       params: { run: history[0].run, steps: history.map((item) => item.step).join(',') }, ondone
     }) });
 
-    await user.click(await screen.findByRole('button', { name: 'Keep as a draft' }));
+    await confirmTiming(user, 'Save as draft');
     expect(await screen.findByRole('alert')).toHaveTextContent(`1 of 2 put back. ${history[1].step} is already waiting.`);
     const rename = screen.getByLabelText('Use another name');
     expect(rename).toHaveValue(history[1].step);
     await user.clear(rename);
     await user.type(rename, '2a-retry.md');
-    await user.click(screen.getByRole('button', { name: 'Keep as a draft' }));
+    await confirmTiming(user, 'Save as draft');
 
     await waitFor(() => expect(ondone).toHaveBeenCalledWith('waiting', ''));
     const requests = vi.mocked(fetch).mock.calls.filter(([url]) => new URL(String(url)).pathname.endsWith('/api/history/enqueue'));
@@ -105,7 +105,7 @@ describe('AddPrompt', () => {
     });
   });
 
-  it('keeps every prompt after a refused Keep as a draft item through later conflicts', async () => {
+  it('keeps every prompt after a refused Save as draft item through later conflicts', async () => {
     const user = userEvent.setup();
     const normal = api();
     const ondone = vi.fn();
@@ -137,11 +137,11 @@ describe('AddPrompt', () => {
       params: { run: historyThree[0].run, steps: historyThree.map((item) => item.step).join(',') }, ondone
     }) });
 
-    await user.click(await screen.findByRole('button', { name: 'Keep as a draft' }));
+    await confirmTiming(user, 'Save as draft');
     expect(await screen.findByRole('alert')).toHaveTextContent('1 of 3 put back');
-    await user.click(screen.getByRole('button', { name: 'Keep as a draft' }));
+    await confirmTiming(user, 'Save as draft');
     expect(await screen.findByRole('alert')).toHaveTextContent('1 of 2 put back');
-    await user.click(screen.getByRole('button', { name: 'Keep as a draft' }));
+    await confirmTiming(user, 'Save as draft');
 
     await waitFor(() => expect(ondone).toHaveBeenCalledWith('waiting', ''));
     expect(attempts).toBe(3);
@@ -174,12 +174,12 @@ describe('AddPrompt', () => {
     render(AddPrompt, { props: props({ queue: empty }) });
 
     expect(await screen.findByRole('heading', { name: 'Add a prompt' })).toBeVisible();
-    expect(screen.queryByRole('radio')).toBeNull();
+    expect(screen.getByRole('radiogroup', { name: 'When it runs' })).toBeVisible();
     expect(screen.queryByText(/next scheduled run/i)).toBeNull();
     // Before a file is chosen there is nothing to say and nothing to do.
     expect(whenItStarts()).toHaveTextContent('Choose a file first.');
-    expect(screen.queryByRole('button', { name: 'Run now instead' })).toBeNull();
-    expect(button('Keep as a draft')).toBeDisabled();
+    expect(screen.queryByRole('radio', { name: 'Run now' })).toBeNull();
+    expect(screen.getByRole('radio', { name: 'Save as draft' })).toBeDisabled();
     expect(button('Add prompt')).toBeDisabled();
     noSwitch();
     expect(screen.getByText('Nothing can be picked now, so it runs on its own.')).toHaveClass('py-3');
@@ -187,9 +187,9 @@ describe('AddPrompt', () => {
     await user.click(await screen.findByRole('option', { name: /next\.md/ }));
     await waitFor(() => expect(button('Add prompt')).toBeEnabled());
     expect(whenItStarts()).toHaveTextContent(atTheOpening);
-    expect(button('Run now instead')).toHaveAccessibleDescription('Starts now, as a run of its own.');
-    expect(button('Keep as a draft')).toHaveAccessibleDescription('Nothing runs it until you choose when.');
-    expect(button('Keep as a draft')).toHaveClass('btn-quiet');
+    expect(screen.getByRole('radio', { name: 'Run now' })).toHaveAccessibleDescription('Starts now, as a run of its own.');
+    expect(screen.getByRole('radio', { name: 'Save as draft' })).toHaveAccessibleDescription('Nothing runs it until you choose when.');
+    expect(screen.getByRole('radio', { name: 'When working hours open' })).toBeChecked();
   });
 
   it.each([
@@ -202,8 +202,8 @@ describe('AddPrompt', () => {
 
     await waitFor(() => expect(whenItStarts()).toHaveTextContent(sentence));
     expect(button('Add prompt')).toBeEnabled();
-    expect(screen.queryByRole('button', { name: 'Run now instead' })).toBeNull();
-    await waitFor(() => expect(button('Keep as a draft')).toBeEnabled());
+    expect(screen.queryByRole('radio', { name: 'Run now' })).toBeNull();
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'Save as draft' })).toBeEnabled());
   });
 
   it('asks in the order that decides: what the prompt waits for, then when it runs', async () => {
@@ -222,14 +222,14 @@ describe('AddPrompt', () => {
     expect(screen.queryByText(/at least one|Choose first/)).toBeNull();
     expect(whenItStarts()).toHaveTextContent(atTheOpening);
     expect(button('Add prompt')).toBeEnabled();
-    expect(button('Run now instead')).toBeVisible();
+    expect(screen.getByRole('radio', { name: 'Run now' })).toBeVisible();
     expect(sent('POST', '/api/queue').at(-1)).toMatchObject({ source: '', file: 'next.md', new_chain: true, dry_run: true });
 
     // The hours open: the service then says that it starts right away.
     vi.stubGlobal('fetch', api({ code: 'next' }));
     await view.rerender(props({ params: { source: 'inbox', name: 'next.md' }, next: { ...nextNight, hours: { open: true } } }));
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Run now instead' })).toBeNull());
-    expect(whenItStarts()).toHaveTextContent('Starts right away.');
+    await waitFor(() => expect(screen.queryByRole('radio', { name: 'Run now' })).toBeNull());
+    await waitFor(() => expect(whenItStarts()).toHaveTextContent('Starts right away.'));
   });
 
   it('adds device text directly without leaving a file in the Inbox', async () => {
@@ -255,7 +255,7 @@ describe('AddPrompt', () => {
     const user = userEvent.setup();
     render(AddPrompt, { props: props({ queue: empty }) });
     await user.upload(await screen.findByLabelText('Choose a Markdown file'), new File(['# Now'], 'now.md', { type: 'text/markdown' }));
-    await user.click(await screen.findByRole('button', { name: 'Run now instead' }));
+    await confirmTiming(user, 'Run now');
 
     await waitFor(() => expect(location.hash).toBe('#run/2026-12-24_1015'));
     expect(sent('POST', '/api/runs')).toEqual([{ name: 'now.md', content: '# Now' }]);
@@ -273,10 +273,10 @@ describe('AddPrompt', () => {
     await waitFor(() => expect(whenItStarts()).toHaveTextContent('Nothing starts it. No weekday is chosen for the working hours.'));
     expect(within(whenItStarts()).getByRole('link', { name: 'Open settings' })).toHaveAttribute('href', '#settings');
     expect(button('Add prompt')).toBeDisabled();
-    expect(button('Run now instead')).toHaveAccessibleDescription('Starts as soon as run 2026-12-24_1000 finishes.');
+    expect(screen.getByRole('radio', { name: 'Run now' })).toHaveAccessibleDescription('Starts as soon as run 2026-12-24_1000 finishes.');
 
     await user.type(await screen.findByLabelText('Prompt text'), '\nUse the latest figures.');
-    await user.click(button('Run now instead'));
+    await confirmTiming(user, 'Run now');
     await waitFor(() => expect(location.hash).toBe('#run/2026-12-24_1015'));
     expect(sent('POST', '/api/runs')).toEqual([{
       history: { run: history[0].run, step: history[0].step, content: '# Check the budget\nUse the latest figures.' }
@@ -304,8 +304,8 @@ describe('AddPrompt', () => {
     const view = render(AddPrompt, { props: props({
       queue: empty, params: { source: 'inbox', name: 'next.md' }, sources: []
     }) });
-    await waitFor(() => expect(button('Keep as a draft')).toBeEnabled());
-    expect(button('Keep as a draft')).toHaveAccessibleDescription('Nothing runs it until you choose when.');
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'Save as draft' })).toBeEnabled());
+    expect(screen.getByRole('radio', { name: 'Save as draft' })).toHaveAccessibleDescription('Nothing runs it until you choose when.');
 
     await view.rerender(props({
       queue: empty, params: { source: 'inbox', name: 'next.md' }, sources: [share, inboxNamedSource]
@@ -374,7 +374,7 @@ describe('AddPrompt', () => {
       return normal(input, init);
     });
     const view = render(AddPrompt, { props: props({ params: { run: history[0].run, steps: history[0].step } }) });
-    await user.click(await screen.findByRole('button', { name: 'Run now instead' }));
+    await confirmTiming(user, 'Run now');
     expect(await screen.findByRole('alert')).toHaveTextContent('1a-budget.md cannot run: prompt text is empty.');
     expect(get(notices)).toHaveLength(0);
 
@@ -385,7 +385,7 @@ describe('AddPrompt', () => {
       return normal(input, init);
     });
     await view.rerender(props({ params: { run: history[0].run, steps: history[0].step } }));
-    await user.click(button('Run now instead'));
+    await confirmTiming(user, 'Run now');
     await waitFor(() => expect(get(notices)[0]).toMatchObject({
       tone: 'error', key: 'add-prompt', text: 'The run could not start. The Logs page has the details.'
     }));

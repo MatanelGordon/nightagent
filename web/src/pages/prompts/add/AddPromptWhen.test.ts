@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dismiss, notices } from '../../../lib/notices';
 import type { NextRun } from '../../../lib/runs/hours';
 import AddPrompt from './AddPrompt.svelte';
-import { api, empty, history, historyThree, json, lab, nextNight, noDays, props, sent, share, waiting } from './test-fixtures';
+import { api, confirmTiming, empty, history, historyThree, json, lab, nextNight, noDays, props, sent, share, waiting } from './test-fixtures';
 
 const button = (name: string) => screen.getByRole('button', { name });
 const whenItStarts = () => screen.getByRole('status', { name: 'When it starts' });
@@ -60,8 +60,8 @@ describe('Add a prompt while nothing would start it', () => {
     expect(screen.getByRole('link', { name: 'Open settings' })).toHaveAttribute('href', '#settings');
     expect(whenItStarts()).not.toHaveTextContent('raw refusal');
     expect(button('Add prompt')).toBeDisabled();
-    expect(button('Run now instead')).toBeEnabled();
-    expect(button('Keep as a draft')).toBeEnabled();
+    expect(screen.getByRole('radio', { name: 'Run now' })).toBeEnabled();
+    expect(screen.getByRole('radio', { name: 'Save as draft' })).toBeEnabled();
     expect(sent('POST', '/api/queue').every((body) => body.dry_run)).toBe(true);
   });
 
@@ -71,7 +71,7 @@ describe('Add a prompt while nothing would start it', () => {
     await view.rerender(props({ queue: empty, params: nextFile, next: fault, onrefresh: vi.fn(async () => fault) }));
 
     await waitFor(() => expect(whenItStarts()).toHaveTextContent(/Nothing starts it\. NightAgent could not save its state\. Restart it/));
-    expect(screen.queryByRole('button', { name: 'Run now instead' })).toBeNull();
+    expect(screen.queryByRole('radio', { name: 'Run now' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Open settings' })).toBeNull();
     expect(button('Add prompt')).toBeDisabled();
   });
@@ -85,12 +85,12 @@ describe('Add a prompt while nothing would start it', () => {
     await waitFor(() => expect(button('Add prompt')).toBeEnabled());
     await user.click(button('Add prompt'));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Nothing was added. Use Run now instead, keep it as a draft, or choose a weekday in Settings.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Nothing was added. Choose Run now, Save as draft, or a weekday in Settings.');
     expect(whenItStarts()).toHaveTextContent('Nothing starts it.');
     expect(button('Add prompt')).toBeDisabled();
     expect(onrefresh).toHaveBeenCalledOnce();
     expect(ondone).not.toHaveBeenCalled();
-    await user.click(button('Keep as a draft'));
+    await confirmTiming(user, 'Save as draft');
     await waitFor(() => expect(ondone).toHaveBeenCalledWith('waiting', ''));
   });
 
@@ -106,7 +106,7 @@ describe('Add a prompt while nothing would start it', () => {
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent(/Nothing was added.*Restart it/);
     expect(alert).not.toHaveTextContent(/Run now/);
-    expect(screen.queryByRole('button', { name: 'Run now instead' })).toBeNull();
+    expect(screen.queryByRole('radio', { name: 'Run now' })).toBeNull();
   });
 
   it('keeps the submitted file while the prompt is being added', async () => {
@@ -137,8 +137,8 @@ describe('Add a prompt while nothing would start it', () => {
   ] as const)('cannot call a file a draft when it %s', async (_label, items, reason) => {
     answer('GET', '/api/queue/waiting', () => json({ ...waiting, items }));
     render(AddPrompt, { props: props({ params: nextFile }) });
-    await waitFor(() => expect(button('Keep as a draft')).toHaveAccessibleDescription(reason));
-    expect(button('Keep as a draft')).toBeDisabled();
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'Save as draft' })).toHaveAccessibleDescription(reason));
+    expect(screen.getByRole('radio', { name: 'Save as draft' })).toBeDisabled();
   });
 
   it.each([
@@ -149,11 +149,11 @@ describe('Add a prompt while nothing would start it', () => {
     const user = userEvent.setup();
     const ondone = vi.fn();
     render(AddPrompt, { props: props({ params: nextFile, ondone }) });
-    await waitFor(() => expect(button('Keep as a draft')).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'Save as draft' })).toBeEnabled());
     answer('GET', '/api/queue/waiting', () => result);
-    await user.click(button('Keep as a draft'));
-    await waitFor(() => expect(button('Keep as a draft')).toHaveAccessibleDescription(reason));
-    expect(button('Keep as a draft')).toBeDisabled();
+    await confirmTiming(user, 'Save as draft');
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'Save as draft' })).toHaveAccessibleDescription(reason));
+    expect(screen.getByRole('radio', { name: 'Save as draft' })).toBeDisabled();
     expect(ondone).not.toHaveBeenCalled();
     expect(get(notices)).toEqual([]);
     if (!result.ok) {
@@ -161,7 +161,7 @@ describe('Add a prompt while nothing would start it', () => {
       expect(screen.getByRole('option', { name: /next.md/ })).toBeVisible();
       answer('GET', '/api/queue/waiting', () => json(waiting));
       await user.click(button('Try again'));
-      await waitFor(() => expect(button('Keep as a draft')).toBeEnabled());
+      await waitFor(() => expect(screen.getByRole('radio', { name: 'Save as draft' })).toBeEnabled());
       expect(screen.queryByRole('alert')).toBeNull();
     }
   });
@@ -170,9 +170,9 @@ describe('Add a prompt while nothing would start it', () => {
     let finish!: (value: Response) => void;
     vi.mocked(fetch).mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
     render(AddPrompt, { props: props({ params: nextFile, next: noDays }) });
-    expect(button('Keep as a draft')).toBeDisabled();
+    expect(screen.getByRole('radio', { name: 'Save as draft' })).toBeDisabled();
     finish(json(waiting));
-    await waitFor(() => expect(button('Keep as a draft')).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'Save as draft' })).toBeEnabled());
   });
 
   it('asks the service again when the working hours change, and says what it answers', async () => {
@@ -188,12 +188,29 @@ describe('Add a prompt while nothing would start it', () => {
     vi.stubGlobal('fetch', api({ code: 'next' }));
     await view.rerender(props({ ...shown, next: { ...nextNight, hours: { open: true } } }));
     await waitFor(() => expect(whenItStarts()).toHaveTextContent('Starts right away.'));
-    expect(screen.queryByRole('button', { name: 'Run now instead' })).toBeNull();
+    expect(screen.queryByRole('radio', { name: 'Run now' })).toBeNull();
     expect(sent('POST', '/api/queue').every((body) => body.dry_run)).toBe(true);
   });
 });
 
 describe('Add a prompt says what happened', () => {
+  it('changes the footer without writing or starting anything until it is pressed', async () => {
+    const user = userEvent.setup();
+    const ondone = vi.fn();
+    render(AddPrompt, { props: props({ queue: empty, ondone }) });
+    await user.upload(await screen.findByLabelText('Choose a Markdown file'), markdown('plan.md'));
+    await user.click(await screen.findByRole('radio', { name: 'Run now' }));
+    expect(button('Run now')).toBeEnabled();
+    await user.click(screen.getByRole('radio', { name: 'Save as draft' }));
+    expect(button('Save as draft')).toBeEnabled();
+    expect(ondone).not.toHaveBeenCalled();
+    expect(sent('POST', '/api/runs')).toEqual([]);
+    expect(sent('PUT', '/api/prompts/plan.md')).toEqual([]);
+    expect(sent('POST', '/api/queue').every((body) => body.dry_run)).toBe(true);
+    await user.click(screen.getByRole('radio', { name: 'When working hours open' }));
+    expect(button('Add prompt')).toBeEnabled();
+  });
+
   it('says when one added prompt starts, as the service answered', async () => {
     const user = userEvent.setup();
     const ondone = vi.fn();
@@ -228,7 +245,7 @@ describe('Add a prompt says what happened', () => {
     const user = userEvent.setup();
     const ondone = vi.fn();
     render(AddPrompt, { props: props({ params: { source: 'lab', name: 'next.md' }, sources: [share, lab], ondone }) });
-    await user.click(button('Keep as a draft'));
+    await confirmTiming(user, 'Save as draft');
 
     await waitFor(() => expect(ondone).toHaveBeenCalledWith('waiting', 'lab'));
     expect(get(notices)).toMatchObject([{
@@ -245,10 +262,10 @@ describe('Add a prompt says what happened', () => {
       items: [{ run: history[0].run, step: history[0].step, name: 'budget.md', source: '', renamed: true, edited: false }], failed: null
     }));
     render(AddPrompt, { props: props({ params: { run: history[0].run, steps: history[0].step }, next: noDays, ondone }) });
-    expect(button('Keep as a draft')).toHaveAccessibleDescription(
+    expect(screen.getByRole('radio', { name: 'Save as draft' })).toHaveAccessibleDescription(
       'Nothing runs it until you choose when. It goes back to where it came from.'
     );
-    await user.click(button('Keep as a draft'));
+    await confirmTiming(user, 'Save as draft');
 
     await waitFor(() => expect(ondone).toHaveBeenCalledWith('waiting', ''));
     expect(sent('POST', '/api/history/enqueue')).toEqual([
@@ -272,7 +289,7 @@ describe('An edited kept prompt', () => {
     answer('POST', '/api/history/enqueue', () => json({ items: [{ ...item, name: 'budget.md', source: '', renamed: true, edited: true }], failed: null }));
     render(AddPrompt, { props: props({ ...edited, ondone }) });
     if (more) await user.type(await screen.findByLabelText('Prompt text'), more);
-    await user.click(button('Keep as a draft'));
+    await confirmTiming(user, 'Save as draft');
     await waitFor(() => expect(ondone).toHaveBeenCalledWith('waiting', ''));
     expect(items()).toEqual([[{ ...item, ...content }]]);
   });
@@ -290,15 +307,16 @@ describe('An edited kept prompt', () => {
     });
     render(AddPrompt, { props: props(edited) });
     await user.type(await screen.findByLabelText('Prompt text'), ' twice');
-    await user.click(button('Keep as a draft'));
+    await confirmTiming(user, 'Save as draft');
     for (const code of codes) {
       if (code === 'source_gone') {
         await user.click(await screen.findByRole('button', { name: 'Put it in the inbox instead' }));
+        await user.click(screen.getByRole('button', { name: 'Save as draft' }));
       } else {
         const name = await screen.findByLabelText('Use another name');
         await user.clear(name);
         await user.type(name, 'other.md');
-        await user.click(button('Keep as a draft'));
+        await confirmTiming(user, 'Save as draft');
       }
     }
     const content = '# Check the budget twice';
@@ -313,10 +331,10 @@ describe('A device file kept as a draft', () => {
     answer('PUT', '/api/prompts/1a-plan.md', () => json({ name: 'plan.md' }));
     render(AddPrompt, { props: props({ ondone }) });
     await user.upload(await screen.findByLabelText('Choose a Markdown file'), markdown('1a-plan.md'));
-    expect(button('Keep as a draft')).toHaveAccessibleDescription(
+    expect(screen.getByRole('radio', { name: 'Save as draft' })).toHaveAccessibleDescription(
       'Nothing runs it until you choose when. It is kept in the Inbox.'
     );
-    await user.click(button('Keep as a draft'));
+    await confirmTiming(user, 'Save as draft');
 
     await waitFor(() => expect(ondone).toHaveBeenCalledWith('waiting', ''));
     expect(sent('PUT', '/api/prompts/1a-plan.md')).toEqual([{ content: '# Plan', original: '', draft: true }]);
@@ -332,14 +350,14 @@ describe('A device file kept as a draft', () => {
     answer('PUT', '/api/prompts/1a-plan.md', () => json({ error: 'A waiting file named plan.md already exists. Choose another name.', code: 'name_taken' }, 409));
     render(AddPrompt, { props: props({ ondone }) });
     await user.upload(await screen.findByLabelText('Choose a Markdown file'), markdown('1a-plan.md'));
-    await user.click(button('Keep as a draft'));
+    await confirmTiming(user, 'Save as draft');
     expect(await screen.findByRole('alert')).toHaveTextContent('A waiting file named plan.md already exists. Choose another name.');
     expect(ondone).not.toHaveBeenCalled();
 
     answer('PUT', '/api/prompts/other.md', () => json({ name: 'other.md' }));
     await user.clear(screen.getByLabelText('Use another name'));
     await user.type(screen.getByLabelText('Use another name'), 'other.md');
-    await user.click(button('Keep as a draft'));
+    await confirmTiming(user, 'Save as draft');
     await waitFor(() => expect(ondone).toHaveBeenCalledWith('waiting', ''));
     expect(sent('PUT', '/api/prompts/other.md')).toEqual([{ content: '# Plan', original: '', draft: true }]);
   });
@@ -365,7 +383,7 @@ describe('A device file kept as a draft', () => {
     answer('PUT', '/api/prompts/plan.md', () => json({ error: 'open /srv/inbox: denied' }, 500));
     render(AddPrompt, { props: props() });
     await user.upload(await screen.findByLabelText('Choose a Markdown file'), markdown('plan.md'));
-    await user.click(button('Keep as a draft'));
+    await confirmTiming(user, 'Save as draft');
     await waitFor(() => expect(get(notices)).toMatchObject([{
       tone: 'error', text: 'The draft could not be saved. Try again or check the Logs page.'
     }]));
@@ -379,7 +397,7 @@ describe('A waiting file that a start takes by its name', () => {
 
   it('cannot be kept as a draft', async () => {
     render(AddPrompt, { props: props({ params: nextFile }) });
-    await waitFor(() => expect(button('Keep as a draft')).toHaveAccessibleDescription('Files here run by their names, so a start takes it anyway.'));
-    expect(button('Keep as a draft')).toBeDisabled();
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'Save as draft' })).toHaveAccessibleDescription('Files here run by their names, so a start takes it anyway.'));
+    expect(screen.getByRole('radio', { name: 'Save as draft' })).toBeDisabled();
   });
 });

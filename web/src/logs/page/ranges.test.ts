@@ -41,6 +41,17 @@ afterEach(() => {
 });
 
 describe('Logs range requests', () => {
+  it('does not show an empty range before the first load returns', async () => {
+    let release!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => { release = resolve; });
+    const { loaded } = frame(() => pending);
+    expect(screen.queryByText(/No records between/)).toBeNull();
+    expect(screen.getByText('Loading log rows')).toBeVisible();
+    release(small());
+    await loaded(1);
+    expect(await screen.findByText(/No records between/)).toBeVisible();
+  });
+
   it('keeps preset and source choices in the address without adding history', async () => {
     const replace = vi.spyOn(window.history, 'replaceState');
     const { loaded } = frame();

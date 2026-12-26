@@ -481,9 +481,11 @@ describe('Logs page frame', () => {
   });
 
   it('loads real API metadata and wires SQL and Ask to the page engine', async () => {
+    window.history.replaceState(null, '', '#logs');
     const db = database([]);
+    Object.assign(db.state, { load: 0, range: null });
     const page = hooks(db);
-    const fetcher = vi.fn(async (input: RequestInfo | URL) => new Response(JSON.stringify(String(input).includes('/events') ? { events: info.events } : { timezone: 'UTC', log: { writable: true }, chat: { ready: true } }), { headers: { 'Content-Type': 'application/json' } }));
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => new Response(JSON.stringify(String(input).includes('/events') ? { events: info.events } : String(input).includes('/size?') ? { rows: 0, bytes: 0 } : { timezone: 'UTC', log: { writable: true }, chat: { ready: true } }), { headers: { 'Content-Type': 'application/json' } }));
     render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
     await waitFor(() => expect(page.setInfo).toHaveBeenCalledWith(expect.objectContaining({ timezone: 'UTC' })));
     expect(screen.getByRole('heading', { name: 'Logs' })).toBeVisible();
@@ -491,7 +493,7 @@ describe('Logs page frame', () => {
     expect(screen.getByTestId('logs-ask-slot')).toBeInTheDocument();
     expect(page.register).toHaveBeenCalledWith('sql', expect.any(Object));
     expect(page.register).toHaveBeenCalledWith('ask', expect.any(Object));
-    expect(screen.getByRole('heading', { name: /No records between/ })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: /No records between/ })).toBeVisible();
   });
 
   it('ignores an older info response after Logs is left and reopened', async () => {

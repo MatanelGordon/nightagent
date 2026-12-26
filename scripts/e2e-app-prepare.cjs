@@ -156,13 +156,13 @@ async function main() {
     // Adding to the chain (joins, conflicts) is covered by scripts/e2e-schedule.cjs.
     await goto('prompts');
     await heading('Prompts').waitFor();
-    await page.getByRole('tab', {name: /Chain/}).focus();
+    await page.getByRole('tab', {name: /Queue/}).focus();
     await page.keyboard.press('End');
     assert.equal(
       await page.getByRole('tab', {name: /History/}).getAttribute('aria-selected'),
       'true',
     );
-    await page.getByRole('tab', {name: /Chain/}).click();
+    await page.getByRole('tab', {name: /Queue/}).click();
     // The page header's button; an empty chain offers a second one.
     await page.getByRole('button', {name: 'Add a prompt', exact: true}).first().click();
     await heading('Add a prompt').waitFor();
@@ -212,7 +212,7 @@ async function main() {
     const deletePrompt = page.getByRole('alertdialog', {name: 'Delete waiting file'});
     await deletePrompt.getByText(/from the inbox/).waitFor();
     await deletePrompt.getByRole('button', {name: 'Keep file'}).click();
-    await page.getByRole('tab', {name: /Chain/}).click();
+    await page.getByRole('tab', {name: /Queue/}).click();
     // The chain is empty, and the four files of the Inbox run by their names.
     await page.getByText(/Run now starts 4 waiting files that run by their names\./).waitFor();
     await shot('prompts-desktop');

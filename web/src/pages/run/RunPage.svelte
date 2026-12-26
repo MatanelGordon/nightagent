@@ -45,9 +45,8 @@
   let runSources: RunSources | null = null;
   let sourcesAsked = false;
   const attempts = writable<Record<string, CopyAttempt>>({});
-  // The width at which the table shows its Copy column (the tab breakpoint). Below it the copy stands under the
-  // step, so that only one Copy now exists for a step.
-  const wideScreen = typeof window.matchMedia === 'function' ? window.matchMedia('(min-width: 620px)') : null;
+  // Keep one Copy action per step when the layout changes.
+  const wideScreen = typeof window.matchMedia === 'function' ? window.matchMedia('(min-width: 640px)') : null;
   let wide = wideScreen?.matches ?? true;
   const widthChanged = () => { wide = wideScreen?.matches ?? true; };
 
@@ -180,8 +179,8 @@
     {#if error}<div class="panel p-5" role="alert"><p class="text-bad">{error}</p><Button label="Try again" onclick={load} /></div>{:else}<Empty title="Run unavailable" description="This run could not be found."><a class="btn-quiet" href="#runs">View runs</a></Empty>{/if}
   {:else}
     <header class="flex flex-wrap items-start gap-x-8 gap-y-4 border-b border-line pb-5">
-      <div data-run-summary class="w-full min-w-0 desk:w-auto desk:flex-1">
-        <div class="flex flex-wrap items-center gap-x-3 gap-y-1"><h1 bind:this={headingElement} tabindex="-1" class="font-mono text-[18px] font-medium tracking-tight">{run.id}</h1><Status state={runState(run)} detail={run.paused ? 'Paused' : ''} /></div>
+      <div data-run-summary class="w-full min-w-0 [overflow-wrap:anywhere] desk:w-auto desk:flex-1">
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1"><h1 bind:this={headingElement} tabindex="-1" class="min-w-0 font-mono text-[18px] font-medium tracking-tight [overflow-wrap:anywhere]">{run.id}</h1><Status state={runState(run)} detail={run.paused ? 'Paused' : ''} /></div>
         <dl class="mt-2.5 flex flex-wrap gap-x-6 gap-y-1.5 text-[12px]">
           <div class="flex gap-1.5"><dt class="text-faint">Started</dt><dd class="text-muted">{formatInstant(run.started)}</dd></div>
           <div class="flex gap-1.5"><dt class="text-faint">Finished</dt><dd class="text-muted">{isTime(run.finished) ? formatInstant(run.finished) : 'not yet'}</dd></div>
@@ -214,9 +213,31 @@
     <div class="mt-10 min-w-0">
       <Tabs label="Run details" value={tab} tabs={[{ value: 'steps', label: 'Steps', count: run.steps.length }, { value: 'events', label: 'Events', count: events.length }]} onchange={(next) => tab = next as 'steps' | 'events'} />
       {#if tab === 'steps'}
-        <div role="tabpanel" aria-label="Steps" tabindex="0" class="min-w-0"><p class="py-2.5 text-[12px] text-faint">Duration is running time; waits are usage-limit pauses</p><div class="max-w-full overflow-x-auto"><table class="tbl"><caption class="sr-only">Steps of run {run.id}. Each row opens the step.</caption><thead><tr><th scope="col">Step</th><th scope="col" class="hidden tab:table-cell">Chain</th>{#if copies}<th scope="col" class="hidden tab:table-cell">Source</th>{/if}<th scope="col">State</th>{#if copies}<th scope="col" class="hidden tab:table-cell">Answer back at the source</th>{/if}<th scope="col" class="text-right">Attempts</th><th scope="col" class="hidden text-right tab:table-cell">Waits</th><th scope="col" class="hidden text-right tab:table-cell">Duration</th><th scope="col"><span class="sr-only">Report</span></th></tr></thead><tbody>
-          {#each steps as step (step.name)}<tr class="relative"><td><a href={`#step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`} class="font-mono whitespace-nowrap text-fg after:absolute after:inset-0 hover:text-accent">{step.name}</a>{#if copies}<span class="block text-[11.5px] text-faint tab:hidden">{stepSourceLabel(step, sources)}</span>{#if !wide}<div class="pb-1"><CopyState brief run={run.id} {step} {sources} {fetcher} {attempts} onchanged={copyChanged} /></div>{/if}{/if}</td><td class="hidden font-mono text-muted tab:table-cell">{step.chain || 'default'}</td>{#if copies}<td class="hidden max-w-48 truncate text-muted tab:table-cell">{stepSourceLabel(step, sources)}</td>{/if}<td><Status state={stepState(step.status)} /></td>{#if copies}<td class="hidden py-1 tab:table-cell">{#if wide}<CopyState run={run.id} {step} {sources} {fetcher} {attempts} onchanged={copyChanged} />{/if}</td>{/if}<td class="text-right font-mono text-muted">{step.attempts}{#if maxAttempts(step) !== undefined}/{maxAttempts(step)}{/if}</td><td class="hidden text-right font-mono text-muted tab:table-cell">{step.waits || '—'}</td><td class="hidden whitespace-nowrap text-right font-mono tab:table-cell">{elapsed(step.started, step.finished)}</td><td class="text-right">{#if step.report === 'ready'}<a href={`#report/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`} class="relative z-10 text-[12px] text-info hover:underline">Report</a>{:else}<span class="text-faint">—</span>{/if}</td></tr>{/each}
-        </tbody></table></div></div>
+        <div role="tabpanel" aria-label="Steps" tabindex="0" class="min-w-0"><p class="py-2.5 text-[12px] text-faint">Duration is running time. Usage-limit waits are counted separately.</p>
+          {#if wide}<div class="max-w-full overflow-x-auto"><table class="tbl"><caption class="sr-only">Steps of run {run.id}. Each row opens the step.</caption><thead><tr><th scope="col">Step</th><th scope="col" class="hidden tab:table-cell">Chain</th>{#if copies}<th scope="col" class="hidden tab:table-cell">Source</th>{/if}<th scope="col">State</th>{#if copies}<th scope="col" class="hidden tab:table-cell">Answer back at the source</th>{/if}<th scope="col" class="text-right">Attempts</th><th scope="col" class="hidden text-right tab:table-cell">Usage-limit waits</th><th scope="col" class="hidden text-right tab:table-cell">Duration</th><th scope="col"><span class="sr-only">Report</span></th></tr></thead><tbody>
+          {#each steps as step (step.name)}<tr class="relative"><td><a href={`#step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`} class="font-mono whitespace-nowrap text-fg after:absolute after:inset-0 hover:text-accent">{step.name}</a></td><td class="hidden font-mono text-muted tab:table-cell">{step.chain || 'default'}</td>{#if copies}<td class="hidden max-w-48 truncate text-muted tab:table-cell">{stepSourceLabel(step, sources)}</td>{/if}<td><Status state={stepState(step.status)} /></td>{#if copies}<td class="hidden py-1 tab:table-cell"><CopyState run={run.id} {step} {sources} {fetcher} {attempts} onchanged={copyChanged} /></td>{/if}<td class="text-right font-mono text-muted">{step.attempts}{#if maxAttempts(step) !== undefined}/{maxAttempts(step)}{/if}</td><td class="hidden text-right font-mono text-muted tab:table-cell">{step.waits || '—'}</td><td class="hidden whitespace-nowrap text-right font-mono tab:table-cell">{elapsed(step.started, step.finished)}</td><td class="text-right">{#if step.report === 'ready'}<a href={`#report/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`} class="relative z-10 text-[12px] text-info hover:underline">Report</a>{:else}<span class="text-faint">—</span>{/if}</td></tr>{/each}
+        </tbody></table></div>
+          {:else}
+            <ul aria-label="Steps" class="space-y-2">
+              {#each steps as step (step.name)}
+                <li class="panel relative min-w-0 space-y-2 p-3 [overflow-wrap:anywhere]">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <a href={`#step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`} class="min-w-0 font-mono text-fg hover:text-accent [overflow-wrap:anywhere] after:absolute after:inset-0">{step.name}</a>
+                    <Status state={stepState(step.status)} />
+                  </div>
+                  <dl class="flex flex-wrap gap-x-4 gap-y-1 text-[12px]">
+                    <div class="flex gap-1"><dt class="text-faint">Chain</dt><dd class="font-mono">{step.chain || 'default'}</dd></div>
+                    <div class="flex gap-1"><dt class="text-faint">Attempts</dt><dd class="font-mono">{step.attempts}{#if maxAttempts(step) !== undefined}/{maxAttempts(step)}{/if}</dd></div>
+                    <div class="flex gap-1"><dt class="text-faint">Usage-limit waits</dt><dd class="font-mono">{step.waits || '—'}</dd></div>
+                    <div class="flex gap-1"><dt class="text-faint">Duration</dt><dd class="font-mono">{elapsed(step.started, step.finished)}</dd></div>
+                  </dl>
+                  {#if copies}<p class="text-[12px] text-muted [overflow-wrap:anywhere]">{stepSourceLabel(step, sources)}</p><CopyState brief run={run.id} {step} {sources} {fetcher} {attempts} onchanged={copyChanged} />{/if}
+                  {#if step.report === 'ready'}<a href={`#report/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`} class="relative z-10 text-[12px] text-info hover:underline">Report</a>{/if}
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        </div>
       {:else}
         <div role="tabpanel" aria-label="Events" tabindex="0" class="pt-4"><div class="mb-2 flex justify-end"><a class="btn-quiet" href={`#logs/run/${encodeURIComponent(run.id)}`}>Open in Logs<Icon name="arrow" /></a></div><Timeline label={`Events of run ${run.id}`} {events} /></div>
       {/if}
