@@ -139,6 +139,31 @@ async function fingerHigh(name, controls) {
   );
 }
 
+// Beside the menu and the sections the form is narrow long before the window is: no part of a line may leave
+// it, and the words about its length may not fall apart into a column. The × may reach 10 px into the margin:
+// its touch area is larger than its picture.
+async function fitsBetween(page, size) {
+  for (const width of [1100, 900, 768, 640, 480]) {
+    await page.setViewportSize({...size, width});
+    await settled(page);
+    const wrong = await form(page).evaluate((element) => {
+      const outer = element.getBoundingClientRect();
+      return [...element.querySelectorAll('[data-row] button, [data-row] input, [data-length]')]
+        .map((part) => [part, part.getBoundingClientRect()])
+        .filter(
+          ([part, box]) =>
+            box.right > outer.right + 12 ||
+            ('length' in part.dataset && (box.height > 40 || box.width < 20)),
+        )
+        .map(
+          ([part, box]) => `${part.ariaLabel || part.innerText} at ${box.right} of ${outer.right}`,
+        );
+    });
+    assert.deepEqual(wrong, [], `a line of hours does not fit at ${width} px`);
+  }
+  await page.setViewportSize(size);
+}
+
 async function exercise(service, size) {
   const page = await service.context.newPage();
   const {goto, request} = helpers(service, page);
@@ -200,6 +225,7 @@ async function exercise(service, size) {
     await page.getByRole('img', {name: /Thu 18:30 to Fri 23:00/}).waitFor();
     if (size === phone) await fingerHigh(name('advanced'), controls(page, 2));
     await shot(page, name('advanced'));
+    if (size !== phone) await fitsBetween(page, size);
 
     // 3. Both are saved, and a page that is loaded anew shows them.
     await save();
