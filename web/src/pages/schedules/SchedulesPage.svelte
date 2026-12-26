@@ -5,6 +5,7 @@
   import { actionErrorDetail, notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
   import Empty from '../../lib/ui/Empty.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
+  import SearchField from '../../lib/ui/SearchField.svelte';
   import Status from '../../lib/ui/Status.svelte';
   import { readSchedule, uiState, type ScheduleList, type ScheduleSummary } from './api';
 
@@ -79,10 +80,10 @@
     <p class="pt-1.5 text-[13px] text-muted">{data ? `${data.items.filter((item) => item.enabled).length} of ${data.items.length} enabled` : 'Recurring prompts'}</p>
     <a href="#schedules/new" class="btn-primary shrink-0"><Icon name="plus" />New schedule</a>
   </div>
-  <div class="mt-4 flex flex-wrap gap-2">
-    <label class="min-w-[180px] flex-1"><span class="sr-only">Search by name or ID</span><input class="input" type="search" bind:value={q} placeholder="Search by name or ID" on:change={() => load()}></label>
-    <label><span class="sr-only">State</span><select class="input" bind:value={state} on:change={() => load()}><option value="">All states</option><option value="problem">Problems</option><option value="waiting">Waiting</option><option value="scheduled">Scheduled</option><option value="disabled">Disabled</option></select></label>
-    <label><span class="sr-only">Rule type</span><select class="input" bind:value={type} on:change={() => load()}><option value="">All rule types</option><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="cron">Cron</option><option value="interval">Interval</option><option value="script">Script</option></select></label>
+  <div class="mt-4 grid grid-cols-2 gap-2 tab:flex" role="search" aria-label="Filter schedules">
+    <SearchField class="col-span-2 tab:max-w-[420px] tab:flex-1" label="Search by name or ID" placeholder="Search by name or ID" bind:value={q} on:change={() => load()} />
+    <label><span class="sr-only">State</span><select class="input tab:w-auto" bind:value={state} on:change={() => load()}><option value="">All states</option><option value="problem">Problems</option><option value="waiting">Waiting</option><option value="scheduled">Scheduled</option><option value="disabled">Disabled</option></select></label>
+    <label><span class="sr-only">Rule type</span><select class="input tab:w-auto" bind:value={type} on:change={() => load()}><option value="">All rule types</option><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="cron">Cron</option><option value="interval">Interval</option><option value="script">Script</option></select></label>
   </div>
   {#if loading}<p class="py-12 text-center text-muted" role="status">Loading schedules…</p>
   {:else if error && !data}<div class="mt-4 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3" role="alert"><p class="text-bad">{error}</p><button type="button" class="btn mt-3" on:click={() => load()}>Try again</button></div>
