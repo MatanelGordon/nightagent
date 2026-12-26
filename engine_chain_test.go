@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -88,8 +89,35 @@ func sameInstant(a, b any) bool {
 	return errA == nil && errB == nil && first.Equal(second)
 }
 
-// whenOf is what GET /api/queue says about each prompt of the chain, by name.
-func whenOf(t *testing.T, e *engine) map[string]map[string]any {
+// whenOf is what the chain says about each of its prompts at now, by name, in
+// the words of GET /api/queue. The API asks the real clock, and the working
+// hours of a test are not those of the day on which it runs, so a test that
+// has hours of its own passes its own clock.
+func whenOf(t *testing.T, e *engine, now time.Time) map[string]map[string]any {
+	t.Helper()
+	e.mu.Lock()
+	q := cloneQueue(e.queue)
+	e.mu.Unlock()
+	labels, facts := queueLabels(q), e.chainFacts(q, now)
+	names := make(map[string]string, len(q.Entries))
+	for _, entry := range q.Entries {
+		names[entry.ID] = labels[entry.ID] + " " + entry.Name
+	}
+	found := map[string]map[string]any{}
+	for _, entry := range q.Entries {
+		encoded, err := json.Marshal(facts.when(entry, names))
+		must(t, err)
+		said := map[string]any{}
+		must(t, json.Unmarshal(encoded, &said))
+		found[entry.Name] = said
+	}
+	return found
+}
+
+// apiWhen is what GET /api/queue says about each prompt of the chain, by name.
+// It asks the real clock: only for working hours that are open all day, that
+// are closed around now, or that never come.
+func apiWhen(t *testing.T, e *engine) map[string]map[string]any {
 	t.Helper()
 	found := map[string]map[string]any{}
 	for _, raw := range queueWant(t, queueCall(t, e, http.MethodGet, "/api/queue", ""), http.StatusOK, "")["entries"].([]any) {
@@ -334,7 +362,7 @@ func TestChainInvalidPrompt(t *testing.T) {
 	if refused := got.named("run.not_started"); len(refused) != 0 {
 		t.Fatalf("the start that left a prompt behind was refused: %+v", refused)
 	}
-	when := whenOf(t, e)
+	when := whenOf(t, e, saturday(s, "00:07:00"))
 	if when["empty.md"]["code"] != "blocked" || when["empty.md"]["issue"] == "" || when["behind.md"]["code"] != "after" {
 		t.Fatalf("when = %v", when)
 	}
@@ -505,7 +533,7 @@ func TestChainAPI(t *testing.T) {
 		if when := added["entry"].(map[string]any)["when"].(map[string]any); when["code"] != "next" || when["behind"] != id {
 			t.Fatalf("behind a run: %v", when)
 		}
-		if when := whenOf(t, e)["plan.md"]; when["behind"] != id || statusNightly(t, e)["behind"] != id {
+		if when := apiWhen(t, e)["plan.md"]; when["behind"] != id || statusNightly(t, e)["behind"] != id {
 			t.Fatalf("the chain says %v, the status %v", when, statusNightly(t, e))
 		}
 	})
@@ -535,7 +563,7 @@ func TestChainAPI(t *testing.T) {
 			t.Fatalf("hours = %v, next = %v", hours, status["next"])
 		}
 		addToChain(t, e, 1, "stranded.md")
-		if when := whenOf(t, e)["stranded.md"]; when["code"] != "none" {
+		if when := apiWhen(t, e)["stranded.md"]; when["code"] != "none" {
 			t.Fatalf("when = %v", when)
 		}
 	})
