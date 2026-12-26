@@ -97,7 +97,7 @@ func TestChainLinkFailed(t *testing.T) {
 		chainTick(e, saturday(s, "00:03:01").Add(time.Duration(i)*time.Second))
 	}
 	wantChainRuns(t, e, 2, "free.md")
-	when := whenOf(t, e)
+	when := whenOf(t, e, saturday(s, "00:03:30"))
 	step, _ := when["second.md"]["step"].(map[string]any)
 	if when["second.md"]["code"] != "blocked" || when["second.md"]["issue"] != "first failed" || step["run"] != run || step["step"] != "first.md" || when["second.md"]["retry"] == true || when["third.md"]["code"] != "after" {
 		t.Fatalf("while another run is unfinished, when = %v", when)
@@ -106,11 +106,11 @@ func TestChainLinkFailed(t *testing.T) {
 		t.Fatalf("held: %+v", held)
 	}
 	endRun(t, e, saturday(s, "00:04:00"))
-	if when = whenOf(t, e); when["second.md"]["retry"] != true {
+	if when = whenOf(t, e, saturday(s, "00:04:00")); when["second.md"]["retry"] != true {
 		t.Fatalf("after that run, when = %v", when)
 	}
 	queueWant(t, queueCall(t, e, http.MethodPut, "/api/queue/"+second, `{"after_steps":[]}`), http.StatusOK, "")
-	if when = whenOf(t, e); when["second.md"]["code"] != "next" {
+	if when = whenOf(t, e, saturday(s, "00:04:00")); when["second.md"]["code"] != "next" {
 		t.Fatalf("after Run anyway, when = %v", when)
 	}
 	chainTick(e, saturday(s, "00:04:01"))
@@ -127,7 +127,7 @@ func TestChainLinkRetry(t *testing.T) {
 	r := e.getRun(run)
 	must(t, e.control(r, r.getStep("first.md"), "retry"))
 	e.mu.Unlock()
-	if when := whenOf(t, e); when["second.md"]["code"] != "after" {
+	if when := whenOf(t, e, saturday(s, "00:03:01")); when["second.md"]["code"] != "after" {
 		t.Fatalf("while the step runs again, when = %v", when)
 	}
 	chainTick(e, saturday(s, "00:03:02"))
@@ -144,7 +144,7 @@ func TestChainLinkGone(t *testing.T) {
 	e.mu.Lock()
 	e.runs = nil
 	e.mu.Unlock()
-	when := whenOf(t, e)["second.md"]
+	when := whenOf(t, e, saturday(s, "00:02:00"))["second.md"]
 	if when["code"] != "blocked" || when["issue"] != "first is no longer in the history" || when["retry"] != nil {
 		t.Fatalf("when = %v", when)
 	}
@@ -185,7 +185,7 @@ func TestChainLinkRefused(t *testing.T) {
 	// A step that is done in the meantime is simply met.
 	stepEnds(t, e, run, "first.md", "done", saturday(s, "00:02:00"))
 	stepEnds(t, e, run, "other.md", "done", saturday(s, "00:02:00"))
-	if when := whenOf(t, e)["taken.md"]; when["code"] != "next" {
+	if when := whenOf(t, e, saturday(s, "00:02:00"))["taken.md"]; when["code"] != "next" {
 		t.Fatalf("behind a step that is done, when = %v", when)
 	}
 }
@@ -216,7 +216,7 @@ func TestChainLinkInherited(t *testing.T) {
 	queueWant(t, queueCall(t, e, http.MethodPost, "/api/queue", string(body)), http.StatusCreated, "")
 	stepEnds(t, e, run, "first.md", "failed", saturday(s, "00:03:00"))
 	queueWant(t, queueCall(t, e, http.MethodDelete, "/api/queue/"+second, "{}"), http.StatusOK, "")
-	if when, chain := whenOf(t, e)["third.md"], chainNames(e); when["code"] != "blocked" || when["issue"] != "first failed" || chain != "[2c1 third.md]" {
+	if when, chain := whenOf(t, e, saturday(s, "00:03:00"))["third.md"], chainNames(e); when["code"] != "blocked" || when["issue"] != "first failed" || chain != "[2c1 third.md]" {
 		t.Fatalf("when = %v, chain %s", when, chain)
 	}
 	chainTick(e, saturday(s, "00:03:01"))
@@ -285,7 +285,7 @@ func TestChainLinkRetryOffered(t *testing.T) {
 			e.mu.Lock()
 			test.change(t, e, s, e.getRun(run))
 			e.mu.Unlock()
-			when := whenOf(t, e)["third.md"]
+			when := whenOf(t, e, saturday(s, "00:03:00"))["third.md"]
 			if when["code"] != "blocked" || when["issue"] != "second failed" || (when["retry"] == true) != test.retry {
 				t.Fatalf("when = %v, want retry %v", when, test.retry)
 			}

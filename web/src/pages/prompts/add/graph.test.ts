@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stepKey, type QueueState } from '../../../lib/queue';
 import type { NextRun } from '../../../lib/runs/hours';
+import { now } from '../chain/test-data';
 import { canWait, graphEdges, graphLanes, graphNodes, pickable } from './graph';
 import { empty, noTail, queued, tail } from './test-fixtures';
 
@@ -11,6 +12,10 @@ const waitingStep = { run: '2026-12-26_0016', step: '1b-notes.md', chain: 'b', n
 const ahead = { ...tail, chain: 'c', label: '1c', when: { code: 'next' as const, behind: building.run } };
 const state: QueueState = { ...queued, chains: [{ id: 'c', entries: [ahead.id] }], entries: [ahead], steps: [building, waitingStep] };
 const told = (nodes: ReturnType<typeof graphNodes>) => nodes.map((node) => [node.label, node.standing, node.order, node.selectable]);
+
+// A time of the same day is said without its day, so the date stands still in the night of the steps.
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now }); });
+afterEach(() => { vi.useRealTimers(); });
 
 describe('what a new prompt can wait for, as a graph', () => {
   it('shows the steps of unfinished runs with where they stand, left of the prompts of the chain', () => {
