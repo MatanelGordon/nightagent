@@ -24,6 +24,7 @@ const {
   whenItStarts,
 } = require('./e2e-chain-support.cjs');
 const {held, holdCommand, release} = require('./e2e-hold-support.cjs');
+const {atRest} = require('./e2e-locator.cjs');
 const {printPageState} = require('./e2e-page-diagnostics.cjs');
 const {dailySchedule, opening, withService} = require('./e2e-schedule-support.cjs');
 const {limit, limitSetting} = require('./e2e-time.cjs');
@@ -63,14 +64,14 @@ async function placed(page) {
 // or shown again.
 async function still(page) {
   await page.locator('[data-flow-canvas]').waitFor();
-  let last = await placed(page);
-  for (let end = Date.now() + limit(5000); Date.now() < end;) {
-    await settled(page);
-    const now = await placed(page);
-    if (now.same && JSON.stringify(now.boxes) === JSON.stringify(last.boxes)) return now;
-    last = now;
-  }
-  return assert.fail('the chain did not come to rest');
+  return atRest(
+    'the chain',
+    async () => {
+      const now = await placed(page);
+      return now.same && now;
+    },
+    limit(5000),
+  );
 }
 
 async function insideHours(service) {

@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const {readFileSync, readdirSync} = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
-const {expectCount, until} = require('./e2e-locator.cjs');
+const {expectCount, until, atRest} = require('./e2e-locator.cjs');
 
 const script = (name) => readFileSync(path.join(__dirname, name), 'utf8');
 
@@ -362,5 +362,22 @@ test('until asks again until the answer is true, and names what it waited for wh
   await assert.rejects(
     until('the run r2 to finish', () => false, 1),
     /Timed out after 1 ms waiting for the run r2 to finish\.\nThe last answer: false/,
+  );
+});
+
+test('atRest takes a place only when everything is shown and two looks in a row agree', async () => {
+  // A flow that is built anew: first a handle is not shown, then it still moves.
+  const handle = {x: 40, y: 20, width: 12, height: 12};
+  const looks = [null, {x: 10, y: 20}, {x: 30, y: 20}, {x: 30, y: 20}, {x: 99, y: 99}];
+  const asked = [];
+  const boxes = await atRest('two handles', async () => {
+    asked.push(looks[0]);
+    return [looks.shift(), handle];
+  });
+  assert.deepEqual(boxes, [{x: 30, y: 20}, handle]);
+  assert.equal(asked.length, 4, 'a box was taken before it stood still');
+  await assert.rejects(
+    atRest('a handle that is never shown', () => [null], 1),
+    /waiting for a handle that is never shown to be there and stand still/,
   );
 });
