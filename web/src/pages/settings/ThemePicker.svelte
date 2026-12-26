@@ -20,7 +20,7 @@
   const sample = (theme: Theme, key: keyof Theme['colors']) => theme.colors[key] || builtInTheme.colors[key];
 </script>
 
-<div role="radiogroup" aria-label="Theme" class="mt-6 flex flex-wrap gap-x-3 gap-y-4">
+<div id="setting-ui-theme" data-key="ui.theme" role="radiogroup" aria-label="Theme" tabindex="-1" class="mt-6 flex flex-wrap gap-x-3 gap-y-4">
   {#each choices as theme (theme.name)}
     <label class="group w-[108px] cursor-pointer has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60" data-theme={theme.name}>
       <input type="radio" name="ui-theme" class="peer sr-only" value={theme.name} checked={value === theme.name} disabled={!!lockedBy} on:change={() => onchange(theme.name)}>

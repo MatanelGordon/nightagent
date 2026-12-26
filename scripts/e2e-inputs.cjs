@@ -21,7 +21,7 @@ const shownSelects = (page) =>
           name: select.id || select.getAttribute('aria-label') || select.options[0].text,
           appearance: style.appearance,
           room: parseFloat(style.paddingRight),
-          picture: style.backgroundImage.startsWith('url("data:image/svg+xml'),
+          picture: (style.backgroundImage.match(/linear-gradient/g) || []).length === 2,
           cut: style.textOverflow,
         };
       }),

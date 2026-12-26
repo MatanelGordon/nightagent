@@ -5,7 +5,7 @@
 const assert = require('node:assert/strict');
 const {readFile} = require('node:fs/promises');
 
-const SECTIONS = ['Working hours', 'Budget & retries', 'Harness', 'LLM models', 'Logs', 'Recurring prompts', 'Folders & history', 'Server', 'Sources', 'Settings assistant', 'Connect an AI'];
+const SECTIONS = ['Working hours', 'Appearance', 'Budget & retries', 'Harness', 'LLM models', 'Logs', 'Recurring prompts', 'Folders & history', 'Server', 'Sources', 'Settings assistant', 'Connect an AI'];
 const LOG_KEYS = ['logs.level', 'logs.file_mb', 'logs.keep_days', 'logs.total_mb', 'logs.step_max_mb', 'logs.step_keep_days', 'logs.chat_context', 'logs.chat_rounds', 'logs.chat_template'];
 
 async function values(t) {
@@ -112,7 +112,7 @@ async function saves(t, width) {
 async function keyboard(t, width) {
   const {page, section, opened, field} = await settingsPage(t, width);
   await section('Working hours').focus();
-  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowDown');
+  for (let i = 0; i < SECTIONS.indexOf('Logs'); i++) await page.keyboard.press('ArrowDown');
   assert.ok(await section('Logs').evaluate(element => element === document.activeElement), 'the keyboard does not reach Logs');
   await page.keyboard.press('Enter');
   await opened('Logs');
