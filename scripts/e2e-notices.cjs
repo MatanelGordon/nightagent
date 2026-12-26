@@ -22,7 +22,7 @@ const requiredShots = [
   'add-prompt',
   'run-again',
   'runs-nothing-scheduled',
-  'tonight-first-run',
+  'prompts-first-run',
   'notice',
   'models',
   'model-edit',
@@ -177,7 +177,7 @@ async function main() {
     await heading('Runs').waitFor();
     const expectedEmptyControls = 2;
     const addPrompts = page.getByRole('link', {name: 'Add a prompt', exact: true});
-    const reasons = page.locator('p').filter({hasText: /^Nothing is queued · Add a prompt$/});
+    const reasons = page.locator('p').filter({hasText: /^The chain is empty · Add a prompt$/});
     await expectCount(reasons, expectedEmptyControls);
     for (let index = 0; index < expectedEmptyControls; index += 1)
       await reasons.nth(index).waitFor();
@@ -192,10 +192,12 @@ async function main() {
     }
     await shotPair('runs-nothing-scheduled');
 
-    await goto('tonight');
-    await heading('Tonight').waitFor();
-    await page.getByText('Ready for the first run', {exact: true}).waitFor();
-    await shotPair('tonight-first-run');
+    await goto('prompts');
+    await heading('The chain is empty').waitFor();
+    await page
+      .getByText('Add a prompt. In working hours it starts by itself.', {exact: true})
+      .waitFor();
+    await shotPair('prompts-first-run');
 
     await request('/queue', 'POST', {
       name: 'review.md',
@@ -210,9 +212,9 @@ async function main() {
     await heading('Run again').waitFor();
     await shotPair('run-again');
 
-    await goto('tonight');
-    await heading('Tonight').waitFor();
-    const tonight = page.locator('[data-route=tonight]');
+    await goto('prompts');
+    await heading('Prompts').waitFor();
+    const prompts = page.locator('[data-route=prompts]');
     const retries = page.getByRole('button', {name: 'Retry', exact: true});
     await expectCount(retries, 1);
     await page.locator('[data-flow-canvas]').waitFor();
@@ -220,8 +222,8 @@ async function main() {
       await document.fonts.ready;
       await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     });
-    const before = await tonight.boundingBox();
-    assert.ok(before, 'Tonight has no content box');
+    const before = await prompts.boundingBox();
+    assert.ok(before, 'Prompts has no content box');
 
     const firstFailedPoll = page.waitForResponse(
       (response) => response.url().includes('/api/status') && response.status() === 503,
@@ -236,15 +238,15 @@ async function main() {
     await firstFailedPoll;
     const pollNotice = page
       .getByRole('alert')
-      .filter({hasText: 'Tonight could not be updated. Try again or check the Logs page.'});
+      .filter({hasText: 'Prompt timing could not be updated. Try again or check the Logs page.'});
     await pollNotice.waitFor();
-    assert.deepEqual(await tonight.boundingBox(), before, 'the first failed poll moved Tonight');
+    assert.deepEqual(await prompts.boundingBox(), before, 'the first failed poll moved Prompts');
     const secondFailedPoll = page.waitForResponse(
       (response) => response.url().includes('/api/status') && response.status() === 503,
     );
     await secondFailedPoll;
     await pollNotice.waitFor();
-    assert.deepEqual(await tonight.boundingBox(), before, 'repeated failed polls moved Tonight');
+    assert.deepEqual(await prompts.boundingBox(), before, 'repeated failed polls moved Prompts');
 
     const recovered = page.waitForResponse(
       (response) => response.url().includes('/api/status') && response.status() === 200,
@@ -252,7 +254,7 @@ async function main() {
     await page.unroute('**/api/status*');
     await recovered;
     await pollNotice.waitFor({state: 'detached'});
-    assert.deepEqual(await tonight.boundingBox(), before, 'poll recovery moved Tonight');
+    assert.deepEqual(await prompts.boundingBox(), before, 'poll recovery moved Prompts');
 
     const retryPath = `/api/runs/${run.id}/review.md/retry`;
     await page.route(

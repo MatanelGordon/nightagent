@@ -118,7 +118,7 @@ func (e *engine) writeDrafts(ctx context.Context, s *settings, q *queueState) (d
 func (e *engine) writeDraft(ctx context.Context, s *settings, entry queueEntry, name string, used map[string]bool) (folderTaken, error) {
 	raw, tooLarge, err := readQueueAPIPrompt(s, entry)
 	if err == nil && tooLarge {
-		err = newScheduleError(http.StatusRequestEntityTooLarge, "too_large", "The queued prompt is over 8 MiB.")
+		err = newScheduleError(http.StatusRequestEntityTooLarge, "too_large", "The prompt is over 8 MiB.")
 	}
 	files := ""
 	if err == nil && entry.Files != nil {

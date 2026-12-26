@@ -79,7 +79,7 @@ func (e *engine) saveSettings(w http.ResponseWriter, r *http.Request, s *setting
 		return
 	}
 	if r.Header.Get("If-Match") != "" && len(e.queue.Entries) > 0 && len(s.list("schedule", "days")) > 0 && len(runtime.list("schedule", "days")) == 0 {
-		respondError(w, r, newScheduleError(http.StatusConflict, "queue_waiting", "Prompts are waiting in the queue. Keep a weekday or empty the queue before saving."))
+		respondError(w, r, newScheduleError(http.StatusConflict, "queue_waiting", "Prompts are waiting in the chain. Keep a weekday or empty the chain before saving."))
 		return
 	}
 	// Saving an unrelated setting must not opt an upgraded layout into context.

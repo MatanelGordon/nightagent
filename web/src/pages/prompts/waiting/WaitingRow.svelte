@@ -1,7 +1,7 @@
 <script lang="ts">
   import { instant, plural } from '../../../lib/format';
   import type { WaitingItem } from '../../../lib/queue';
-  import type { RunState } from '../../../lib/runs/nightly';
+  import type { RunState } from '../../../lib/runs/hours';
 
   export let item: WaitingItem;
   export let state: RunState;
@@ -23,6 +23,6 @@
     <span class={`mr-auto text-[12px] ${state.reason ? 'text-warn' : item.queued ? 'text-ok' : 'text-muted'}`}>{state.text}</span>
     <slot />
     {#if !item.issue}<button type="button" class="btn" disabled={busy} on:click={onrun}>Run now</button>{/if}
-    <button type="button" class="btn" on:click={onschedule}>Schedule…</button>
+    <button type="button" class="btn" on:click={onschedule}>Add to the chain…</button>
   </div>
 </li>

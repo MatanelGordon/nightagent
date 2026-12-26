@@ -6,7 +6,7 @@ export GOPROXY = off
 export GOSUMDB = off
 export GOTOOLCHAIN = local
 
-.PHONY: build node-check ui ui-check ui-test test-node-version-message test-e2e-target fixtures test test-only test-race event-docs e2e e2e-history e2e-schedule e2e-sources e2e-logs docker-e2e dist toolchains offline-check lint lint-all lint-test fmt hooks
+.PHONY: build node-check ui ui-check ui-test test-node-version-message test-e2e-target fixtures test test-only test-race event-docs e2e e2e-history e2e-schedule e2e-sources e2e-chain e2e-logs docker-e2e dist toolchains offline-check lint lint-all lint-test fmt hooks
 
 node-check:
 	@version="$$( $(NODE) --version 2>/dev/null || true )"; \
@@ -78,6 +78,7 @@ e2e: build fixtures
 	-$(NODE) scripts/e2e-history.cjs
 	-$(NODE) scripts/e2e-schedule.cjs
 	-$(NODE) scripts/e2e-queue-rule.cjs
+	-$(NODE) scripts/e2e-chain.cjs
 	-$(NODE) scripts/e2e-logs.cjs
 	-NIGHTAGENT_SOURCES_SHOTS="$$NIGHTAGENT_SCREENSHOTS" $(NODE) scripts/e2e-sources.cjs
 
@@ -89,6 +90,9 @@ e2e-schedule: build fixtures
 
 e2e-sources: build fixtures
 	NIGHTAGENT_SOURCES_SHOTS="$$NIGHTAGENT_SCREENSHOTS" $(NODE) scripts/e2e-sources.cjs
+
+e2e-chain: build fixtures
+	$(NODE) scripts/e2e-chain.cjs
 
 # The browser parts of the Logs feature, all at once or one: make e2e-logs PART=settings
 e2e-logs: build fixtures

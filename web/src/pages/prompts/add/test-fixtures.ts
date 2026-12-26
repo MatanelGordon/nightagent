@@ -1,8 +1,9 @@
 import { vi } from 'vitest';
 import type { QueueEntry, QueueState } from '../../../lib/queue';
-import type { NextRun } from '../../../lib/runs/nightly';
+import type { When } from '../../../lib/queue/types';
+import type { NextRun } from '../../../lib/runs/hours';
 
-// What the tests of Add a prompt share: a queue, waiting files, kept prompts and a service that answers them.
+// What the tests of Add a prompt share: a chain, waiting files, kept prompts and a service that answers them.
 const revision = 'aaaaaaaaaaaaaaaa';
 export const tail: QueueEntry = {
   id: '1111111111111111', name: 'first.md', chain: 'a', label: '1a', title: 'First prompt', after: [], last: true,
@@ -50,13 +51,17 @@ export function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ETag: `"${revision}"` } });
 }
 
-export function api() {
+export const nextNight: NextRun = { read: true, at: '2026-12-25T22:30:00Z', timezone: 'UTC' };
+export const noDays: NextRun = { read: true, at: '', timezone: 'UTC', nightly: { ok: false, code: 'no_days' } };
+
+// when is what the service says about a prompt that is added: by default it starts when working hours open.
+export function api(when: When = { code: 'hours', at: nextNight.at }) {
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input));
     const method = init?.method ?? 'GET';
     const found = history.find((item) => url.pathname.endsWith(`/api/history/${item.run}/${item.step}`));
     if (found) return json(found);
-    if (url.pathname.endsWith('/api/queue') && method === 'POST') return json({ entry: tail, queue: queued }, 200);
+    if (url.pathname.endsWith('/api/queue') && method === 'POST') return json({ entry: { ...tail, when }, queue: queued }, 200);
     if (url.pathname.endsWith('/api/queue/waiting')) return json(waiting);
     if (url.pathname.endsWith('/api/runs') && method === 'POST') {
       return json({ id: '2026-12-24_1015', started: '', finished: '', stop: '', cutoff: '', paused: false, steps: [], behind: '2026-12-24_1000' }, 201);
@@ -65,9 +70,6 @@ export function api() {
     return json({});
   });
 }
-
-export const nextNight: NextRun = { read: true, at: '2026-12-25T22:30:00Z', timezone: 'UTC' };
-export const noDays: NextRun = { read: true, at: '', timezone: 'UTC', nightly: { ok: false, code: 'no_days' } };
 
 export function props(overrides: Record<string, unknown> = {}) {
   return {

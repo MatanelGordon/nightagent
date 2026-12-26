@@ -295,7 +295,7 @@ func TestQueueStart(t *testing.T) {
 			Retryable bool   `json:"retryable"`
 		}
 		must(t, json.Unmarshal(answer.Body.Bytes(), &issue))
-		if answer.Code != http.StatusConflict || issue.Code != "nothing_scheduled" || issue.Error != "Nothing is scheduled. Add a prompt first." || issue.Retryable {
+		if answer.Code != http.StatusConflict || issue.Code != "nothing_scheduled" || issue.Error != "The chain is empty. Add a prompt first." || issue.Retryable {
 			t.Fatalf("answered %d %+v", answer.Code, issue)
 		}
 	})

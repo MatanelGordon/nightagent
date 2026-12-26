@@ -6,7 +6,6 @@ import { dismiss, notices } from '../lib/notices';
 import RunPage from './run/RunPage.svelte';
 import RunsPage from './runs/RunsPage.svelte';
 import StepPage from './step/StepPage.svelte';
-import TonightPage from './tonight/TonightPage.svelte';
 
 const zero = '0001-01-01T00:00:00Z';
 const failedStep = {
@@ -45,12 +44,6 @@ afterEach(() => {
 
 describe('run action feedback', () => {
   it('keeps run summaries full width above their actions through tablet layouts', async () => {
-    const tonight = render(TonightPage, { fetcher: pageFetcher(), poll: false });
-    await screen.findAllByRole('link', { name: failedStep.name });
-    expect(tonight.container.querySelector('[data-run-summary]')).toHaveClass('w-full', 'desk:w-auto', 'desk:flex-1');
-    expect(tonight.container.querySelector('[data-run-actions]')).toHaveClass('w-full', 'desk:w-auto');
-    tonight.unmount();
-
     const runs = render(RunsPage, { fetcher: pageFetcher(), poll: false });
     await screen.findByRole('table', { name: 'Runs, newest first' });
     expect(runs.container.querySelector('[data-run-summary]')).toHaveClass('w-full', 'desk:w-auto', 'desk:flex-1');
@@ -72,22 +65,6 @@ describe('run action feedback', () => {
 
   it('disables every Run now button with the first status reason and prompt link', async () => {
     const unavailable = { ...baseStatus, runs: [], start: { ok: false, code: 'nothing_scheduled' } };
-    const tonight = render(TonightPage, { fetcher: pageFetcher(unavailable, []), poll: false });
-
-    expect(await screen.findByRole('button', { name: 'Run now' })).toBeDisabled();
-    const firstTonightLink = screen.getByRole('link', { name: 'Add a prompt' });
-    expect(firstTonightLink).toHaveAttribute('href', '#prompts/add');
-    expect(firstTonightLink.closest('p')?.textContent).toBe('Nothing is queued · Add a prompt');
-    tonight.unmount();
-
-    const finishedUnavailable = { ...baseStatus, start: { ok: false, code: 'nothing_scheduled' } };
-    const finishedTonight = render(TonightPage, { fetcher: pageFetcher(finishedUnavailable), poll: false });
-    expect(await screen.findByRole('button', { name: 'Run now' })).toBeDisabled();
-    const finishedTonightLink = screen.getByRole('link', { name: 'Add a prompt' });
-    expect(finishedTonightLink).toHaveAttribute('href', '#prompts/add');
-    expect(finishedTonightLink.closest('p')?.textContent).toBe('Nothing is queued · Add a prompt');
-    finishedTonight.unmount();
-
     render(RunsPage, { fetcher: pageFetcher(unavailable, []), poll: false });
     await waitFor(() => expect(screen.getAllByRole('button', { name: 'Run now' })).toHaveLength(2));
     for (const button of screen.getAllByRole('button', { name: 'Run now' })) expect(button).toBeDisabled();
@@ -95,7 +72,7 @@ describe('run action feedback', () => {
     expect(links).toHaveLength(2);
     for (const link of links) {
       expect(link).toHaveAttribute('href', '#prompts/add');
-      expect(link.closest('p')?.textContent).toBe('Nothing is queued · Add a prompt');
+      expect(link.closest('p')?.textContent).toBe('The chain is empty · Add a prompt');
     }
   });
 
@@ -106,10 +83,6 @@ describe('run action feedback', () => {
   });
 
   it('treats a missing start state from an older server as available', async () => {
-    const tonight = render(TonightPage, { fetcher: pageFetcher({ ...baseStatus, runs: [] }, []), poll: false });
-    expect(await screen.findByRole('button', { name: 'Run now' })).toBeEnabled();
-    tonight.unmount();
-
     render(RunsPage, { fetcher: pageFetcher({ ...baseStatus, runs: [] }, []), poll: false });
     await waitFor(() => expect(screen.getAllByRole('button', { name: 'Run now' })).toHaveLength(2));
     for (const button of screen.getAllByRole('button', { name: 'Run now' })) expect(button).toBeEnabled();
@@ -117,17 +90,14 @@ describe('run action feedback', () => {
 
   it('shows a reason without a trailing separator when there is no link', async () => {
     const active = { ...baseStatus, runs: [], start: { ok: false, code: 'run_active' } };
-    render(TonightPage, { fetcher: pageFetcher(active, []), poll: false });
+    render(RunsPage, { fetcher: pageFetcher(active, []), poll: false });
 
-    const reason = await screen.findByText('A run is in progress');
+    const [reason] = await screen.findAllByText('A run is in progress');
     expect(reason.textContent).toBe('A run is in progress');
     expect(reason.querySelector('a')).toBeNull();
   });
 
-  it.each([
-    ['Tonight', TonightPage],
-    ['Runs', RunsPage]
-  ] as const)('%s shows a safe start refusal and resolves it after a successful start', async (name, Component) => {
+  it('Runs shows a safe start refusal and resolves it after a successful start', async () => {
     let refused = true;
     const api = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       if (init?.method === 'POST') {
@@ -138,12 +108,12 @@ describe('run action feedback', () => {
       if (String(input).includes('/api/runs?')) return Promise.resolve(json({ items: [], next_cursor: null }));
       return Promise.resolve(json({ ...baseStatus, runs: [], start: { ok: true } }));
     });
-    const view = render(Component, { fetcher: api, poll: false } as never);
+    const view = render(RunsPage, { fetcher: api, poll: false });
     const buttons = await screen.findAllByRole('button', { name: 'Run now' });
 
     await userEvent.setup().click(buttons[0]);
     await waitFor(() => expect(get(notices).find(({ key }) => key === 'start-run')?.text)
-      .toBe('Nothing is queued. Add a prompt first.'));
+      .toBe('The chain is empty. Add a prompt first.'));
     expect(get(notices)[0].text).not.toContain('private server detail');
 
     refused = false;
@@ -153,11 +123,6 @@ describe('run action feedback', () => {
   });
 
   it('keeps timing help visible for every in-place retry and rerun path', async () => {
-    const tonight = render(TonightPage, { fetcher: pageFetcher(), poll: false });
-    await screen.findAllByRole('link', { name: failedStep.name });
-    expect(screen.getByText('Runs now, in this run')).toBeVisible();
-    tonight.unmount();
-
     window.location.hash = `#run/${finishedRun.id}`;
     const run = render(RunPage, { fetcher: pageFetcher(), poll: false });
     await screen.findByRole('heading', { name: finishedRun.id });
@@ -245,10 +210,7 @@ describe('run action feedback', () => {
     expect(screen.queryByText('select a finished step')).not.toBeInTheDocument();
   });
 
-  it.each([
-    ['Tonight', TonightPage, 'Retry'],
-    ['Runs', RunsPage, 'Run now']
-  ] as const)('keeps a %s action error through a successful poll', async (_name, Component, buttonName) => {
+  it('keeps a Runs action error through a successful poll', async () => {
     let poller: (() => Promise<void>) | undefined;
     vi.spyOn(window, 'setInterval').mockImplementation((handler) => {
       poller = handler as () => Promise<void>;
@@ -259,10 +221,8 @@ describe('run action feedback', () => {
       if (String(input).includes('/api/runs?')) return Promise.resolve(json({ items: [finishedRun], next_cursor: null }));
       return Promise.resolve(json(baseStatus));
     });
-    render(Component, { fetcher: api, poll: true } as never);
-    const button = buttonName === 'Run now'
-      ? (await screen.findAllByRole('button', { name: buttonName }))[0]
-      : await screen.findByRole('button', { name: buttonName });
+    render(RunsPage, { fetcher: api, poll: true });
+    const [button] = await screen.findAllByRole('button', { name: 'Run now' });
 
     await userEvent.setup().click(button);
     await waitFor(() => expect(get(notices).some(({ tone }) => tone === 'error')).toBe(true));

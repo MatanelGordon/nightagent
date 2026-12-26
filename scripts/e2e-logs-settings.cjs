@@ -5,7 +5,7 @@
 const assert = require('node:assert/strict');
 const {readFile} = require('node:fs/promises');
 
-const SECTIONS = ['Schedule', 'Budget & retries', 'Harness', 'LLM models', 'Logs', 'Recurring prompts', 'Folders', 'Server', 'History', 'Sources'];
+const SECTIONS = ['Working hours', 'Budget & retries', 'Harness', 'LLM models', 'Logs', 'Recurring prompts', 'Folders', 'Server', 'History', 'Sources'];
 const LOG_KEYS = ['logs.level', 'logs.file_mb', 'logs.keep_days', 'logs.total_mb', 'logs.step_max_mb', 'logs.step_keep_days', 'logs.chat_context', 'logs.chat_rounds', 'logs.chat_template'];
 
 async function values(t) {
@@ -62,7 +62,7 @@ async function sectionsAndLogs(t, width) {
     }
     await t.sideways(page);
   }
-  await section('Schedule').click();
+  await section('Working hours').click();
   const helpButton = page.locator('#panel-schedule').getByRole('button', {name:/^About /}).first();
   const helpTitle = (await helpButton.getAttribute('aria-label')).replace(/^About /, '');
   await helpButton.click();
@@ -109,7 +109,7 @@ async function saves(t, width) {
 
 async function keyboard(t, width) {
   const {page, section, opened, field} = await settingsPage(t, width);
-  await section('Schedule').focus();
+  await section('Working hours').focus();
   for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowDown');
   assert.ok(await section('Logs').evaluate(element => element === document.activeElement), 'the keyboard does not reach Logs');
   await page.keyboard.press('Enter');

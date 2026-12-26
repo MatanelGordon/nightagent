@@ -13,12 +13,13 @@ var _ = registerEventLines(
 	"queue.changed info entry file bytes was?",
 	"queue.removed info entry file spliced",
 	"queue.imported info why entries chains left?",
+	"queue.held warn entry file behind",
 	"queue.save_failed error file action",
 	"queue.state_failed error file",
 )
 
 func init() {
-	for _, name := range []string{"queue.added", "queue.changed", "queue.removed", "queue.imported", "queue.save_failed", "queue.state_failed"} {
+	for _, name := range []string{"queue.added", "queue.changed", "queue.removed", "queue.imported", "queue.held", "queue.save_failed", "queue.state_failed"} {
 		newerThanNight[name] = true
 	}
 }
@@ -53,6 +54,16 @@ var _ = addEventCases(
 		must(t, err)
 		for _, folder := range folders {
 			must(t, os.RemoveAll(folder))
+		}
+	}},
+	eventCase{event: "queue.held", cause: func(t *testing.T, got *capturedEvents) {
+		e, _ := queueEventEngine(t)
+		empty := queuedPrompt(104, "empty.md", "a", "upload", "", "")
+		withQueue(t, e, empty, queuedPrompt(105, "behind.md", "a", "upload", "", "Behind", empty.entry.ID), queuedPrompt(106, "free.md", "b", "upload", "", "Free"))
+		r := startQueuedNight(t, e)
+		held := got.named("queue.held")
+		if len(r.Steps) != 1 || len(held) != 1 || !is(held[0], "entry", empty.entry.ID) || !is(held[0], "file", "empty.md") || !is(held[0], "behind", 1) || len(e.queue.Entries) != 2 {
+			t.Fatalf("held: %+v, the run took %d prompts, the chain keeps %d", held, len(r.Steps), len(e.queue.Entries))
 		}
 	}},
 	eventCase{event: "queue.imported", cause: func(t *testing.T, got *capturedEvents) {

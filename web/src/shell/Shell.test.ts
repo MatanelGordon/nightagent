@@ -25,7 +25,7 @@ describe('Shell', () => {
 
   it('lets dirty editors cancel compact More navigation', async () => {
     const user = userEvent.setup();
-    window.location.hash = '#tonight';
+    window.location.hash = '#prompts';
     const guard = vi.fn((event: MouseEvent) => {
       const anchor = (event.target as Element | null)?.closest<HTMLAnchorElement>('a[href^="#"]');
       if (anchor && anchor.hash !== window.location.hash) event.preventDefault();
@@ -36,7 +36,7 @@ describe('Shell', () => {
     await user.click(screen.getByRole('button', { name: 'More' }));
 
     expect(guard).toHaveBeenCalled();
-    expect(window.location.hash).toBe('#tonight');
+    expect(window.location.hash).toBe('#prompts');
     document.removeEventListener('click', guard, { capture: true });
   });
 

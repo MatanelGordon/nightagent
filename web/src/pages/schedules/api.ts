@@ -19,6 +19,10 @@ export type ScheduleDefinition = {
 };
 export type ScheduleHistory = RunRef & { revision: string; timezone: string; summary: string; finished?: string; attempts: number; report: string };
 
+// listSchedules reads the first page of the recurring prompts; query narrows it down.
+export const listSchedules = (query: Record<string, string> = {}) =>
+  requestJSON<ScheduleList>(`schedules?${new URLSearchParams({ ...query, limit: '50' })}`);
+
 export const zones = () => ['UTC', ...(Intl.supportedValuesOf?.('timeZone') ?? [])];
 
 export function uiState(value: string): 'running' | 'queued' | 'waiting' | 'done' | 'failed' | 'skipped' | 'canceled' {

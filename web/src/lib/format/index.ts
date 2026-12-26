@@ -100,6 +100,15 @@ export function nightly(value?: TimeValue, options: Zoned = {}): string {
   return parts ? `${parts.weekday} ${Number(parts.day)} ${parts.monthName} ${parts.hour}:${parts.minute}` : '';
 }
 
+// near is a time close to now: the clock on the same day, with the day on another.
+export function near(value?: TimeValue, options: Zoned = {}, now: TimeValue = Date.now()): string {
+  const parts = dateTimeParts(value, options);
+  const today = dateTimeParts(now, options);
+  if (!parts) return '';
+  const sameDay = today && ['day', 'month', 'year'].every((part) => parts[part] === today[part]);
+  return sameDay ? `${parts.hour}:${parts.minute}` : nightly(value, options);
+}
+
 export function relative(value: TimeValue, now = Date.now()): string {
   const date = dateFor(value);
   if (!date) return '';

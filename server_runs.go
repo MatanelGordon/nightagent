@@ -220,7 +220,7 @@ func startAPIError(err error) *scheduleError {
 	}
 	switch {
 	case failed.Reason == "nothing":
-		return newScheduleError(http.StatusConflict, "nothing_scheduled", "Nothing is scheduled. Add a prompt first.")
+		return newScheduleError(http.StatusConflict, "nothing_scheduled", "The chain is empty. Add a prompt first.")
 	case failed.Busy:
 		issue := newScheduleError(http.StatusConflict, "start_busy", "NightAgent is still collecting prompts. Try again in a moment.")
 		issue.Retryable = true

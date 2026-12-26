@@ -1,12 +1,11 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { writable } from 'svelte/store';
-  import { APIError } from '../../lib/api';
   import ChainGraph from '../../lib/flow/ChainGraph.svelte';
   import { actionErrorDetail, notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
   import Timeline from '../../lib/timeline/Timeline.svelte';
   import {
-    controlRun, controlStep, elapsed, formatInstant, getRoutedRun, isTerminal, isTime,
+    cancelRun, controlRun, controlStep, elapsed, formatInstant, getRoutedRun, isTerminal, isTime,
     maxAttempts, runState, stepState, type Fetcher, type Run
   } from '../../lib/timeline/run-data';
   import { parseHash } from '../../lib/router';
@@ -117,16 +116,7 @@
 
   async function cancelActive() {
     if (!run) return;
-    const active = run.steps.filter((step) => !isTerminal(step.status)).reverse();
-    await act('cancel', async () => {
-      for (const step of active) {
-        try { await controlStep(run!.id, step.name, 'cancel', fetcher); }
-        catch (caught) {
-          if (caught instanceof APIError && caught.status === 409 && /already finished/i.test(caught.message)) continue;
-          throw caught;
-        }
-      }
-    });
+    await act('cancel', () => cancelRun(run!, fetcher));
     confirmingCancel = false;
   }
 

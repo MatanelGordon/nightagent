@@ -1,5 +1,17 @@
 export type QueueOrigin = 'upload' | 'source' | 'history' | 'import' | 'upgrade';
 
+// When a prompt of the chain starts, or what it waits for, as NightAgent says it (docs/API.md).
+export type When = {
+  code: 'next' | 'after' | 'hours' | 'retry' | 'blocked' | 'none';
+  // at: when the working hours open for it, or when a failed start is tried again.
+  at?: string;
+  // behind: the unfinished run it starts after.
+  behind?: string;
+  // after: the prompts of the chain it waits for.
+  after?: string[];
+  issue?: string;
+};
+
 export type QueueEntry = {
   id: string;
   name: string;
@@ -8,6 +20,7 @@ export type QueueEntry = {
   title?: string;
   after?: string[];
   last: boolean;
+  when?: When;
   digest: string;
   bytes: number;
   added: string;
@@ -25,7 +38,7 @@ export type QueueState = {
   revision: string;
   chains: QueueChain[];
   entries: QueueEntry[];
-  // runs counts the Inbox files that the next start takes by their names; waiting counts all of them.
+  // runs counts the Inbox files that a start takes by their names; waiting counts all of them.
   by_name: { source: string; waiting: number; runs?: number };
   issue: unknown;
 };

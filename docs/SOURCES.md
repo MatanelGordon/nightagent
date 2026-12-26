@@ -83,8 +83,8 @@ file as it is. If the environment sets a `priority` that would have to change,
 the order cannot be saved.
 
 On **Prompts › Add a prompt**, **From this device** uses the chosen file
-directly for **Run now** or the next scheduled run. It leaves no copy in the
-Inbox; **Keep it as a draft** is the explicit way to save it there. **From a
+directly for the chain or for **Run now instead**. It leaves no copy in the
+Inbox; **Keep as a draft** is the explicit way to save it there. **From a
 share or bucket** searches every added source that is on, grouped in this
 display order.
 The Inbox files waiting on this machine remain available on the device side.
@@ -119,7 +119,7 @@ order of the list in `nightagent.yaml`, whatever their display order.
 
 Every runnable prompt is collected; there is no per-start limit. A prompt from
 another source is named `<source>.<file>` in the run, while its original source
-and filename remain recorded. A waiting file already held by the queue is not
+and filename remain recorded. A waiting file whose copy is already in the chain is not
 collected a second time. If a name fits but a start would skip the file for
 now, **Waiting** explains that it is blocked. It can still run by name later.
 
@@ -213,8 +213,8 @@ elsewhere on the machine.
 At most two copies run at once and at most one runs per source. A copy has a
 15-minute limit. Failures retry after 1, 2, 4 and then progressively longer
 delays in minutes, capped at one hour. `source.publish_failed` records a retry;
-`source.published` is available at debug log level. A restart safely returns an
-interrupted copy to the queue.
+`source.published` is available at debug log level. A restart safely makes an
+interrupted copy wait again.
 
 **Copy now** on a step tries a waiting copy at once instead of at its next
 turn. Pressing it twice still makes one copy.
@@ -232,13 +232,13 @@ and the held copies go on.
 **Removing** a source deletes its settings and nothing in the source itself:
 waiting prompts, published answers and claims stay. If NightAgent stops
 during a removal, its next start finishes it with your choice. If prompts of that source
-are in the queue, you choose:
+are in the chain, you choose:
 
-- **Keep them:** they still run from the copy in the queue. Their answers stay
+- **Keep them:** they still run from the copy in the chain. Their answers stay
   on this machine, also when you later add a source with the same ID.
-  An old prompt that you schedule again from History after that goes by the ID:
+  An old prompt that you run again from History after that goes by the ID:
   its answer is copied to the new source.
-- **Drop them:** they leave the queue. The waiting originals stay in the source.
+- **Drop them:** they leave the chain. The waiting originals stay in the source.
 
 Copies that were still waiting are skipped for good. To let them finish, wait
 until no copies are waiting before you remove the source.
@@ -270,7 +270,7 @@ beside `nightagent.yaml` and renaming it, which a mounted file does not allow.
 
 By default the share is inside the configuration folder, so it survives as
 well. If `folders.share` is elsewhere, put it on storage that survives too: it
-holds the queue, the history and `results/.instance`. Without that identity,
+holds the chain, the history and `results/.instance`. Without that identity,
 the claims of the old VM in a bucket look like those of another NightAgent, and
 the prompts they hold stay held until you
 [delete the claims](SOURCES-S3.md#claims).
@@ -382,7 +382,7 @@ is not mounted, because the subfolder is missing. The short form
 the default configuration there. Run the `install` command once, while the
 storage is mounted, and not again on a machine where it is missing.
 
-Do the same for `/share` if the queue, history and answers should survive. A
+Do the same for `/share` if the chain, history and answers should survive. A
 container started with `docker run` takes
 `--mount type=bind,source=/srv/private/nightagent/config,target=/config`, which
 also refuses a missing folder.
@@ -411,7 +411,7 @@ In Docker, NightAgent does not read `nightagent.env`. Set the same variables
 under `environment:` in `docker-compose.yml`, with the values in `.env`.
 
 A source changed in Settings is then lost at the next rebuild, unless you bring
-the change back to that tool. The queue, history and answers are lost too.
+the change back to that tool. The chain, history and answers are lost too.
 
 ### Why no copy is kept on the share
 

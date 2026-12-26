@@ -21,7 +21,7 @@ func statusNightly(t *testing.T, e *engine) map[string]any {
 	return nightly
 }
 
-// waitForTheNight puts one prompt into the queue of an engine that is due at 17:00 on a Friday.
+// waitForTheNight puts one prompt into the chain of an engine whose working hours open at 17:00 on a Friday.
 func waitForTheNight(t *testing.T) (*engine, *settings) {
 	t.Helper()
 	s := nightlySettings(t)
@@ -67,30 +67,21 @@ func TestStatusNightly(t *testing.T) {
 		}
 	})
 
-	t.Run("a night that waits for a moment is the next one", func(t *testing.T) {
-		e, s := waitForTheNight(t)
-		e.startToken = "a manual start collects"
-		dispatchNight(e, friday(s, "17:00:01"))
-		status := readStatus(t, e)
-		next, err := time.Parse(time.RFC3339, status["next"].(string))
-		if err != nil || !next.Equal(friday(s, "17:00:00")) || status["nightly"].(map[string]any)["ok"] != true {
-			t.Fatalf("next = %v, nightly = %v (%v)", status["next"], status["nightly"], err)
-		}
-	})
-
+	// The chain waits behind every unfinished run, however it was started.
 	t.Run("behind", func(t *testing.T) {
-		for by, want := range map[string]bool{"schedule": true, "manual": true, "immediate": false, "rerun": false} {
+		for _, by := range []string{"schedule", "manual", "immediate", "rerun"} {
 			e := idleEngine(t, quietSettings(t, nil))
 			id := unfinishedRun(t, e, by)
-			if behind := statusNightly(t, e)["behind"]; want && behind != id || !want && behind != nil {
+			if behind := statusNightly(t, e)["behind"]; behind != id {
 				t.Errorf("an unfinished %s run %s gives behind = %v", by, id, behind)
 			}
 		}
 	})
 }
 
-// TestStatusMissedNight: each way in which a nightly start is given up, and
-// what is no miss. A run that takes the queue ends it.
+// TestStatusMissedNight: working hours that passed without NightAgent stay in
+// the status until a run takes the chain. A start that fails inside the hours
+// is no miss: it is tried again, and the prompt says so.
 func TestStatusMissedNight(t *testing.T) {
 	wantMissed := func(t *testing.T, e *engine, s *settings, code string) {
 		t.Helper()
@@ -106,60 +97,53 @@ func TestStatusMissedNight(t *testing.T) {
 			t.Fatalf("missed = %v (%v), want %s", missed, err, code)
 		}
 	}
-	due := func(e *engine, s *settings) { dispatchNight(e, friday(s, "17:00:01")) }
+	due := func(e *engine, s *settings) { chainTick(e, friday(s, "17:00:01")) }
+	after := func(s *settings) time.Time { return friday(s, "17:00:00").AddDate(0, 0, 1) }
 
 	t.Run("another run", func(t *testing.T) {
 		e, s := waitForTheNight(t)
 		unfinishedRun(t, e, "manual")
 		due(e, s)
-		wantMissed(t, e, s, "run_active")
+		wantMissed(t, e, s, "")
+		if len(e.runs) != 1 || len(e.queue.Entries) != 1 {
+			t.Fatalf("%d runs, %d prompts in the chain", len(e.runs), len(e.queue.Entries))
+		}
 	})
 	t.Run("an invalid prompt", func(t *testing.T) {
 		s := nightlySettings(t)
 		scheduleFile(t, s, "1a-empty.md", "")
 		e := idleEngine(t, s)
 		due(e, s)
-		wantMissed(t, e, s, "invalid_prompt")
+		wantMissed(t, e, s, "")
 	})
-	t.Run("another failure, until a run takes the queue", func(t *testing.T) {
+	t.Run("a start that fails", func(t *testing.T) {
 		e, s := waitForTheNight(t)
 		copied := filepath.Join(queueDir(s), e.queue.Entries[0].ID, "prompt.md")
 		must(t, os.Rename(copied, copied+".away"))
 		due(e, s)
-		wantMissed(t, e, s, "failed")
-		must(t, os.Rename(copied+".away", copied))
+		wantMissed(t, e, s, "")
+		if e.chain.failed.at.IsZero() || len(e.runs) != 0 {
+			t.Fatalf("the failed start is not remembered: %+v, %d runs", e.chain.failed, len(e.runs))
+		}
+	})
+	t.Run("not running, until a run takes the chain", func(t *testing.T) {
+		e, s := waitForTheNight(t)
+		e.noteMissedHours(friday(s, "16:00:00"), after(s))
+		wantMissed(t, e, s, "not_running")
 		unfinished := unfinishedRun(t, e, "immediate")
-		wantMissed(t, e, s, "failed")
+		wantMissed(t, e, s, "not_running")
 		e.runs[0].Finished = time.Now()
 		if r := startQueuedNight(t, e); r.ID == unfinished {
-			t.Fatal("the queue did not start")
+			t.Fatal("the chain did not start")
 		}
 		wantMissed(t, e, s, "")
 	})
-	t.Run("not running", func(t *testing.T) {
-		e, s := waitForTheNight(t)
-		e.noteMissedNight(friday(s, "16:00:00"), friday(s, "18:00:00"))
-		wantMissed(t, e, s, "not_running")
-	})
-	t.Run("stopped while the night waited", func(t *testing.T) {
-		e, s := waitForTheNight(t)
-		write(t, filepath.Join(s.folder("results"), waitingScheduleFile), friday(s, "17:00:00").Format(time.RFC3339))
-		if !e.resumeNight(friday(s, "17:00:05"), friday(s, "18:00:00")) {
-			t.Fatal("the night that waited was not found")
-		}
-		wantMissed(t, e, s, "not_running")
-	})
-	t.Run("nothing was scheduled", func(t *testing.T) {
+	t.Run("nothing waited", func(t *testing.T) {
 		s := nightlySettings(t)
 		e := idleEngine(t, s)
 		due(e, s)
 		wantMissed(t, e, s, "")
-		e.noteMissedNight(friday(s, "16:00:00"), friday(s, "18:00:00"))
-		wantMissed(t, e, s, "")
-		unfinishedRun(t, e, "manual")
-		e.nightly = ""
-		must(t, os.Remove(filepath.Join(s.folder("results"), ".last-schedule")))
-		due(e, s)
+		e.noteMissedHours(friday(s, "16:00:00"), after(s))
 		wantMissed(t, e, s, "")
 	})
 }

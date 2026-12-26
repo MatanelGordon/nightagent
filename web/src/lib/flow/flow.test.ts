@@ -7,6 +7,7 @@ import ChainGraph from './ChainGraph.svelte';
 import ChainNodeView from './ChainNode.svelte';
 import { CHAIN_NODE_SIZE } from './dimensions';
 import FlowCanvas from './FlowCanvas.svelte';
+import PickButton from './PickButton.svelte';
 import type { ChainNode } from './types';
 
 const nodes: ChainNode[] = [
@@ -46,7 +47,7 @@ describe('chain flow components', () => {
   it('fits the graph again when it gets another column or chain, and keeps it for anything else', async () => {
     vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
     const lanes = [{ id: 'a', label: 'Chain a' }];
-    const view = render(FlowCanvas, { label: 'Queue', nodes: nodes.slice(0, 1), lanes, edges: [] });
+    const view = render(FlowCanvas, { props: { label: 'Chain', nodes: nodes.slice(0, 1), lanes, edges: [], focus: ['one'], anchor: 'run-1' } });
     const canvas = () => view.container.querySelector('[data-flow-canvas]');
 
     const first = canvas();
@@ -56,7 +57,74 @@ describe('chain flow components', () => {
     const second = canvas();
     expect(second).not.toBe(first);
     await view.rerender({ lanes: [...lanes, { id: 'b', label: 'Chain b' }] });
-    expect(canvas()).not.toBe(second);
+    const third = canvas();
+    expect(third).not.toBe(second);
+
+    // What a poll brings: the same steps in focus, in a new list. Only another anchor makes a new canvas.
+    await view.rerender({ nodes: nodes.map((node) => ({ ...node })), focus: ['one'] });
+    await view.rerender({ focus: ['two'] });
+    expect(canvas()).toBe(third);
+    await view.rerender({ anchor: 'run-2' });
+    expect(canvas()).not.toBe(third);
+  });
+
+  it('has one Pick button: a real button that says in words and with a mark that it is picked', async () => {
+    const pick = vi.fn();
+    const step = { ...nodes[0], pickLabel: 'Run after 1a budget.md' };
+    const view = render(PickButton, { node: step, onpick: pick });
+    const button = screen.getByRole('button', { name: 'Run after 1a budget.md' });
+    expect(button).toHaveTextContent(/^Pick$/);
+    expect(button).toHaveAttribute('aria-pressed', 'false');
+    expect(button).toHaveClass('border', 'bg-ink-700', 'px-3', 'h-8', 'max-tab:min-h-11', 'nodrag', 'nopan');
+    expect(button.querySelector('svg')).toBeNull();
+    await userEvent.setup().click(button);
+    expect(pick).toHaveBeenCalledWith('one');
+
+    await view.rerender({ node: { ...step, selected: true } });
+    expect(button).toHaveTextContent(/^Picked$/);
+    expect(button).toHaveAttribute('aria-pressed', 'true');
+    expect(button.querySelector('svg')).toBeInTheDocument();
+    expect(button).toHaveClass('border-accent');
+
+    await view.rerender({ node: { ...step, selectable: false } });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAccessibleName('1a-budget.md cannot be picked: only the last step of a chain can');
+    expect(button).not.toHaveAttribute('aria-pressed');
+    expect(button).toHaveTextContent(/^Pick$/);
+  });
+
+  it('shows the same words and mark inside a row that is the button itself', async () => {
+    const view = render(PickButton, { node: { ...nodes[0], selected: true }, mark: true });
+    expect(screen.queryByRole('button')).toBeNull();
+    const mark = screen.getByText('Picked');
+    expect(mark).toHaveAttribute('aria-hidden', 'true');
+    expect(mark).toHaveClass('border-accent', 'h-8');
+    expect(mark.querySelector('svg')).toBeInTheDocument();
+    await view.rerender({ node: nodes[0], mark: true });
+    expect(screen.getByText('Pick')).toHaveClass('border-line-strong', 'bg-ink-700');
+  });
+
+  it('uses that Pick button in the graph and in both lists', () => {
+    expect(graphSource.match(/<PickButton /g)).toHaveLength(2);
+    expect(readFileSync(resolve(process.cwd(), 'src/lib/flow/ChainNode.svelte'), 'utf8').match(/<PickButton /g)).toHaveLength(1);
+    expect(graphSource).not.toMatch(/aria-pressed=\{node\.selected/);
+  });
+
+  it('says where a step stands in words, and opens a step that has no page of its own', async () => {
+    const open = vi.fn();
+    const waiting: ChainNode[] = [
+      { id: 'p1', lane: 'ahead', order: 0, label: '1a plan.md', state: 'queued', standing: 'Next', opens: true, chip: 'Inbox' },
+      { id: 'p2', lane: 'ahead', order: 1, label: '2a tests.md', state: 'queued', standing: 'After 1a plan.md', opens: true }
+    ];
+    render(ChainGraph, { label: 'The chain', nodes: waiting, lanes: [{ id: 'ahead', label: 'Ahead' }], edges: [{ id: 'p1>p2', source: 'p1', target: 'p2' }], onopen: open, initialView: 'list' });
+    const list = screen.getByRole('list', { name: 'The chain as a list' });
+    const second = within(list).getByRole('listitem', { name: /2a tests\.md/ });
+    expect(second).toHaveTextContent('After 1a plan.md');
+    // The standing says what it waits for: it is not said twice.
+    expect(second.textContent?.match(/After 1a plan\.md/g)).toHaveLength(1);
+    expect(within(list).getByRole('listitem', { name: /^1a plan\.md/ })).toHaveTextContent('Inbox');
+    await userEvent.setup().click(within(list).getByRole('button', { name: 'Details 2a tests.md' }));
+    expect(open).toHaveBeenCalledWith('p2');
   });
 
   it('keeps the graph border in its container and colors the zoom controls', () => {
@@ -98,6 +166,19 @@ describe('chain flow components', () => {
     expect(screen.getByRole('button', { name: /cannot be picked: only the last step of a chain can/ })).toHaveClass('nodrag', 'nopan');
     expect(screen.getByRole('button', { name: /cannot be picked: only the last step of a chain can/ })).toBeDisabled();
     expect(container.querySelector('article')).toHaveClass('opacity-50');
+  });
+
+  it('ChainNode says where a step stands, with what the step is about under it', () => {
+    const step: ChainNode = { id: 'p1', lane: 'ahead', order: 0, label: '1a plan.md', state: 'queued', standing: 'Sun 27 Dec 00:00', summary: 'Plan the release', opens: true };
+    const view = render(ChainNodeView, { id: 'p1', data: { node: step }, selected: false, standalone: true });
+    expect(screen.getByText('Sun 27 Dec 00:00')).toBeVisible();
+    expect(screen.getByText('Plan the release')).toBeVisible();
+    // The words say more than the one word of its state, which they replace.
+    expect(screen.queryByText('Ahead')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Details 1a plan.md' })).toHaveClass('nodrag', 'nopan');
+    view.unmount();
+    render(ChainNodeView, { id: 'p1', data: { node: { ...step, summary: undefined } }, selected: false, standalone: true });
+    expect(screen.queryByText('—')).toBeNull();
   });
 
   it('never breaks a duration or a wait; the source gives way', () => {

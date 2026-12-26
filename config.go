@@ -498,19 +498,9 @@ func wall(day time.Time, clock string) time.Time {
 	}
 	return start.AddDate(0, 0, 1)
 }
-func (s *settings) next(now time.Time) time.Time {
-	now = now.In(s.zone)
-	for i := 0; i < 8; i++ {
-		day := now.AddDate(0, 0, i)
-		if slices.Contains(s.list("schedule", "days"), day.Weekday().String()) {
-			candidate := wall(day, s.str("schedule", "start"))
-			if candidate.After(now) {
-				return candidate
-			}
-		}
-	}
-	return time.Time{}
-}
+
+// next is when the working hours open next, or zero when no weekday is chosen.
+func (s *settings) next(now time.Time) time.Time { return s.hoursAfter(now).open }
 func (s *settings) deadline(start time.Time, clock string) time.Time {
 	if clock == "" {
 		return time.Time{}

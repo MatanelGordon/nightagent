@@ -3,7 +3,7 @@ export type SectionID = 'schedule' | 'budget' | 'harness' | 'models' | 'logs' | 
 export type Section = { id: SectionID; title: string; description: string };
 
 export const sections: Section[] = [
-  { id: 'schedule', title: 'Schedule', description: 'Nightly timing, parallel prompts and branch placeholders.' },
+  { id: 'schedule', title: 'Working hours', description: 'When prompts of the chain start by themselves. Also parallel prompts and branch placeholders.' },
   { id: 'budget', title: 'Budget & retries', description: 'Usage-limit waits and ordinary failure retries.' },
   { id: 'harness', title: 'Harness', description: 'The coding agent, resuming and Claude Code setup.' },
   { id: 'models', title: 'LLM models', description: 'Connections used for reports and questions about logs.' },
@@ -11,7 +11,7 @@ export const sections: Section[] = [
   { id: 'recurring', title: 'Recurring prompts', description: 'Automatic schedule scanning and script capability.' },
   { id: 'folders', title: 'Folders', description: 'Where prompts, runs, reports and logs are kept, and how much a prompt may bring along.' },
   { id: 'server', title: 'Server', description: 'Listener, login and reverse-proxy path.' },
-  { id: 'history', title: 'History', description: 'How long the exact prompts of each run are kept, so they can be scheduled again.' },
+  { id: 'history', title: 'History', description: 'How long the exact prompts of each run are kept, so they can run again.' },
   { id: 'sources', title: 'Sources', description: 'Places where prompts wait: shared folders and S3 buckets.' }
 ];
 
@@ -24,15 +24,17 @@ const labels: Record<string, string> = {
   'report.url': 'Server URL', 'report.model': 'Model', 'report.token': 'Token', 'report.context_window': 'Context window', 'report.reasoning_effort': 'Reasoning effort', 'report.reserved_output': 'Reserved output', 'report.request_timeout': 'Request timeout', 'report.retry_interval': 'Retry a failed report after', 'report.parallel': 'Reports at the same time', 'report.chars_per_token': 'Characters per token', 'report.map_template': 'Part summary', 'report.reduce_template': 'Shorter summaries', 'report.final_template': 'Final summary', 'report.html_template': 'Report page',
   'logs.level': 'Level', 'logs.file_mb': 'Start a new file at', 'logs.keep_days': 'Keep log files for', 'logs.total_mb': 'All log files up to', 'logs.step_keep_days': 'Keep step output for', 'logs.step_max_mb': 'Output kept per attempt', 'logs.chat_context': 'Tokens per call', 'logs.chat_rounds': 'Lookups per question', 'logs.chat_template': 'Instructions',
   'recurring.enabled': 'Run recurring prompts', 'recurring.scripts_enabled': 'Allow script schedules', 'recurring.scan_interval': 'Look for changes every',
-  'folders.share': 'Share folder', 'folders.inbox': 'Inbox', 'folders.scheduled': 'Recurring prompts', 'folders.results': 'Results', 'folders.responses': 'Reports', 'folders.archive': 'Archive', 'folders.logs': 'NightAgent’s logs', 'folders.snapshot': 'When a run starts, inbox prompts', 'folders.run_id_format': 'Run names', 'folders.schedule_by_name': 'Schedule new inbox files by their names',
+  'folders.share': 'Share folder', 'folders.inbox': 'Inbox', 'folders.scheduled': 'Recurring prompts', 'folders.results': 'Results', 'folders.responses': 'Reports', 'folders.archive': 'Archive', 'folders.logs': 'NightAgent’s logs', 'folders.snapshot': 'When a run starts, inbox prompts', 'folders.run_id_format': 'Run names', 'folders.schedule_by_name': 'Run new inbox files by their names',
   'files.max_mb': 'Files of one prompt up to', 'files.max_count': 'Files per prompt',
   'history.keep_days': 'Keep prompt copies for', 'harness.join_note': 'Join note',
   'server.bind': 'Listen on', 'server.port': 'Port', 'server.username': 'User name', 'server.password': 'Password', 'server.base_path': 'Base path'
 };
 
 const help: Record<string, string> = {
-  'schedule.start': 'When the nightly run starts on a 24-hour clock. It takes the prompts scheduled for that run.',
-  'schedule.timezone': 'The nightly rule keeps this zone, so its local start time stays stable across daylight saving time.',
+  'schedule.days': 'The days on which working hours begin.',
+  'schedule.start': 'When working hours begin, on a 24-hour clock. From then on the prompts in the chain run by themselves, one after the other.',
+  'schedule.stop_after': 'When working hours end; it may be past midnight, on the next day. Empty means 24 hours. Then nothing new begins, and a step that is running may finish. Prompts still in the chain run in the next working hours.',
+  'schedule.timezone': 'Working hours keep this zone, so their local times stay the same across daylight saving time.',
   'budget.max_retries': 'How many more times an ordinary failure is tried. Usage-limit waits do not count.',
   'budget.cutoff': 'When prompts still waiting for a usage limit give up and fail.',
   'chains.branch_pattern': 'NightAgent fills {branch} in prompts and notes but never creates, checks out or pushes a branch.',
@@ -40,10 +42,10 @@ const help: Record<string, string> = {
   'harness.command': 'Starts the coding agent directly, without a shell; placeholders are filled first.',
   'harness.extra_args': 'Flags added to every session. Quote words with spaces or use a JSON array.',
   'recurring.scripts_enabled': 'Only the host configuration may allow JavaScript schedules; this page shows its current value.',
-  'folders.schedule_by_name': "On: every start runs the inbox's files, ordered by their names, as before. Off: files only wait until you schedule them on the Prompts page or through the API.",
+  'folders.schedule_by_name': "On: every start runs the inbox's files, ordered by their names, as before. Off: files only wait until you add them to the chain on the Prompts page or through the API.",
   'files.max_mb': 'The most MiB that the files attached to one prompt may have together, from 1 to 1024.',
   'files.max_count': 'The most files that may be attached to one prompt, from 1 to 10000.',
-  'history.keep_days': 'Days after a run ends that its prompts are kept, byte for byte, so History can schedule them again. 0 keeps them forever. Answers, reports and run pages stay.',
+  'history.keep_days': 'Days after a run ends that its prompts are kept, byte for byte, so History can run them again. 0 keeps them forever. Answers, reports and run pages stay.',
   'harness.join_note': 'The text put before a join step\'s prompt, with {count} and {answers}. An empty path adds no note.',
   'server.password': 'Leave the masked value unchanged to keep the saved secret.'
 };

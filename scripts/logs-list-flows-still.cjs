@@ -174,6 +174,18 @@ async function still(t, width) {
   await list.getByLabel('Run', {exact: true}).selectOption(runs[0]);
   await listed(page, 150);
   unmoved(loaded, await boxes(page), 'a run was chosen', inPicks);
+  if (width < 800) {
+    const label = await list.locator('[data-pick]:has([data-log=run]) > span').evaluate((text) => ({
+      shown: text.innerText,
+      needs: text.scrollWidth,
+      has: text.clientWidth,
+    }));
+    assert.equal(label.shown, runs[0]);
+    assert.ok(
+      label.needs <= label.has,
+      'the chosen run is cut on a phone: ' + JSON.stringify(label),
+    );
+  }
   await list.getByLabel('Step', {exact: true}).selectOption(runs[0] + '/' + STEPS[0]);
   await listed(page, 50);
   await list.getByRole('button', {name: 'Problems'}).click();
@@ -231,7 +243,7 @@ async function still(t, width) {
       };
     };
   });
-  let before = await loads(page);
+  const before = await loads(page);
   await page.locator('[data-source=ui]').click();
   await settled(page, before);
   await count('All 300,456');
@@ -246,7 +258,6 @@ async function still(t, width) {
   await t.shot(page, 'logs-filters-large-' + width);
 
   // 5. A slow load: after about a second the line under the list says so and offers Stop; nothing moves, and Stop ends the load.
-  before = await loads(page);
   answers.shut();
   await page.locator('[data-source=ui]').click();
   await stop.waitFor();

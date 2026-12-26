@@ -129,7 +129,7 @@ func (e *engine) queueImport(ctx context.Context, sourceID, from string, require
 			for _, item := range pending {
 				left = append(left, item.Name)
 			}
-			noteImported(why, nil, left, "No waiting prompts were imported, because the queue cannot take them all: "+err.Error())
+			noteImported(why, nil, left, "No waiting prompts were imported, because the chain cannot take them all: "+err.Error())
 			return nil, left, nil
 		}
 		for i := range entries {
@@ -310,7 +310,7 @@ func noteImported(why string, added []queueEntry, left []string, message string)
 		data["left"] = slices.Clone(left[:min(len(left), maxImportedLeft)])
 	}
 	if message == "" {
-		message = fmt.Sprintf("%d waiting prompts were imported into %d queue chains", len(added), len(chains))
+		message = fmt.Sprintf("%d waiting prompts were added to the chain, in %d lines", len(added), len(chains))
 	}
 	events.emit(queueImported, where{}, message, data)
 }
@@ -332,7 +332,7 @@ func (e *engine) queueImportAPI(w http.ResponseWriter, r *http.Request, _ string
 	e.mu.Unlock()
 	views := make([]queueEntryView, 0, len(added))
 	for _, entry := range added {
-		view, _ := queueEntryViewOf(s, q, entry.ID)
+		view, _ := e.queueEntryViewOf(s, q, entry.ID)
 		views = append(views, view)
 	}
 	queueSetTag(w, q)

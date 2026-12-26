@@ -1,9 +1,10 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const {dailySchedule} = require('./e2e-schedule-support.cjs');
+const {dailySchedule, opening} = require('./e2e-schedule-support.cjs');
+const {held, holdCommand, release} = require('./e2e-hold-support.cjs');
 const {spawn} = require('node:child_process');
-const {access, mkdir, mkdtemp, rm, watch, writeFile} = require('node:fs/promises');
+const {mkdir, mkdtemp, rm, writeFile} = require('node:fs/promises');
 const {tmpdir} = require('node:os');
 const path = require('node:path');
 const {chromium} = require(process.env.NIGHTAGENT_PLAYWRIGHT || 'playwright-core');
@@ -30,35 +31,6 @@ async function healthy(child, output) {
     await sleep(100);
   }
   throw new Error('Service unavailable at ' + origin + '\n' + output());
-}
-
-async function waitForFile(filename) {
-  try {
-    await access(filename);
-    return;
-  } catch {
-    // The harness creates the marker after its process starts.
-  }
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeout);
-  try {
-    for await (const event of watch(path.dirname(filename), {signal: controller.signal})) {
-      if (String(event.filename) !== path.basename(filename)) continue;
-      try {
-        await access(filename);
-        return;
-      } catch {
-        // A matching watch event can arrive before the marker is visible.
-      }
-    }
-  } catch (error) {
-    if (controller.signal.aborted)
-      throw new Error('Timed out waiting for ' + path.basename(filename));
-    throw error;
-  } finally {
-    clearTimeout(timer);
-    controller.abort();
-  }
 }
 
 async function json(endpoint, method = 'GET', body) {
@@ -91,57 +63,27 @@ async function main() {
   const temp = await mkdtemp(path.join(tmpdir(), 'nightagent-reruns-'));
   const share = path.join(temp, 'share');
   const inbox = path.join(share, 'inbox');
-  const holdHarness = path.join(temp, 'hold-harness.cjs');
   let browser;
   let child;
   let page;
   let outputText = '';
+  // One moment decides the working hours and what the pages say of them. They are closed during this script.
+  const startedAt = new Date();
+  const atTheOpening = `Starts ${opening(startedAt).text}, when working hours begin.`;
 
   try {
     await mkdir(inbox, {recursive: true});
     await writeFile(path.join(inbox, 'normal.md'), '# Normal prompt\n\nKeep this exact text.\n');
-    await writeFile(
-      holdHarness,
-      `'use strict';
-const {existsSync, watch, writeFileSync} = require('node:fs');
-const {spawn} = require('node:child_process');
-const path = require('node:path');
-(async () => {
-  const [command, ...args] = process.argv.slice(2);
-  const hold = /\\[HOLD:([^\\]]+)\\]/.exec(args.join(' '));
-  if (hold) {
-    const state = process.env.FAKE_CLAUDE_STATE;
-    const release = path.join(state, hold[1] + '.release');
-    writeFileSync(path.join(state, hold[1] + '.held'), '');
-    if (!existsSync(release)) await new Promise(resolve => {
-      const watcher = watch(state, (_event, filename) => {
-        if (String(filename) === path.basename(release) && existsSync(release)) { watcher.close(); resolve(); }
-      });
-      if (existsSync(release)) { watcher.close(); resolve(); }
-    });
-  }
-  const child = spawn(command, args, {stdio: 'inherit'});
-  for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => child.kill(signal));
-  child.on('exit', (code, signal) => signal ? process.kill(process.pid, signal) : process.exit(code ?? 1));
-})().catch(error => { console.error(error); process.exit(1); });
-`,
-    );
     const config = path.join(temp, 'nightagent.yaml');
     await writeFile(
       config,
       JSON.stringify({
-        schedule: dailySchedule(),
+        schedule: dailySchedule(startedAt),
         folders: {share, schedule_by_name: false},
         history: {keep_days: 7},
         budget: {max_retries: 0},
         harness: {
-          command: [
-            process.execPath,
-            holdHarness,
-            path.join(root, 'build', 'fake-claude'),
-            '-p',
-            '{prompt}',
-          ],
+          command: holdCommand,
           timeout: '30s',
         },
         server: {bind: '127.0.0.1', port, base_path: '/night'},
@@ -182,60 +124,67 @@ const path = require('node:path');
     const goto = (hash) => page.goto(app + '#' + hash);
     const heading = (name) => page.getByRole('heading', {name, exact: true}).first();
 
-    // Nothing queued on Tonight and Runs: both pages explain why before a click.
-    for (const route of ['tonight', 'runs']) {
-      await goto(route);
-      await heading(route === 'tonight' ? 'Tonight' : 'Runs').waitFor();
-      const expectedEmptyControls = route === 'runs' ? 2 : 1;
-      const addPrompts = page.getByRole('link', {name: 'Add a prompt', exact: true});
-      const reasons = page.locator('p').filter({hasText: /^Nothing is queued · Add a prompt$/});
-      await expectCount(reasons, expectedEmptyControls);
-      for (let index = 0; index < expectedEmptyControls; index += 1)
-        await reasons.nth(index).waitFor();
-      await expectCount(addPrompts, expectedEmptyControls);
-      for (let index = 0; index < expectedEmptyControls; index += 1)
-        await addPrompts.nth(index).waitFor();
-      const starts = page.getByRole('button', {name: 'Run now', exact: true});
-      await expectCount(starts, expectedEmptyControls);
-      for (let index = 0; index < expectedEmptyControls; index += 1) {
-        const button = starts.nth(index);
-        await page.waitForFunction((element) => element.disabled, await button.elementHandle());
+    // An empty chain: Runs explains twice why nothing starts before a click, and Prompts says how a prompt gets there.
+    await goto('runs');
+    await heading('Runs').waitFor();
+    const expectedEmptyControls = 2;
+    const addPrompts = page.getByRole('link', {name: 'Add a prompt', exact: true});
+    const reasons = page.locator('p').filter({hasText: /^The chain is empty · Add a prompt$/});
+    await expectCount(reasons, expectedEmptyControls);
+    for (let index = 0; index < expectedEmptyControls; index += 1)
+      await reasons.nth(index).waitFor();
+    await expectCount(addPrompts, expectedEmptyControls);
+    for (let index = 0; index < expectedEmptyControls; index += 1)
+      await addPrompts.nth(index).waitFor();
+    const starts = page.getByRole('button', {name: 'Run now', exact: true});
+    await expectCount(starts, expectedEmptyControls);
+    for (let index = 0; index < expectedEmptyControls; index += 1) {
+      const button = starts.nth(index);
+      await page.waitForFunction((element) => element.disabled, await button.elementHandle());
+    }
+    // The old address of Tonight leads to Prompts, which opens on the chain.
+    await goto('tonight');
+    await heading('The chain is empty').waitFor();
+    assert.equal(new URL(page.url()).hash, '#prompts');
+    await page
+      .getByText('Add a prompt. In working hours it starts by itself.', {exact: true})
+      .waitFor();
+    await expectCount(starts, 0);
+
+    // A normal add waits for the working hours. With an empty chain, New chain starts on and Add prompt works.
+    const whenItStarts = page.getByRole('status', {name: 'When it starts', exact: true});
+    const runNowInstead = page.getByRole('button', {name: 'Run now instead', exact: true});
+    const keepAsDraft = page.getByRole('button', {name: 'Keep as a draft', exact: true});
+    const addPrompt = page.getByRole('button', {name: 'Add prompt', exact: true});
+    // Each of the two other choices says what it does.
+    async function explained() {
+      for (const choice of [runNowInstead, keepAsDraft]) {
+        await choice.waitFor();
+        const explanation = await choice.evaluate((element) =>
+          document.getElementById(element.getAttribute('aria-describedby'))?.textContent.trim(),
+        );
+        assert.ok(explanation, 'a choice of When it runs has no explanation');
       }
     }
-
-    // A normal add starts with the next nightly run. With an empty queue, New chain starts on and Schedule works.
     await goto('prompts/add');
     await heading('Add a prompt').waitFor();
-    const normalWhen = page.getByRole('radiogroup', {name: 'When it runs', exact: true});
-    const nextNight = normalWhen.getByRole('radio', {
-      name: 'Add to the next scheduled run',
-      exact: true,
-    });
-    const keepDraft = normalWhen.getByRole('radio', {name: 'Keep it as a draft', exact: true});
-    await page.waitForFunction((radio) => radio.checked, await nextNight.elementHandle());
-    await expectCount(normalWhen.getByRole('radio', {name: 'Run now', exact: true}), 1);
-    await nextNight.focus();
-    await page.keyboard.press('ArrowDown');
-    await page.waitForFunction((radio) => radio.checked, await keepDraft.elementHandle());
-    await page.keyboard.press('ArrowUp');
-    await page.waitForFunction((radio) => radio.checked, await nextNight.elementHandle());
+    await expectCount(page.getByRole('radio'), 0);
     await page.getByRole('option', {name: /normal\.md, Normal prompt/}).click();
     await page
-      .getByText('Nothing else is queued, so this starts a new chain.', {exact: true})
+      .getByText('Nothing else waits in the chain, so this starts a new chain.', {exact: true})
       .waitFor();
     const newChain = page.getByRole('switch', {name: 'New chain', exact: true});
     await page.waitForFunction(
       (control) => control.getAttribute('aria-checked') === 'true',
       await newChain.elementHandle(),
     );
-    const schedule = page.getByRole('button', {name: 'Schedule', exact: true});
-    await schedule.waitFor();
-    await page.waitForFunction((button) => !button.disabled, await schedule.elementHandle());
-    await schedule.click();
+    await whenItStarts.filter({hasText: atTheOpening}).waitFor();
+    await explained();
+    await page.waitForFunction((button) => !button.disabled, await addPrompt.elementHandle());
+    await addPrompt.click();
     await page.getByRole('button', {name: /Details .* normal\.md/}).waitFor();
 
     // If state changes between render and click, the raw refusal becomes a plain notice.
-    await goto('tonight');
     const enabledStart = page.getByRole('button', {name: 'Run now', exact: true});
     await enabledStart.waitFor();
     await page.waitForFunction((button) => !button.disabled, await enabledStart.elementHandle());
@@ -246,7 +195,7 @@ const path = require('node:path');
           status: 409,
           contentType: 'application/json',
           body: JSON.stringify({
-            error: 'Nothing is scheduled. Add a prompt first.',
+            error: 'The chain is empty. Add a prompt first.',
             code: 'nothing_scheduled',
             retryable: false,
           }),
@@ -256,7 +205,7 @@ const path = require('node:path');
     await enabledStart.click();
     const refusal = page
       .getByRole('alert')
-      .filter({hasText: 'Nothing is queued. Add a prompt first.'});
+      .filter({hasText: 'The chain is empty. Add a prompt first.'});
     await refusal.waitFor();
     assert.doesNotMatch(await refusal.innerText(), /status of|409|Conflict/i);
     await page.unroute('**/api/runs');
@@ -274,21 +223,23 @@ const path = require('node:path');
     const original = await json('/runs', 'POST', {});
     await waitForRun(page, original.id);
 
-    // Removing every weekday leaves the reason and a link on Tonight.
+    // Removing every weekday leaves the reason and a link on the chain.
     await json('/settings', 'PUT', {schedule: {days: []}});
-    await goto('tonight');
-    await page.getByText('No weekday is selected in the schedule.', {exact: true}).waitFor();
-    const scheduleLink = page.getByRole('link', {name: 'Open schedule', exact: true});
-    await scheduleLink.waitFor();
-    assert.equal(await scheduleLink.getAttribute('href'), '#settings');
+    await goto('prompts');
+    const noHours = page
+      .getByRole('status')
+      .filter({hasText: 'No weekday is chosen for the working hours.'});
+    await noHours.waitFor();
+    const settingsLink = noHours.getByRole('link', {name: 'Open settings', exact: true});
+    assert.equal(await settingsLink.getAttribute('href'), '#settings');
 
-    await json('/settings', 'PUT', {schedule: dailySchedule()});
+    await json('/settings', 'PUT', {schedule: dailySchedule(startedAt)});
     const normalRoute = `step/${original.id}/normal.md`;
     await goto(normalRoute);
     await heading('normal.md').waitFor();
     await page.getByRole('link', {name: 'Run again', exact: true}).click();
 
-    // Run again page keeps the known prompt and offers all three keyboard radio choices.
+    // Run again page keeps the known prompt, says when it starts and offers the two other choices.
     await heading('Run again').waitFor();
     const known = page.getByRole('listitem', {name: 'normal.md', exact: true});
     await known.getByText('Normal prompt', {exact: true}).waitFor();
@@ -297,40 +248,18 @@ const path = require('node:path');
     await known.getByText('# Normal prompt\n\nKeep this exact text.', {exact: true}).waitFor();
     await expectCount(page.getByText('Drop one, or pick a waiting file'), 0);
     await expectCount(page.locator('input[type=file]'), 0);
-    const rerunWhen = page.getByRole('radiogroup', {name: 'When it runs', exact: true});
-    const immediate = rerunWhen.getByRole('radio', {name: 'Run now', exact: true});
-    await immediate.focus();
-    await page.keyboard.press('ArrowDown');
-    const rerunNextNight = rerunWhen.getByRole('radio', {
-      name: 'Add to the next scheduled run',
-      exact: true,
-    });
-    await page.waitForFunction((radio) => radio.checked, await rerunNextNight.elementHandle());
-    await page.keyboard.press('ArrowDown');
-    const rerunKeepDraft = rerunWhen.getByRole('radio', {
-      name: 'Keep it as a draft',
-      exact: true,
-    });
-    await page.waitForFunction((radio) => radio.checked, await rerunKeepDraft.elementHandle());
-    const explanations = await rerunWhen
-      .locator('[aria-describedby]')
-      .evaluateAll((radios) =>
-        radios.map((radio) =>
-          document.getElementById(radio.getAttribute('aria-describedby'))?.textContent.trim(),
-        ),
-      );
-    assert.equal(explanations.length, 3);
-    assert.ok(explanations.every(Boolean), 'a When it runs explanation is hidden or empty');
+    await whenItStarts.filter({hasText: atTheOpening}).waitFor();
+    await explained();
 
     async function retryFrom(route, buttonName, comment) {
-      // Retry from Step, Run and Tonight stays in the same run and starts at once.
+      // Retry from Step, Run and the chain stays in the same run and starts at once.
       await goto(route);
       const expectedTimings = route.startsWith('step/') ? 2 : 1;
       const expectedHeading = route.startsWith('step/')
         ? route.slice(route.lastIndexOf('/') + 1)
         : route.startsWith('run/')
           ? original.id
-          : 'Tonight';
+          : 'Prompts';
       await heading(expectedHeading).waitFor();
       const timings = page.getByText('Runs now, in this run', {exact: true});
       await expectCount(timings, expectedTimings);
@@ -350,7 +279,7 @@ const path = require('node:path');
 
     await retryFrom(`step/${original.id}/failed.md`, 'Retry', 'Retry from Step made another run');
     await retryFrom(`run/${original.id}`, 'Retry failed', 'Retry from Run made another run');
-    await retryFrom('tonight', 'Retry', 'Retry from Tonight made another run');
+    await retryFrom('prompts', 'Retry', 'Retry from the chain made another run');
 
     // Rerun chain uses the same run and starts at once.
     await goto(normalRoute);
@@ -398,23 +327,26 @@ const path = require('node:path');
       .click();
     await heading('Run again').waitFor();
 
-    // Run now starts a new run and leaves the queue unchanged.
+    // Run now instead starts a new run and leaves the chain unchanged.
     const queueBeforeImmediate = await json('/queue');
-    await page.getByRole('radio', {name: 'Run now', exact: true}).check();
     const immediateResponse = page.waitForResponse(
       (reply) => reply.url().endsWith('/api/runs') && reply.request().method() === 'POST',
     );
-    await page.getByRole('button', {name: 'Run now', exact: true}).click();
+    await runNowInstead.click();
     const immediateRun = await (await immediateResponse).json();
     await heading(immediateRun.id).waitFor();
     assert.deepEqual((await json('/queue')).entries, queueBeforeImmediate.entries);
     await waitForRun(page, immediateRun.id);
 
-    // Scheduling adds the kept prompts to the queue.
+    // Add prompt adds the kept prompts to the chain, and says for both when they start.
     await runAgainChoice('Failed and skipped');
-    await page.getByRole('radio', {name: 'Add to the next scheduled run', exact: true}).check();
-    await page.getByRole('button', {name: 'Schedule', exact: true}).click();
-    await page.getByRole('heading', {name: 'Next run queue', exact: true}).waitFor();
+    await whenItStarts.filter({hasText: atTheOpening}).waitFor();
+    await addPrompt.click();
+    await page
+      .getByRole('region', {name: 'Notices'})
+      .getByText(`2 prompts were added. ${atTheOpening}`, {exact: true})
+      .waitFor();
+    await page.getByRole('button', {name: /Details .* failed\.md/}).waitFor();
     let queued = await json('/queue');
     assert.deepEqual(
       queued.entries.map((entry) => entry.rerun_of?.step),
@@ -424,32 +356,31 @@ const path = require('node:path');
       queued = await json('/queue/' + encodeURIComponent(entry.id), 'DELETE', {});
     }
 
-    // Keeping a draft restores a waiting file instead of changing the queue.
+    // Keeping a draft restores a waiting file instead of changing the chain.
     await goto(`step/${original.id}/skipped.md`);
     await page.getByRole('link', {name: 'Run again', exact: true}).click();
-    await page.getByRole('radio', {name: 'Keep it as a draft', exact: true}).check();
-    await page.getByRole('button', {name: 'Keep as a draft', exact: true}).click();
+    await page.waitForFunction((button) => !button.disabled, await keepAsDraft.elementHandle());
+    await keepAsDraft.click();
     await page.getByRole('button', {name: 'Edit skipped.md', exact: true}).waitFor();
     assert.ok((await json('/queue/waiting')).items.some((item) => item.name === 'skipped.md'));
     assert.deepEqual((await json('/queue')).entries, []);
 
-    // Run now waits behind the active run and says so without touching the queue.
+    // Run now instead waits behind the active run and says so without touching the chain.
     await json('/queue', 'POST', {
       name: 'active.md',
       content: '# Active prompt\n\n[HOLD:active]\n',
       new_chain: true,
     });
     const active = await json('/runs', 'POST', {});
-    await waitForFile(path.join(temp, 'active.held'));
+    await held(temp, 'active', timeout);
     await goto(`step/${original.id}/normal.md`);
     await page.getByRole('link', {name: 'Run again', exact: true}).click();
     await page.getByText(`Starts as soon as run ${active.id} finishes.`, {exact: true}).waitFor();
-    await page.getByRole('radio', {name: 'Run now', exact: true}).check();
     const beforeBehind = await json('/queue');
     const behindResponse = page.waitForResponse(
       (reply) => reply.url().endsWith('/api/runs') && reply.request().method() === 'POST',
     );
-    await page.getByRole('button', {name: 'Run now', exact: true}).click();
+    await runNowInstead.click();
     const behind = await (await behindResponse).json();
     assert.equal(behind.behind, active.id);
     await heading(behind.id).waitFor();
@@ -458,14 +389,14 @@ const path = require('node:path');
       .filter({hasText: `This run starts after ${active.id} finishes.`})
       .waitFor();
     assert.deepEqual((await json('/queue')).entries, beforeBehind.entries);
-    await writeFile(path.join(temp, 'active.release'), '');
+    await release(temp, 'active');
     await waitForRun(page, active.id);
     await waitForRun(page, behind.id);
 
     assert.deepEqual(errors, []);
     await context.close();
     console.log(
-      'Run again, retry, scheduling, start refusal and active-run browser workflows passed.',
+      'Run again, retry, adding to the chain, start refusal and active-run browser workflows passed.',
     );
   } catch (error) {
     if (page) await printPageState(page);

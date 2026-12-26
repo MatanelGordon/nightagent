@@ -39,7 +39,7 @@ export function runTriggerLabel(run: Run): string {
   if (current.origin) return current.origin.name || current.origin.schedule_id;
   if (current.trigger === 'manual' || current.trigger === 'immediate') return 'Run now';
   if (current.trigger === 'rerun') return 'Rerun';
-  if (current.trigger === 'schedule') return 'Nightly';
+  if (current.trigger === 'schedule') return 'Chain';
   if (current.trigger === 'recurring') return 'Recurring';
-  return 'Nightly or Run now';
+  return 'Chain or Run now';
 }

@@ -52,7 +52,7 @@ export function moveToDrafts(queue: QueueState, fetcher?: Fetcher) {
 
 export type {
   QueueAddInput, QueueAddResult, QueueEntry, QueueEntryDetail, QueueImportResult,
-  QueueState, WaitingItem, WaitingList
+  QueueState, WaitingItem, WaitingList, When
 } from './types';
 export { QueueClientError, type Fetcher } from './client';
 export * from './sources';

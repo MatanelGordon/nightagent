@@ -8,7 +8,7 @@
   import type { Source } from '../../../lib/sources';
   import { notify, resolve, resolveLoadsOnDestroy } from '../../../lib/notices';
   import { runImmediately, startProblem } from '../../../lib/runs';
-  import { hasNextRun, noNextRun, noRunReason, runNowFault, unreadRun, waitingState, type NextRun } from '../../../lib/runs/nightly';
+  import { hasNextRun, noNextRun, noRunReason, runNowFault, unreadRun, waitingState, type NextRun } from '../../../lib/runs/hours';
   import { openRun } from '../../../lib/runs/open';
   import Empty from '../../../lib/ui/Empty.svelte';
   import Segmented from '../../../lib/ui/Segmented.svelte';
@@ -229,7 +229,7 @@
 
   const scheduleAll = () => act(async (current) => {
     const count = await onimport();
-    if (current()) message = count ? `${plural(count, 'file')} scheduled by name.` : 'No file was scheduled: none here has a name such as 1a-plan.md that is not queued yet.';
+    if (current()) message = count ? `${plural(count, 'file')} added to the chain by name.` : 'No file was added: none here has a name such as 1a-plan.md that is not in the chain yet.';
   });
 
   // runNow starts this file alone, as it was last saved.
@@ -279,13 +279,13 @@
 <section class="mt-5" aria-labelledby="waiting-heading" aria-busy={loading}>
   <div class="flex flex-wrap items-start gap-3">
     <div class="min-w-0 flex-1"><h2 id="waiting-heading" class="font-display text-[20px] font-bold tracking-tight">Waiting files</h2><p class="mt-1 text-[13px] text-muted">A file marked Draft waits in its source. Nothing runs it until you choose when.</p></div>
-    {#if waiting?.by_name && !block}<div class="flex flex-col items-end gap-1"><button type="button" class="btn" disabled={saving || noRun !== ''} aria-describedby={noRun ? 'schedule-all-reason' : undefined} on:click={scheduleAll}>Schedule all by name</button>{#if noRun}<p id="schedule-all-reason" class="text-right text-[12px] text-muted">{noRun}</p>{/if}</div>{/if}
+    {#if waiting?.by_name && !block}<div class="flex flex-col items-end gap-1"><button type="button" class="btn" disabled={saving || noRun !== ''} aria-describedby={noRun ? 'schedule-all-reason' : undefined} on:click={scheduleAll}>Add all by name</button>{#if noRun}<p id="schedule-all-reason" class="text-right text-[12px] text-muted">{noRun}</p>{/if}</div>{/if}
   </div>
   {#if fault && !waiting?.by_name}<p class="mt-3 text-warn">{fault}</p>{/if}
   {#if editorError}<p class="mt-4 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3 text-bad" role="alert">{editorError}</p>{/if}
   {#if message}<p class="mt-3 text-[12px] text-muted" role="status">{message}</p>{/if}
-  {#if waiting?.by_name}<p class="mt-3 rounded-ctl border border-info/30 bg-info/10 px-3 py-2 text-[12px] text-muted">{source ? 'Files here also run by their names at each start. Scheduling one here does not run it twice.' : 'Files here run by their names at each start (Settings › Schedule).'}</p>{/if}
-  {#if readOnly && !block}<p class="mt-3 rounded-ctl border border-line bg-ink-800 px-3 py-2 text-[12px] text-muted">Read only: you can schedule these files, but not edit or delete them here.</p>{/if}
+  {#if waiting?.by_name}<p class="mt-3 rounded-ctl border border-info/30 bg-info/10 px-3 py-2 text-[12px] text-muted">{source ? 'Files here also run by their names at each start. Adding one to the chain here does not run it twice.' : 'Files here run by their names at each start (Settings › Working hours).'}</p>{/if}
+  {#if readOnly && !block}<p class="mt-3 rounded-ctl border border-line bg-ink-800 px-3 py-2 text-[12px] text-muted">Read only: you can add these files to the chain, but not edit or delete them here.</p>{/if}
 
   <div class="mt-4 flex flex-wrap items-center gap-2">
     {#if sources.length}<SourcePicker {sources} value={source} shownCount={waiting?.items.length} onpick={onpicksource} />

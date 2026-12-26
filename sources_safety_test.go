@@ -156,31 +156,25 @@ func nightEngine(t *testing.T, change func(config)) (*engine, *memorySource, *se
 	return withSources(t, s, src), src, s
 }
 
-func dispatchNight(e *engine, now time.Time) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	e.dispatchInbox(now)
-}
-
-func TestSourcesNightlyWaits(t *testing.T) {
-	t.Run("for a prompt that is being scheduled, also past its minute and its stop time", func(t *testing.T) {
+func TestSourcesChainWaits(t *testing.T) {
+	t.Run("for a prompt that is being added", func(t *testing.T) {
 		got := captureEvents(t)
-		e, _, s := nightEngine(t, func(c config) { c["schedule"]["stop_after"] = "17:01" })
+		e, _, s := nightEngine(t, func(c config) { c["schedule"]["stop_after"] = "18:00" })
 		done := e.queueStagingBegin()
 		for i := 0; i < 5; i++ {
-			dispatchNight(e, friday(s, "17:00:58").Add(time.Duration(i)*time.Second))
+			chainTick(e, friday(s, "17:00:58").Add(time.Duration(i)*time.Second))
 		}
 		if len(e.runs) != 0 || len(got.named("run.not_started")) != 0 {
 			t.Fatalf("while waiting: %d runs, %+v", len(e.runs), got.named("run.not_started"))
 		}
 		done()
-		dispatchNight(e, friday(s, "17:01:03"))
-		dispatchNight(e, friday(s, "17:01:04"))
+		chainTick(e, friday(s, "17:01:03"))
+		chainTick(e, friday(s, "17:01:04"))
 		if len(e.runs) != 1 || e.runs[0].Trigger != "schedule" {
 			t.Fatalf("runs = %+v", e.runs)
 		}
-		if want := friday(s, "17:01:00"); !e.runs[0].Stop.Equal(want) {
-			t.Errorf("stop = %s, want %s of the same night", e.runs[0].Stop, want)
+		if want := friday(s, "18:00:00"); !e.runs[0].Stop.Equal(want) {
+			t.Errorf("stop = %s, want %s, the end of the working hours", e.runs[0].Stop, want)
 		}
 		if n := len(got.named("schedule.triggered")); n != 1 {
 			t.Errorf("schedule.triggered was written %d times", n)
@@ -190,21 +184,21 @@ func TestSourcesNightlyWaits(t *testing.T) {
 	t.Run("for a manual start that then finds nothing", func(t *testing.T) {
 		e, _, s := nightEngine(t, nil)
 		e.startToken = "manual"
-		dispatchNight(e, friday(s, "17:00:01"))
+		chainTick(e, friday(s, "17:00:01"))
 		e.startToken = ""
-		dispatchNight(e, friday(s, "17:00:02"))
+		chainTick(e, friday(s, "17:00:02"))
 		if len(e.runs) != 1 {
-			t.Fatalf("%d runs, want the night", len(e.runs))
+			t.Fatalf("%d runs, want the start of the working hours", len(e.runs))
 		}
 	})
 
-	t.Run("when the queue changed during its collection", func(t *testing.T) {
+	t.Run("when the chain changed during its collection", func(t *testing.T) {
 		got := captureEvents(t)
 		e, src, s := nightEngine(t, nil)
 		slow, reached := make(chan struct{}), make(chan struct{}, 1)
 		src.slow, src.reached = slow, reached
 		over := make(chan struct{})
-		go func() { dispatchNight(e, friday(s, "17:00:01")); close(over) }()
+		go func() { chainTick(e, friday(s, "17:00:01")); close(over) }()
 		waitReached(t, reached)
 		e.mu.Lock()
 		queued := queuedPrompt(2, "rerun.md", "rerun", "history", "1a-remote.md", "Remote work")
@@ -216,7 +210,7 @@ func TestSourcesNightlyWaits(t *testing.T) {
 		if len(e.runs) != 0 || len(got.named("run.not_started")) != 0 {
 			t.Fatalf("first try: %d runs, %+v", len(e.runs), got.named("run.not_started"))
 		}
-		dispatchNight(e, friday(s, "17:00:02"))
+		chainTick(e, friday(s, "17:00:02"))
 		if len(e.runs) != 1 || len(e.runs[0].Steps) != 1 {
 			t.Fatalf("second try: %+v", e.runs)
 		}
@@ -225,14 +219,14 @@ func TestSourcesNightlyWaits(t *testing.T) {
 	t.Run("but not forever", func(t *testing.T) {
 		e, _, s := nightEngine(t, nil)
 		defer e.queueStagingBegin()()
-		dispatchNight(e, friday(s, "17:00:01"))
-		dispatchNight(e, friday(s, "17:00:01").Add(maxNightlyWait-time.Second))
+		chainTick(e, friday(s, "17:00:01"))
+		chainTick(e, friday(s, "17:00:01").Add(chainRetry-time.Second))
 		if len(e.runs) != 0 {
-			t.Fatal("the night did not wait")
+			t.Fatal("the start did not wait")
 		}
-		dispatchNight(e, friday(s, "17:00:01").Add(maxNightlyWait))
+		chainTick(e, friday(s, "17:00:01").Add(chainRetry))
 		if len(e.runs) != 1 {
-			t.Fatal("scheduling that never ends lost the night")
+			t.Fatal("adding that never ends kept the chain from starting")
 		}
 	})
 
@@ -241,47 +235,28 @@ func TestSourcesNightlyWaits(t *testing.T) {
 			name    string
 			restart time.Duration
 			runs    int
-			missed  int
-		}{{"in time", 2 * time.Minute, 1, 0}, {"too late", time.Hour, 0, 1}} {
+		}{{"inside the working hours", 2 * time.Minute, 1}, {"after they closed", time.Hour, 0}} {
 			t.Run(test.name, func(t *testing.T) {
 				got := captureEvents(t)
-				e, src, s := nightEngine(t, nil)
+				e, src, s := nightEngine(t, func(c config) { c["schedule"]["stop_after"] = "17:30" })
 				done := e.queueStagingBegin()
-				dispatchNight(e, friday(s, "17:00:30"))
+				chainTick(e, friday(s, "17:00:30"))
 				done()
 				e.close()
 
 				at := friday(s, "17:00:00").Add(test.restart)
 				again := idleEngine(t, s)
-				// newEngine used the real clock, for which that night is long over.
-				write(t, filepath.Join(s.folder("results"), waitingScheduleFile), friday(s, "17:00:00").Format(time.RFC3339))
+				// newEngine used the real clock, for which those hours are long over.
 				before := len(got.named("schedule.missed"))
 				again.sources.Store(replaceTestSource(again.currentSources(), src))
-				again.resumeNight(friday(s, "17:00:31"), at)
-				dispatchNight(again, at)
-				dispatchNight(again, at.Add(time.Second))
-				if len(again.runs) != test.runs || len(got.named("schedule.missed"))-before != test.missed {
+				again.noteMissedHours(friday(s, "17:00:31"), at)
+				chainTick(again, at)
+				chainTick(again, at.Add(time.Second))
+				// NightAgent ran in a part of those hours, so they are not missed.
+				if len(again.runs) != test.runs || len(got.named("schedule.missed")) != before {
 					t.Fatalf("%d runs, missed %+v", len(again.runs), got.named("schedule.missed"))
 				}
-				if _, err := os.Stat(filepath.Join(s.folder("results"), waitingScheduleFile)); !errors.Is(err, os.ErrNotExist) {
-					t.Fatalf("the night still waits: %v", err)
-				}
 			})
-		}
-	})
-
-	t.Run("and says so on disk", func(t *testing.T) {
-		e, _, s := nightEngine(t, nil)
-		done := e.queueStagingBegin()
-		dispatchNight(e, friday(s, "17:00:30"))
-		raw, err := os.ReadFile(filepath.Join(s.folder("results"), waitingScheduleFile))
-		if err != nil || string(raw) != friday(s, "17:00:00").Format(time.RFC3339) {
-			t.Fatalf("waiting night = %q, %v", raw, err)
-		}
-		done()
-		dispatchNight(e, friday(s, "17:00:31"))
-		if _, err = os.Stat(filepath.Join(s.folder("results"), waitingScheduleFile)); !errors.Is(err, os.ErrNotExist) || len(e.runs) != 1 {
-			t.Fatalf("%d runs, waiting file: %v", len(e.runs), err)
 		}
 	})
 
@@ -290,18 +265,18 @@ func TestSourcesNightlyWaits(t *testing.T) {
 		slow, reached := make(chan struct{}), make(chan struct{}, 1)
 		src.slow, src.reached = slow, reached
 		over := make(chan struct{})
-		go func() { dispatchNight(e, friday(s, "17:00:01")); close(over) }()
+		go func() { chainTick(e, friday(s, "17:00:01")); close(over) }()
 		waitReached(t, reached)
 		e.close()
 		<-over
 		if _, err := os.Stat(filepath.Join(s.folder("results"), ".last-schedule")); !errors.Is(err, os.ErrNotExist) {
-			t.Fatalf("the marker says that the night started: %v", err)
+			t.Fatalf("the marker says that the working hours started: %v", err)
 		}
 		src.slow = nil
 		again := withSources(t, s, src)
-		dispatchNight(again, friday(s, "17:00:20"))
+		chainTick(again, friday(s, "17:00:20"))
 		if len(again.runs) != 1 {
-			t.Fatal("the night did not start after the restart")
+			t.Fatal("the chain did not start after the restart")
 		}
 	})
 }

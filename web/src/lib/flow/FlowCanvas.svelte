@@ -13,6 +13,10 @@
   export let selectable = false;
   export let tall = false;
   export let onselect: (id: string) => void = () => undefined;
+  export let onopen: (id: string) => void = () => undefined;
+  // focus: the steps the view is fitted on. anchor: what they belong to; another one makes a new canvas.
+  export let focus: string[] = [];
+  export let anchor = '';
 
   const nodeTypes = { chain: ChainNodeView };
   $: layout = layoutChainGraph(nodes, lanes, edges);
@@ -22,7 +26,7 @@
     position: node.position,
     initialWidth: CHAIN_NODE_SIZE.width,
     initialHeight: CHAIN_NODE_SIZE.height,
-    data: { node, selectable, onselect },
+    data: { node, selectable, onselect, onopen },
     selected: node.selected,
     draggable: false,
     // Picking goes through each node's own button; xyflow's click-to-select would drift from it.
@@ -44,11 +48,12 @@
   }));
 </script>
 
-<!-- The graph is fitted only when the canvas is made, so another column or chain makes a new one. -->
-{#key `${layout.width}x${layout.height}`}
+<!-- A canvas is fitted when it is made, so another column, chain or anchor makes a new one. -->
+{#key `${layout.width}x${layout.height}:${anchor}`}
   <FlowFrame
     label={`Chain ${label}`}
     nodes={flowNodes}
+    {focus}
     edges={flowEdges}
     {nodeTypes}
     style={`width:100%;height:${Math.min(Math.max(layout.height, 260), 620) + (tall ? 100 : 0)}px;`}
