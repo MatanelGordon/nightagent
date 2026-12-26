@@ -21,14 +21,14 @@
 </script>
 
 <svelte:window on:keydown={keydown} />
-<details class="relative inline-block align-middle" data-tz bind:open>
+<details class="relative inline-block min-w-0 align-middle" data-tz bind:open>
   <summary
-    class="grid size-7 cursor-pointer list-none place-items-center rounded-ctl text-faint hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden"
+    class={`cursor-pointer list-none rounded-ctl text-muted hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden ${mode === 'rule' ? 'flex h-8 items-center gap-1.5 px-2 text-[13px] font-medium' : 'grid size-7 place-items-center'}`}
     aria-label="Time zone"
     aria-expanded={open}
     title="Time zone"
     on:click|preventDefault={() => open = !open}
-  ><Icon name="clock" size="size-3.5" /></summary>
+  ><Icon name="globe" size="size-4" />{#if mode === 'rule'}<span class="truncate" data-tz-name>{value}</span>{/if}</summary>
   <div class="float absolute right-0 top-8 z-30 w-[264px] p-3 text-[12.5px] leading-relaxed text-muted">
     <p>{explanation}</p>
     {#if !same}<span data-tz-diff class="font-mono text-[11px] text-faint">{value}</span>{/if}

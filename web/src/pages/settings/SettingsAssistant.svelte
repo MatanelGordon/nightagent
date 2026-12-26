@@ -95,7 +95,7 @@
           <ul class="mt-2 divide-y divide-line overflow-hidden rounded-panel border border-line" aria-label="Proposed changes">
             {#each result.changes as change (change.key)}
               {@const locked = !!environment[change.key]}
-              <li class="bg-ink-850"><label class="flex cursor-pointer items-start gap-3 p-3"><input type="checkbox" class="mt-0.5 size-5 flex-none" aria-label={`Apply ${labelFor(change.key)}`} checked={chosen.has(change.key) && !locked} disabled={locked} on:change={(event) => toggle(change.key, event.currentTarget.checked)}>
+              <li class="bg-ink-850"><label class="choice cursor-pointer gap-3 p-3"><input type="checkbox" aria-label={`Apply ${labelFor(change.key)}`} checked={chosen.has(change.key) && !locked} disabled={locked} on:change={(event) => toggle(change.key, event.currentTarget.checked)}>
                 <span class="min-w-0 flex-1"><span class="flex flex-wrap items-baseline gap-x-2"><span class="font-medium">{labelFor(change.key)}</span><span class="font-mono text-[11px] text-faint">{change.key}</span></span>
                   <span class="mt-0.5 block break-words text-[13px]"><span class="text-muted" data-from>{showValue(change.key, valueOf(change.key), valueOf('schedule.start'))}</span> <span aria-hidden="true">→</span><span class="sr-only"> becomes </span> <span class="font-medium text-accent" data-to title={fullValue(change.value)}>{showValue(change.key, change.value, start)}</span></span>
                   {#if change.reason}<span class="mt-0.5 block text-[12px] text-muted">{change.reason}</span>{/if}</span></label></li>
