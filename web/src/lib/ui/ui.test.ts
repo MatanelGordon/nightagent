@@ -15,6 +15,7 @@ import Kv from './Kv.svelte';
 import Menu from './Menu.svelte';
 import Panel from './Panel.svelte';
 import Popover from './Popover.svelte';
+import SearchField from './SearchField.svelte';
 import Segmented from './Segmented.svelte';
 import Sheet from './Sheet.svelte';
 import Status from './Status.svelte';
@@ -77,6 +78,15 @@ describe('shared UI', () => {
     expect(view.container.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
     await view.rerender({ label: 'Search' });
     expect(screen.getByRole('img', { name: 'Search' })).toBeVisible();
+  });
+
+  it('SearchField is a named search box with the magnifier before it', async () => {
+    const view = render(SearchField, { label: 'Search by name', placeholder: 'Name', value: 'night' });
+    const box = screen.getByRole('searchbox', { name: 'Search by name' });
+    expect(box).toHaveValue('night');
+    expect(box).toHaveAttribute('placeholder', 'Name');
+    expect(box).toHaveClass('input', 'pl-8');
+    expect(view.container.querySelector('label > span[class~="pointer-events-none"] use')).toHaveAttribute('href', '#i-search');
   });
 
   it('IconSprite stays hidden while providing the shared symbols', () => {

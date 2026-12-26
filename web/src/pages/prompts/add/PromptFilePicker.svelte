@@ -4,6 +4,7 @@
   import { QueueClientError, storedSource, type WaitingItem, type WaitingList } from '../../../lib/queue';
   import type { Source } from '../../../lib/sources';
   import { waitingLoaders } from '../waiting-loader';
+  import SearchField from '../../../lib/ui/SearchField.svelte';
   import Segmented from '../../../lib/ui/Segmented.svelte';
   import type { DeviceChoice, PromptSourceGroup } from './form';
   import PromptSourceList from './PromptSourceList.svelte';
@@ -142,7 +143,7 @@
       {#if added.length === 0}
         <p class="rounded-panel border border-line bg-ink-800 px-4 py-5 text-[13px] text-muted">No share or bucket has been added. <a class="text-accent hover:underline" href="#settings/sources">Open Settings › Sources</a></p>
       {:else}
-        <label><span class="sr-only">Search shared files</span><input class="input" type="search" bind:value={query} placeholder="Search by file, first line, or source"></label>
+        <SearchField label="Search shared files" placeholder="Search by file, first line, or source" bind:value={query} />
         {#if query.trim() && sharedGroups.length === 0}<p class="mt-4 text-[13px] text-muted">No file or source matches.</p>
         {:else}<PromptSourceList groups={sharedGroups} {sources} {selectedSource} {selectedFile} onpick={chooseWaiting} onrefresh={(id) => read(id, 'refresh')} />{/if}
       {/if}

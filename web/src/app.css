@@ -66,7 +66,23 @@
   .st { @apply inline-flex items-center gap-1.5 whitespace-nowrap text-[12px] text-muted; }
   .dot { @apply inline-block size-1.5 flex-none rounded-full; }
   .label { @apply text-[12px] font-medium text-muted; }
-  .input { @apply h-8 w-full rounded-ctl border border-line-strong bg-ink-950 px-2.5 text-[13px] text-fg placeholder:text-faint focus:border-accent/60 focus:outline-none; }
+  .input { @apply h-8 w-full rounded-ctl border border-line-strong bg-ink-950 px-2.5 text-[13px] text-fg placeholder:text-faint enabled:hover:border-faint focus:border-accent/60 focus:outline-none enabled:hover:focus:border-accent/60 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-bad aria-invalid:enabled:hover:border-bad; }
+  /* A select shows the chevron of Icon at 16 px, 10 px from the edge, in place of the browser's arrow.
+     A picture in a URL cannot read a variable: its stroke is --color-muted. */
+  select.input {
+    appearance: none; cursor: pointer; padding-right: 32px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a3a7c7' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m8 10 4 4 4-4'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: right 10px center; background-size: 16px;
+  }
+  select.input option { background: var(--color-ink-800); color: var(--color-fg); }
+  /* The browser's own marks inside a field, as quiet as the app's icons. */
+  input[type="search"]::-webkit-search-cancel-button {
+    appearance: none; width: 14px; height: 14px; margin: 0 0 0 6px; cursor: pointer; background: var(--color-faint);
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round'%3E%3Cpath d='M6 6l12 12M18 6 6 18'/%3E%3C/svg%3E") center / contain no-repeat;
+  }
+  input[type="search"]::-webkit-search-cancel-button:hover { background: var(--color-fg); }
+  input::-webkit-calendar-picker-indicator { cursor: pointer; opacity: 0.55; }
+  input::-webkit-calendar-picker-indicator:hover { opacity: 1; }
   .field-radio, input[type="radio"] { width: 1rem; height: 1rem; flex: none; appearance: none; border: 1px solid var(--color-faint); border-radius: 9999px; background: var(--color-ink-800); }
   .field-radio:checked, input[type="radio"]:checked { border-color: var(--color-accent); background: var(--color-accent); box-shadow: inset 0 0 0 3px var(--color-ink-800); }
   .help { @apply text-[12px] text-faint; }
@@ -117,4 +133,6 @@ input[type="checkbox"]:disabled { cursor: not-allowed; opacity: 0.5; }
 @media (forced-colors: active) {
   input[type="checkbox"] { appearance: auto; border: initial; background: initial; accent-color: auto; }
   input[type="checkbox"]::before { content: none; }
+  select.input { appearance: auto; padding-right: 0.625rem; background-image: none; }
+  input[type="search"]::-webkit-search-cancel-button { appearance: auto; background: none; mask: none; }
 }

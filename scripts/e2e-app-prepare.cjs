@@ -7,6 +7,7 @@ const {homedir, tmpdir} = require('node:os');
 const path = require('node:path');
 const {launch} = require('./e2e-browser.cjs');
 const {desktopSchedules, phoneSchedules} = require('./e2e-schedules.cjs');
+const {inputsSchedules, inputsSettings} = require('./e2e-inputs.cjs');
 const {DOCUMENTATION_SCREENSHOT_STYLE} = require('./e2e-screenshot-support.cjs');
 const {endsWithin, limit, limitSetting} = require('./e2e-time.cjs');
 
@@ -500,6 +501,8 @@ async function main() {
       await shot(name + '-phone');
     }
     await phoneSchedules({page, goto, heading, shot});
+    await inputsSchedules({page, goto});
+    await inputsSettings({page, goto});
 
     assert.deepEqual(external, []);
     assert.deepEqual(

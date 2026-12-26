@@ -154,7 +154,7 @@ async function rangeFlow(t, width, run) {
     await preset.selectOption('hour');
     for (const deadline = Date.now() + limit(10000); !stream.urls.length; await sleep(20)) assert.ok(Date.now() < deadline, 'the range was not asked for');
     await bytesRead(page, read + Buffer.byteLength(state0 + '\n' + rest.slice(0, 8).join('\n') + '\n')); // the eight rows reached the page
-    await page.locator('[data-area=range]').getByRole('button', {name: 'Stop'}).click();
+    await page.locator('[data-area=list]').getByRole('button', {name: 'Stop', exact: true}).click(); // under the list, once a load takes longer than a second
     await settled(page, before);
     assert.equal((await state(page)).rows, 8, 'Stop did not keep the rows that arrived');
     const line = page.locator('[data-area=banner]').getByText('Stopped. Loaded up to ' + short(JSON.parse(rest[7]).ts) + '.');

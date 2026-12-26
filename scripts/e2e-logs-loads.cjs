@@ -210,7 +210,7 @@ async function continueStop(t) {
     await page.goto(t.url + '#logs');
     await settled(page);
     await banner(page).getByText('Loaded up to ' + short(tsOf(d.lines[5])) + '.').waitFor();
-    const stop = page.locator('[data-area=range]').getByRole('button', {name: 'Stop', exact: true});
+    const stop = page.locator('[data-area=list]').getByRole('button', {name: 'Stop', exact: true}); // under the list, once a load takes longer than a second
     await banner(page).getByRole('button', {name: 'Continue'}).click();
     await stop.waitFor();
     assert.equal(await banner(page).getByRole('button', {name: 'Continue'}).count(), 0, 'the old Continue is offered while Continue reads');

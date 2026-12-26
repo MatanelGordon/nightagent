@@ -65,12 +65,11 @@ describe('Logs time bar', () => {
     expect(change).toHaveBeenLastCalledWith(expect.objectContaining({ preset: 'custom', zone: 'Europe/London' }));
   });
 
-  it('uses standard controls for Run, Step, Source, and Events', () => {
+  it('draws Run, Step, Source and Events as one kind of button', () => {
     const counts: CountsResult = { levels: {}, events: { 'ui.error': 1 }, runs: { r1: 1 }, steps: { 'r1/a.md': 1 }, sources: { team: 1 }, total: 1 };
     render(Filters, { counts, value: {} });
-    for (const name of ['Run', 'Step', 'Source']) expect(screen.getByRole('combobox', { name })).toHaveClass('input');
-    expect(screen.getByText('Events', { selector: 'summary' })).toHaveClass('btn');
-    expect(screen.getByText('Events', { selector: 'summary' })).not.toHaveClass('chip');
+    const look = screen.getByText('Events', { selector: 'summary' }).className.split(' ').filter((name) => !['cursor-pointer', 'list-none', '[&::-webkit-details-marker]:hidden'].includes(name)).join(' ');
+    for (const name of ['Run', 'Step', 'Source']) expect(screen.getByRole('combobox', { name }).parentElement).toHaveClass(look, { exact: true });
   });
 
   it('recognizes an external last-24-hours range with clock drift', async () => {
@@ -115,11 +114,11 @@ describe('Logs filters', () => {
     const view = render(Filters, { counts, value: {} });
     const step = screen.getByRole('combobox', { name: 'Step' });
     const options = () => within(step).getAllByRole('option').map(option => option.textContent);
-    expect(options()).toEqual(['Step', 'a (2)', 'b (1)']);
+    expect(options()).toEqual(['All steps', 'a (2)', 'b (1)']);
     await view.rerender({ value: { run: 'r2' } });
-    expect(options()).toEqual(['Step', 'b (1)']);
+    expect(options()).toEqual(['All steps', 'b (1)']);
     await view.rerender({ counts: { ...counts, steps: { 'r1/a.md': 2, 'r2/c.md': 1 } } });
-    expect(options()).toEqual(['Step', 'c (1)']);
+    expect(options()).toEqual(['All steps', 'c (1)']);
     expect(step).toHaveValue('');
   });
 

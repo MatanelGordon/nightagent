@@ -13,6 +13,7 @@
   import Button from '../../../lib/ui/Button.svelte';
   import Empty from '../../../lib/ui/Empty.svelte';
   import Icon from '../../../lib/ui/Icon.svelte';
+  import SearchField from '../../../lib/ui/SearchField.svelte';
   import { draftNotices } from '../drafts';
   import HistoryDetails from './HistoryDetails.svelte';
   import HistoryState from './HistoryState.svelte';
@@ -237,11 +238,7 @@
 
 <section class="min-w-0" aria-busy={loading} aria-label="Prompt history">
   <form class="flex flex-wrap items-center gap-2" role="search" on:submit|preventDefault={applySearch}>
-    <label class="relative min-w-[min(100%,260px)] flex-1 tab:max-w-[420px]">
-      <span class="sr-only">Search prompt history</span>
-      <span class="pointer-events-none absolute inset-y-0 left-2.5 grid place-items-center text-faint"><Icon name="search" /></span>
-      <input class="input pl-8" type="search" aria-label="Search prompt history" placeholder="Run, prompt, schedule or source…" bind:value={queryDraft} />
-    </label>
+    <SearchField class="min-w-[min(100%,260px)] flex-1 tab:max-w-[420px]" label="Search prompt history" placeholder="Run, prompt, schedule or source…" bind:value={queryDraft} />
     <Button label="Search" type="submit" variant="quiet" />
     <div class="flex gap-1.5" role="group" aria-label="Filter prompt history">
       <button type="button" class="chip" aria-pressed={status === ''} on:click={() => setStatus('')}>All</button>

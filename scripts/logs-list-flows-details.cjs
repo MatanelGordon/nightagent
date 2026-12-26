@@ -157,7 +157,7 @@ async function detailsFlow(t, width, real) {
   const around = await page.evaluate(([run, from, to]) => logsDB.query("select count(*) from logs where run = '" + run + "' and ts >= " + from + ' and ts < ' + to).then(answer => answer.rows[0][0]), [RUN, ts - 2 * MINUTE, ts + 2 * MINUTE + 1]);
   assert.ok(around > 1 && around < all, 'the moment covers ' + around + ' of ' + all + ' rows');
   await listed(page, around);
-  await list.getByText('Rows from ' + whenText(ts - 2 * MINUTE, true) + ' to ' + whenText(ts + 2 * MINUTE + 1, true) + '.').waitFor();
+  await list.getByText('Rows from ' + whenText(ts - 2 * MINUTE, true) + ' to ' + whenText(ts + 2 * MINUTE + 1, true)).waitFor();
   if (phone) await failedA.click();
   // Copy as JSON and Ask about this.
   await details.getByRole('button', {name: 'Copy as JSON'}).click();
@@ -177,7 +177,7 @@ async function detailsFlow(t, width, real) {
   await listed(page, all - 1);
   await list.getByRole('button', {name: 'Clear filters'}).click();
   await listed(page, all);
-  assert.equal(await list.getByRole('button', {name: 'Clear filters'}).isVisible(), false, 'an empty filter offers Clear filters');
+  assert.equal(await list.getByRole('button', {name: 'Clear filters'}).isDisabled(), true, 'an empty filter offers Clear filters');
   // A row without its own time; its full text and raw line as text.
   const approx = await reveal(page, 'Bash: ls -la');
   assert.match(await approx.locator('.logs-time').innerText(), /^≈ \d\d:\d\d:\d\d$/);
