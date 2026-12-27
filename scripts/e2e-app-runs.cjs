@@ -390,7 +390,42 @@ async function main() {
       .getByRole('table', {name: 'Runs', exact: true})
       .getByRole('row')
       .filter({has: page.getByText(runID, {exact: true})});
-    await runRow.getByRole('link', {name: '1a-budget.md +3', exact: true}).waitFor();
+    const runLink = runRow.getByRole('link', {name: '1a-budget.md +3', exact: true});
+    await runLink.waitFor();
+    // Only the file name gives way on a narrow row: the count of the other prompts stays in its cell.
+    const desktop = page.viewportSize();
+    for (const width of [360, 390, 800]) {
+      await page.setViewportSize({width, height: 900});
+      const row = await runLink.evaluate((link) => {
+        const [name, count] = link.children;
+        const cell = link.closest('td').getBoundingClientRect();
+        const box = count.getBoundingClientRect();
+        const again = link.closest('tr').querySelector('button').getBoundingClientRect();
+        const frame = link.closest('table').parentElement;
+        return {
+          count: count.textContent.trim(),
+          inside: box.width > 0 && box.left >= cell.left && box.right <= cell.right,
+          cut: name.scrollWidth > name.clientWidth,
+          ellipsis: getComputedStyle(name).textOverflow,
+          name: Math.round(name.getBoundingClientRect().width),
+          cell: Math.round(cell.width),
+          again: Math.round(again.height),
+          scroll: frame.scrollWidth - frame.clientWidth,
+        };
+      });
+      console.log(`Runs row at ${width}px: ${JSON.stringify(row)}`);
+      assert.equal(row.count, '+3', `the count of a run is missing at ${width}px`);
+      assert.ok(row.inside, `the count of a run lies outside its cell at ${width}px`);
+      assert.equal(row.ellipsis, 'ellipsis', `a cut name of a run has no ellipsis at ${width}px`);
+      if (width >= 390) assert.ok(!row.cut, `1a-budget.md is cut at ${width}px`);
+      assert.ok(row.again < 48, `Run again of a row breaks onto two lines at ${width}px`);
+      assert.equal(row.scroll, 0, `Runs scrolls sideways at ${width}px`);
+      assert.equal(
+        await runLink.getAttribute('title'),
+        '1a-budget.md, 2a-local-check.md, 3a-follow-up.md, 1b-review.md',
+      );
+    }
+    await page.setViewportSize(desktop);
     // Run again of a row is the menu of the run page.
     await runRow.getByRole('button', {name: 'Run again', exact: true}).click();
     await page

@@ -93,8 +93,21 @@ describe('Runs, by run', () => {
     show('#runs');
     const link = within(await table()).getByRole('link', { name: 'review.md' });
     expect(within(link.closest('tr')!).getByRole('button', { name: 'Run again' }).closest('td')).toHaveClass('min-[360px]:whitespace-nowrap');
-    expect(link.closest('td')).toHaveClass('min-[360px]:max-tab:w-full', 'min-[360px]:max-tab:max-w-0');
-    expect(link).toHaveClass('truncate');
+    expect(link.closest('td')).toHaveClass('min-[360px]:max-desk:w-full', 'min-[360px]:max-desk:max-w-0');
+    expect(link.firstElementChild).toHaveClass('truncate');
+  });
+
+  it('cuts only the file name short, never the count of the other prompts', async () => {
+    show('#runs');
+    const many = within(await table()).getByRole('link', { name: 'test-prompt.md +6' });
+    const [name, count] = many.children;
+    expect(name).toHaveTextContent('test-prompt.md');
+    expect(name).toHaveClass('truncate');
+    expect(count.textContent).toBe(' +6');
+    expect(count).toHaveClass('flex-none', 'whitespace-pre');
+    expect(many).not.toHaveClass('truncate');
+    // One prompt has no count.
+    expect(within(await table()).getByRole('link', { name: 'review.md' }).children).toHaveLength(1);
   });
 
   it('has nothing in its toolbar but the switch and the filters', async () => {
