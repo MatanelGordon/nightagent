@@ -66,7 +66,7 @@ describe('History with several sources', () => {
     expect(line('lab.md')).toBeVisible();
     // A hidden prompt must not run again or be put back.
     expect(screen.queryByRole('region', { name: 'Selected prompt actions' })).toBeNull();
-    await user.click(within(filter()).getByRole('button', { name: 'All sources' }));
+    await user.click(within(filter()).getByRole('button', { name: 'From anywhere' }));
     expect(line('share.md')).toBeVisible();
     expect(screen.getByRole('checkbox', { name: 'Select share.md from r1' })).not.toBeChecked();
   });
@@ -82,6 +82,20 @@ describe('History with several sources', () => {
     expect(await screen.findByText('No matching prompts')).toBeVisible();
     expect(within(screen.getByRole('group', { name: 'Filter by source' })).getByRole('button', { name: 'Lab' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Clear search' })).toBeVisible();
+  });
+
+  it('says when a filter finds nothing among the loaded prompts and offers to load more', async () => {
+    const user = userEvent.setup();
+    vi.mocked(fetch).mockImplementation(async (input) => new URL(String(input)).searchParams.get('cursor')
+      ? json({ items: [items[1]], next_cursor: '', keep_days: 7, kept_since: '' })
+      : json({ items: [items[0], items[2]], next_cursor: 'older', keep_days: 7, kept_since: '' }));
+    render(ByPrompt, { props: { sources, params: { view: 'prompts', source: 'lab' } } });
+    expect(await screen.findByText('None among the 2 prompts loaded')).toBeVisible();
+    expect(screen.queryByText('No matching prompts')).toBeNull();
+    expect(screen.getByRole('searchbox', { name: 'Search prompts' })).toHaveAttribute('placeholder', 'Run, prompt, schedule or share…');
+    await user.click(screen.getByRole('button', { name: 'Show 50 more' }));
+    expect(await screen.findByText('lab.md')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Show 50 more' })).toBeNull();
   });
 
   it('puts a prompt back into its own source and links there', async () => {

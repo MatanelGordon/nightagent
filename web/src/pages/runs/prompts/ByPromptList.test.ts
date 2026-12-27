@@ -151,4 +151,45 @@ describe('the list of By prompt', () => {
     await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`history\\?.*run=${kept[0].run}`)), expect.anything()));
     expect(screen.getByRole('link', { name: 'Show every run' })).toHaveAttribute('href', '#runs/prompts?status=failed');
   });
+
+  it('keeps the place of the filters while the actions show, so the table does not move', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    render(ByPrompt);
+    await screen.findByText(kept[0].step);
+    const filters = document.querySelector<HTMLElement>('[role="search"]')!.parentElement!;
+    const bar = document.querySelector<HTMLElement>('[aria-label="Selected prompt actions"]')!;
+    expect(bar.parentElement).toBe(filters.parentElement);
+    expect([bar.inert, bar.className.includes('invisible'), filters.inert]).toEqual([true, true, false]);
+    await user.click(box(kept[0]));
+    expect(filters).toBeInTheDocument();
+    expect([filters.inert, filters.className.includes('invisible'), bar.inert]).toEqual([true, true, false]);
+    // The line about several runs lies over the gap and takes no room.
+    await user.click(screen.getByRole('checkbox', { name: 'Select all' }));
+    await user.click(box(kept[0]));
+    await user.click(box(kept[0]));
+    expect(screen.queryByText('Choose prompts from one run to run them again.')).toBeNull();
+  });
+
+  it('does not load more while a search is still loading', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    render(ByPrompt, { params: { view: 'prompts' } });
+    await screen.findByText(kept[0].step);
+    expect(screen.getByRole('button', { name: 'Show 50 more' })).toBeEnabled();
+    let answer: (value: Response) => void = () => {};
+    vi.mocked(fetch).mockImplementationOnce(() => new Promise<Response>((done) => { answer = done; }));
+    await user.type(screen.getByRole('searchbox', { name: 'Search prompts' }), 'budget');
+    await waitFor(() => expect(screen.getByRole('region', { name: 'By prompt' })).toHaveAttribute('aria-busy', 'true'));
+    expect(screen.getByRole('button', { name: 'Show 50 more' })).toBeDisabled();
+    answer(json(list([kept[0]])));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Show 50 more' })).toBeEnabled());
+  });
+
+  it('takes an address that is set back by hand after typing', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const view = render(ByPrompt, { params: { view: 'prompts' } });
+    await user.type(await screen.findByRole('searchbox', { name: 'Search prompts' }), 'budget');
+    await waitFor(() => expect(location.hash).toBe('#runs/prompts?q=budget'));
+    await view.rerender({ params: { view: 'prompts' } });
+    await waitFor(() => expect(screen.getByRole('searchbox', { name: 'Search prompts' })).toHaveValue(''));
+  });
 });

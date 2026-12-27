@@ -72,9 +72,13 @@ describe('parseHash', () => {
     ['#runs/prompts?q=two%20words&status=failed&source=inbox&in=2026-12-21_2239', { view: 'prompts', q: 'two words', status: 'failed', source: 'inbox', in: '2026-12-21_2239' }],
     ['#runs/prompts/2026-12-21_2239/1a%20budget.md?q=budget', { view: 'prompts', run: '2026-12-21_2239', step: '1a budget.md', q: 'budget' }],
     // A query never changes what the path names.
-    ['#runs/prompts/r/s.md?run=other&step=other', { view: 'prompts', run: 'r', step: 's.md' }]
+    ['#runs/prompts/r/s.md?run=other&step=other', { view: 'prompts', run: 'r', step: 's.md' }],
+    ['#runs?view=prompts&filter=week', { filter: 'week' }],
+    ['#runs/prompts?run=other&step=other&q=budget', { view: 'prompts', q: 'budget' }]
   ])('maps %s to Runs with %o', (hash, params) => {
-    expect(parseHash(hash)).toMatchObject({ id: 'runs', section: 'runs', unknown: false, hash, params });
+    expect(parseHash(hash)).toMatchObject({ id: 'runs', section: 'runs', unknown: false, hash });
+    // Nothing but these: a name that Runs does not know in the query opens no other view and no details.
+    expect(parseHash(hash).params).toEqual(params);
   });
 
   // History was a tab of Prompts and Reports a page: their addresses lead to the view of Runs that took their place.

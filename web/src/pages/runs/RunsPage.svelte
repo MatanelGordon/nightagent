@@ -55,7 +55,7 @@
       if (pageActive()) sources = configuredSources(next);
       resolve('load:runs-sources');
     } catch {
-      if (pageActive()) notify({ tone: 'error', text: 'The sources could not be read, so prompts show without the name of their source. Open Runs again or check the Activity page.', key: 'load:runs-sources' });
+      if (pageActive()) notify({ tone: 'error', text: 'The shares could not be read, so prompts show without where they came from. Open Runs again or check the Activity page.', key: 'load:runs-sources' });
     }
   }
 
@@ -67,7 +67,8 @@
   }
 
   // review.md, or review.md +6 for a run of seven prompts.
-  const promptNames = (run: Run) => run.steps.length ? `${run.steps[0].name}${run.steps.length > 1 ? ` +${run.steps.length - 1}` : ''}` : run.id;
+  // A run without prompts says so: its id stands under it as in every row.
+  const promptNames = (run: Run) => run.steps.length ? `${run.steps[0].name}${run.steps.length > 1 ? ` +${run.steps.length - 1}` : ''}` : 'No prompts';
 
   const merge = (incoming: Run[]) => {
     const map = new Map(runs.map((run) => [run.id, run]));

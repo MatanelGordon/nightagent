@@ -120,6 +120,13 @@ describe('Runs, by run', () => {
     await waitFor(() => expect(window.location.hash).toBe('#runs?filter=week'));
   });
 
+  it('names the id of a run without prompts once', async () => {
+    const bare = run('2026-12-18_2200', [], { started: '2026-12-18T22:00:00Z' });
+    show('#runs', api([bare]));
+    const row = within(await table()).getByRole('link', { name: 'No prompts' }).closest('tr')!;
+    expect(within(row).getAllByText(bare.id)).toHaveLength(1);
+  });
+
   it('runs a row again with the menu of the run page, never through a file-choosing screen', async () => {
     const user = userEvent.setup();
     show('#runs');

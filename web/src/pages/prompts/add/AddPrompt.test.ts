@@ -4,6 +4,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dismiss, notices } from '../../../lib/notices';
 import type { When } from '../../../lib/queue';
+import { parseHash } from '../../../lib/router';
+import { runAgainHash } from '../../run/presentation';
 import AddPrompt from './AddPrompt.svelte';
 import { api, confirmTiming, empty, history, historyThree, inboxNamedSource, json, lab, nextNight, noDays, noTail, props, sent, share } from './test-fixtures';
 
@@ -170,6 +172,27 @@ describe('AddPrompt', () => {
 
     await waitFor(() => expect(ondone).toHaveBeenCalledWith('waiting', ''));
     expect(attempts).toBe(3);
+  });
+
+  it('opens Run again with its prompts fixed: no file to choose and no place to choose from', async () => {
+    const normal = api();
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const found = historyThree.find((item) => new URL(String(input)).pathname.endsWith(`/api/history/${item.run}/${item.step}`));
+      return found ? json(found) : normal(input, init);
+    });
+    // What Run again writes for names with a comma (#prompts/add/history-list/…) and for the others (#prompts/add/history/…).
+    for (const steps of [[historyThree[0].step, 'fix,tests.md'], historyThree.map((item) => item.step)]) {
+      const params = parseHash(runAgainHash({ id: historyThree[0].run }, steps.map((name) => ({ name })))).params;
+      const view = render(AddPrompt, { props: props({ params }) });
+      expect(screen.getByRole('heading', { name: 'Run again' })).toBeVisible();
+      for (const step of steps) expect(await screen.findByText(step)).toBeVisible();
+      expect(document.querySelector('input[type="file"]')).toBeNull();
+      expect(screen.queryByRole('group', { name: 'Prompt source' })).toBeNull();
+      expect(screen.queryByRole('group', { name: 'Chosen prompt' })).toBeNull();
+      expect(screen.queryByLabelText('Name')).toBeNull();
+      expect(screen.queryByLabelText('Prompt text')).toBeNull();
+      view.unmount();
+    }
   });
 
   it('adds all selected kept prompts together after the check', async () => {
