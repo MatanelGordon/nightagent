@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -115,38 +114,26 @@ func finishRunNow(t *testing.T, got *capturedEvents) {
 }
 
 // stopBySignal sends SIGTERM to the service, as systemd does, once or more.
-// Only stopContext listens meanwhile: if it stopped listening after the first
-// signal, the next one would kill the tests.
+// Only stopContext listens: if it stopped listening after the first signal, the
+// next one would kill the tests. Its listening is never given back here, because
+// a signal can arrive after the service has ended, and would kill them too.
 func stopBySignal(t *testing.T, got *capturedEvents, times int) {
 	s := testSettings(t, func(c config) { c["report"]["url"] = "" })
-	ctx, stop := stopContext()
-	defer stop()
+	ctx, _ := stopContext()
 	service := startService(t, ctx, s, nil)
 	if _, ok := got.waitFor("service.started", 5*time.Second); !ok {
 		t.Fatal("no service.started")
 	}
-	// A signal still on its way when stop gives the signals back would kill
-	// the tests. So the test sends one more and waits for it: equal pending
-	// signals are one, so an earlier one arrives with it or before it.
-	defer func() {
-		arrived := make(chan os.Signal, 1)
-		signal.Notify(arrived, syscall.SIGTERM)
-		signal.Stop(arrived) // returns when Go has handed out the signals it took
-		select {
-		case <-arrived:
-		default:
-		}
-		signal.Notify(arrived, syscall.SIGTERM)
-		defer signal.Stop(arrived)
-		must(t, syscall.Kill(os.Getpid(), syscall.SIGTERM))
-		<-arrived
-	}()
 	must(t, syscall.Kill(os.Getpid(), syscall.SIGTERM))
 	<-ctx.Done()
 	for i := 1; i < times; i++ {
 		must(t, syscall.Kill(os.Getpid(), syscall.SIGTERM))
 	}
 	must(t, service.wait(t))
+	if times > 1 {
+		// By now a stopContext that lets go after the first signal has done so.
+		must(t, syscall.Kill(os.Getpid(), syscall.SIGTERM))
+	}
 	stopped := wantLast(t, got, "service.stopped")
 	if stopped.Data["mode"] != "serve" || stopped.Data["reason"] != "signal" {
 		t.Errorf("stopped: %+v", stopped.Data)
