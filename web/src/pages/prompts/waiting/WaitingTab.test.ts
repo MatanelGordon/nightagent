@@ -150,7 +150,7 @@ describe('WaitingTab', () => {
     await user.click(button);
     const dialog = within(screen.getByRole('alertdialog'));
     expect(dialog.getByRole('button', { name: 'Delete' })).toHaveClass('btn-danger');
-    expect(dialog.getByRole('button', { name: 'Keep file' })).toHaveFocus();
+    expect(dialog.getByRole('button', { name: 'Keep draft' })).toHaveFocus();
     await user.keyboard('{Enter}');
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false);

@@ -273,7 +273,7 @@ async function exercise({context, host, app, api}) {
   try {
     await queue();
     await upload('discard.md');
-    await page.getByRole('tab', {name: /^Waiting/}).click();
+    await page.getByRole('tab', {name: /^Drafts/}).click();
     const discard = role(page, 'alertdialog', 'Discard unsaved prompt changes?');
     await button(discard, 'Keep editing').click();
     await page.getByText('discard.md', {exact: true}).waitFor();

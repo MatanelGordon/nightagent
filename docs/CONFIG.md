@@ -291,7 +291,7 @@ Each start takes everything in the chain that can run at that moment into one ru
 
 **Run now** on **Prompts** and under **Settings › Working hours** starts the whole chain outside the working hours. Inside them there is nothing to start by hand.
 
-Open a draft from its list. Its address includes the folder and prompt name, so reloading returns to that draft. In the draft editor, expand **Options** to choose a configured model, set a timeout with its unit, set the maximum number of retries or change the working folder. Deleting a draft requires confirmation, with **Keep file** selected first.
+Open a draft from its list. Its address includes the folder and prompt name, so reloading returns to that draft. In the draft editor, expand **Options** to choose a configured model, set a timeout with its unit, set the maximum number of retries or change the working folder. Deleting a draft requires confirmation, with **Keep draft** selected first.
 
 A draft is a waiting file that no start takes. It is never in the chain, and nothing runs it until you press **Run now** or **Add to the queue…** in its editor on **Prompts › Drafts**. Where files run by their names, a draft gets a name that does not fit: `1a-plan.md` becomes `plan.md`. A file whose name fits can run by name. If a start would skip it for now, **Drafts** says so. It is still eligible once the problem clears.
 

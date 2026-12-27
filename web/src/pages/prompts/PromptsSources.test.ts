@@ -407,7 +407,7 @@ describe('Waiting with several sources', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('The Lab is read only.');
     expect(screen.getAllByRole('alert')).toHaveLength(1);
-    await user.click(within(dialog).getByRole('button', { name: 'Keep file' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Keep draft' }));
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
@@ -420,7 +420,7 @@ describe('Waiting with several sources', () => {
     await user.click(await screen.findByRole('button', { name: 'Delete' }));
     const dialog = screen.getByRole('alertdialog');
     await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
-    expect(within(dialog).getByRole('button', { name: 'Keep file' })).toBeDisabled();
+    expect(within(dialog).getByRole('button', { name: 'Keep draft' })).toBeDisabled();
     await user.keyboard('{Escape}');
     expect(dialog).toBeVisible();
     release({ body: { ok: true } });

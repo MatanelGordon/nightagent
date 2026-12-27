@@ -56,7 +56,7 @@
   let addressSource = '';
   let mounted = false;
   // settled is the source an address without a name came to. A poll that reads the sources again never changes it;
-  // only a new address or a click does. editing: a prompt is open in the Waiting tab.
+  // only a new address or a click does. editing: a prompt is open in the Drafts tab.
   let settled: { address: string; id: string } | null = null;
   let editing = false;
   let routeParams: Record<string, string> = { ...params };
@@ -230,9 +230,10 @@
     else action();
   }
 
+  // An answer that comes after the person left the page must not lead them back.
   function navigateAfterState(hash: string) {
     void tick().then(() => {
-      if (window.location.hash !== hash) { navigatingTo = hash; navigateHash(hash); }
+      if (pageActive() && window.location.hash !== hash) { navigatingTo = hash; navigateHash(hash); }
     });
   }
 

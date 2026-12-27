@@ -152,7 +152,7 @@ async function main() {
         name + ' overflows',
       );
 
-    // Prompts: the three tabs, Add a prompt, and the Waiting tab's editor with live refresh.
+    // Prompts: the three tabs, Add a prompt, and the Drafts tab's editor with live refresh.
     // Adding to the chain (joins, conflicts) is covered by scripts/e2e-schedule.cjs.
     await goto('prompts');
     await heading('Prompts').waitFor();
@@ -244,7 +244,7 @@ async function main() {
     await deletePrompt.getByText(/from the inbox/).waitFor();
     assert.equal(
       await deletePrompt
-        .getByRole('button', {name: 'Keep file'})
+        .getByRole('button', {name: 'Keep draft'})
         .evaluate((element) => document.activeElement === element),
       true,
     );

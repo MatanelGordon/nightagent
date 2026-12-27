@@ -606,7 +606,7 @@ describe('PromptsPage', () => {
     await user.click(await screen.findByRole('button', { name: 'Upload' }));
     await user.upload(screen.getByLabelText('Choose a Markdown file'), new File(['# Review'], 'notes.md', { type: 'text/markdown' }));
     await screen.findByText('notes.md');
-    await user.click(screen.getByRole('tab', { name: /Waiting/ }));
+    await user.click(screen.getByRole('tab', { name: /Drafts/ }));
     const dialog = await screen.findByRole('alertdialog', { name: 'Discard unsaved prompt changes?' });
     await user.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
     expect(screen.getByText('notes.md')).toBeVisible();

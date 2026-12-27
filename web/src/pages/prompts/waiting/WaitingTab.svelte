@@ -380,5 +380,5 @@
   {/if}
 </section>
 
-{#if deleteOpen}<Dialog title="Delete draft" cancel="Keep file" confirm="Delete" danger busy={saving} error={editorError} onclose={closeDelete} onconfirm={remove}><p class="mt-2 text-muted">Delete <span class="font-mono text-fg">{selected}</span> from {label}? A copy in the queue, if any, is unchanged.</p></Dialog>{/if}
+{#if deleteOpen}<Dialog title="Delete draft" cancel="Keep draft" confirm="Delete" danger busy={saving} error={editorError} onclose={closeDelete} onconfirm={remove}><p class="mt-2 text-muted">Delete <span class="font-mono text-fg">{selected}</span> from {label}? A copy in the queue, if any, is unchanged.</p></Dialog>{/if}
 {#if leaveOpen}<Dialog title="Discard unsaved prompt changes?" cancel="Keep editing" confirm="Discard and leave" danger onclose={cancelLeave} onconfirm={leave}><p class="mt-2 text-muted">Your edits to <span class="font-mono text-fg">{selected}</span> have not been saved.</p></Dialog>{/if}
