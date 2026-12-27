@@ -88,7 +88,7 @@ describe('History with several sources', () => {
     await user.click(await screen.findByRole('checkbox', { name: 'Select lab.md from r1' }));
     await user.click(screen.getByRole('button', { name: 'Put back as a draft' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('This source cannot take it now.');
-    await user.click(screen.getByRole('button', { name: 'Put it in the inbox instead' }));
+    await user.click(screen.getByRole('button', { name: 'Save it in Drafts instead' }));
     await waitFor(() => expect(sent()[1]).toEqual([{ run: 'r1', step: 'lab.md', source: '' }]));
   });
 
@@ -100,7 +100,7 @@ describe('History with several sources', () => {
     await user.click(screen.getByRole('button', { name: 'Put back as a draft' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('no longer available');
     expect(sent()).toEqual([[{ run: 'r1', step: 'lab.md' }]]);
-    await user.click(screen.getByRole('button', { name: 'Put it in the inbox instead' }));
+    await user.click(screen.getByRole('button', { name: 'Save it in Drafts instead' }));
     await waitFor(() => expect(sent()[1]).toEqual([{ run: 'r1', step: 'lab.md', source: '' }]));
   });
 
@@ -111,7 +111,7 @@ describe('History with several sources', () => {
     await user.click(await screen.findByRole('checkbox', { name: 'Select share.md from r1' }));
     await user.click(screen.getByRole('button', { name: 'Put back as a draft' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('cannot be reached now');
-    expect(screen.queryByRole('button', { name: /in the inbox instead/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /in Drafts instead/ })).toBeNull();
   });
 
   it('says for each source which prompts are drafts there', async () => {

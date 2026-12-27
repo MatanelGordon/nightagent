@@ -230,7 +230,7 @@
           {#if actionProblem.code === 'name_taken'}<Button label="Use a free name" disabled={busy} onclick={() => putBack(retryRefs, 'rename', retryUsesInbox)} />{/if}
         </div>
       {:else if inboxHelps}
-        <Button label={retryRefs.length > 1 ? 'Put them in the inbox instead' : 'Put it in the inbox instead'} disabled={busy} onclick={retryInInbox} />
+        <Button label={retryRefs.length > 1 ? 'Save them in Drafts instead' : 'Save it in Drafts instead'} disabled={busy} onclick={retryInInbox} />
       {/if}
     </div>
   {/if}

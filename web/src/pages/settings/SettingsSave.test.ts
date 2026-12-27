@@ -414,7 +414,8 @@ describe('Settings without a weekday', () => {
     await removeWeekdays();
     await press(await question(), name);
     await saved();
-    const writes = state.calls.filter((item) => !item.call.startsWith('GET'));
+    // The log of what the page showed is sent a moment later, so that of an earlier test can come in here.
+    const writes = state.calls.filter((item) => !item.call.startsWith('GET') && item.call !== 'POST logs/ui');
     expect(writes).toMatchObject([{ call: 'PUT settings' }, { call, body: {}, tag }, { call: 'PUT settings', body: { schedule: { start: '21:00', days: [] } } }]);
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
