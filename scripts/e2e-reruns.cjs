@@ -125,7 +125,17 @@ async function main() {
       if (message.type() === 'error' && !/status of 409/.test(message.text()))
         errors.push('console error: ' + message.text());
     });
-    const goto = (hash) => page.goto(app + '#' + hash);
+    const goto = async (hash) => {
+      const wasRerun = await page
+        .getByRole('heading', {name: 'Run again', exact: true})
+        .isVisible();
+      await page.goto(app + '#' + hash);
+      if (wasRerun)
+        await page
+          .getByRole('alertdialog', {name: 'Discard unsaved prompt changes?'})
+          .getByRole('button', {name: 'Discard and leave'})
+          .click();
+    };
     const heading = (name) => page.getByRole('heading', {name, exact: true}).first();
 
     // An empty chain: Runs explains twice why nothing starts before a click, and Prompts says how a prompt gets there.
@@ -155,11 +165,11 @@ async function main() {
       .waitFor();
     await expectCount(starts, 0);
 
-    // A normal add waits for the working hours. Without a pick the prompt waits for nothing and Add prompt works.
+    // A normal add waits for the working hours. Without a pick the prompt waits for nothing and Add to queue works.
     const whenItStarts = page.getByRole('status', {name: 'When it starts', exact: true});
     const runNowChoice = page.getByRole('radio', {name: 'Run now', exact: true});
-    const draftChoice = page.getByRole('radio', {name: 'Save as draft', exact: true});
-    const addPrompt = page.getByRole('button', {name: 'Add prompt', exact: true});
+    const draftChoice = page.getByRole('radio', {name: 'Save draft', exact: true});
+    const addPrompt = page.getByRole('button', {name: 'Add to queue', exact: true});
     // Each of the two other choices says what it does.
     async function explained() {
       for (const choice of [runNowChoice, draftChoice]) {
@@ -173,10 +183,11 @@ async function main() {
     await goto('prompts/add');
     await heading('Add a prompt').waitFor();
     await expectCount(page.getByRole('radio'), 2);
+    await page.getByRole('button', {name: 'Drafts/Shares'}).click();
     await page.getByRole('option', {name: /normal\.md, Normal prompt/}).click();
-    await page
-      .getByText('Nothing can be picked now, so it runs on its own.', {exact: true})
-      .waitFor();
+    const dependency = page.getByRole('region', {name: 'What it waits for', exact: true});
+    assert.ok((await dependency.boundingBox()).height <= 60);
+    assert.equal(await dependency.locator('[data-flow-canvas]').count(), 0);
     await page
       .getByRole('status', {name: 'What it waits for', exact: true})
       .filter({hasText: 'Waits for nothing.'})
@@ -346,7 +357,7 @@ async function main() {
     assert.deepEqual((await json('/queue')).entries, queueBeforeImmediate.entries);
     await waitForRun(page, immediateRun.id);
 
-    // Add prompt adds the kept prompts to the chain, and says for both when they start.
+    // Add to queue adds the kept prompts to the chain, and says for both when they start.
     await runAgainChoice('Failed and skipped');
     await whenItStarts.filter({hasText: atTheOpening}).waitFor();
     await addPrompt.click();
@@ -369,7 +380,7 @@ async function main() {
     await (await moreAction(page, 'Run again')).click();
     await page.waitForFunction((button) => !button.disabled, await draftChoice.elementHandle());
     await draftChoice.check();
-    await page.getByRole('button', {name: 'Save as draft', exact: true}).click();
+    await page.getByRole('button', {name: 'Save draft', exact: true}).click();
     await page.getByRole('button', {name: 'Edit skipped.md', exact: true}).waitFor();
     assert.ok((await json('/queue/waiting')).items.some((item) => item.name === 'skipped.md'));
     assert.deepEqual((await json('/queue')).entries, []);

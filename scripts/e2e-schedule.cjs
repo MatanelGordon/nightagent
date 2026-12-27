@@ -39,7 +39,7 @@ async function runCase(browser, basePath, port) {
     const atTheOpening = `Starts ${opening(now).text}, when working hours begin.`;
     const chain = page.getByRole('tab', {name: /^Queue/});
     const whenItStarts = page.getByRole('status', {name: 'When it starts'});
-    const addPrompt = page.getByRole('button', {name: 'Add prompt', exact: true});
+    const addPrompt = page.getByRole('button', {name: 'Add to queue', exact: true});
     await page.goto(app + '#prompts');
     await page.getByRole('button', {name: /Details .* baseline\.md/}).waitFor();
     assert.equal(await chain.getAttribute('aria-selected'), 'true');
@@ -47,6 +47,7 @@ async function runCase(browser, basePath, port) {
     async function openUpload(name, content) {
       await page.getByRole('button', {name: 'Add a prompt'}).click();
       await page.getByRole('heading', {name: 'Add a prompt'}).waitFor();
+      await page.getByRole('button', {name: 'Upload', exact: true}).click();
       await page.getByText('Drop a Markdown file here').waitFor();
       await page
         .getByLabel('Choose a Markdown file')

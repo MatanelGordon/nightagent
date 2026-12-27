@@ -233,7 +233,7 @@ Earlier releases kept these settings under `claude`. `claude.command`, `NIGHTAGE
 
 ## Writing prompts
 
-Markdown files in `folders.inbox` are waiting files. Adding a file to the chain copies its exact bytes under `results/.queue`; editing or deleting the waiting file afterwards does not change that copy. On **Prompts › Add a prompt**, **From this device** adds or runs the chosen text without first saving it in the Inbox; **Save as draft** saves it there. **From a share or bucket** searches the waiting files of every added source that is on. The [chain API](API.md#the-chain) can likewise upload text, add a waiting file, add a kept history copy, or import the runnable waiting files. [When a prompt runs](#when-a-prompt-runs) explains when each one starts.
+Markdown files in `folders.inbox` are waiting files. Adding a file to the chain copies its exact bytes under `results/.queue`; editing or deleting the waiting file afterwards does not change that copy. On **Prompts › Add a prompt**, **Write** opens a Markdown editor with a name. The name becomes a .md file in Drafts before the prompt is queued or run. If that name already exists, change the name to preserve both prompts. Leaving the form, including with Escape, asks before discarding a chosen or edited prompt. **Upload** adds or runs a chosen Markdown prompt directly, and **Save draft** saves it in Drafts. **Drafts/Shares** searches prompts from Drafts and enabled shares or buckets. A selected prompt is shown in one row with **Change** to select another. When no step can be picked, the form says that the prompt waits for nothing. The answer destination appears as a note under the prompt. The [chain API](API.md#the-chain) can likewise upload text, add a waiting file, add a kept history copy, or import the runnable waiting files. [When a prompt runs](#when-a-prompt-runs) explains when each one starts.
 
 Two settings control the compatibility and join behavior:
 
@@ -285,15 +285,15 @@ Each start takes everything in the chain that can run at that moment into one ru
 
 | Choice | Effect |
 | --- | --- |
-| **When working hours open** / **Add to queue** | **Add prompt** queues it to start during working hours. |
+| **When working hours open** / **Add to queue** | **Add to queue** queues it to start during working hours. |
 | **Run now** | Starts only this prompt, in a run of its own, and leaves the chain as it is. It is offered while working hours are closed. While another run is unfinished, this one waits and starts when that run ends. |
-| **Save as draft** | Keeps the prompt as a waiting file. |
+| **Save draft** | Keeps the prompt as a waiting file. |
 
 **Run now** on **Prompts** and under **Settings › Working hours** starts the whole chain outside the working hours. Inside them there is nothing to start by hand.
 
 A draft is a waiting file that no start takes. It is never in the chain, and nothing runs it until you press **Run now** or **Add to the queue…** beside it on **Prompts › Waiting**. Where files run by their names, a draft gets a name that does not fit: `1a-plan.md` becomes `plan.md`. A file whose name fits can run by name. If a start would skip it for now, **Waiting** says so. It is still eligible once the problem clears.
 
-Without a weekday in `schedule.days`, and without a row in `schedule.windows`, there are no working hours, and nothing starts a prompt of the chain by itself. **Add prompt** and **Add all by name** then refuse and say so: choose **Run now** or **Save as draft**, or choose a weekday. If NightAgent could not save its state, restart it before starting a run. The Activity page has the details.
+Without a weekday in `schedule.days`, and without a row in `schedule.windows`, there are no working hours, and nothing starts a prompt of the chain by itself. **Add to queue** and **Add all by name** then refuse and say so: choose **Run now** or **Save draft**, or choose a weekday. If NightAgent could not save its state, restart it before starting a run. The Activity page has the details.
 
 If the chain still holds prompts that nothing will run, for example after a change in the settings file, **Prompts** says so on every tab, with the reason and three ways out: **Run now**, **Open settings** and **Move to drafts**. Moving several prompts loses the order between them.
 

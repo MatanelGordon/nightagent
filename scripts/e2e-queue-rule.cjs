@@ -191,7 +191,7 @@ async function exercise({context, host, app, api}) {
   };
   const schedule = async () => (await request('/settings')).values.schedule;
   const whenItStarts = role(page, 'status', 'When it starts');
-  const addPrompt = button(page, 'Add prompt');
+  const addPrompt = button(page, 'Add to queue');
   // A prompt of the chain: its node in the graph, or its line in the list of a phone.
   const card = (name) =>
     page.locator('.svelte-flow__node, ol[aria-label$="steps, in order"] > li').filter({
@@ -205,12 +205,21 @@ async function exercise({context, host, app, api}) {
       .filter({has: button(page, 'Edit ' + name)});
   const upload = async (name) => {
     await goto('prompts/add');
+    await button(page, 'Upload').click();
     await page.getByLabel('Choose a Markdown file', {exact: true}).setInputFiles({
       name,
       mimeType: 'text/markdown',
       buffer: Buffer.from('# Review the release notes\n'),
     });
-    await button(page, 'Choose another file').waitFor();
+    const chosen = role(page, 'group', 'Chosen prompt');
+    await button(chosen, 'Change').waitFor();
+    assert.ok((await chosen.boundingBox()).height <= 56);
+    assert.equal(await page.getByRole('option').count(), 0);
+    await page
+      .getByRole('note', {name: 'Answer destination'})
+      .getByText('Answer stays in NightAgent')
+      .waitFor();
+    assert.equal(await page.getByRole('heading', {name: 'Where the answer goes'}).count(), 0);
     await fits(page);
   };
   const run = async (scope, name, label = 'Run now') => {
@@ -263,7 +272,18 @@ async function exercise({context, host, app, api}) {
 
   try {
     await queue();
-    await upload('notes.md');
+    await upload('discard.md');
+    await page.getByRole('tab', {name: /^Waiting/}).click();
+    const discard = role(page, 'alertdialog', 'Discard unsaved prompt changes?');
+    await button(discard, 'Keep editing').click();
+    await page.getByText('discard.md', {exact: true}).waitFor();
+    await page.keyboard.press('Escape');
+    await button(discard, 'Discard and leave').click();
+    await discard.waitFor({state: 'detached'});
+    await page.getByRole('heading', {name: 'Queue', exact: true}).waitFor();
+    await goto('prompts/add');
+    await page.getByLabel('Name', {exact: true}).fill('notes');
+    await page.getByLabel('Prompt text').fill('# Review the release notes\n');
     await whenItStarts.filter({hasText: 'Nothing starts it. ' + reason}).waitFor();
     assert.equal(
       await role(whenItStarts, 'link', 'Open settings').getAttribute('href'),
@@ -271,12 +291,14 @@ async function exercise({context, host, app, api}) {
     );
     assert.ok(await addPrompt.isDisabled());
     await shot(page, 'when-no-run');
-    await page.getByRole('radio', {name: 'Save as draft', exact: true}).check();
-    await button(page, 'Save as draft').click();
+    await page.getByRole('radio', {name: 'Save draft', exact: true}).check();
+    await button(page, 'Save draft').click();
     await text(waiting('notes.md'), 'Draft').waitFor();
     await queue();
     await fits(page);
-    await upload('now.md');
+    await goto('prompts/add');
+    await page.getByLabel('Name', {exact: true}).fill('now');
+    await page.getByLabel('Prompt text').fill('# Run now\n');
     await page.getByRole('radio', {name: 'Run now', exact: true}).check();
     await run(page, 'now.md');
     await text(page.locator('[data-run-summary]'), 'Run now').waitFor();

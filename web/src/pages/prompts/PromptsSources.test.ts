@@ -259,9 +259,9 @@ describe('Waiting with several sources', () => {
   it('adds nothing when the service finds no working hours for the prompt any more', async () => {
     sources = [share, lab];
     show({ tab: 'add', source: 'lab', name: '1a-lab.md' });
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Add prompt' })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add to queue' })).toBeEnabled());
     handlers = [(url, init) => url.pathname === '/api/queue' && init?.method === 'POST' ? { status: 409, body: { code: 'no_run', error: 'raw refusal' } } : undefined];
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Add prompt' }));
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Add to queue' }));
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Nothing was added.');
     expect(alert).not.toHaveTextContent('raw refusal');
@@ -443,9 +443,9 @@ describe('Adding from any source', () => {
     show({ tab: 'waiting', source: 'lab' });
     await user.click((await screen.findAllByRole('button', { name: 'Add to the queue…' }))[0]);
     expect(location.hash).toBe('#prompts/add/waiting/lab/1a-lab.md');
-    expect(await screen.findByRole('option', { name: /1a-lab\.md/ })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByRole('group', { name: 'Chosen prompt' })).toHaveTextContent('1a-lab.md');
     expect(screen.getByText('Answer goes back to Lab')).toBeVisible();
-    await user.click(await waitFor(() => { const button = screen.getByRole('button', { name: 'Add prompt' }); expect(button).toBeEnabled(); return button; }));
+    await user.click(await waitFor(() => { const button = screen.getByRole('button', { name: 'Add to queue' }); expect(button).toBeEnabled(); return button; }));
     await waitFor(() => expect(location.hash).toBe('#prompts'));
     expect(JSON.parse(String(calls('POST', '/api/queue').at(-1)?.[1]?.body))).toMatchObject({ source: 'lab', file: '1a-lab.md', new_chain: true, dry_run: false });
   });
@@ -453,12 +453,15 @@ describe('Adding from any source', () => {
   it('switches source in the picker and forgets a file of the old one', async () => {
     const user = userEvent.setup();
     show({ tab: 'add' });
+    await user.click(await screen.findByRole('button', { name: 'Drafts/Shares' }));
     await user.click(await screen.findByRole('option', { name: /share\.md/ }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Add prompt' })).toBeEnabled());
-    await user.click(screen.getByRole('button', { name: 'From a share or bucket' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add to queue' })).toBeEnabled());
+    await user.click(screen.getByRole('button', { name: 'Upload' }));
+    expect(screen.getByRole('button', { name: 'Add to queue' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Drafts/Shares' }));
     const labGroup = await screen.findByRole('group', { name: 'Lab' });
     expect(within(labGroup).getByRole('option', { name: /1a-lab\.md/ })).toHaveAttribute('aria-selected', 'false');
-    expect(screen.getByRole('button', { name: 'Add prompt' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Add to queue' })).toBeDisabled();
     expect(await screen.findByRole('alert')).toHaveTextContent('Broken cannot be reached now.');
     expect(within(screen.getByRole('group', { name: 'Vault' })).getByRole('option', { name: /vault\.md/ })).toBeVisible();
   });
@@ -479,9 +482,10 @@ describe('Adding from any source', () => {
     show({ tab: 'waiting', source: 'lab' });
     await screen.findByRole('button', { name: 'Edit 1a-lab.md' });
     await user.click(screen.getByRole('button', { name: 'Add a prompt' }));
+    await user.click(screen.getByRole('button', { name: 'Upload' }));
     await user.upload(await screen.findByLabelText('Choose a Markdown file'), new File(['# Dropped'], 'dropped.md', { type: 'text/markdown' }));
     expect(screen.getByText(/Nothing runs it until you choose when\./)).toBeVisible();
-    await confirmTiming(user, 'Save as draft');
+    await confirmTiming(user, 'Save draft');
     await waitFor(() => expect(calls('PUT', '/api/prompts/dropped.md')).toHaveLength(1));
     expect(JSON.parse(String(calls('PUT', '/api/prompts/dropped.md')[0][1]?.body))).toMatchObject({ draft: true });
     expect(calls('PUT', /\/api\/sources\//)).toHaveLength(0);
@@ -503,7 +507,7 @@ describe('Adding from any source', () => {
     }];
     show({ tab: 'add', run: 'r1', steps: '1a-old.md' });
     expect(await screen.findByText('From Lab')).toBeVisible();
-    await confirmTiming(user, 'Save as draft');
+    await confirmTiming(user, 'Save draft');
     await waitFor(() => expect(refused).toBe(true));
     await user.click(await screen.findByRole('button', { name: 'Put it in the inbox instead' }));
     expect(await screen.findByRole('button', { name: 'Edit share.md' })).toBeVisible();
@@ -550,7 +554,7 @@ describe('Put back with only the share left', () => {
         : { body: { items: [{ run: 'r1', step: '1a-old.md', name: '1a-old.md', source: '' }], failed: null } };
     }];
     show({ tab: 'add', run: 'r1', steps: '1a-old.md' });
-    await confirmTiming(user, 'Save as draft');
+    await confirmTiming(user, 'Save draft');
     await user.click(await screen.findByRole('button', { name: 'Put it in the inbox instead' }));
     expect(await screen.findByRole('button', { name: 'Edit share.md' })).toBeVisible();
   });
@@ -625,8 +629,8 @@ describe('With only the share', () => {
     expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Add to the queue…' }));
     expect(location.hash).toBe('#prompts/add/waiting/inbox/share.md');
-    expect(await screen.findByRole('heading', { name: 'In the inbox' })).toBeVisible();
+    expect(await screen.findByRole('group', { name: 'Chosen prompt' })).toHaveTextContent('share.md');
     expect(screen.queryByText('Where the answer goes')).toBeNull();
-    expect(within(screen.getByRole('group', { name: 'File source' })).getAllByRole('button')).toHaveLength(2);
+    expect(within(screen.getByRole('group', { name: 'Prompt source' })).getAllByRole('button')).toHaveLength(3);
   });
 });

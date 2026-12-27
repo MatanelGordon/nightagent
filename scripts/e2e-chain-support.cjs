@@ -101,6 +101,7 @@ function helpers({context, app, api}, page) {
     upload: async (name, content) => {
       await button(page, 'Add a prompt').first().click();
       await heading(page, 'Add a prompt').waitFor();
+      await button(page, 'Upload').click();
       await page
         .getByLabel('Choose a Markdown file')
         .setInputFiles({name, mimeType: 'text/markdown', buffer: Buffer.from(content)});
@@ -109,7 +110,7 @@ function helpers({context, app, api}, page) {
     add: async (name, starts) => {
       await whenItStarts(page).filter({hasText: starts}).waitFor();
       const sentence = (await whenItStarts(page).innerText()).trim();
-      await button(page, 'Add prompt').click();
+      await button(page, 'Add to queue').click();
       await notice(page, `${name} was added. ${sentence}`);
       return sentence;
     },

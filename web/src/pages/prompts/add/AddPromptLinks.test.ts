@@ -40,15 +40,16 @@ describe('Add a prompt after a step that already runs', () => {
     // A step that runs can be picked, and nobody has to: without a pick the prompt runs on its own.
     await waitFor(() => expect(within(whatItWaitsFor()).getAllByText(/Running since 00:14/).length).toBeGreaterThan(0));
     expect(screen.queryByRole('switch')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Upload' }));
     await user.upload(screen.getByLabelText('Choose a Markdown file'), markdown);
     await waitFor(() => expect(whatItWaitsFor()).toHaveTextContent('Waits for nothing.'));
-    expect(screen.getByRole('button', { name: 'Add prompt' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Add to queue' })).toBeEnabled();
     expect(sent('POST', '/api/queue').at(-1)).toEqual({ name: 'tests.md', content: '# Tests', new_chain: true, require_run: true, dry_run: true });
     await user.click(pick('Run after 2a-build.md'));
 
     await waitFor(() => expect(whatItWaitsFor()).toHaveTextContent('Runs after 2a-build.md finishes, as the next step of its chain.'));
     await waitFor(() => expect(screen.getByRole('status', { name: 'When it starts' })).toHaveTextContent('Starts after 2a-build.md.'));
-    await user.click(screen.getByRole('button', { name: 'Add prompt' }));
+    await user.click(screen.getByRole('button', { name: 'Add to queue' }));
     await waitFor(() => expect(ondone).toHaveBeenCalledWith('chain'));
     expect(sent('POST', '/api/queue').at(-1)).toEqual({ name: 'tests.md', content: '# Tests', after: [], after_steps: [link], require_run: true, dry_run: false });
   });
@@ -57,6 +58,7 @@ describe('Add a prompt after a step that already runs', () => {
     const user = userEvent.setup();
     render(AddPrompt, { props: props({ queue: { ...queued, steps: [building] }, next: open }) });
 
+    await user.click(screen.getByRole('button', { name: 'Upload' }));
     await user.upload(await screen.findByLabelText('Choose a Markdown file'), markdown);
     await user.click(pick('Run after 2a-build.md'));
     await user.click(pick('Run after 1a first.md'));
@@ -78,9 +80,10 @@ describe('Add a prompt after a step that already runs', () => {
   it('lets go of a step that ended while the form was open', async () => {
     const user = userEvent.setup();
     const view = render(AddPrompt, { props: props({ queue: running, next: open }) });
+    await user.click(screen.getByRole('button', { name: 'Upload' }));
     await user.upload(await screen.findByLabelText('Choose a Markdown file'), markdown);
     await user.click(pick('Run after 2a-build.md'));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Add prompt' })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add to queue' })).toBeEnabled());
 
     await view.rerender(props({ queue: { ...empty, revision: 'bbbbbbbbbbbbbbbb', steps: [] }, next: open }));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Run after 2a-build.md' })).toBeNull());

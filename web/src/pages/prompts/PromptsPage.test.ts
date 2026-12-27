@@ -41,7 +41,7 @@ function json(body: unknown, status = 200) {
 const opening = '2026-12-23T22:30:00Z';
 const whenItStarts = () => screen.getByRole('status', { name: 'When it starts' });
 const whatItWaitsFor = () => screen.getByRole('status', { name: 'What it waits for' });
-const addPrompt = () => screen.getByRole('button', { name: 'Add prompt' });
+const addPrompt = () => screen.getByRole('button', { name: 'Add to queue' });
 // jsdom applies no CSS, so the graph and its list for a phone both name a prompt: these take the first.
 const details = async (name: string) => (await screen.findAllByRole('button', { name: `Details ${name}` }))[0];
 
@@ -243,7 +243,8 @@ describe('PromptsPage', () => {
 
     expect(await screen.findByRole('heading', { name: 'Add a prompt' })).toBeVisible();
     expect(screen.queryByText('Reading the Inbox…')).not.toBeInTheDocument();
-    expect(screen.getByLabelText('Choose a Markdown file')).toBeEnabled();
+    expect(screen.getByLabelText('Prompt text')).toBeEnabled();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Drafts/Shares' }));
     finishWaiting(json(waiting));
     expect(await screen.findByRole('option', { name: /merge\.md/ })).toBeVisible();
   });
@@ -259,9 +260,10 @@ describe('PromptsPage', () => {
 
     render(PromptsPage, { props: { params: { tab: 'add' }, poll: false } });
 
+    expect(await screen.findByLabelText('Prompt text')).toBeEnabled();
+    await user.click(screen.getByRole('button', { name: 'Drafts/Shares' }));
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('The Inbox could not be read. Try again.');
-    expect(screen.getByLabelText('Choose a Markdown file')).toBeEnabled();
+    expect(alert).toHaveTextContent('Drafts could not be read. Try again.');
     await user.click(within(alert).getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('option', { name: /merge\.md/ })).toBeVisible();
     expect(waitingReads).toBe(2);
@@ -275,9 +277,10 @@ describe('PromptsPage', () => {
     expect(location.hash).toBe('#prompts/add');
     const add = screen.getByRole('heading', { name: 'Add a prompt' }).closest('section');
     if (!add) throw new Error('The Add a prompt section was not found.');
+    await user.click(within(add).getByRole('button', { name: 'Drafts/Shares' }));
     const option = await within(add).findByRole('option', { name: /merge\.md/ });
     await user.click(option);
-    await waitFor(() => expect(within(add).getByRole('option', { name: /merge\.md/ })).toHaveAttribute('aria-selected', 'true'));
+    await waitFor(() => expect(within(add).getByRole('group', { name: 'Chosen prompt' })).toHaveTextContent('merge.md'));
     await waitFor(() => expect(whatItWaitsFor()).toHaveTextContent('Waits for nothing.'));
     expect(whenItStarts()).toHaveTextContent('Starts Wed 23 Dec 22:30 UTC, when working hours begin.');
     await user.click(addPrompt());
@@ -521,6 +524,7 @@ describe('PromptsPage', () => {
     const user = userEvent.setup();
     render(PromptsPage, { props: { params: { tab: 'add' }, poll: false } });
     const graph = await screen.findByRole('list', { name: /as a vertical flow/ });
+    await user.click(screen.getByRole('button', { name: 'Upload' }));
     await user.upload(screen.getByLabelText('Choose a Markdown file'), new File(['# Review'], 'notes.md', { type: 'text/markdown' }));
     await waitFor(() => expect(whatItWaitsFor()).toHaveTextContent('Waits for nothing.'));
     expect(graph).toHaveTextContent('new notes.md');
@@ -533,7 +537,8 @@ describe('PromptsPage', () => {
     await waitFor(() => expect(canvas.querySelector('[data-flow-canvas]')).toBeInTheDocument());
     await user.click(screen.getAllByRole('button', { name: 'Run after 2a follow-up.md' }).at(-1)!);
     expect(canvas.querySelector('marker')).toBeNull();
-    await user.click(screen.getByRole('option', { name: /merge\.md/ }));
+    await user.click(screen.getByRole('button', { name: 'Drafts/Shares' }));
+    await user.click(await screen.findByRole('option', { name: /merge\.md/ }));
     await waitFor(() => expect(addPrompt()).toBeEnabled());
     // Only dependency arrows use SVG markers. The chain has no joins yet.
     await waitFor(() => expect(canvas.querySelector('marker')).toBeInTheDocument());
@@ -593,6 +598,22 @@ describe('PromptsPage', () => {
     await user.click(away);
     expect(await screen.findByRole('alertdialog', { name: 'Discard unsaved prompt changes?' })).toBeVisible();
     away.remove();
+  });
+
+  it('asks once before leaving a chosen prompt using a tab or Escape', async () => {
+    const user = userEvent.setup();
+    render(PromptsPage, { props: { params: { tab: 'add' }, poll: false } });
+    await user.click(await screen.findByRole('button', { name: 'Upload' }));
+    await user.upload(screen.getByLabelText('Choose a Markdown file'), new File(['# Review'], 'notes.md', { type: 'text/markdown' }));
+    await screen.findByText('notes.md');
+    await user.click(screen.getByRole('tab', { name: /Waiting/ }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Discard unsaved prompt changes?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
+    expect(screen.getByText('notes.md')).toBeVisible();
+    await user.keyboard('{Escape}');
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Discard and leave' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(await screen.findByRole('heading', { name: 'Queue' })).toBeVisible();
   });
 
   it('guards tab, add, and phone-back buttons while a waiting prompt is dirty', async () => {
@@ -733,7 +754,7 @@ describe('PromptsPage', () => {
     render(PromptsPage, { props: { params: { tab: 'add', source: 'inbox', name: 'merge.md' }, poll: false } });
     await screen.findByRole('heading', { name: 'Add a prompt' });
     await waitFor(() => expect(get(notices)[0]?.text).toContain('The queue changed while you were choosing'));
-    expect(screen.getByRole('option', { name: /merge\.md/ })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('group', { name: 'Chosen prompt' })).toHaveTextContent('merge.md');
   });
 
   it('redraws the selected parent label after the queue is read again', async () => {

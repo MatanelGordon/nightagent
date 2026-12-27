@@ -87,7 +87,7 @@ export function sent(method: string, path: string) {
     .map(([, init]) => JSON.parse(String(init?.body)));
 }
 
-export async function confirmTiming(user: ReturnType<typeof userEvent.setup>, name: 'Run now' | 'Save as draft') {
+export async function confirmTiming(user: ReturnType<typeof userEvent.setup>, name: 'Run now' | 'Save draft') {
   const option = await screen.findByRole('radio', { name });
   await waitFor(() => expect(option).toBeEnabled());
   await user.click(option);
