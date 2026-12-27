@@ -217,10 +217,6 @@ async function main() {
     await shotPair('run-again');
 
     await goto('prompts');
-    await page
-      .getByRole('alertdialog', {name: 'Discard unsaved prompt changes?'})
-      .getByRole('button', {name: 'Discard and leave'})
-      .click();
     await heading('Prompts').waitFor();
     const prompts = page.locator('[data-route=prompts]');
     const retries = page.getByRole('button', {name: 'Retry', exact: true});

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Add a prompt** keeps the written name and text while you look at Upload or Drafts, or drop a file. It asks before closing only when you changed something, and it checks written text after you stop typing.
 - The UI uses a common type scale, readable status pills, shared page spacing and control sizes, and consistent timestamps, durations, byte sizes and report costs. A time under one second is in milliseconds. The top bar names the raw output **Answer** and the night report **Run summary**. The Activity page keeps its existing address.
 - Saving a prompt is refused when its `timeout` or `max_retries` is wrong, and the field says why. A new schedule is enabled, and its form says what is missing and cannot be saved with a wrong timing or prompt option. Reports and run summaries show times in `schedule.timezone` with its abbreviation, and the app shows its times in the same zone, except [Logs](docs/LOGS.md#the-logs-page), which uses the browser's display zone.
 

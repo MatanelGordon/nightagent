@@ -27,7 +27,6 @@
 <section class="panel mt-4" aria-labelledby="add-after">
   {#if !canWait(queue)}
     <header class="flex h-14 items-center gap-2 px-4">
-      <span class="grid size-5 flex-none place-items-center rounded-full bg-ink-700 font-mono text-xs">2</span>
       <h3 id="add-after" class="text-sm font-semibold">What it waits for</h3>
       <p class="ml-auto text-right text-xs text-muted" role="status" aria-label="What it waits for">{fixed ? 'Keeps existing links.' : 'Waits for nothing.'}</p>
     </header>

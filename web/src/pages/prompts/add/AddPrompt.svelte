@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { onDestroy, tick } from 'svelte';
   import Dialog from '../../../lib/ui/Dialog.svelte';
   import { requestJSON } from '../../../lib/api';
   import { notify, resolve, resolveLoadsOnDestroy } from '../../../lib/notices';
@@ -20,7 +20,7 @@
   } from './form';
   import PromptFilePicker from './PromptFilePicker.svelte';
   import RerunFiles from './RerunFiles.svelte';
-  import { pickable } from './graph';
+  import { canWait, pickable } from './graph';
   import WhatItWaitsFor from './WhatItWaitsFor.svelte';
   import WhenItRuns from './WhenItRuns.svelte';
   export let queue: QueueState;
@@ -40,7 +40,9 @@
   let file = '';
   let name = '';
   let uploadContent = '';
+  // What was written stays while another source is looked at or a file is dropped.
   let writtenName = '';
+  let writtenContent = '';
   let origin: PromptOrigin = '';
   let historyRun = '';
   let historySteps: string[] = [];
@@ -65,6 +67,9 @@
   let historyRename = '';
   let historyRenameNeeded = false;
   let checkVersion = 0;
+  let checkTimer: ReturnType<typeof setTimeout> | undefined;
+  // Text was typed that the service has not answered for yet.
+  let unchecked = false;
   let refreshing = false;
   let initializedFile: File | null = null;
   let inboxOffered = false;
@@ -109,6 +114,7 @@
     name = '';
     uploadContent = '';
     writtenName = '';
+    writtenContent = '';
     historyRun = route.run ?? '';
     historySteps = historyStepNames(route.steps ?? '', route.history === 'history-list');
     editingHistory = initialHistoryContent !== null && historySteps.length === 1;
@@ -136,22 +142,22 @@
   }
 
   function clearChoice() {
-    checkVersion += 1;
-    checking = false;
     origin = '';
     timing = '';
     source = '';
     file = '';
     name = '';
     uploadContent = '';
-    writtenName = '';
     error = '';
-    valid = false;
-    plan = undefined;
     showRename = false;
+    void validateChoice();
   }
 
-  export const isDirty = () => !leaving && (!!origin || !!writtenName || !!uploadContent || picked.size > 0);
+  // Only what the person did counts, not what the address chose.
+  const choseFile = () => origin === 'upload' || origin === 'waiting' && (file !== params.name || source !== addressedSource(params.source, sources));
+  export const isDirty = () => !leaving && (
+    !!writtenName || !!writtenContent || choseFile() || !!origin && name !== file || historyContent !== historyOriginalContent || picked.size > 0
+  );
 
   export function requestLeave(action: () => void) {
     if (busy && !leaving) return;
@@ -215,7 +221,7 @@
   function choice() {
     return {
       origin, run: historyRun, steps: historySteps, edited: editingHistory && historyContent !== historyOriginalContent,
-      content: historyContent, name, file, source, uploadContent
+      content: historyContent, name, file, source, uploadContent: origin === 'write' ? writtenContent : uploadContent
     };
   }
 
@@ -228,14 +234,30 @@
 
   function writePrompt(value: string, content: string) {
     writtenName = value;
-    uploadContent = content;
+    writtenContent = content;
     const trimmed = value.trim();
+    const wrongName = /^[.]|[\\/]/.test(trimmed);
     name = trimmed && !/\.md$/i.test(trimmed) ? trimmed + '.md' : trimmed;
-    origin = name && content.trim() && !/^[.]|[\\/]/.test(name) ? 'write' : '';
-    error = trimmed && /^[.]|[\\/]/.test(trimmed) ? 'Enter a name without slashes or a leading dot.' : '';
-    valid = false;
-    void validateChoice();
+    origin = name && content.trim() && !wrongName ? 'write' : '';
+    if (!origin) {
+      void validateChoice();
+      error = wrongName ? 'Enter a name without slashes or a leading dot.' : '';
+      return;
+    }
+    checkSoon();
   }
+
+  // While a person types, the page keeps the last answer and asks again after a short rest. Until an answer
+  // speaks against the text the button can be used: a click checks first.
+  function checkSoon() {
+    if (error || !plan) { error = ''; valid = true; }
+    checkVersion += 1;
+    checking = false;
+    unchecked = true;
+    clearTimeout(checkTimer);
+    checkTimer = setTimeout(() => void validateChoice(true, true), 400);
+  }
+  onDestroy(() => clearTimeout(checkTimer));
 
   async function chooseWaiting(item: WaitingItem, pickedSource: string) {
     source = pickedSource;
@@ -251,6 +273,7 @@
 
   async function chooseUpload(chosen: File | undefined) {
     if (!chosen || busy) return;
+    if (origin && origin !== 'upload') clearChoice();
     if (!chosen.name.toLowerCase().endsWith('.md')) {
       error = 'Choose a Markdown file whose name ends in .md.';
       valid = false;
@@ -329,7 +352,7 @@
   // A step that ended meanwhile can no longer be picked.
   function askAgain(_seen: string) {
     prunePickedToTails();
-    if (!refreshing) void validateChoice();
+    if (!refreshing) void validateChoice(true, unchecked);
   }
 
   const planOf = (result: QueueAddResult) => (result.entry ?? result.entries?.[0])?.when;
@@ -344,19 +367,22 @@
     return true;
   }
 
-  async function validateChoice(recheck = true): Promise<void> {
+  // A quiet check leaves the last answer on the page until the new one is there.
+  async function validateChoice(recheck = true, quiet = false): Promise<void> {
+    clearTimeout(checkTimer);
     const version = ++checkVersion;
     const input = inputFor();
-    if (!input) { valid = false; checking = false; plan = undefined; return; }
-    checking = true;
-    valid = false;
-    error = '';
+    if (!input) { valid = false; checking = false; unchecked = false; plan = undefined; return; }
+    if (!quiet) { checking = true; valid = false; error = ''; }
     try {
       const checked = await addQueueEntry(input, queue, true);
-      if (version === checkVersion) { valid = true; plan = planOf(checked); }
+      if (version === checkVersion) { unchecked = false; valid = true; plan = planOf(checked); }
     } catch (caught) {
-      if (version !== checkVersion || await refusedAdd(caught)) return;
+      if (version !== checkVersion) return;
+      unchecked = false;
+      if (await refusedAdd(caught)) return;
       plan = undefined;
+      valid = false;
       error = errorMessage(caught);
       showRename = origin !== 'write' && needsName(caught);
       if (recheck && queueChanged(caught)) {
@@ -371,7 +397,7 @@
 
   async function saveUpload(): Promise<Draft[]> {
     try {
-      const saved = await saveDraft(name, uploadContent);
+      const saved = await saveDraft(name, choice().uploadContent);
       return [{ name: saved.name, source: '' }];
     } catch (caught) {
       // A refused name or option comes with a sentence that says what to change; trying again would not help.
@@ -443,12 +469,17 @@
     busy = true;
     error = '';
     try {
+      if (unchecked && action === add) {
+        await validateChoice();
+        if (!valid) return;
+      }
       if (origin === 'write' && action !== keepDraft) {
         const drafts = await saveUpload();
         if (!drafts.length) return;
         origin = 'waiting';
         name = file = drafts[0].name;
         source = '';
+        writtenName = writtenContent = '';
         draftNotices(drafts, sources).forEach(notify);
         await tick();
         await picker.refreshSelected();
@@ -491,17 +522,17 @@
     <button type="button" class="btn-quiet" on:click={cancel} disabled={busy}>Close</button>
   </div>
   {#if error}<p class="mt-4 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3 text-bad" role="alert">{error}</p>{/if}
-  {#if inboxOffered && timing === 'draft'}<button type="button" class="btn mt-3" disabled={busy} on:click={() => { retryUsesInbox = true; void act(keepDraft); }}>Put it in the inbox instead</button>{/if}
+  {#if inboxOffered && timing === 'draft'}<button type="button" class="btn mt-3" disabled={busy} on:click={() => { retryUsesInbox = true; void act(keepDraft); }}>Save it in Drafts instead</button>{/if}
   <fieldset disabled={busy} class="min-w-0">
   {#if historyRenameNeeded && timing === 'draft'}
     <label class="mt-3 block max-w-sm"><span class="label">Use another name</span><input class="input mt-1 font-mono" bind:value={historyRename} on:input={() => error = ''}></label>
   {:else if showRename}<label class="mt-3 block max-w-sm"><span class="label">Use another name</span><input class="input mt-1 font-mono" bind:value={name} on:input={() => { error = ''; valid = false; void validateChoice(); }}></label>{/if}
 
   {#if rerun}
-    <RerunFiles run={historyRun} steps={historySteps} editable={editingHistory} editContent={historyContent} {sources} {stepSources} onedit={(content) => { historyContent = content; valid = false; void validateChoice(); }} />
+    <RerunFiles run={historyRun} steps={historySteps} editable={editingHistory} editContent={historyContent} {sources} {stepSources} onedit={(content) => { historyContent = content; checkSoon(); }} />
   {:else}
     <PromptFilePicker
-      bind:this={picker} {sources} {device} {writtenName} writtenContent={uploadContent} onwrite={writePrompt}
+      bind:this={picker} {sources} {device} {writtenName} {writtenContent} onwrite={writePrompt}
       selectedSource={origin === 'waiting' ? source : ''} selectedFile={origin === 'waiting' ? file : ''}
       bind:selectedItem
       onwaiting={chooseWaiting} onupload={chooseUpload} onclear={clearChoice}
@@ -515,7 +546,7 @@
   <WhatItWaitsFor {queue} {next} {fixed} {picked} displayName={origin ? displayName : ''} {summary} onpick={togglePick} />
 
   <WhenItRuns
-    {sentence} ready={!!origin} {outside} noHours={plan?.code === 'none' && !fault}
+    number={canWait(queue) ? 3 : 2} {sentence} ready={!!origin} {outside} noHours={plan?.code === 'none' && !fault}
     runNowHint={activeRun ? `Starts as soon as run ${activeRun} finishes.` : 'Starts now, as a run of its own.'}
     {draftReason} draftPlace={origin === 'upload' || origin === 'write' || retryUsesInbox ? 'It is kept in Drafts.' : rerun ? 'It goes back to where it came from.' : ''}
     bind:timing addLabel={outside && plan?.code === 'hours' ? 'When working hours open' : 'Add to queue'} {valid}
