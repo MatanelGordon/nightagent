@@ -262,6 +262,8 @@ async function checkBase(browser, temp, port, basePath) {
         );
         assert.equal(await page.title(), `${title} · NightAgent`);
         const layout = await page.locator('main').evaluate((main) => {
+          // An address that names a section opens scrolled to it on a phone; the gutter is measured from the top.
+          window.scrollTo(0, 0);
           const style = getComputedStyle(main);
           const box = main.getBoundingClientRect();
           const route = main.querySelector('[data-route]');

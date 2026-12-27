@@ -403,9 +403,9 @@ async function main() {
       }).format(new Date(time)) + ' JST';
     await goto('step/' + runID + '/1a-budget.md');
     await heading('1a-budget.md').waitFor();
-    // The app shows the clock of the configured zone, as the report does below.
+    // The app shows the clock of the configured zone, as the report does below; the browser names the zone.
     await page
-      .getByText('ended ' + localClock(reportStep.finished).replace(' JST', '') + ' after')
+      .getByText('ended ' + localClock(reportStep.finished).replace('JST', 'GMT+9') + ' after')
       .waitFor();
     await page.getByRole('tab', {name: 'Details'}).click();
     await page.getByText('abc123 Make a file').waitFor();

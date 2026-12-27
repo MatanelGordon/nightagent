@@ -29,7 +29,8 @@
     title="Time zone"
     on:click|preventDefault={() => open = !open}
   ><Icon name="globe" size="size-4" />{#if mode === 'rule'}<span class="truncate" data-tz-name>{value}</span>{/if}</summary>
-  <div class="float absolute right-0 top-9 z-30 w-[264px] p-3 text-xs leading-relaxed text-muted">
+  <!-- A closed panel takes no room: the box of closed details still counts, beyond the edge of a phone. -->
+  <div hidden={!open} class="float absolute right-0 top-9 z-30 w-[264px] p-3 text-xs leading-relaxed text-muted">
     <p>{explanation}</p>
     {#if !same}<span data-tz-diff class="font-mono text-xs text-faint">{value}</span>{/if}
     <label class="label mt-2.5 block" for={id}>Time zone</label>

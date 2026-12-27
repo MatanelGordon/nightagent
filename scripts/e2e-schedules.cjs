@@ -67,11 +67,8 @@ async function desktopSchedules({page, goto, heading, shot, scheduled}) {
     ? route.fulfill({status:412, contentType:'application/json', body:JSON.stringify({error:'The schedule changed for this browser check.', code:'revision_changed', retryable:false})})
     : route.fallback());
   await enable.getByRole('button', {name:'Enable', exact:true}).click();
-  const scheduleNotice = page.getByRole('alert').filter({hasText:'The schedule could not be changed. Try again or check the Activity page.'});
-  await scheduleNotice.waitFor();
-  await scheduleNotice.getByText('The schedule changed for this browser check.', {exact:true}).waitFor();
-  await scheduleNotice.getByRole('button', {name:'Dismiss message', exact:true}).click();
-  await scheduleNotice.waitFor({state:'detached'});
+  // The question stays open and says itself why it failed: it covers the notices.
+  await enable.getByRole('alert').filter({hasText:'The schedule could not be changed. The schedule changed for this browser check.'}).waitFor();
   await page.unroute(scheduleEndpoint);
   await enable.getByRole('button', {name:'Enable', exact:true}).click();
   await page.locator('header').getByRole('button', {name:'Disable', exact:true}).waitFor();
