@@ -10,9 +10,7 @@ import { graphForRun } from './run/graph';
 import RunsPage from './runs/RunsPage.svelte';
 import StepPage from './step/StepPage.svelte';
 import { moreActions } from './step/test-actions';
-import NightPage from './viewer/NightPage.svelte';
 import PagePage from './viewer/PagePage.svelte';
-import RawPage from './viewer/RawPage.svelte';
 import ReportPage from './viewer/ReportPage.svelte';
 import { layoutChainGraph } from '../lib/flow/layout';
 import { clock, instant, nightly } from '../lib/format';
@@ -197,6 +195,7 @@ describe('run-flow pages', () => {
     render(RunPage, { fetcher: fetcher(run), poll: false });
     expect(await screen.findByRole('tab', { name: 'Run summary' })).toHaveAttribute('aria-selected', 'true');
     expect(within(screen.getByRole('tabpanel', { name: 'Run summary' })).getByRole('link', { name: 'Report' })).toHaveAttribute('href', `#run/${run.id}/${step.name}/report`);
+    expect(within(screen.getByRole('tabpanel', { name: 'Run summary' })).getByRole('link', { name: 'Answer' })).toHaveAttribute('href', `#step/${run.id}/${step.name}`);
   });
 
   it('Run switches Steps and Events with End/Home and asks before canceling', async () => {
@@ -630,23 +629,15 @@ describe('run-flow pages', () => {
   it('Viewer loads reports inside the app and announces an unavailable document', async () => {
     window.location.hash = `#report/${run.id}/${step.name}`;
     const view = render(ReportPage, { fetcher: fetcher(run), poll: false });
-    await waitFor(() => expect(screen.getByTitle(`Report for ${step.name}`)).toHaveAttribute('src', expect.stringMatching(/\/responses\/.*\?embed=1$/)));
+    await waitFor(() => expect(screen.getByTitle(`Report for ${step.name}`)).toHaveAttribute('src', expect.stringMatching(/\/responses\/.*\.html$/)));
     await view.rerender({ fetcher: fetcher({ ...run, steps: [{ ...step, report: '' }] }), poll: false });
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Not generated'));
     expect(screen.getByRole('button', { name: 'Generate report' })).toBeEnabled();
   });
 
-  it('Page, Raw and Night wrappers keep each document in a titled frame', async () => {
-    const candidate = { ...run, steps: [{ ...step, page: true }] };
-    for (const [component, route, title] of [
-      [PagePage, `#page/${run.id}/${step.name}`, `Page for ${step.name}`],
-      [RawPage, `#raw/${run.id}/${step.name}`, `Raw output for ${step.name}`],
-      [NightPage, `#night/${run.id}`, `Run summary for ${run.id}`]
-    ] as const) {
-      window.location.hash = route;
-      const view = render(component, { fetcher: fetcher(candidate), poll: false });
-      await waitFor(() => expect(screen.getByTitle(title)).toBeVisible());
-      view.unmount();
-    }
+  it('keeps a generated page in a titled frame', async () => {
+    window.location.hash = `#page/${run.id}/${step.name}`;
+    render(PagePage, { fetcher: fetcher({ ...run, steps: [{ ...step, page: true }] }), poll: false });
+    expect(await screen.findByTitle(`Page for ${step.name}`)).toBeVisible();
   });
 });

@@ -106,7 +106,7 @@ describe('ChainTab', () => {
     await view.rerender({ runs: [done] });
     expect(await within(flow()).findByText('First line of the answer')).toBeVisible();
     expect(within(flow()).getByText('Writing report…')).toBeVisible();
-    expect(get(notices)).toContainEqual(expect.objectContaining({ text: 'work.md finished', link: { label: 'View answer', href: '#raw/test-run/work.md' } }));
+    expect(get(notices)).toContainEqual(expect.objectContaining({ text: 'work.md finished', link: { label: 'View answer', href: '#step/test-run/work.md' } }));
     await view.rerender({ runs: [{ ...done, steps: [{ ...done.steps[0], report_next: '2026-12-27T00:00:00Z' }] }] });
     expect(within(flow()).getByText('Report failed · retrying')).toBeVisible();
     await view.rerender({ runs: [{ ...done, steps: [{ ...done.steps[0], report: 'ready' }] }] });
@@ -118,6 +118,14 @@ describe('ChainTab', () => {
     const fast = run('fast-run', [step('fast.md', 'done', { finished: new Date().toISOString() })], { finished: new Date().toISOString() });
     await view.rerender({ runs: [fast] });
     expect(get(notices)).toContainEqual(expect.objectContaining({ text: 'fast.md finished' }));
+  });
+
+  it('says that a failed step failed', async () => {
+    const active = run('failed-run', [step('broken.md', 'running')]);
+    const view = render(ChainTab, { props: { queue: empty, next: open, runs: [active] } });
+    await view.rerender({ runs: [{ ...active, steps: [{ ...active.steps[0], status: 'failed' }] }] });
+    expect(get(notices)).toContainEqual(expect.objectContaining({ tone: 'info', text: 'broken.md failed' }));
+    expect(get(notices)).not.toContainEqual(expect.objectContaining({ text: 'broken.md finished' }));
   });
 
   it('shows the run at work with how far it is, and pauses and resumes it', async () => {
@@ -243,7 +251,7 @@ describe('ChainTab', () => {
     const [failed, waiting] = within(attention).getAllByRole('listitem');
     expect(failed).toHaveTextContent('exit 1');
     expect(within(failed).getByRole('link', { name: 'Log' })).toHaveAttribute('href', '#step/2026-12-26_0000/1a-plan.md');
-    expect(within(failed).getByRole('link', { name: 'Report' })).toHaveAttribute('href', '#report/2026-12-26_0000/1a-plan.md');
+    expect(within(failed).getByRole('link', { name: 'Report' })).toHaveAttribute('href', '#run/2026-12-26_0000/1a-plan.md/report');
     expect(within(failed).getByText('Runs now, in this run')).toBeVisible();
     expect(waiting).toHaveTextContent(/retries in/);
     expect(within(waiting).queryByRole('button', { name: 'Retry' })).toBeNull();

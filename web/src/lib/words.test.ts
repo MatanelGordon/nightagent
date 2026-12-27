@@ -20,7 +20,7 @@ describe('glossary', () => {
     for (const shown of [...titles, ...primaryNavigation.map(item => item.label)]) {
       expect(shown).not.toMatch(/night|raw output|results|response|waiting|inbox|^logs?$|recurring/i);
     }
-    expect(parseHash('#raw/r/s').title).toBe(words.answer);
+    expect(parseHash('#raw/r/s').title).toBe(words.step);
     expect(parseHash('#night/r').title).toBe(words.runSummary);
   });
 });

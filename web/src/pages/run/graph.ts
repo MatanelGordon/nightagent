@@ -1,4 +1,5 @@
 import type { ChainEdge, ChainLane, ChainNode } from '../../lib/flow/types';
+import { reportHash } from '../../lib/router';
 import {
   duration, elapsed, isTime, maxAttempts, stepState, waitMilliseconds, type Run
 } from '../../lib/timeline/run-data';
@@ -58,7 +59,7 @@ export function graphForRun(run: Run, chipFor?: (step: HistoryStep) => string): 
       wait: step.waits ? duration(waitMilliseconds(step)) : undefined,
       href: `#step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`,
       logHref: `#step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`,
-      reportHref: step.report === 'ready' ? `#run/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}/report` : undefined
+      reportHref: step.report === 'ready' ? reportHash(run.id, step.name) : undefined
     };
   });
 

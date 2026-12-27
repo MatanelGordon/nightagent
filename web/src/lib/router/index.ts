@@ -3,7 +3,7 @@ import { tick } from 'svelte';
 import { writable, type Readable } from 'svelte/store';
 
 export type RouteID =
-  | 'runs' | 'run' | 'step' | 'report' | 'page' | 'raw' | 'night'
+  | 'runs' | 'run' | 'step' | 'report' | 'page' | 'night'
   | 'responses' | 'prompts' | 'schedules' | 'schedule-new' | 'schedule' | 'schedule-edit'
   | 'settings' | 'logs' | 'logs-run' | 'logs-step';
 
@@ -31,7 +31,6 @@ const definitions: RouteDefinition[] = [
   { id: 'report', title: words.report, section: 'runs', pattern: /^run\/([^/]+)\/([^/]+)\/report$/, params: ['run', 'step'] },
   { id: 'report', title: words.report, section: 'runs', pattern: /^report\/([^/]+)\/([^/]+)$/, params: ['run', 'step'] },
   { id: 'page', title: 'Page', section: 'runs', pattern: /^page\/([^/]+)\/([^/]+)$/, params: ['run', 'step'] },
-  { id: 'raw', title: words.answer, section: 'runs', pattern: /^raw\/([^/]+)\/([^/]+)$/, params: ['run', 'step'] },
   { id: 'night', title: words.runSummary, section: 'runs', pattern: /^run\/([^/]+)\/summary$/, params: ['run'] },
   { id: 'night', title: words.runSummary, section: 'runs', pattern: /^night\/([^/]+)$/, params: ['run'] },
   { id: 'responses', title: words.reports, section: 'responses', pattern: /^responses$/ },
@@ -69,8 +68,11 @@ function prompts(unknown: boolean): Route {
   return { id: 'prompts', title: words.prompts, section: 'prompts', hash: firstPage, params: {}, unknown };
 }
 
+export const reportHash = (run: string, step: string) => `#run/${encodeURIComponent(run)}/${encodeURIComponent(step)}/report`;
+
 export function parseHash(hash: string): Route {
-  const raw = hash.replace(/^#\/?/, '');
+  // raw/<run>/<step> is the answer's address from before the step page showed it.
+  const raw = hash.replace(/^#\/?/, '').replace(/^raw\/(?=[^/]+\/[^/]+$)/, 'step/');
   if (raw === '') return prompts(false);
   const queryAt = raw.indexOf('?');
   const path = queryAt < 0 ? raw : raw.slice(0, queryAt);
@@ -93,7 +95,7 @@ export function parseHash(hash: string): Route {
       id: definition.id,
       title: definition.title,
       section: definition.section,
-      hash: definition.id === 'night' ? `#run/${encodeURIComponent(params.run)}/summary` : definition.id === 'report' ? `#run/${encodeURIComponent(params.run)}/${encodeURIComponent(params.step)}/report` : `#${raw}`,
+      hash: definition.id === 'night' ? `#run/${encodeURIComponent(params.run)}/summary` : definition.id === 'report' ? reportHash(params.run, params.step) : `#${raw}`,
       params,
       unknown: false
     };

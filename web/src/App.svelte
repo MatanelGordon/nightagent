@@ -9,7 +9,6 @@
     step: () => import('./pages/step/StepPage.svelte'),
     report: () => import('./pages/viewer/ReportPage.svelte'),
     page: () => import('./pages/viewer/PagePage.svelte'),
-    raw: () => import('./pages/viewer/RawPage.svelte'),
     night: () => import('./pages/run/RunPage.svelte'),
     responses: () => import('./pages/reports/ReportsPage.svelte'),
     prompts: () => import('./pages/prompts/PromptsPage.svelte'),

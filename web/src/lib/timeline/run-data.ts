@@ -2,6 +2,7 @@ import { APIError, READ_TIMEOUT, requestJSON } from '../api';
 import { duration, elapsed, formatClock, formatInstant } from '../format';
 import type { ChainEdge, ChainLane, ChainNode, FlowState } from '../flow/types';
 import { readStatus } from '../page-reads';
+import { reportHash } from '../router';
 import { startNow, type StartState } from '../runs';
 import type { Hours, Nightly } from '../runs/hours';
 
@@ -149,7 +150,7 @@ export function graphFor(run: Run): { nodes: ChainNode[]; edges: ChainEdge[]; la
         wait: step.waits ? duration(waitMilliseconds(step)) : undefined,
         href: `#step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`,
         logHref: `#step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`,
-        reportHref: step.report === 'ready' ? `#report/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}` : undefined
+        reportHref: step.report === 'ready' ? reportHash(run.id, step.name) : undefined
       });
       if (order > 0) {
         const previous = steps[order - 1];

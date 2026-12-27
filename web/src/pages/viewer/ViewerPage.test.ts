@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from '../../App.svelte';
 import type { RunStep } from '../../lib/timeline/run-data';
 
-const step = {
+const step: RunStep = {
   name: '1a-budget.md', chain: 'a', slug: 'budget', status: 'done', attempts: 1, failures: 0, waits: 0,
   started: '2026-12-21T22:39:04Z', finished: '2026-12-21T22:45:52Z', next: '0001-01-01T00:00:00Z',
   events: [], report: 'ready', report_at: '2026-12-21T22:46:39Z', page: false, options: {}
@@ -17,6 +17,7 @@ const status = {
   runs: [run], next: '2026-12-22T22:39:00Z', timezone: 'UTC', healthy: true,
   schedule: { start: '22:39', stop_after: '06:00' }
 };
+const withPage = { ...status, runs: [{ ...run, steps: [{ ...step, page: true }] }] };
 
 afterEach(() => {
   window.location.hash = '';
@@ -38,21 +39,39 @@ describe('viewer focus', () => {
     frameDocument.documentElement!.append(body);
     const link = frameDocument.createElement('a');
     link.href = `https://example.test/responses/${run.id}/1a-budget.html`;
-    body.append(link);
+    const answer = frameDocument.createElement('a');
+    answer.href = `https://example.test/results/${run.id}/1a-budget.md`;
+    const actions = frameDocument.createElement('div');
+    actions.className = 'actions';
+    actions.innerHTML = '<a href="#d">Step details</a><a href="#a">Answer</a><a href="#w">Working diff</a><a href="#r">Rerun this step</a>';
+    body.append(link, answer, actions);
 
     await fireEvent.load(frame);
 
-    expect(link.href).toContain(`#report/${run.id}/${textStep.name}`);
+    expect(link.href).toContain(`#run/${run.id}/${textStep.name}/report`);
     expect(link.target).toBe('_top');
+    expect(answer.href).toContain(`#step/${run.id}/${textStep.name}`);
+    expect(actions.textContent).toBe('Working diff');
+  });
+
+  it('leads the old address of an answer to its step, and has no tabs for a report alone', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => String(input).includes('/results/') ? new Response('The answer') : Response.json(status)));
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    window.location.hash = `#raw/${run.id}/${step.name}`;
+    render(App);
+    await waitFor(() => expect(screen.getByRole('tabpanel', { name: 'Answer' })).toHaveTextContent('The answer'));
+    expect(window.location.hash).toBe(`#step/${run.id}/${step.name}`);
+
+    window.location.hash = `#report/${run.id}/${step.name}`;
+    await screen.findByRole('link', { name: 'Step details' });
+    expect(screen.queryByRole('navigation', { name: 'Views of this step' })).toBeNull();
   });
 
   it.each([
-    ['report', 'raw', 'Raw output'],
-    ['raw', 'report', 'Report']
+    ['report', 'page', 'Page'],
+    ['page', 'report', 'Report']
   ])('keeps focus on the equivalent view tab from %s to %s', async (from, to, label) => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(status), {
-      headers: { 'Content-Type': 'application/json' }
-    })));
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(withPage)));
     vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
     window.location.hash = `#${from}/${run.id}/${step.name}`;
     render(App);
@@ -74,15 +93,15 @@ describe('viewer focus', () => {
     vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
     vi.stubGlobal('fetch', vi.fn(() => controlResponses
       ? new Promise<Response>((resolve) => replies.push(resolve))
-      : Promise.resolve(Response.json(status))));
+      : Promise.resolve(Response.json(withPage))));
     vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
     window.location.hash = `#report/${run.id}/${step.name}`;
     render(App);
     const user = userEvent.setup();
-    const raw = await screen.findByRole('link', { name: 'Raw output' });
+    const page = await screen.findByRole('link', { name: 'Page' });
 
     controlResponses = true;
-    raw.focus();
+    page.focus();
     await user.keyboard('{Enter}');
     await waitFor(() => expect(replies).toHaveLength(1));
     document.dispatchEvent(new Event('visibilitychange'));
@@ -90,24 +109,21 @@ describe('viewer focus', () => {
 
     const other = screen.getByRole('link', { name: 'NightAgent' });
     if (moveFocus) other.focus();
-    replies[0](Response.json(status));
+    replies[0](Response.json(withPage));
 
-    const current = await screen.findByRole('link', { name: 'Raw output', current: 'page' });
+    const current = await screen.findByRole('link', { name: 'Page', current: 'page' });
     await waitFor(() => expect(moveFocus ? other : current).toHaveFocus());
   });
 
-  it.each([
-    ['raw', 'Answer'],
-    ['page', 'Page']
-  ])('reloads the %s frame when a fast rerun has a newer terminal result', async (kind, label) => {
+  it('reloads the page frame when a fast rerun has a newer terminal result', async () => {
     const first: RunStep = { ...step, page: true };
     let current: RunStep = first;
     vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
     vi.stubGlobal('fetch', vi.fn(async () => Response.json({ ...status, runs: [{ ...run, steps: [current] }] })));
     vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
-    window.location.hash = `#${kind}/${run.id}/${step.name}`;
+    window.location.hash = `#page/${run.id}/${step.name}`;
     render(App);
-    const firstFrame = await screen.findByTitle(`${label} for ${step.name}`);
+    const firstFrame = await screen.findByTitle(`Page for ${step.name}`);
     await new Promise((resolve) => window.setTimeout(resolve, 0));
 
     current = {
@@ -118,14 +134,14 @@ describe('viewer focus', () => {
     };
     document.dispatchEvent(new Event('visibilitychange'));
 
-    await waitFor(() => expect(screen.getByTitle(`${label} for ${step.name}`)).not.toBe(firstFrame));
+    await waitFor(() => expect(screen.getByTitle(`Page for ${step.name}`)).not.toBe(firstFrame));
   });
 
-  it.each(['before', 'after'])('keeps Raw output focused and usable %s the Next refresh finishes', async (when) => {
-    const second = { ...step, name: '2a-check.md', slug: 'check' };
+  it.each(['before', 'after'])('keeps the Page tab focused and usable %s the Next refresh finishes', async (when) => {
+    const second = { ...step, page: true, name: '2a-check.md', slug: 'check' };
     const third = { ...step, name: '3a-review.md', slug: 'review' };
     const reportHash = `#run/${run.id}/${second.name}/report`;
-    const rawHash = `#raw/${run.id}/${second.name}`;
+    const pageHash = `#page/${run.id}/${second.name}`;
     let finish!: () => void;
     const pending = new Promise<void>((resolve) => { finish = resolve; });
     const refresh = vi.fn(() => pending);
@@ -133,32 +149,32 @@ describe('viewer focus', () => {
       const refreshing = location.hash === reportHash;
       if (refreshing) await refresh();
       const current = refreshing ? { ...second, slug: 'updated check' } : second;
-      return Response.json({ ...status, runs: [{ ...run, steps: [step, current, third] }] });
+      return Response.json({ ...status, runs: [{ ...run, steps: [{ ...step, page: true }, current, third] }] });
     });
     vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
     window.history.replaceState(null, '', `#report/${run.id}/${step.name}`);
     render(App);
     const user = userEvent.setup();
     const next = await screen.findByRole('link', { name: 'Next' });
-    const raw = screen.getByRole('link', { name: 'Raw output' });
+    const pageTab = screen.getByRole('link', { name: 'Page' });
 
     next.focus();
     await user.keyboard('{Enter}');
     await waitFor(() => expect(refresh).toHaveBeenCalled());
     expect(next).toHaveFocus();
-    raw.focus();
-    expect(raw).toHaveFocus();
-    expect(raw).toHaveAttribute('href', rawHash);
+    pageTab.focus();
+    expect(pageTab).toHaveFocus();
+    expect(pageTab).toHaveAttribute('href', pageHash);
     expect(screen.getByTitle(`Report for ${second.name}`)).toHaveAttribute('src', expect.stringContaining('/2a-check.html'));
 
     if (when === 'after') {
       finish();
       await screen.findByRole('heading', { name: 'updated check' });
-      expect(raw).toHaveFocus();
+      expect(pageTab).toHaveFocus();
     }
     await user.keyboard('{Enter}');
-    expect(await screen.findByRole('link', { name: 'Raw output', current: 'page' })).toHaveFocus();
-    expect(location.hash).toBe(rawHash);
+    expect(await screen.findByRole('link', { name: 'Page', current: 'page' })).toHaveFocus();
+    expect(location.hash).toBe(pageHash);
     if (when === 'before') finish();
   });
 });
