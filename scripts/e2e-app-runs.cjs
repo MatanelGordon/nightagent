@@ -188,6 +188,14 @@ async function main() {
     page.setDefaultTimeout(timeout);
 
     const goto = (route) => page.goto(url + '/night/' + (route ? '#' + route : ''));
+    const leaveWizard = async (route) => {
+      await page.getByRole('heading', {name: 'Run again', exact: true}).waitFor();
+      await goto(route);
+      await page
+        .getByRole('alertdialog', {name: 'Discard unsaved prompt changes?'})
+        .getByRole('button', {name: 'Discard and leave'})
+        .click();
+    };
     const heading = (name) => page.getByRole('heading', {name, exact: true}).first();
     const shot = async (name) => {
       await page.evaluate(async () => {
@@ -316,7 +324,7 @@ async function main() {
     );
     await stepRunAgain.click();
     assert.equal(new URL(page.url()).hash, '#prompts/add/history/' + runID + '/1a-budget.md');
-    await goto(stepRoute);
+    await leaveWizard(stepRoute);
     await heading('1a-budget.md').waitFor();
 
     // Leaving while another route loads does not stop the stream, and the tail has no duplicates.
@@ -359,7 +367,7 @@ async function main() {
         runID +
         '/1a-budget.md,2a-local-check.md,3a-follow-up.md,1b-review.md',
     );
-    await goto(runRoute);
+    await leaveWizard(runRoute);
     await heading(runID).waitFor();
     await page.getByRole('button', {name: 'List'}).click();
     await page.getByRole('list', {name: `Run ${runID} as a list`}).waitFor();
@@ -401,7 +409,7 @@ async function main() {
         hourCycle: 'h23',
         timeZone: 'Asia/Tokyo',
       }).format(new Date(time)) + ' JST';
-    await goto('step/' + runID + '/1a-budget.md');
+    await leaveWizard('step/' + runID + '/1a-budget.md');
     await heading('1a-budget.md').waitFor();
     // The app shows the clock of the configured zone, as the report does below.
     await page

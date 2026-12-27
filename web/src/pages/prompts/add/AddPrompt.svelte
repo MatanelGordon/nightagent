@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte';
+  import Dialog from '../../../lib/ui/Dialog.svelte';
   import { requestJSON } from '../../../lib/api';
   import { notify, resolve, resolveLoadsOnDestroy } from '../../../lib/notices';
   import {
@@ -32,12 +33,14 @@
   export let onrefresh: () => Promise<NextRun> = async () => next;
   export let ondone: (tab?: 'chain' | 'waiting', source?: string) => void = () => undefined;
   export let oncancel: () => void = () => undefined;
+  const choosePromptFirst = 'Choose a prompt first.';
   const pageActive = resolveLoadsOnDestroy('add-prompt-sources');
   let initialized = '';
   let source = '';
   let file = '';
   let name = '';
   let uploadContent = '';
+  let writtenName = '';
   let origin: PromptOrigin = '';
   let historyRun = '';
   let historySteps: string[] = [];
@@ -54,6 +57,8 @@
   let checking = false;
   let valid = false;
   let busy = false;
+  let leaving = false;
+  let pendingLeave: (() => void) | null = null;
   let error = '';
   let summary = '';
   let showRename = false;
@@ -91,17 +96,19 @@
   // it, or, before it could say, while the working hours are closed. A fault rules it out.
   $: outside = !fault && !next.hours?.open && (plan ? plan.code === 'none' || plan.code === 'hours' || plan.code === 'after' && !!plan.at || plan.code === 'blocked' && next.read : next.read);
   $: if (timing === 'immediate' && !outside && !checking) timing = '';
-  $: footerLabel = timing === 'draft' ? 'Save as draft' : timing === 'immediate' ? 'Run now' : 'Add prompt';
+  $: footerLabel = timing === 'draft' ? 'Save draft' : timing === 'immediate' || plan?.code === 'next' && !plan.behind ? 'Run now' : 'Add to queue';
   $: canSubmit = !!origin && (timing === 'draft' ? !draftReason : timing === 'immediate' ? outside : valid);
-  $: sentence = !origin ? 'Choose a file first.' : checking ? 'Checking…' : plan ? starts(plan, next) : error ? '' : 'Checking…';
+  $: sentence = !origin ? choosePromptFirst : checking ? 'Checking…' : plan ? starts(plan, next) : error ? '' : 'Checking…';
   function initializeRoute(route: Record<string, string>, signature: string) {
     initialized = signature;
+    leaving = false;
     source = addressedSource(route.source, sources);
     inboxOffered = false;
     retryUsesInbox = false;
     file = '';
     name = '';
     uploadContent = '';
+    writtenName = '';
     historyRun = route.run ?? '';
     historySteps = historyStepNames(route.steps ?? '', route.history === 'history-list');
     editingHistory = initialHistoryContent !== null && historySteps.length === 1;
@@ -137,10 +144,42 @@
     file = '';
     name = '';
     uploadContent = '';
+    writtenName = '';
     error = '';
     valid = false;
     plan = undefined;
     showRename = false;
+  }
+
+  export const isDirty = () => !leaving && (!!origin || !!writtenName || !!uploadContent || picked.size > 0);
+
+  export function requestLeave(action: () => void) {
+    if (busy && !leaving) return;
+    if (!isDirty()) { action(); return; }
+    if (!pendingLeave) pendingLeave = action;
+  }
+
+  function cancel() { requestLeave(oncancel); }
+  function discard() {
+    const action = pendingLeave;
+    pendingLeave = null;
+    leaving = true;
+    action?.();
+  }
+  function beforeUnload(event: BeforeUnloadEvent) { if (isDirty()) event.preventDefault(); }
+  function keydown(event: KeyboardEvent) {
+    if (event.key === 'Escape' && !event.defaultPrevented && !pendingLeave && !event.repeat) {
+      event.preventDefault();
+      cancel();
+    }
+  }
+  function interceptNavigation(event: MouseEvent) {
+    if (!isDirty() || event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const anchor = (event.target as Element | null)?.closest<HTMLAnchorElement>('a[href^="#"]');
+    if (!anchor || anchor.hidden || anchor.hash === window.location.hash) return;
+    event.preventDefault();
+    event.stopPropagation();
+    requestLeave(() => { window.location.hash = anchor.hash; });
   }
 
   async function loadStepSources(run: string) {
@@ -162,7 +201,7 @@
   function pickedLabels() { return [...picked].map(labelFor); }
 
   function choiceSummary() {
-    if (!origin) return 'Choose a file first.';
+    if (!origin) return choosePromptFirst;
     if (checking) return 'Checking this choice…';
     if (error) return '';
     if (!valid) return 'Checking this choice…';
@@ -185,6 +224,17 @@
       ...choice(), after: [...picked].filter((id) => entryByID.has(id)),
       afterSteps: (queue.steps ?? []).filter((step) => picked.has(stepKey(step))).map(({ run, step }) => ({ run, step }))
     });
+  }
+
+  function writePrompt(value: string, content: string) {
+    writtenName = value;
+    uploadContent = content;
+    const trimmed = value.trim();
+    name = trimmed && !/\.md$/i.test(trimmed) ? trimmed + '.md' : trimmed;
+    origin = name && content.trim() && !/^[.]|[\\/]/.test(name) ? 'write' : '';
+    error = trimmed && /^[.]|[\\/]/.test(trimmed) ? 'Enter a name without slashes or a leading dot.' : '';
+    valid = false;
+    void validateChoice();
   }
 
   async function chooseWaiting(item: WaitingItem, pickedSource: string) {
@@ -253,7 +303,7 @@
     const message = text || errorMessage(caught);
     if (caught instanceof QueueClientError && fieldProblemCodes.has(caught.code)) {
       error = message;
-      showRename = needsName(caught);
+      showRename = origin !== 'write' && needsName(caught);
       return;
     }
     notify({ tone: 'error', text: message, key: 'add-prompt' });
@@ -308,7 +358,7 @@
       if (version !== checkVersion || await refusedAdd(caught)) return;
       plan = undefined;
       error = errorMessage(caught);
-      showRename = needsName(caught);
+      showRename = origin !== 'write' && needsName(caught);
       if (recheck && queueChanged(caught)) {
         notify({ tone: 'error', text: error, key: 'add-prompt' });
         await refresh();
@@ -365,10 +415,11 @@
       await tick();
       if (!pageActive() || draftReason) return;
     }
-    const drafts = origin === 'upload' ? await saveUpload() : rerun ? await putBack() : [{ name: file, source }];
+    const drafts = origin === 'upload' || origin === 'write' ? await saveUpload() : rerun ? await putBack() : [{ name: file, source }];
     if (!drafts.length) return;
     resolve('add-prompt');
     draftNotices(drafts, sources).forEach(notify);
+    leaving = true;
     ondone('waiting', storedSource(drafts[0].source));
   }
 
@@ -378,6 +429,7 @@
     try {
       const run = await runImmediately(input);
       resolve('add-prompt');
+      leaving = true;
       openRun(run);
     } catch (caught) {
       const problem = startProblem(caught);
@@ -390,7 +442,19 @@
     if (!origin || busy) return;
     busy = true;
     error = '';
-    try { await action(); }
+    try {
+      if (origin === 'write' && action !== keepDraft) {
+        const drafts = await saveUpload();
+        if (!drafts.length) return;
+        origin = 'waiting';
+        name = file = drafts[0].name;
+        source = '';
+        draftNotices(drafts, sources).forEach(notify);
+        await tick();
+        await picker.refreshSelected();
+      }
+      await action();
+    }
     finally { busy = false; }
   }
 
@@ -402,9 +466,10 @@
       const added = await addQueueEntry(input, queue, false);
       // Without a plan it has left the queue before the answer: its run has started.
       notify({ tone: 'success', text: `${label} ${added.entries && added.entries.length > 1 ? 'were' : 'was'} added. ${starts(planOf(added) ?? { code: 'next' }, next)}`.trim(), key: 'add-prompt' });
+      leaving = true;
       ondone('chain');
     } catch (caught) {
-      if (await refusedAdd(caught)) { error = `Nothing was added. ${fault || 'Choose Run now, Save as draft, or a weekday in Settings.'}`; return; }
+      if (await refusedAdd(caught)) { error = `Nothing was added. ${fault || 'Choose Run now, Save draft, or a weekday in Settings.'}`; return; }
       showActionProblem(caught);
       if (queueChanged(caught)) {
         await refresh();
@@ -415,13 +480,15 @@
   }
 </script>
 
+<svelte:window on:keydown={keydown} on:beforeunload={beforeUnload} on:click|capture={interceptNavigation} />
+
 <section class="mt-5 min-w-0" aria-labelledby="add-heading">
   <div class="flex flex-wrap items-start gap-3">
     <div class="min-w-0 flex-1">
       <h2 id="add-heading" class="font-display text-xl font-bold tracking-tight">{rerun ? 'Run again' : 'Add a prompt'}</h2>
       {#if rerun}<p class="mt-1 max-w-[70ch] text-sm text-muted">The kept prompt goes back into the queue.</p>{/if}
     </div>
-    <button type="button" class="btn-quiet" on:click={oncancel}>Close</button>
+    <button type="button" class="btn-quiet" on:click={cancel} disabled={busy}>Close</button>
   </div>
   {#if error}<p class="mt-4 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3 text-bad" role="alert">{error}</p>{/if}
   {#if inboxOffered && timing === 'draft'}<button type="button" class="btn mt-3" disabled={busy} on:click={() => { retryUsesInbox = true; void act(keepDraft); }}>Put it in the inbox instead</button>{/if}
@@ -434,11 +501,15 @@
     <RerunFiles run={historyRun} steps={historySteps} editable={editingHistory} editContent={historyContent} {sources} {stepSources} onedit={(content) => { historyContent = content; valid = false; void validateChoice(); }} />
   {:else}
     <PromptFilePicker
-      bind:this={picker} {sources} {device}
+      bind:this={picker} {sources} {device} {writtenName} writtenContent={uploadContent} onwrite={writePrompt}
       selectedSource={origin === 'waiting' ? source : ''} selectedFile={origin === 'waiting' ? file : ''}
       bind:selectedItem
       onwaiting={chooseWaiting} onupload={chooseUpload} onclear={clearChoice}
     />
+  {/if}
+
+  {#if answers.length && (sources.length || origin === 'upload' || origin === 'write')}
+    <div role="note" aria-label="Answer destination" class="mt-2 px-4 text-xs text-muted">{#each answers as answer}<p>{answer}</p>{/each}</div>
   {/if}
 
   <WhatItWaitsFor {queue} {next} {fixed} {picked} displayName={origin ? displayName : ''} {summary} onpick={togglePick} />
@@ -446,13 +517,15 @@
   <WhenItRuns
     {sentence} ready={!!origin} {outside} noHours={plan?.code === 'none' && !fault}
     runNowHint={activeRun ? `Starts as soon as run ${activeRun} finishes.` : 'Starts now, as a run of its own.'}
-    {draftReason} draftPlace={origin === 'upload' || retryUsesInbox ? 'It is kept in the Inbox.' : rerun ? 'It goes back to where it came from.' : ''}
+    {draftReason} draftPlace={origin === 'upload' || origin === 'write' || retryUsesInbox ? 'It is kept in Drafts.' : rerun ? 'It goes back to where it came from.' : ''}
     bind:timing addLabel={outside && plan?.code === 'hours' ? 'When working hours open' : 'Add to queue'} {valid}
   />
 
-  {#if sources.length}<section class="panel mt-4" aria-labelledby="add-answer"><header class="flex items-center gap-2 border-b border-line px-4 py-3"><span class="grid size-5 place-items-center rounded-full bg-ink-700 font-mono text-xs">4</span><h3 id="add-answer" class="text-sm font-semibold">Where the answer goes</h3></header><div class="px-4 py-3 text-xs text-muted">{#each answers as answer}<p>{answer}</p>{/each}</div></section>{/if}
+
 
   </fieldset>
 
-  <div class="mt-4 flex flex-wrap items-center justify-end gap-2 max-tab:[&_button]:min-h-11"><button type="button" class="btn-quiet" on:click={oncancel}>Cancel</button><button type="button" class="btn-primary" disabled={busy || !canSubmit} on:click={() => act(timing === 'draft' ? keepDraft : timing === 'immediate' ? startImmediately : add)}>{busy ? 'Working…' : footerLabel}</button></div>
+  <div class="mt-4 flex flex-wrap items-center justify-end gap-2 max-tab:[&_button]:min-h-11"><button type="button" class="btn-quiet" on:click={cancel} disabled={busy}>Cancel</button><button type="button" class="btn-primary" disabled={busy || !canSubmit} on:click={() => act(timing === 'draft' ? keepDraft : timing === 'immediate' ? startImmediately : add)}>{busy ? 'Working…' : footerLabel}</button></div>
 </section>
+
+{#if pendingLeave}<Dialog title="Discard unsaved prompt changes?" cancel="Keep editing" confirm="Discard and leave" danger onclose={() => pendingLeave = null} onconfirm={discard} />{/if}

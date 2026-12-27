@@ -411,6 +411,10 @@ async function checkBase(browser, temp, port, basePath) {
       if (width < 620) await checkWidth(page, `Run again of ${runID} at ${width}px`);
 
       await page.goto(address + `#step/${runID}/1a-shell.md`);
+      await page
+        .getByRole('alertdialog', {name: 'Discard unsaved prompt changes?'})
+        .getByRole('button', {name: 'Discard and leave'})
+        .click();
       await page.getByRole('heading', {name: '1a-shell.md', exact: true}).waitFor();
       if (width < 620) await checkWidth(page, `step of ${runID} at ${width}px`);
       assert.equal(

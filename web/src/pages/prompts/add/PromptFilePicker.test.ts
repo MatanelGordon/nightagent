@@ -25,11 +25,14 @@ describe('PromptFilePicker', () => {
     vi.stubGlobal('fetch', vi.fn(async () => json({ source: '', by_name: false, items: [item('waiting.md', 'Inbox work')] })));
     const view = render(PromptFilePicker, { props: { sources } });
 
-    expect(screen.getByRole('button', { name: 'From this device' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(screen.getByRole('group', { name: 'Prompt source' })).getByRole('button', { name: 'Write' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.queryByText('Lab share')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Drafts/Shares' }));
+    expect(await screen.findByRole('heading', { name: 'Drafts' })).toBeVisible();
+    expect(within(screen.getByRole('group', { name: 'Drafts' })).getByRole('option', { name: /waiting\.md/ })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Upload' }));
     expect(screen.getByText('NightAgent copies it to its own machine, never to a share or bucket.')).toBeVisible();
-    expect(await screen.findByRole('heading', { name: 'In the inbox' })).toBeVisible();
-    expect(screen.getByRole('option', { name: /waiting\.md/ })).toBeVisible();
+    expect(screen.queryByRole('option', { name: /waiting\.md/ })).not.toBeInTheDocument();
 
     const input = screen.getByLabelText('Choose a Markdown file');
     await user.upload(input, new File(['# Device title\nMore'], 'device.md', { type: 'text/markdown' }));
@@ -39,7 +42,20 @@ describe('PromptFilePicker', () => {
     });
     expect(screen.getByText('device.md')).toBeVisible();
     expect(screen.getByText('19 B · Device title')).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Choose another file' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Change' })).toBeVisible();
+  });
+
+  it('collapses a chosen draft to one row until Change is pressed', async () => {
+    const user = userEvent.setup();
+    const onclear = vi.fn();
+    vi.stubGlobal('fetch', vi.fn(async () => json({ source: '', by_name: false, items: [item('chosen.md', 'First line'), item('other.md', 'Other prompt')] })));
+    render(PromptFilePicker, { props: { selectedFile: 'chosen.md', onclear } });
+    const row = await screen.findByRole('group', { name: 'Chosen prompt' });
+    expect(row).toHaveTextContent('chosen.md');
+    expect(await within(row).findByText('42 B · First line')).toBeVisible();
+    expect(screen.queryByRole('option')).not.toBeInTheDocument();
+    await user.click(within(row).getByRole('button', { name: 'Change' }));
+    expect(onclear).toHaveBeenCalledOnce();
   });
 
   it('shows the device choice supplied by Add a prompt', async () => {
@@ -61,14 +77,14 @@ describe('PromptFilePicker', () => {
     }));
     const onupload = vi.fn();
     render(PromptFilePicker, { props: { sources, onupload } });
-    await userEvent.setup().click(screen.getByRole('button', { name: 'From a share or bucket' }));
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Drafts/Shares' }));
 
-    const section = screen.getByRole('heading', { name: 'The file' }).closest('section');
+    const section = screen.getByRole('heading', { name: 'The prompt' }).closest('section');
     if (!section) throw new Error('The file section was not found.');
     const file = new File(['# Dropped'], 'dropped.md', { type: 'text/markdown' });
     await fireEvent.drop(section, { dataTransfer: { files: [file] } });
 
-    expect(screen.getByRole('button', { name: 'From this device' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Upload' })).toHaveAttribute('aria-pressed', 'true');
     expect(onupload).toHaveBeenCalledWith(file);
   });
 
@@ -103,15 +119,16 @@ describe('PromptFilePicker', () => {
     });
     vi.stubGlobal('fetch', fetcher);
     const onwaiting = vi.fn();
-    render(PromptFilePicker, { props: { sources, selectedSource: 'team', selectedFile: 'same.md', onwaiting } });
+    render(PromptFilePicker, { props: { sources, onwaiting } });
 
     await waitFor(() => expect([...pending.keys()].sort()).toEqual(['', 'lab', 'team']));
-    expect(screen.getByRole('button', { name: 'From a share or bucket' })).toHaveAttribute('aria-pressed', 'true');
+    await user.click(screen.getByRole('button', { name: 'Drafts/Shares' }));
+    expect(screen.getByRole('button', { name: 'Drafts/Shares' })).toHaveAttribute('aria-pressed', 'true');
     pending.get('')!(json({ source: '', by_name: false, items: [] }));
     pending.get('lab')!(json({ source: 'lab', by_name: false, items: [item('same.md', 'Quarterly plan')] }));
     pending.get('team')!(json({ source: 'team', by_name: false, items: [item('same.md', 'Forecast details')] }));
 
-    const search = await screen.findByRole('searchbox', { name: 'Search shared files' });
+    const search = await screen.findByRole('searchbox', { name: 'Search prompts' });
     expect(screen.getByRole('heading', { name: 'Lab share' })).toBeVisible();
     expect(screen.getByText('/mnt/lab/prompts')).toBeVisible();
     expect(screen.getByText('s3://night/team/prompts')).toBeVisible();
@@ -130,7 +147,7 @@ describe('PromptFilePicker', () => {
       return json({ source: id, by_name: false, items: id === 'team' ? [item('ready.md', 'Ready now')] : [] });
     }));
     render(PromptFilePicker, { props: { sources } });
-    await user.click(screen.getByRole('button', { name: 'From a share or bucket' }));
+    await user.click(screen.getByRole('button', { name: 'Drafts/Shares' }));
 
     expect(await screen.findByRole('option', { name: /ready\.md/ })).toBeVisible();
     expect(screen.getByText('Lab share cannot be reached now.')).toBeVisible();

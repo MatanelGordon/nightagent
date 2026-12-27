@@ -65,6 +65,8 @@
   let initialHistoryContent: string | null = null;
   let waitingTab: WaitingTab | undefined;
   let chainTab: ChainTab | undefined;
+  let addTab: AddPrompt | undefined;
+  let navigatingTo = '';
   let timer: ReturnType<typeof setInterval> | undefined;
   type PageRead = { queue?: QueueState; next: NextRun };
   let activeLoad: Promise<PageRead> | null = null;
@@ -223,12 +225,13 @@
   function requestCurrentLeave(action: () => void) {
     if (tab === 'waiting' && waitingTab) waitingTab.requestLeave(action);
     else if (tab === 'chain' && chainTab) chainTab.requestLeave(action);
+    else if (tab === 'add' && addTab) addTab.requestLeave(action);
     else action();
   }
 
   function navigateAfterState(hash: string) {
     void tick().then(() => {
-      if (window.location.hash !== hash) navigateHash(hash);
+      if (window.location.hash !== hash) { navigatingTo = hash; navigateHash(hash); }
     });
   }
 
@@ -314,10 +317,10 @@
     if (!explicitParams) readRoute();
     void tick().then(() => { mounted = true; addressSource = source; return load(); });
     const unguard = guardLeave({
-      blocks: () => !!(tab === 'waiting' ? waitingTab?.isDirty() : tab === 'chain' && chainTab?.isDirty()),
+      blocks: (hash) => hash !== navigatingTo && !!(tab === 'waiting' ? waitingTab?.isDirty() : tab === 'add' ? addTab?.isDirty() : tab === 'chain' && chainTab?.isDirty()),
       ask: requestCurrentLeave
     });
-    const hash = () => { if (!explicitParams) readRoute(); reload(); };
+    const hash = () => { navigatingTo = ''; if (!explicitParams) readRoute(); reload(); };
     window.addEventListener('hashchange', hash, { capture: true });
     if (poll) timer = setInterval(() => { if (!document.hidden) void load(true, true, true); }, 6000);
     // While a run is at work or a prompt is about to start, the chain is read as often as a person watches it.
@@ -349,7 +352,7 @@
   {:else if missed}<p class="mt-3 text-xs text-muted" role="status">{missed}</p>{/if}
 
   {#if tab === 'add' && queue}
-    <AddPrompt
+    <AddPrompt bind:this={addTab}
       {queue} params={routeParams} initialFile={pendingFile} {initialHistoryContent} {next} {activeRun} {sources}
       onrefresh={async () => (await load(true, false)).next} oncancel={() => { pendingFile = null; selectTab('chain'); }}
       ondone={finishAdd}

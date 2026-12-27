@@ -30,7 +30,7 @@
       <p id="add-start-hint" class="ml-6 text-sm" class:text-muted={!ready} class:text-warn={noHours} role="status" aria-label="When it starts">{sentence}{#if noHours}{' '}<a class="text-link hover:underline" href="#settings">Open settings</a>{/if}</p>
     </div>
     <div>
-      <label class="flex min-h-11 items-center gap-2 tab:min-h-0"><input type="radio" name="prompt-timing" value="draft" bind:group={timing} disabled={!ready || !!draftReason} aria-describedby="draft-hint" />Save as draft</label>
+      <label class="flex min-h-11 items-center gap-2 tab:min-h-0"><input type="radio" name="prompt-timing" value="draft" bind:group={timing} disabled={!ready || !!draftReason} aria-describedby="draft-hint" />Save draft</label>
       <p id="draft-hint" class="ml-6 text-xs text-muted">{draftReason || [nothingRuns(), draftPlace].filter(Boolean).join(' ')}</p>
     </div>
   </div>

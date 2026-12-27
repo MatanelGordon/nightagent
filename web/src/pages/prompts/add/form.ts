@@ -3,7 +3,7 @@ import type { RunInput } from '../../../lib/runs';
 import { blockedFile } from '../../../lib/runs/hours';
 import type { Source } from '../../../lib/sources';
 
-export type PromptOrigin = 'waiting' | 'upload' | 'history' | 'history_steps' | '';
+export type PromptOrigin = 'waiting' | 'write' | 'upload' | 'history' | 'history_steps' | '';
 export type StepSource = { id: string; detached: boolean };
 export type DeviceChoice = { name: string; bytes: number; title: string };
 export type PromptSourceGroup = {
@@ -32,8 +32,8 @@ export function historyStepNames(value: string, serialized: boolean): string[] {
 }
 
 export function answerPlaces(from: PromptOrigin, id: string, steps: string[], known: Record<string, StepSource> | null, sources: Source[]) {
-  if (!from) return ['Pick a file first.'];
-  if (from === 'upload') return ['An uploaded file has no source, so its answer stays in NightAgent.'];
+  if (!from) return [];
+  if (from === 'write' || from === 'upload') return [answerPlace('', sources)];
   if (from === 'waiting') return [answerPlace(id, sources)];
   return known
     ? [...new Set(steps.map((step) => answerPlace(known[step]?.id ?? '', sources, known[step]?.detached)))]
@@ -56,7 +56,7 @@ type OriginChoice = HistoryChoice & {
 };
 
 function originInput(choice: OriginChoice): QueueAddInput | null {
-  if (choice.origin === 'upload') return { name: choice.name, content: choice.uploadContent };
+  if (choice.origin === 'upload' || choice.origin === 'write') return { name: choice.name, content: choice.uploadContent };
   if (choice.origin === 'waiting') return {
     source: choice.source, file: choice.file, ...(choice.name === choice.file ? {} : { name: choice.name })
   };

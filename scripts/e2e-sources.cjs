@@ -295,14 +295,16 @@ async function main() {
     // The button of the page's header; an empty chain offers a second one.
     const openAdd = () =>
       page.getByRole('button', {name: 'Add a prompt', exact: true}).first().click();
-    const chooseDevice = (name, text) =>
-      page
+    const chooseDevice = async (name, text) => {
+      await page.getByRole('button', {name: 'Upload', exact: true}).click();
+      await page
         .getByLabel('Choose a Markdown file')
         .setInputFiles({name, mimeType: 'text/markdown', buffer: Buffer.from(text)});
+    };
     // The chain is empty each time, so the prompt starts a line of its own. The working hours are
     // closed, so it waits there, and it is taken out again.
     const addToChain = async (name) => {
-      await page.getByRole('button', {name: 'Add prompt', exact: true}).click();
+      await page.getByRole('button', {name: 'Add to queue', exact: true}).click();
       await page.locator('[data-chain-status]').waitFor();
       const {entries} = await request(api + '/queue');
       const entry = entries.find((item) => item.name === name);
@@ -315,10 +317,12 @@ async function main() {
 
     await page.goto(origin + '/#prompts/add');
     await page.getByRole('heading', {name: 'Add a prompt'}).waitFor();
-    await page.getByRole('button', {name: 'From this device'}).waitFor();
+    await page.getByRole('button', {name: 'Upload'}).waitFor();
     assert.equal(await page.getByRole('group', {name: 'Team share'}).count(), 0);
-    await page.getByRole('heading', {name: 'In the inbox'}).waitFor();
-    await shot('add-device', page.getByRole('button', {name: 'From this device'}));
+    await page.getByRole('button', {name: 'Drafts/Shares'}).click();
+    await page.getByRole('heading', {name: 'Drafts'}).waitFor();
+    await page.getByRole('option', {name: /inbox-note\.md/}).waitFor();
+    await shot('add-device', page.getByRole('button', {name: 'Upload'}));
     await chooseDevice('device.md', '# From this device.\n');
     await addToChain('device.md');
     assert.equal(
@@ -329,8 +333,8 @@ async function main() {
 
     await openAdd();
     await chooseDevice('kept-device.md', '# Kept from this device.\n');
-    await page.getByRole('radio', {name: 'Save as draft', exact: true}).check();
-    await page.getByRole('button', {name: 'Save as draft', exact: true}).click();
+    await page.getByRole('radio', {name: 'Save draft', exact: true}).check();
+    await page.getByRole('button', {name: 'Save draft', exact: true}).click();
     await page.getByRole('heading', {name: 'Waiting files'}).waitFor();
     assert.ok(
       (await readdir(inbox)).includes('kept-device.md'),
@@ -339,14 +343,14 @@ async function main() {
     await rm(path.join(inbox, 'kept-device.md'));
 
     await openAdd();
-    await page.getByRole('button', {name: 'From a share or bucket'}).click();
+    await page.getByRole('button', {name: 'Drafts/Shares'}).click();
     const teamGroup = page.getByRole('group', {name: 'Team share'});
     const teamOption = teamGroup.getByRole('option', {name: /team-search\.md/});
     await teamOption.waitFor();
-    const sharedSearch = page.getByRole('searchbox', {name: 'Search shared files'});
+    const sharedSearch = page.getByRole('searchbox', {name: 'Search prompts'});
+    await sharedSearch.fill('cobalt');
     await sharedSearch.focus();
-    // Archive is empty, so Tab meets its Refresh, the Refresh of Team share, and then the file.
-    await page.keyboard.press('Tab');
+    // Only the matching share remains. Tab reaches its Refresh, then the prompt.
     await page.keyboard.press('Tab');
     await page.keyboard.press('Tab');
     assert.equal(

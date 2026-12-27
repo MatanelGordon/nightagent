@@ -80,7 +80,7 @@ async function linked(service) {
       'the form still asks for a chain',
     );
     assert.ok(
-      await button(page, 'Add prompt').isEnabled(),
+      await button(page, 'Add to queue').isEnabled(),
       'a prompt that waits for nothing cannot be added',
     );
     await pick.click();
