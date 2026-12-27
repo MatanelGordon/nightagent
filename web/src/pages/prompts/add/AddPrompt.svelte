@@ -13,7 +13,7 @@
   import { openRun } from '../../../lib/runs/open';
   import type { Source } from '../../../lib/sources';
   import { draftNotices, promptsLabel, type Draft } from '../drafts';
-  import { enqueueHistory, historyNeedsName, historyProblem, historyRetryRefs } from '../history/api';
+  import { enqueueHistory, historyNeedsName, historyProblem, historyRetryRefs } from '../../runs/prompts/api';
   import {
     answerPlaces, deviceChoice, draftProblem, fieldProblemCodes, historyStepNames, immediateInput, queueInput, sourceProblem,
     type PromptOrigin, type StepSource

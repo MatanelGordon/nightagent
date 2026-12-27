@@ -18,7 +18,7 @@
   import { words } from '../../lib/words';
   import Tabs from '../../lib/ui/Tabs.svelte';
   import AddPrompt from './add/AddPrompt.svelte';
-  import HistoryTab from './history/HistoryTab.svelte';
+  import ByPrompt from '../runs/prompts/ByPrompt.svelte';
   import ChainTab from './chain/ChainTab.svelte';
   import WaitingTab from './waiting/WaitingTab.svelte';
   import { runAgainHash } from '../run/presentation';
@@ -374,7 +374,7 @@
       onschedule={scheduleWaiting} onimport={importByName} onrefresh={() => loadWaiting('afterWrite')}
     />
   {:else if tab === 'history'}
-    <div class="mt-5"><HistoryTab params={routeParams} {sources} onschedule={scheduleHistory} /></div>
+    <div class="mt-5"><ByPrompt params={routeParams} {sources} onschedule={scheduleHistory} /></div>
   {:else}
     <ChainTab bind:this={chainTab} {queue} {sources} {runs} {schedules} runNow={offersRunNow && start?.ok !== false} {next} loading={loading} error={queueError} onadd={openAdd} onrefresh={async () => (await load(true)).queue} />
   {/if}

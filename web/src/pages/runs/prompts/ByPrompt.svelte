@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The History tab of Prompts. Owner: p2-history-ui (.plan/svelte-ui/plan.md, history U1–U4, U9).
+  // The "By prompt" view of Runs: one row for each prompt that ran.
   // The Prompts page renders it for #prompts/history and #prompts/history/<run>/<step>.
   // params: the route's params: run alone lists only that run's prompts (Choose… on the Run page);
   // run and step open one entry's details.
@@ -14,7 +14,7 @@
   import Empty from '../../../lib/ui/Empty.svelte';
   import Icon from '../../../lib/ui/Icon.svelte';
   import SearchField from '../../../lib/ui/SearchField.svelte';
-  import { draftNotices } from '../drafts';
+  import { draftNotices } from '../../prompts/drafts';
   import HistoryDetails from './HistoryDetails.svelte';
   import HistoryState from './HistoryState.svelte';
   import {

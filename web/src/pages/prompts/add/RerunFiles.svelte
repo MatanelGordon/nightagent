@@ -4,7 +4,7 @@
   import { sourceLabel } from '../../../lib/queue';
   import type { Source } from '../../../lib/sources';
   import { bytes } from '../../../lib/format';
-  import { historyPath, historyProblem, readHistory, type HistoryDetail } from '../history/api';
+  import { historyPath, historyProblem, readHistory, type HistoryDetail } from '../../runs/prompts/api';
   import type { StepSource } from './form';
 
   export let run = '';

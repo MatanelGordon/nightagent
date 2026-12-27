@@ -5,7 +5,7 @@ import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import NoticeHost from '../../../lib/notices/NoticeHost.svelte';
 import { dismiss, notices } from '../../../lib/notices';
-import HistoryTab from './HistoryTab.svelte';
+import ByPrompt from './ByPrompt.svelte';
 
 const kept = [
   {
@@ -52,7 +52,7 @@ function refuseNames(refused: (body: { on_conflict: string; items: { name?: stri
   ));
 }
 
-describe('HistoryTab', () => {
+describe('ByPrompt', () => {
   beforeEach(() => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.setSystemTime(new Date('2026-12-23T21:04:00Z'));
@@ -74,7 +74,7 @@ describe('HistoryTab', () => {
 
   it('lists history, filters on the API, and appends the next page', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    render(HistoryTab);
+    render(ByPrompt);
     expect(await screen.findByRole('table', { name: 'Prompt history' })).toBeVisible();
     expect(screen.getAllByRole('link', { name: kept[0].run })[0]).toHaveAttribute('href', `#run/${kept[0].run}`);
     expect(screen.getAllByText('Nightly audit').length).toBeGreaterThan(0);
@@ -94,28 +94,28 @@ describe('HistoryTab', () => {
   });
 
   it('lists only one run from #prompts/history/<run> and links back to every run', async () => {
-    render(HistoryTab, { params: { tab: 'history', run: kept[0].run } });
+    render(ByPrompt, { params: { tab: 'history', run: kept[0].run } });
     await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`history\\?.*run=${kept[0].run}`)), expect.anything()));
     expect(screen.getByRole('link', { name: 'Show every run' })).toHaveAttribute('href', '#prompts/history');
   });
 
   it('lists nothing, without breaking, when the reply has no items', async () => {
     vi.mocked(fetch).mockResolvedValueOnce(json({ keep_days: 7 }));
-    render(HistoryTab);
+    render(ByPrompt);
     await waitFor(() => expect(screen.getByRole('region', { name: 'Prompt history' })).toHaveAttribute('aria-busy', 'false'));
     expect(screen.queryByRole('table', { name: 'Prompt history' })).toBeNull();
   });
 
   it.each([[1, '1 day'], [7, '7 days']])('says how long prompts are kept when there are none: %i', async (keep_days, text) => {
     vi.mocked(fetch).mockResolvedValueOnce(json({ items: [], keep_days }));
-    render(HistoryTab);
+    render(ByPrompt);
     expect(await screen.findByText(`Prompts appear here after a run takes them, for ${text} (Settings › Folders & history).`)).toBeVisible();
   });
 
   it('hands selected kept steps from one run to the scheduler', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const onschedule = vi.fn();
-    render(HistoryTab, { props: { onschedule } });
+    render(ByPrompt, { props: { onschedule } });
     await screen.findByText(kept[0].step);
     await user.click(screen.getByRole('checkbox', { name: `Select ${kept[0].step} from ${kept[0].run}` }));
     await user.click(screen.getByRole('checkbox', { name: `Select ${kept[1].step} from ${kept[1].run}` }));
@@ -127,7 +127,7 @@ describe('HistoryTab', () => {
 
   it('opens route details with exact text, provenance, outcome, and download', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    render(HistoryTab, { props: { params: { run: kept[0].run, step: kept[0].step } } });
+    render(ByPrompt, { props: { params: { run: kept[0].run, step: kept[0].step } } });
     const dialog = await screen.findByRole('dialog', { name: kept[0].step });
     await within(dialog).findByText('Original prompt');
     expect(within(dialog).getByText('Original prompt').nextElementSibling?.textContent).toBe(exact);
@@ -143,7 +143,7 @@ describe('HistoryTab', () => {
   it('distinguishes editing a kept prompt from running its archived bytes', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const onschedule = vi.fn();
-    render(HistoryTab, { props: { params: { run: kept[0].run, step: kept[0].step }, onschedule } });
+    render(ByPrompt, { props: { params: { run: kept[0].run, step: kept[0].step }, onschedule } });
     const dialog = await screen.findByRole('dialog', { name: kept[0].step });
 
     await user.click(await within(dialog).findByRole('button', { name: 'Edit, then run' }));
@@ -174,7 +174,7 @@ describe('HistoryTab', () => {
       }
       return json({}, 404);
     });
-    const view = render(HistoryTab, { props: { params: { run: kept[0].run, step: kept[0].step } } });
+    const view = render(ByPrompt, { props: { params: { run: kept[0].run, step: kept[0].step } } });
     await firstStarted;
     const firstDialog = await screen.findByRole('dialog', { name: kept[0].step });
     await view.rerender({ params: {} });
@@ -200,7 +200,7 @@ describe('HistoryTab', () => {
   it('puts exact archived bytes back by omitting content and links the notice to Waiting', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     render(NoticeHost);
-    render(HistoryTab);
+    render(ByPrompt);
     await screen.findByText(kept[0].step);
     await user.click(screen.getByRole('checkbox', { name: `Select ${kept[0].step} from ${kept[0].run}` }));
     await user.click(screen.getByRole('button', { name: 'Put back as a draft' }));
@@ -216,7 +216,7 @@ describe('HistoryTab', () => {
   it('shows a conflict with its buttons in the open details, and on the page once they are closed', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     refuseNames((body) => !body.items[0].name);
-    render(HistoryTab, { props: { params: { run: kept[0].run, step: kept[0].step } } });
+    render(ByPrompt, { props: { params: { run: kept[0].run, step: kept[0].step } } });
     const dialog = await screen.findByRole('dialog', { name: kept[0].step });
     await user.click(await within(dialog).findByRole('button', { name: 'Put back as a draft' }));
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('A waiting file already has this name.');
@@ -235,7 +235,7 @@ describe('HistoryTab', () => {
   it('solves a conflict inside the details and leaves them open', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     refuseNames((body) => body.on_conflict === 'fail');
-    render(HistoryTab, { props: { params: { run: kept[0].run, step: kept[0].step } } });
+    render(ByPrompt, { props: { params: { run: kept[0].run, step: kept[0].step } } });
     const dialog = await screen.findByRole('dialog', { name: kept[0].step });
     await user.click(await within(dialog).findByRole('button', { name: 'Put back as a draft' }));
     await user.click(await within(dialog).findByRole('button', { name: 'Use a free name' }));
@@ -246,7 +246,7 @@ describe('HistoryTab', () => {
   it('does not carry a conflict over to the details of another prompt', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     refuseNames(() => true);
-    const view = render(HistoryTab);
+    const view = render(ByPrompt);
     await user.click(await screen.findByRole('checkbox', { name: `Select ${kept[1].step} from ${kept[1].run}` }));
     await user.click(screen.getByRole('button', { name: 'Put back as a draft' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('A waiting file already has this name.');
@@ -266,7 +266,7 @@ describe('HistoryTab', () => {
       }
       return json({ items: [{ run: kept[0].run, step: kept[0].step, name: '1b-budget.md', source: '', renamed: true, edited: false }], failed: null });
     });
-    render(HistoryTab);
+    render(ByPrompt);
     await screen.findByText(kept[0].step);
     await user.click(screen.getByRole('checkbox', { name: `Select ${kept[0].step} from ${kept[0].run}` }));
     await user.click(screen.getByRole('button', { name: 'Put back as a draft' }));
@@ -289,7 +289,7 @@ describe('HistoryTab', () => {
       });
       return json({ items: [{ run: kept[1].run, step: kept[1].step, name: '1b-follow-up.md', source: '', renamed: true, edited: false }], failed: null });
     });
-    render(HistoryTab);
+    render(ByPrompt);
     await screen.findByText(kept[0].step);
     await user.click(screen.getByRole('checkbox', { name: `Select ${kept[0].step} from ${kept[0].run}` }));
     await user.click(screen.getByRole('checkbox', { name: `Select ${kept[1].step} from ${kept[1].run}` }));
@@ -326,7 +326,7 @@ describe('HistoryTab', () => {
       expect(request.items.map(({ step }) => step)).toEqual([chosen[2].step]);
       return json({ items: [{ run: chosen[2].run, step: chosen[2].step, name: '3b-verify.md', source: '', renamed: true, edited: false }], failed: null });
     });
-    render(HistoryTab);
+    render(ByPrompt);
     for (const item of chosen) {
       await user.click(await screen.findByRole('checkbox', { name: `Select ${item.step} from ${item.run}` }));
     }
@@ -345,7 +345,7 @@ describe('HistoryTab', () => {
     vi.mocked(fetch).mockImplementation(async (input) => new URL(String(input)).pathname.endsWith('/api/history')
       ? json(list([], ''))
       : json({ error: 'The prompts of run old-run were removed 3 days after it ended (history.keep_days).', code: 'prompt_removed', retryable: false }, 410));
-    render(HistoryTab, { props: { params: { run: 'old-run', step: '1a-old.md' }, onschedule } });
+    render(ByPrompt, { props: { params: { run: 'old-run', step: '1a-old.md' }, onschedule } });
     const dialog = await screen.findByRole('dialog', { name: '1a-old.md' });
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('removed 3 days after it ended');
     expect(within(dialog).getByRole('button', { name: 'Run again' })).toBeDisabled();

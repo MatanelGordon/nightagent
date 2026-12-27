@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import NoticeHost from '../../../lib/notices/NoticeHost.svelte';
 import { dismiss, notices } from '../../../lib/notices';
 import type { Source } from '../../../lib/sources';
-import HistoryTab from './HistoryTab.svelte';
+import ByPrompt from './ByPrompt.svelte';
 
 const row = (step: string, source: string) => ({
   run: 'r1', step, chain: 'a', slug: step, trigger: 'schedule', schedule: '', source, rerun_of: null, status: 'done', attempts: 1,
@@ -44,7 +44,7 @@ afterEach(() => {
 describe('History with several sources', () => {
   it('names the source of every prompt and filters the ones shown', async () => {
     const user = userEvent.setup();
-    render(HistoryTab, { props: { sources } });
+    render(ByPrompt, { props: { sources } });
     const filter = await screen.findByRole('group', { name: 'Filter by source' });
     const line = (step: string) => screen.getByText(step).closest('tr')!;
     expect(line('share.md')).toHaveTextContent('Inbox');
@@ -63,7 +63,7 @@ describe('History with several sources', () => {
   it('puts a prompt back into its own source and links there', async () => {
     const user = userEvent.setup();
     render(NoticeHost);
-    render(HistoryTab, { props: { sources } });
+    render(ByPrompt, { props: { sources } });
     await user.click(await screen.findByRole('checkbox', { name: 'Select lab.md from r1' }));
     await user.click(screen.getByRole('button', { name: 'Put back as a draft' }));
     const notice = await within(screen.getByRole('region', { name: 'Notices' })).findByRole('status');
@@ -76,7 +76,7 @@ describe('History with several sources', () => {
     ['with several sources', sources, 'Chain · Lab'],
     ['with only the Inbox', [], 'Chain · lab']
   ])('separates the source from what started the run in the details %s', async (_when, known, text) => {
-    render(HistoryTab, { props: { sources: known, params: { run: 'r1', step: 'lab.md' } } });
+    render(ByPrompt, { props: { sources: known, params: { run: 'r1', step: 'lab.md' } } });
     const dialog = await screen.findByRole('dialog', { name: 'lab.md' });
     expect((await within(dialog).findByText('Ran from')).nextElementSibling?.textContent).toBe(text);
   });
@@ -84,7 +84,7 @@ describe('History with several sources', () => {
   it.each([['source_gone', 409], ['source_unavailable', 503]])('offers the share when the source answers %s', async (code, status) => {
     const user = userEvent.setup();
     refusal = { status, code, error: 'This source cannot take it now.' };
-    render(HistoryTab, { props: { sources } });
+    render(ByPrompt, { props: { sources } });
     await user.click(await screen.findByRole('checkbox', { name: 'Select lab.md from r1' }));
     await user.click(screen.getByRole('button', { name: 'Put back as a draft' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('This source cannot take it now.');
@@ -95,7 +95,7 @@ describe('History with several sources', () => {
   it('asks the source first, also when only the share is known, and never sends a prompt to the share unasked', async () => {
     const user = userEvent.setup();
     refusal = { status: 409, code: 'source_gone', error: 'This source is no longer available for waiting files.' };
-    render(HistoryTab);
+    render(ByPrompt);
     await user.click(await screen.findByRole('checkbox', { name: 'Select lab.md from r1' }));
     await user.click(screen.getByRole('button', { name: 'Put back as a draft' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('no longer available');
@@ -107,7 +107,7 @@ describe('History with several sources', () => {
   it('does not offer the share for a prompt of the share that cannot be reached', async () => {
     const user = userEvent.setup();
     refusal = { status: 503, code: 'source_unavailable', error: 'This source cannot be reached now.' };
-    render(HistoryTab, { props: { sources } });
+    render(ByPrompt, { props: { sources } });
     await user.click(await screen.findByRole('checkbox', { name: 'Select share.md from r1' }));
     await user.click(screen.getByRole('button', { name: 'Put back as a draft' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('cannot be reached now');
@@ -117,7 +117,7 @@ describe('History with several sources', () => {
   it('says for each source which prompts are drafts there', async () => {
     const user = userEvent.setup();
     render(NoticeHost);
-    render(HistoryTab, { props: { sources } });
+    render(ByPrompt, { props: { sources } });
     await user.click(await screen.findByRole('checkbox', { name: 'Select share.md from r1' }));
     await user.click(screen.getByRole('checkbox', { name: 'Select lab.md from r1' }));
     await user.click(screen.getByRole('button', { name: 'Put back as a draft' }));
@@ -130,7 +130,7 @@ describe('History with several sources', () => {
   });
 
   it('has no source filter with only the share', async () => {
-    render(HistoryTab);
+    render(ByPrompt);
     expect(await screen.findByText('lab.md')).toBeVisible();
     expect(screen.queryByRole('group', { name: 'Filter by source' })).toBeNull();
   });
