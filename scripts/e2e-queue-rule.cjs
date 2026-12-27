@@ -135,8 +135,10 @@ async function conflicts(first, app, request) {
 
 async function putBack(page, request) {
   await request('/prompts/recover.md', 'PUT', {original: '', content: '# Existing draft\n'});
-  await role(page, 'tab', 'History').click();
-  await text(role(page, 'table', 'Prompt history'), 'recover.md').click();
+  await page.evaluate(() => {
+    location.hash = '#runs/prompts';
+  });
+  await text(role(page, 'table', 'Prompts that ran'), 'recover.md').click();
   const details = role(page, 'dialog', 'recover.md');
   await button(details, 'Put back as a draft').click();
   const notices = role(page, 'region', 'Notices');

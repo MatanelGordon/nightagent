@@ -179,21 +179,16 @@ async function main() {
 
     await goto('runs');
     await heading('Runs').waitFor();
-    const expectedEmptyControls = 2;
-    const addPrompts = page.getByRole('link', {name: 'Add a prompt', exact: true});
-    const reasons = page.locator('p').filter({hasText: /^The queue is empty · Add a prompt$/});
-    await expectCount(reasons, expectedEmptyControls);
-    for (let index = 0; index < expectedEmptyControls; index += 1)
-      await reasons.nth(index).waitFor();
-    await expectCount(addPrompts, expectedEmptyControls);
-    for (let index = 0; index < expectedEmptyControls; index += 1)
-      await addPrompts.nth(index).waitFor();
+    // Runs only lists what ran: the line about the queue and Run now are on Prompts, not here.
     const starts = page.getByRole('button', {name: 'Run now', exact: true});
-    await expectCount(starts, expectedEmptyControls);
-    for (let index = 0; index < expectedEmptyControls; index += 1) {
-      const button = starts.nth(index);
-      await page.waitForFunction((element) => element.disabled, await button.elementHandle());
-    }
+    const reasons = page.locator('p').filter({hasText: /^The queue is empty · Add a prompt$/});
+    await heading('No runs yet').waitFor();
+    await expectCount(starts, 0);
+    await expectCount(reasons, 0);
+    assert.equal(
+      await page.getByRole('link', {name: 'Open Prompts', exact: true}).getAttribute('href'),
+      '#prompts',
+    );
     await shotPair('runs-nothing-scheduled');
 
     await goto('prompts');

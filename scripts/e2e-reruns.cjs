@@ -128,24 +128,19 @@ async function main() {
     const goto = (hash) => page.goto(app + '#' + hash);
     const heading = (name) => page.getByRole('heading', {name, exact: true}).first();
 
-    // An empty chain: Runs explains twice why nothing starts before a click, and Prompts says how a prompt gets there.
+    // An empty queue: Runs only lists what ran and leads to Prompts, which says how a prompt gets there.
     await goto('runs');
     await heading('Runs').waitFor();
-    const expectedEmptyControls = 2;
-    const addPrompts = page.getByRole('link', {name: 'Add a prompt', exact: true});
-    const reasons = page.locator('p').filter({hasText: /^The queue is empty · Add a prompt$/});
-    await expectCount(reasons, expectedEmptyControls);
-    for (let index = 0; index < expectedEmptyControls; index += 1)
-      await reasons.nth(index).waitFor();
-    await expectCount(addPrompts, expectedEmptyControls);
-    for (let index = 0; index < expectedEmptyControls; index += 1)
-      await addPrompts.nth(index).waitFor();
     const starts = page.getByRole('button', {name: 'Run now', exact: true});
-    await expectCount(starts, expectedEmptyControls);
-    for (let index = 0; index < expectedEmptyControls; index += 1) {
-      const button = starts.nth(index);
-      await page.waitForFunction((element) => element.disabled, await button.elementHandle());
-    }
+    const reasons = page.locator('p').filter({hasText: /^The queue is empty · Add a prompt$/});
+    await heading('No runs yet').waitFor();
+    await expectCount(starts, 0);
+    await expectCount(reasons, 0);
+    assert.equal(
+      await page.getByRole('link', {name: 'Open Prompts', exact: true}).getAttribute('href'),
+      '#prompts',
+    );
+
     // The old address of Tonight leads to Prompts, which opens on the chain.
     await goto('tonight');
     await heading('The queue is empty').waitFor();
@@ -323,9 +318,9 @@ async function main() {
     await page.getByRole('listitem', {name: 'failed.md', exact: true}).waitFor();
     await page.getByRole('listitem', {name: 'skipped.md', exact: true}).waitFor();
 
-    // Choose… reaches History, and its selected prompt reaches the same page.
+    // Choose… reaches the prompts of this run in By prompt, and a selected one reaches the same page.
     await runAgainChoice('Choose…');
-    assert.equal(new URL(page.url()).hash, `#prompts/history/${original.id}`);
+    await page.waitForFunction((want) => location.hash === want, `#runs/prompts?in=${original.id}`);
     await page
       .getByRole('checkbox', {name: `Select normal.md from ${original.id}`, exact: true})
       .check();

@@ -178,7 +178,7 @@ What to do: Remove it from the configuration file, the environment or the prompt
 
 | Field | Meaning |
 |---|---|
-| `trigger` | What started it: schedule, manual, recurring, immediate for one new prompt, or rerun for prompts that History runs again. |
+| `trigger` | What started it: schedule, manual, recurring, immediate for one new prompt, or rerun for prompts run again from Runs. |
 | `steps` | How many prompts it has. |
 | `chains` | How many chains it has. |
 | `joins` (optional) | How many steps wait for more than one parent. |
@@ -207,7 +207,7 @@ What to do:
 
 | Field | Meaning |
 |---|---|
-| `trigger` | What started it: schedule, manual, recurring, immediate for one new prompt, or rerun for prompts that History runs again. |
+| `trigger` | What started it: schedule, manual, recurring, immediate for one new prompt, or rerun for prompts run again from Runs. |
 | `reason` | run_active: another run is working; invalid_prompt: a prompt has a mistake; error: the inbox or the share failed. |
 | `file` (optional) | The prompt with the mistake, for invalid_prompt. |
 | `leftover` (optional) | Folders of the failed start that could not be removed. |

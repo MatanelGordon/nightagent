@@ -51,6 +51,7 @@ Prepend `server.base_path` to API, UI and file routes. `GET /healthz` is also av
 | POST /api/test/harness | Send `{}`. Runs a tiny prompt with the saved settings. Returns the harness name, its answer and latency. `/api/test/claude` still works. |
 | POST /api/test/vllm | Send `{}`. Returns model name, connection result, and latency. |
 | GET /results/{run}/{file}.md | Serves the harness's final output as plain text. The same route also serves the `.diff` files that runs of earlier releases saved. |
+| GET /responses | Redirects to **Runs** (`#runs`), where every run, answer and report is found. |
 | GET /responses/{run}/ | Serves the night overview. `/responses/{run}/index.html` is the same page. |
 | GET /responses/{run}/{file}.html | Serves a report. |
 | GET /pages/{run}/{file}.html | Serves the HTML page in the answer: the whole answer, or its first complete document in an `html` code block. HTTP 404 if there is none. |

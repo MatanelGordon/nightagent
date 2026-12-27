@@ -6,7 +6,7 @@ const {mkdir, mkdtemp, rm, writeFile} = require('node:fs/promises');
 const {tmpdir} = require('node:os');
 const path = require('node:path');
 const {launch} = require('./e2e-browser.cjs');
-const {atRest, until} = require('./e2e-locator.cjs');
+const {atRest, expectCount, until} = require('./e2e-locator.cjs');
 const {checkWidth, timeoutFrom, timeoutMessage} = require('./e2e-shell-support.cjs');
 const {endsWithin, limit} = require('./e2e-time.cjs');
 const {moreAction} = require('./e2e-step-actions.cjs');
@@ -20,6 +20,9 @@ const routes = [
   // Tonight is gone: its old address and any unknown one lead to Prompts.
   ['#tonight', 'prompts', 'Prompts'],
   ['#runs', 'runs', 'Runs'],
+  ['#runs?filter=failed', 'runs', 'Runs'],
+  ['#runs/prompts', 'runs', 'Runs'],
+  ['#runs/prompts?q=budget&status=failed', 'runs', 'Runs'],
   ['#run/2026-12-21_2239', 'run', 'Run'],
   ['#step/2026-12-21_2239/1a-budget.md', 'step', 'Step'],
   ['#step/2026-12-21_2239/1a-budget.md/rerun', 'step', 'Step'],
@@ -27,12 +30,13 @@ const routes = [
   ['#page/2026-12-21_2239/1a-budget.md', 'page', 'Page'],
   ['#raw/2026-12-21_2239/1a-budget.md', 'step', 'Step'],
   ['#night/2026-12-21_2239', 'night', 'Run summary'],
-  ['#responses', 'responses', 'Reports'],
+  // Reports and History are gone: their old addresses lead to Runs, see `moved`.
+  ['#responses', 'runs', 'Runs'],
   ['#prompts', 'prompts', 'Prompts'],
   ['#prompts/chain', 'prompts', 'Prompts'],
   ['#prompts/queue', 'prompts', 'Prompts'],
   ['#prompts/waiting', 'prompts', 'Prompts'],
-  ['#prompts/history', 'prompts', 'Prompts'],
+  ['#prompts/history', 'runs', 'Runs'],
   ['#prompts/add', 'prompts', 'Prompts'],
   ['#schedules', 'schedules', 'Schedules'],
   ['#schedules/new', 'schedule-new', 'New schedule'],
@@ -47,6 +51,12 @@ const routes = [
   ['#logs/run/2026-12-21_2239', 'logs-run', 'Activity'],
   ['#logs/step/2026-12-21_2239/1a-budget.md', 'logs-step', 'Activity'],
   ['#unknown/address', 'prompts', 'Prompts'],
+];
+// An old address and what stands in the address bar once its page is shown.
+// The addresses that name a run are checked with a real one in e2e-history.cjs.
+const moved = [
+  ['#responses', '#runs'],
+  ['#prompts/history', '#runs/prompts'],
 ];
 const sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
@@ -77,7 +87,6 @@ const navigation = [
   ['#runs', 'runs', 'Runs'],
   ['#logs', 'logs', 'Activity'],
   ['#schedules', 'schedules', 'Schedules'],
-  ['#responses', 'responses', 'Reports'],
   ['#settings', 'settings', 'Settings'],
   ['#prompts', 'prompts', 'Prompts'],
 ];
@@ -339,6 +348,15 @@ async function checkBase(browser, temp, port, basePath) {
         if (width < 620)
           await checkWidth(page, `${basePath || '/'} ${hash || '(empty)'} at ${width}px`);
       }
+      for (const [old, now] of moved) {
+        await page.goto(address + old);
+        await page.waitForFunction((want) => location.hash === want, now);
+      }
+      // One entry for what ran: no Reports in the navigation, no History among the tabs of Prompts.
+      await expectCount(page.locator('a[href="#responses"]'), 0);
+      await page.goto(address + '#prompts');
+      await page.getByRole('tab', {name: /Queue/}).waitFor();
+      await expectCount(page.getByRole('tab', {name: /History/}), 0);
       // Control+k opens nothing, and the top bar has no search button.
       const topBar = page.locator('header').first();
       assert.equal(await topBar.getByRole('button', {name: /search|go to/i}).count(), 0);
@@ -442,13 +460,46 @@ async function checkBase(browser, temp, port, basePath) {
         }
       }
 
+      // By run: a row leads with the name of its prompt, and its id stands under it.
+      const at = (hash) => page.waitForFunction((want) => location.hash === want, hash);
       await page.goto(address + '#runs');
-      const runRow = page
-        .getByRole('row')
-        .filter({has: page.getByRole('link', {name: runID, exact: true})});
-      await runRow.waitFor();
+      const runs = page.getByRole('table', {name: 'Runs', exact: true});
+      const runRow = runs.getByRole('row').filter({has: page.getByText(runID, {exact: true})});
+      await runRow.getByRole('link', {name: '1a-shell.md', exact: true}).waitFor();
       if (width < 620) await checkWidth(page, `Runs with ${runID} at ${width}px`);
-      await runRow.getByRole('link', {name: 'Run again', exact: true}).click();
+      else {
+        for (const name of ['Prompts', 'Started', 'Duration', 'Steps', 'Trigger', 'Status'])
+          await runs.getByRole('columnheader', {name, exact: true}).waitFor();
+        await runRow.getByText('Run now', {exact: true}).waitFor();
+      }
+      // A click beside the link, in the corner of the row, opens the run too.
+      await runRow.click({position: {x: 3, y: 3}});
+      await at(`#run/${runID}`);
+      await page.goBack();
+      await at('#runs');
+
+      // The switch shows the same run by prompt, and Back leads to By run again.
+      const view = page.getByRole('group', {name: 'Runs view', exact: true});
+      await view.getByRole('button', {name: 'By prompt', exact: true}).click();
+      await at('#runs/prompts');
+      await page
+        .getByRole('table', {name: 'Prompts that ran', exact: true})
+        .getByText('1a-shell.md', {exact: true})
+        .waitFor();
+      if (width < 620) await checkWidth(page, `By prompt with ${runID} at ${width}px`);
+      await page.goBack();
+      await at('#runs');
+      assert.equal(
+        await view.getByRole('button', {name: 'By run', exact: true}).getAttribute('aria-pressed'),
+        'true',
+        `${basePath || '/'} Back from By prompt did not choose By run`,
+      );
+      // Run again of a row is the menu of the run page.
+      await runRow.getByRole('button', {name: 'Run again', exact: true}).click();
+      await page
+        .getByRole('menu', {name: 'Run again'})
+        .getByRole('menuitem', {name: 'All prompts'})
+        .click();
       assert.equal(
         new URL(page.url()).hash,
         expected,
