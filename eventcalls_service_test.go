@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -114,18 +115,23 @@ func finishRunNow(t *testing.T, got *capturedEvents) {
 }
 
 // stopBySignal sends SIGTERM to the service, as systemd does, once or more.
+// The test listens too and waits for each signal: one that arrives after the
+// handlers are given back would kill the tests.
 func stopBySignal(t *testing.T, got *capturedEvents, times int) {
 	s := testSettings(t, func(c config) { c["report"]["url"] = "" })
+	arrived := make(chan os.Signal, times)
+	signal.Notify(arrived, syscall.SIGTERM)
+	defer signal.Stop(arrived)
 	ctx, stop := stopContext()
 	defer stop()
 	service := startService(t, ctx, s, nil)
 	if _, ok := got.waitFor("service.started", 5*time.Second); !ok {
 		t.Fatal("no service.started")
 	}
-	must(t, syscall.Kill(os.Getpid(), syscall.SIGTERM))
-	<-ctx.Done()
-	for i := 1; i < times; i++ {
+	for range times {
 		must(t, syscall.Kill(os.Getpid(), syscall.SIGTERM))
+		<-arrived
+		<-ctx.Done()
 	}
 	must(t, service.wait(t))
 	stopped := wantLast(t, got, "service.stopped")
