@@ -23,7 +23,7 @@ afterEach(() => { window.location.hash = ''; vi.unstubAllGlobals(); vi.restoreAl
 describe('App routing', () => {
   it('has a loader for the page of every route', () => {
     const addresses = [
-      '#runs', '#run/r', '#step/r/s', '#report/r/s', '#page/r/s', '#raw/r/s', '#night/r', '#responses', '#prompts',
+      '#runs', '#run/r', '#step/r/s', '#report/r/s', '#page/r/s', '#night/r', '#responses', '#prompts',
       '#schedules', '#schedules/new', '#schedules/s', '#schedules/s/edit', '#settings', '#logs', '#logs/run/r', '#logs/step/r/s'
     ];
     const ids = addresses.map((address) => parseHash(address).id);

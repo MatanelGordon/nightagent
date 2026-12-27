@@ -513,16 +513,18 @@ async function main() {
       await page.keyboard.press('Enter');
       await page.waitForFunction(() => document.activeElement?.textContent?.trim() === 'Next');
     }
-    const rawTab = page.getByRole('link', {name: 'Raw output', exact: true});
-    await rawTab.focus();
-    await page.keyboard.press('Enter');
-    await page.waitForFunction(() => location.hash.startsWith('#raw/'));
-    await page.waitForFunction(
-      () =>
-        document.activeElement === document.querySelector('[data-view="raw"][aria-current="page"]'),
-    );
-    await frame.getByText('The simulated task completed successfully.').waitFor();
+    // The answer is on the step page, also at its old address.
+    const answer = page.getByRole('tabpanel', {name: 'Answer'});
+    for (const open of [
+      () => page.getByRole('link', {name: 'Step details', exact: true}).click(),
+      () => goto('raw/' + runID + '/1a-budget.md'),
+    ]) {
+      await open();
+      await page.waitForFunction(() => location.hash.startsWith('#step/'));
+      await answer.getByText('The simulated task completed successfully.').waitFor();
+    }
 
+    await goto(viewerRoute);
     await page.getByRole('link', {name: 'Run summary'}).click();
     const summary = page.getByRole('tabpanel', {name: 'Run summary'});
     await summary.waitFor();
@@ -552,27 +554,30 @@ async function main() {
       'a generated page shares the app origin',
     );
     await shot('page-desktop');
+    const reportTab = page.getByRole('link', {name: 'Report', exact: true});
+    await reportTab.focus();
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(
+      () =>
+        location.hash.endsWith('/report') &&
+        document.activeElement ===
+          document.querySelector('[data-view="report"][aria-current="page"]'),
+    );
 
-    // A missing raw output reaches a stable empty document instead of reloading forever.
+    // A missing answer says so once instead of being read again with every poll.
     await unlink(path.join(temp, 'share', 'results', runID, '1b-review.md'));
-    await goto('raw/' + runID + '/1b-review.md');
-    await frame.getByText('does not exist').waitFor();
-    await page.evaluate(() => {
-      const node = document.querySelector('iframe');
-      let loads = 0;
-      node.addEventListener('load', () => loads++);
-      window.frameLoads = () => loads + (node.isConnected ? 0 : 100);
+    let answerReads = 0;
+    page.on('request', (request) => {
+      if (request.url().includes('/results/')) answerReads++;
     });
+    await goto('raw/' + runID + '/1b-review.md');
+    await answer.getByText('does not exist').waitFor();
     for (let count = 0; count < 2; count++) {
       await page.waitForResponse(
         (response) => response.ok() && response.url().includes('/api/status'),
       );
     }
-    assert.equal(
-      await page.evaluate(() => window.frameLoads()),
-      0,
-      'a missing output reloads forever',
-    );
+    assert.equal(answerReads, 1, 'a missing answer is read forever');
     errors.splice(0, errors.length, ...errors.filter((text) => !/status of 404/.test(text)));
 
     await page.setViewportSize({width: 390, height: 844});

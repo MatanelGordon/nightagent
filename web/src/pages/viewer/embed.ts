@@ -2,7 +2,7 @@ export function stripReportChrome(frame: HTMLIFrameElement) {
   const doc = frame.contentDocument;
   if (!doc) return;
   doc.querySelectorAll('header .nav, header .brand, header .nav-actions, .actions a').forEach((element) => {
-    if (element.matches('.actions a') && !['Step details', 'Answer', 'Raw output'].includes(element.textContent?.trim() ?? '')) return;
+    if (element.matches('.actions a') && !['Step details', 'Answer', 'Raw output', 'Rerun this step'].includes(element.textContent?.trim() ?? '')) return;
     element.remove();
   });
 }

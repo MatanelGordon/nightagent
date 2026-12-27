@@ -27,7 +27,7 @@ describe('parseHash', () => {
     ['#step/run/1a-budget.md/rerun', 'step', 'Step'],
     ['#report/run/1a-budget.md', 'report', 'Report'],
     ['#page/run/1a-budget.md', 'page', 'Page'],
-    ['#raw/run/1a-budget.md', 'raw', 'Answer'],
+    ['#raw/run/1a-budget.md', 'step', 'Step'],
     ['#night/run', 'night', 'Run summary'],
     ['#run/run/summary', 'night', 'Run summary'],
     ['#responses', 'responses', 'Reports'],
@@ -69,6 +69,8 @@ describe('parseHash', () => {
   it('keeps report and answer routes under Runs', () => {
     for (const hash of ['#step/run/p.md', '#report/run/p.md', '#run/run/p.md/report', '#raw/run/p.md']) expect(parseHash(hash).section).toBe('runs');
     expect(parseHash('#report/run/p.md').hash).toBe('#run/run/p.md/report');
+    expect(parseHash('#raw/run/p%20q.md').hash).toBe('#step/run/p%20q.md');
+    expect(parseHash('#raw/run').unknown).toBe(true);
   });
 
   it('redirects old run summary addresses', () => {

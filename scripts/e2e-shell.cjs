@@ -25,7 +25,7 @@ const routes = [
   ['#step/2026-12-21_2239/1a-budget.md/rerun', 'step', 'Step'],
   ['#report/2026-12-21_2239/1a-budget.md', 'report', 'Report'],
   ['#page/2026-12-21_2239/1a-budget.md', 'page', 'Page'],
-  ['#raw/2026-12-21_2239/1a-budget.md', 'raw', 'Answer'],
+  ['#raw/2026-12-21_2239/1a-budget.md', 'step', 'Step'],
   ['#night/2026-12-21_2239', 'night', 'Run summary'],
   ['#responses', 'responses', 'Reports'],
   ['#prompts', 'prompts', 'Prompts'],

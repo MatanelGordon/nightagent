@@ -37,6 +37,25 @@ describe('StepPage', () => {
     expect(answer.querySelector('pre')).toHaveTextContent('# Answer title');
   });
 
+  it('reads a missing answer once, and again when asked', async () => {
+    const run = { id: 'r', started: step.started, finished: step.finished, steps: [step] };
+    window.location.hash = '#step/r/1a-work.md';
+    let reads = 0;
+    const fetcher = async (input: RequestInfo | URL) => {
+      if (!String(input).includes('/results/')) return Response.json({ runs: [run] });
+      reads++;
+      return new Response('This answer does not exist.', { status: 404 });
+    };
+    const props = { fetcher, poll: false, connect: () => (async function* () {})() };
+    const view = render(StepPage, props);
+    expect(await screen.findByText('This answer does not exist.')).toBeVisible();
+    await view.rerender({ ...props, fetcher: (input: RequestInfo | URL) => fetcher(input) });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(reads).toBe(1);
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }));
+    expect(reads).toBe(2);
+  });
+
   it('never breaks a run name inside itself', async () => {
     const header = await showStep({ rerun_of: { run: '2026-12-20_2239', step: '1a-work.md' } });
 

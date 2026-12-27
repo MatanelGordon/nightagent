@@ -101,7 +101,7 @@
     }
   }
   $: rawLines = fullText.replace(/\r/g, '').split('\n').filter((line, index, all) => line || index < all.length - 1);
-  $: lines = raw ? rawLines : rawLines.map(transcriptLine);
+  $: lines = raw ? rawLines : rawLines.map(transcriptLine).filter((line, index) => line || !rawLines[index]);
   $: matches = query ? [...lines.join('\n').toLocaleLowerCase().matchAll(new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').toLocaleLowerCase(), 'g'))].map((item) => item.index ?? 0) : [];
   $: if (match >= matches.length) match = Math.max(0, matches.length - 1);
 
