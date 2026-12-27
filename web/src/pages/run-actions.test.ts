@@ -203,7 +203,8 @@ describe('run action feedback', () => {
     expect(get(notices).some(({ key }) => key?.startsWith('rerun-step:'))).toBe(false);
     await userEvent.setup().click(question.getByRole('button', { name: 'Go back' }));
 
-    await userEvent.setup().click((await moreActions()).getByRole('menuitem', { name: 'Generate report' }));
+    await userEvent.setup().click(screen.getByRole('tab', { name: 'Report' }));
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Generate report' }));
     await waitFor(() => expect(get(notices).find(({ key }) => key?.startsWith('report-step:'))).toMatchObject({
       text: 'The report could not be generated. Try again or check the Activity page.',
       detail: 'select a finished step'

@@ -12,8 +12,8 @@
   export let run: Run | null = null;
 
   // From the page, not from what its address names: Prompts and Activity name a run too.
-  $: crumbs = route.id === 'run' ? [{ label: words.runs, href: '#runs' }]
-    : route.id === 'step' ? [{ label: words.runs, href: '#runs' }, { label: words.run, href: `#run/${encodeURIComponent(route.params.run)}` }]
+  $: crumbs = (route.id === 'run' || route.id === 'night') ? [{ label: words.runs, href: '#runs' }]
+    : ['step', 'report', 'raw', 'page'].includes(route.id) ? [{ label: words.runs, href: '#runs' }, { label: words.run, href: `#run/${encodeURIComponent(route.params.run)}` }]
     : route.id.startsWith('schedule-') || route.id === 'schedule' ? [{ label: words.schedules, href: '#schedules' }] : [];
 
   $: done = run?.steps.filter((step) => isTerminal(step.status)).length ?? 0;

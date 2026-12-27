@@ -20,6 +20,15 @@ describe('LiveLogViewer', () => {
     expect(screen.getByLabelText('Log lines')).toHaveAttribute('tabindex', '0');
   });
 
+  it('renders known harness records as a transcript and retains raw lines', async () => {
+    const line = JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: 'Readable answer' } });
+    render(LiveLogViewer, { run: 'run', step: 'step', connect: () => events({ id: '1', event: 'message', data: JSON.stringify(line + '\nunknown text\n') }), reconnect: false });
+    expect(await screen.findByText('Readable answer')).toBeVisible();
+    expect(screen.getByText('unknown text')).toBeVisible();
+    await userEvent.setup().click(screen.getByRole('switch', { name: 'Raw' }));
+    expect(screen.getByText(line)).toBeVisible();
+  });
+
   it('does not repeat an event replayed at a stream boundary', async () => {
     const connect = () => events(
       { id: '17', event: 'message', data: JSON.stringify('only once\n') },

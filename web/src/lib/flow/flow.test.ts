@@ -211,7 +211,7 @@ describe('chain flow components', () => {
     expect(list).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('list', { name: 'Run graph as a list' })).toBeVisible();
     const first = within(screen.getByRole('list', { name: 'Chain a steps, in order' })).getAllByRole('listitem')[0];
-    expect(within(first).getByText('1/3 · 6 m 48 s · waited 20 s')).toHaveClass('font-mono', 'text-xs');
+    expect(within(first).getByText('Attempt 1 (max 3) · 6 m 48 s · usage-limit wait 20 s')).toHaveClass('font-mono', 'text-xs');
   });
 
   it('keeps a focused node visible across fresh status data', async () => {

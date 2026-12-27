@@ -29,6 +29,7 @@ describe('parseHash', () => {
     ['#page/run/1a-budget.md', 'page', 'Page'],
     ['#raw/run/1a-budget.md', 'raw', 'Answer'],
     ['#night/run', 'night', 'Run summary'],
+    ['#run/run/summary', 'night', 'Run summary'],
     ['#responses', 'responses', 'Reports'],
     ['#prompts', 'prompts', 'Prompts'],
     ['#schedules', 'schedules', 'Schedules'],
@@ -62,6 +63,15 @@ describe('parseHash', () => {
     ['#prompts/add/history/2026-12-21_2239/1a.md,2a.md', { tab: 'add', run: '2026-12-21_2239', steps: '1a.md,2a.md' }]
   ])('maps %s to the Prompts page with %o', (hash, params) => {
     expect(parseHash(hash)).toMatchObject({ id: 'prompts', section: 'prompts', unknown: false, params });
+  });
+
+  it('keeps report and answer routes under Runs', () => {
+    for (const hash of ['#step/run/p.md', '#report/run/p.md', '#run/run/p.md/report', '#raw/run/p.md']) expect(parseHash(hash).section).toBe('runs');
+    expect(parseHash('#report/run/p.md').hash).toBe('#run/run/p.md/report');
+  });
+
+  it('redirects old run summary addresses', () => {
+    expect(parseHash('#night/run').hash).toBe('#run/run/summary');
   });
 
   it('names the addressed Settings section, and no other', () => {

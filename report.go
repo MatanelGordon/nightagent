@@ -196,6 +196,7 @@ type reportData struct {
 	Run                       string
 	Step                      step
 	Summary                   summary
+	Answer, AnswerPreview     string
 	Timeline                  []span
 	Model                     string
 	Calls                     int

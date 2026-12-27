@@ -5,6 +5,8 @@
   import type { LogConnector } from './types';
   import Icon from '../ui/Icon.svelte';
   import IconButton from '../ui/IconButton.svelte';
+  import Switch from '../ui/Switch.svelte';
+  import { transcriptLine } from './transcript';
 
   export let run: string;
   export let step: string;
@@ -22,6 +24,7 @@
   let query = '';
   let match = 0;
   let wrap = false;
+  let raw = false;
   let follow = true;
   let logElement: HTMLElement;
   let mounted = false;
@@ -97,8 +100,9 @@
       restart();
     }
   }
-  $: lines = fullText.replace(/\r/g, '').split('\n').filter((line, index, all) => line || index < all.length - 1);
-  $: matches = query ? [...fullText.toLocaleLowerCase().matchAll(new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').toLocaleLowerCase(), 'g'))].map((item) => item.index ?? 0) : [];
+  $: rawLines = fullText.replace(/\r/g, '').split('\n').filter((line, index, all) => line || index < all.length - 1);
+  $: lines = raw ? rawLines : rawLines.map(transcriptLine);
+  $: matches = query ? [...lines.join('\n').toLocaleLowerCase().matchAll(new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').toLocaleLowerCase(), 'g'))].map((item) => item.index ?? 0) : [];
   $: if (match >= matches.length) match = Math.max(0, matches.length - 1);
 
   function moveMatch(delta: number) {
@@ -138,7 +142,7 @@
         Attempts 1–{attempts} · combined log
       </div>
     {/if}
-    <div class="ml-auto flex items-center gap-0.5">
+    <div class="ml-auto flex items-center gap-0.5"><span class="text-xs text-muted">Raw</span><Switch label="Raw" checked={raw} onchange={(checked) => raw = checked} />
       <button type="button" class="btn-quiet h-7 px-2" aria-pressed={follow} on:click={() => { follow = !follow; if (follow && logElement) logElement.scrollTop = logElement.scrollHeight; }}><Icon name="follow" />Follow</button>
       <button type="button" class="btn-quiet h-7 px-2" aria-pressed={wrap} on:click={() => wrap = !wrap}><Icon name="list" />Wrap</button>
       <IconButton label="Download the log" icon="download" onclick={download} />

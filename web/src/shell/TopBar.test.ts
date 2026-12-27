@@ -7,6 +7,7 @@ describe('the breadcrumb of the top bar', () => {
   it.each([
     ['#run/r1', ['Runs'], 'Run'],
     ['#step/r1/1a-x.md', ['Runs', 'Run'], 'Step'],
+    ['#report/r1/1a-x.md', ['Runs', 'Run'], 'Report'],
     ['#schedules/new', ['Schedules'], 'New schedule'],
     ['#schedules/s1', ['Schedules'], 'Schedule'],
     ['#schedules/s1/edit', ['Schedules'], 'Edit schedule']
@@ -17,7 +18,7 @@ describe('the breadcrumb of the top bar', () => {
   });
 
   // These pages name a run in their address, and are no pages of that run.
-  it.each(['#prompts/history/r1', '#prompts/history/r1/1a-x.md', '#prompts/add/history/r1/1a-x.md', '#logs/run/r1', '#logs/step/r1/1a-x.md', '#runs', '#report/r1/1a-x.md'])('has none on %s', (hash) => {
+  it.each(['#prompts/history/r1', '#prompts/history/r1/1a-x.md', '#prompts/add/history/r1/1a-x.md', '#logs/run/r1', '#logs/step/r1/1a-x.md', '#runs'])('has none on %s', (hash) => {
     render(TopBar, { route: parseHash(hash) });
     expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull();
   });

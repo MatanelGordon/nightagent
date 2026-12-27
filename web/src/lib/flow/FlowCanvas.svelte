@@ -12,6 +12,7 @@
   export let lanes: ChainLane[] = [];
   export let selectable = false;
   export let tall = false;
+  export let minZoom = 0.35;
   export let onselect: (id: string) => void = () => undefined;
   export let onopen: (id: string) => void = () => undefined;
   // focus: the steps the view is fitted on. anchor: what they belong to; another one makes a new canvas.
@@ -55,6 +56,7 @@
     label={`Chain ${label}`}
     nodes={flowNodes}
     {focus}
+    {minZoom}
     edges={flowEdges}
     {nodeTypes}
     style={`width:100%;height:${Math.min(Math.max(layout.height, 260), 620) + (tall ? 100 : 0)}px;`}

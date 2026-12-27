@@ -142,11 +142,14 @@ func makeReport(ctx context.Context, s *settings, j job, p step, model *reportMo
 	if data.plain {
 		gaps.add("summary", "the model did not give the summary in its form, so the report shows the plain text")
 	}
-	report := reportData{Run: j.run, Step: reportStepInZone(p, s.zone), Summary: data, Model: model.config.Model, Calls: model.calls, Usage: model.usage, Timeline: timeline(p), Font: reportFont(), PullRequests: pullRequests(final),
+	report := reportData{Run: j.run, Step: reportStepInZone(p, s.zone), Summary: data, Answer: string(raw), Model: model.config.Model, Calls: model.calls, Usage: model.usage, Timeline: timeline(p), Font: reportFont(), PullRequests: pullRequests(final),
 
 		Raw:    "../../results/" + url.PathEscape(j.run) + "/" + url.PathEscape(outputName(j.step, ".md")),
 		Detail: base + "/#step/" + url.PathEscape(j.run) + "/" + url.PathEscape(j.step),
 		Rerun:  base + "/#step/" + url.PathEscape(j.run) + "/" + url.PathEscape(j.step) + "/rerun"}
+	if answer := []rune(report.Answer); len(answer) > 1200 {
+		report.AnswerPreview = string(answer[:1200])
+	}
 	if _, statErr := os.Stat(filepath.Join(root, outputName(j.step, ".diff"))); statErr == nil {
 		report.Patch = "../../results/" + url.PathEscape(j.run) + "/" + url.PathEscape(outputName(j.step, ".diff"))
 	}

@@ -2,7 +2,7 @@ import type { ChainEdge, ChainLane, ChainNode } from '../../lib/flow/types';
 import {
   duration, elapsed, isTime, maxAttempts, stepState, waitMilliseconds, type Run
 } from '../../lib/timeline/run-data';
-import type { HistoryStep } from './presentation';
+import { failureReason, type HistoryStep } from './presentation';
 
 type RunGraph = { nodes: ChainNode[]; edges: ChainEdge[]; lanes: ChainLane[] };
 
@@ -15,7 +15,7 @@ export function graphForRun(run: Run, chipFor?: (step: HistoryStep) => string): 
     const laneSteps = steps.filter((step) => (step.chain || 'default') === lane);
     const done = laneSteps.filter((step) => step.status === 'done').length;
     const failed = laneSteps.find((step) => step.status === 'failed');
-    return { id: lane, label: `Chain ${lane}`, order, summary: failed ? `stopped after ${failed.name} failed` : `${done} of ${laneSteps.length} done` };
+    return { id: lane, label: `Chain · ${laneSteps[0].name}`, order, summary: failed ? `stopped after ${failed.name} failed` : `${done} of ${laneSteps.length} done` };
   });
 
   const usesDependencies = steps.some((step) => (step.after?.length ?? 0) > 0);
@@ -50,7 +50,7 @@ export function graphForRun(run: Run, chipFor?: (step: HistoryStep) => string): 
       order: depth(step.name),
       label: step.name,
       state,
-      summary: state === 'waiting' && isTime(step.next) ? `retries in ${duration(new Date(step.next).valueOf() - Date.now())}` : step.events?.at(-1)?.note || (step.report === 'ready' ? 'report ready' : undefined),
+      summary: state === 'waiting' && isTime(step.next) ? `retries in ${duration(new Date(step.next).valueOf() - Date.now())}` : failureReason(step) || step.events?.at(-1)?.note || (step.report === 'ready' ? 'report ready' : undefined),
       chip: chipFor?.(step),
       attempts: step.attempts,
       maxAttempts: maxAttempts(step),
@@ -58,7 +58,7 @@ export function graphForRun(run: Run, chipFor?: (step: HistoryStep) => string): 
       wait: step.waits ? duration(waitMilliseconds(step)) : undefined,
       href: `#step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`,
       logHref: `#step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`,
-      reportHref: step.report === 'ready' ? `#report/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}` : undefined
+      reportHref: step.report === 'ready' ? `#run/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}/report` : undefined
     };
   });
 

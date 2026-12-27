@@ -19,6 +19,7 @@
   export let focus: string[] = [];
   export let anchor = '';
   export let initialView: 'flow' | 'list' = 'flow';
+  export let minZoom = 0.35;
 
   let view: 'flow' | 'list' = initialView;
   let FlowCanvas: typeof import('./FlowCanvas.svelte').default | null = null;
@@ -62,7 +63,7 @@
           <button type="button" class="btn mt-3" on:click={loadCanvas}>Try again</button>
         </div>
       {:else if FlowCanvas}
-        <svelte:component this={FlowCanvas} {label} {nodes} {edges} {lanes} {selectable} {tall} {onselect} {onopen} {focus} {anchor} />
+        <svelte:component this={FlowCanvas} {label} {nodes} {edges} {lanes} {selectable} {tall} {onselect} {onopen} {focus} {anchor} {minZoom} />
       {:else}
         <p class="p-4 text-muted" role="status">Loading chain graph</p>
       {/if}
@@ -105,7 +106,7 @@
                 {#if node.standing}<Status live="off" state={node.state} label={node.standing} class="mt-1 max-w-full" />{/if}
                 <p class="mt-1 truncate text-xs text-faint">{node.summary ?? '—'}</p>
                 {#if !node.standing && waitsFor(node)}<p class="mt-1 text-xs text-faint">{waitsFor(node)}</p>{/if}
-                <p class="mt-1 font-mono text-xs text-faint">{#if node.attempts !== undefined}{node.attempts}{#if node.maxAttempts !== undefined}/{node.maxAttempts}{/if}{/if}{#if node.duration}{' · '}{node.duration}{/if}{#if node.wait}{' · waited '}{node.wait}{/if}</p>
+                <p class="mt-1 font-mono text-xs text-faint">{#if node.attempts !== undefined}{`Attempt ${node.attempts}${node.maxAttempts === undefined ? '' : ` (max ${node.maxAttempts})`}`}{/if}{#if node.duration}{' · '}{node.duration}{/if}{#if node.wait}{' · usage-limit wait '}{node.wait}{/if}</p>
                 {#if node.chip}<p class="mt-1 text-xs text-faint [overflow-wrap:anywhere]">{node.chip}</p>{/if}
                 {#if selectable && node.selectable !== undefined}<PickButton {node} onpick={onselect} />{/if}
               </li>

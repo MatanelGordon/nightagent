@@ -61,7 +61,7 @@ describe('viewer focus', () => {
     const tab = await screen.findByRole('link', { name: label });
     tab.focus();
     await user.keyboard('{Enter}');
-    await waitFor(() => expect(window.location.hash).toBe(`#${to}/${run.id}/${step.name}`));
+    await waitFor(() => expect(window.location.hash).toBe(to === 'report' ? `#run/${run.id}/${step.name}/report` : `#${to}/${run.id}/${step.name}`));
     expect(await screen.findByRole('link', { name: label, current: 'page' })).toHaveFocus();
   });
 
@@ -124,7 +124,7 @@ describe('viewer focus', () => {
   it.each(['before', 'after'])('keeps Raw output focused and usable %s the Next refresh finishes', async (when) => {
     const second = { ...step, name: '2a-check.md', slug: 'check' };
     const third = { ...step, name: '3a-review.md', slug: 'review' };
-    const reportHash = `#report/${run.id}/${second.name}`;
+    const reportHash = `#run/${run.id}/${second.name}/report`;
     const rawHash = `#raw/${run.id}/${second.name}`;
     let finish!: () => void;
     const pending = new Promise<void>((resolve) => { finish = resolve; });
