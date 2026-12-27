@@ -217,7 +217,7 @@ async function checkCombination(browser, basePath, width, port) {
       .filter({hasText: `${otherName} is a draft.`});
     await notice.waitFor();
     assert.equal(
-      await notice.getByRole('link', {name: 'Open Waiting', exact: true}).getAttribute('href'),
+      await notice.getByRole('link', {name: 'Open Drafts', exact: true}).getAttribute('href'),
       '#prompts/waiting',
     );
     assert.equal(

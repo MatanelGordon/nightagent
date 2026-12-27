@@ -200,7 +200,7 @@ async function exercise({context, host, app, api}) {
       }),
     });
   const waiting = (name) =>
-    role(page, 'list', 'Waiting files')
+    role(page, 'list', 'Drafts')
       .getByRole('listitem')
       .filter({has: button(page, 'Edit ' + name)});
   const upload = async (name) => {

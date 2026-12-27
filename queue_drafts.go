@@ -84,7 +84,7 @@ func (e *engine) queueDrafts(w http.ResponseWriter, r *http.Request, _ string) (
 }
 
 func waitingChanged() error {
-	return newScheduleError(http.StatusConflict, "waiting_changed", "A waiting file or its source changed. Check the Waiting tab and try again.")
+	return newScheduleError(http.StatusConflict, "waiting_changed", "A draft or its location changed. Check the Drafts tab and try again.")
 }
 
 // writeDrafts writes each prompt of q that does not wait in its source any

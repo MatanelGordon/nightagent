@@ -15,13 +15,13 @@ describe('keeping a waiting file as a draft', () => {
     ['a file with a copy in the queue', { queued: true, runs: false }, 'A copy is already in the queue. Remove it from the queue first.'],
     ['a file that a start would skip', { queued: false, runs: false, blocked: true }, 'The name fits, but a start would skip this file for now.'],
     ['a file that runs by its name', { queued: false, runs: true }, 'Files here run by their names, so a start takes it anyway.'],
-    ['a file the service said nothing more about', { queued: false }, 'Draft status is unknown. Check Waiting and try again.']
+    ['a file the service said nothing more about', { queued: false }, 'Draft status is unknown. Check Drafts and try again.']
   ] satisfies [string, Pick<WaitingItem, 'queued' | 'runs' | 'blocked'>, string][])('says why it cannot be done for %s', (_name, state, reason) => {
     expect(draftProblem({ ...file, ...state })).toBe(reason);
   });
 
   it('does not know before the file was listed', () => {
-    expect(draftProblem(undefined)).toBe('Draft status is unknown. Check Waiting and try again.');
+    expect(draftProblem(undefined)).toBe('Draft status is unknown. Check Drafts and try again.');
   });
 });
 

@@ -34,7 +34,8 @@
     {#if !node.standing}<Status live="off" state={node.state} />{/if}
   </div>
   {#if node.standing}<Status live="off" state={node.state} label={node.standing} class="mt-1 max-w-full self-start" />{/if}
-  {#if !node.standing || (node.summary && !picks)}<p class={`truncate text-xs ${node.standing ? 'mt-0.5 leading-4' : 'mt-1'} ${node.state === 'waiting' ? 'font-mono text-warn' : 'text-faint'}`}>{node.summary ?? '—'}</p>{/if}
+  {#if !node.standing || ((node.answerPreview || node.summary) && !picks)}<p class={`truncate text-xs ${node.standing ? 'mt-0.5 leading-4' : 'mt-1'} ${node.state === 'waiting' ? 'font-mono text-warn' : 'text-faint'}`}>{node.answerPreview || node.summary || '—'}</p>{/if}
+  {#if node.reportState && !picks}<p class="truncate text-xs text-muted">{node.reportState}</p>{/if}
   <div class="mt-auto flex items-center justify-between gap-2 font-mono text-xs text-faint">
     <span class="flex min-w-0 items-center gap-2">{#if node.attempts !== undefined}<span>{node.attempts}{#if node.maxAttempts !== undefined}/{node.maxAttempts}{/if}</span>{/if}{#if node.chip}<span class="min-w-0 truncate rounded-full border border-line px-1.5 font-sans text-xs text-muted">{node.chip}</span>{/if}</span>
     <span class="flex items-center gap-2">{#if node.logHref}<a href={node.logHref} class="nodrag nopan relative z-10 text-muted hover:text-fg">Log</a>{/if}{#if node.reportHref}<a href={node.reportHref} class="nodrag nopan relative z-10 text-link hover:underline">Report</a>{/if}<span class="text-right"><span class="whitespace-nowrap">{node.duration ?? ''}</span>{#if node.wait}{' '}<span class="whitespace-nowrap" title="Budget wait">· {node.wait}</span>{/if}</span></span>

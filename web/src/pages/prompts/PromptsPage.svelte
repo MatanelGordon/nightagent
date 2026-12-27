@@ -15,6 +15,7 @@
   import { waitingLoaders, type WaitingRead } from './waiting-loader';
   import { isTerminal, isTime, type Run } from '../../lib/timeline/run-data';
   import { guardLeave } from '../../lib/ui/leave-guard';
+  import { words } from '../../lib/words';
   import Tabs from '../../lib/ui/Tabs.svelte';
   import AddPrompt from './add/AddPrompt.svelte';
   import HistoryTab from './history/HistoryTab.svelte';
@@ -260,6 +261,14 @@
     else go('#prompts/waiting', { tab: 'waiting' });
   }
 
+  function selectDraft(name: string) {
+    const from = name ? source || 'default' : source;
+    const hash = `#prompts/waiting${from ? '/' + encodeURIComponent(from) : ''}${name ? '/' + encodeURIComponent(name) : ''}`;
+    settled = null;
+    routeParams = { tab: 'waiting', ...(from ? { source: from } : {}), ...(name ? { name } : {}) };
+    navigateAfterState(hash);
+  }
+
   function openAdd(file?: File) { pendingFile = file ?? null; initialHistoryContent = null; go('#prompts/add', { tab: 'add' }); }
   // from is the source that holds the file now: the Inbox for a device file kept waiting.
   function finishAdd(next?: 'chain' | 'waiting', from = chosen) {
@@ -292,7 +301,7 @@
     catch (caught) {
       if (caught instanceof QueueClientError && caught.code === 'no_run') {
         await load(true, false);
-        throw new Error('Nothing was added. Choose Add… beside a file to run it now or keep it as a draft.');
+        throw new Error('Nothing was added. Open a draft to run it now or keep it as a draft.');
       }
       const files = caught instanceof QueueClientError ? Object.entries(caught.fields).map(([name, issue]) => ` ${name}: ${issue}`) : [];
       throw new Error(friendlyError(caught) + files.join(''));
@@ -329,7 +338,7 @@
 <section data-route="prompts" aria-label={title} aria-busy={loading || (tab === 'waiting' && waitingLoading)} class="min-w-0">
   <h1 class="sr-only">{title}</h1>
   <div class="flex flex-wrap items-end justify-between gap-3">
-    <Tabs label="Prompt views" value={shownTab} tabs={[{ value: 'chain', label: 'Queue', count: queueCount }, { value: 'waiting', label: 'Waiting', count: waitingCount }, { value: 'history', label: 'History' }]} onchange={selectTab} />
+    <Tabs label="Prompt views" value={shownTab} tabs={[{ value: 'chain', label: 'Queue', count: queueCount }, { value: 'waiting', label: words.drafts, count: waitingCount }, { value: 'history', label: 'History' }]} onchange={selectTab} />
     <!-- On a phone the two stand on one line under the tabs, each as high as a finger needs. -->
     {#if tab !== 'add'}
       <div class="flex flex-wrap items-center justify-end gap-x-2 gap-y-1 max-tab:w-full max-tab:[&>button]:min-h-11 max-tab:[&>button]:flex-1 max-tab:[&>button]:justify-center max-tab:[&>p]:basis-full" data-page-actions>
@@ -357,7 +366,7 @@
   {:else if tab === 'waiting'}
     <WaitingTab
       bind:this={waitingTab} bind:editing {waiting} loading={waitingLoading} error={waitingError} errorCode={waitingCode} {source} {sources} {block} {next}
-      onpicksource={showWaiting} onrelist={() => loadWaiting('refresh')}
+      name={routeParams.name ?? ''} onselect={selectDraft} onpicksource={showWaiting} onrelist={() => loadWaiting('refresh')}
       onschedule={scheduleWaiting} onimport={importByName} onrefresh={() => loadWaiting('afterWrite')}
     />
   {:else if tab === 'history'}

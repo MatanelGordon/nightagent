@@ -91,7 +91,7 @@ async function insideHours(service) {
 
     // Inside the working hours nothing is to be started by hand.
     await hours(page)
-      .filter({hasText: /^Working hours are open/})
+      .filter({hasText: /^Queued prompts start immediately/})
       .waitFor();
     assert.equal(await button(page, 'Run now').count(), 0, 'Run now shows inside working hours');
     await shots(page, 'chain-empty', () => heading(page, 'The queue is empty').waitFor());
@@ -118,6 +118,16 @@ async function insideHours(service) {
     assert.deepEqual(await names(), [], 'the prompt that runs is still ahead in the chain');
     for (const control of ['Pause', 'Stop'])
       await button(page.locator('[data-chain-status]'), control).waitFor();
+    const progress = page.getByRole('progressbar', {name: 'Steps finished'});
+    assert.ok(
+      Number(await progress.getAttribute('aria-valuenow')) <
+        Number(await progress.getAttribute('aria-valuemax')),
+    );
+    assert.ok(
+      await progress
+        .locator('[data-finished]')
+        .evaluate((element) => element.offsetWidth < element.parentElement.offsetWidth),
+    );
 
     // A second one, added while the first runs, waits behind that run.
     await upload('second.md', '# Second\n\n[HOLD:second]\n');
@@ -170,10 +180,19 @@ async function insideHours(service) {
     await release(state, 'second');
     await finished(second.id);
     await hours(page)
-      .filter({hasText: /^Working hours are open/})
+      .filter({hasText: /^Queued prompts start immediately/})
       .waitFor();
     await role(hours(page), 'link', second.id).waitFor();
     await stands(page, 'second.md', /Done/);
+    await card(page, 'second.md').getByText('## Summary', {exact: true}).waitFor();
+    await card(page, 'second.md')
+      .getByText(/Writing report…|Report ready|Report failed|No report/)
+      .waitFor();
+    await role(page, 'region', 'Notices')
+      .getByRole('status')
+      .filter({hasText: 'second.md finished'})
+      .getByRole('link', {name: 'View answer'})
+      .waitFor();
     verify();
   } catch (error) {
     await printPageState(page);
@@ -191,7 +210,7 @@ async function outsideHours(now, service) {
     // Outside the working hours the pages say when they open, and a prompt waits for that.
     await goto('prompts');
     await hours(page)
-      .filter({hasText: `Working hours open ${at}.`})
+      .filter({hasText: `Queued prompts start ${at}.`})
       .waitFor();
     await upload('later.md', '# Later\n\nWait for the working hours.');
     const atTheOpening = `Starts ${at}, when working hours begin.`;

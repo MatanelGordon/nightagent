@@ -32,8 +32,9 @@
   $: hoursOver = !!run && isTime(run.stop) && Date.parse(run.stop) <= Date.now() && !run.origin;
   $: paused = !run?.paused ? '' : `Paused. Nothing starts until you resume it.${hoursOver ? ' The working hours of this run are over, so its steps that have not started then go on in the queue.' : ''}`;
 
-  const stateColor = (status: string) => ({ done: 'bg-ok', failed: 'bg-bad', running: 'bg-running', waiting_for_budget: 'bg-warn', retrying: 'bg-warn' })[status]
-    ?? (isTerminal(status) ? 'bg-faint/60' : 'bg-line-strong');
+  $: total = run?.steps.length || 1;
+  $: percent = 100 * finished / total;
+  $: inFlight = run?.steps.filter((step) => step.status === 'running').length ?? 0;
 
   let stopError = '';
   async function act(key: 'pause' | 'stop', text: string, action: () => Promise<unknown>) {
@@ -58,7 +59,10 @@
       <a href={`#run/${encodeURIComponent(run.id)}`} class="font-mono text-sm text-fg underline decoration-line-strong underline-offset-4 hover:decoration-link">{run.id}</a>
       <span class="text-xs text-muted">Since <span class="font-mono text-fg">{near(run.started, { timeZone: next.timezone })}</span> · <span class="font-mono text-fg">{finished}</span> of {plural(run.steps.length, 'step')} finished{#if unfinished.length > 1}{' · '}{plural(unfinished.length - 1, 'more run waits', 'more runs wait')} behind it{/if}</span>
       {#if paused}<p class="w-full text-xs text-warn">{paused}</p>{/if}
-      <span class="flex h-1.5 w-full max-w-[420px] gap-[3px]" aria-hidden="true">{#each run.steps as step (step.name)}<span class={`flex-1 rounded-full ${stateColor(step.status)}`}></span>{/each}</span>
+      <div class="relative h-1.5 w-full max-w-[420px] overflow-hidden rounded-full bg-line-strong" role="progressbar" aria-label="Steps finished" aria-valuemin={0} aria-valuemax={total} aria-valuenow={finished}>
+        <span data-finished class="absolute inset-y-0 left-0 rounded-full bg-ok" style:width={`${percent}%`}></span>
+        {#if inFlight}<span data-in-flight class="absolute inset-y-0 rounded-full bg-running motion-safe:animate-pulse" style:left={`${percent}%`} style:width={`${50 * inFlight / total}%`}></span>{/if}
+      </div>
     </div>
     <div class="flex flex-wrap items-center gap-2">
       <Button label={run.paused ? 'Resume' : 'Pause'} disabled={!!busy} onclick={() => act('pause', 'The run could not be paused or resumed. Try again or check the Activity page.', () => controlRun(run!.id, run!.paused ? 'resume' : 'pause'))}><Icon name={run.paused ? 'play' : 'pause'} /></Button>

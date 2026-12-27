@@ -274,7 +274,7 @@ async function closing(now, schedule, service) {
       ['second.md', 'moved'],
     ]);
     await hours(page)
-      .filter({hasText: `Working hours open ${at}.`})
+      .filter({hasText: `Queued prompts start ${at}.`})
       .waitFor();
     await card(page, 'second.md').filter({hasText: at}).waitFor();
     assert.equal((await request('/queue')).entries[0].when.code, 'hours');

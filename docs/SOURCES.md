@@ -126,7 +126,7 @@ Every runnable prompt is collected; there is no per-start limit. A prompt from
 another source is named `<source>.<file>` in the run, while its original source
 and filename remain recorded. A waiting file whose copy is already in the chain is not
 collected a second time. If a name fits but a start would skip the file for
-now, **Waiting** explains that it is blocked. It can still run by name later.
+now, **Drafts** explains that it is blocked. It can still run by name later.
 
 A source that is unavailable, too slow, or contains an invalid prompt is
 skipped until the next start. Other sources still run. The event log records

@@ -38,6 +38,7 @@ const definitions: RouteDefinition[] = [
   // prompts/queue is the chain's address from before it had that name.
   { id: 'prompts', title: words.prompts, section: 'prompts', pattern: /^prompts\/(chain|queue|waiting|history|add)$/, params: ['tab'] },
   { id: 'prompts', title: words.prompts, section: 'prompts', pattern: /^prompts\/(waiting)\/([^/]+)$/, params: ['tab', 'source'] },
+  { id: 'prompts', title: words.prompts, section: 'prompts', pattern: /^prompts\/(waiting)\/([^/]+)\/([^/]+)$/, params: ['tab', 'source', 'name'] },
   // history/<run> lists only that run's prompts (Choose… under Run again, history U5).
   { id: 'prompts', title: words.prompts, section: 'prompts', pattern: /^prompts\/(history)\/([^/]+)$/, params: ['tab', 'run'] },
   { id: 'prompts', title: words.prompts, section: 'prompts', pattern: /^prompts\/(history)\/([^/]+)\/([^/]+)$/, params: ['tab', 'run', 'step'] },

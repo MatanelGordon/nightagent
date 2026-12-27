@@ -47,8 +47,15 @@ function runPart(run: Run, next: NextRun, now?: number): Part {
     },
     nodes: graph.nodes.map((node, index) => {
       const waitsFor = graph.edges.filter((edge) => edge.target === node.id && edge.state !== 'done').map((edge) => edge.source);
+      const step = run.steps[index];
+      const reportState = !isTerminal(step.status) ? undefined
+        : step.report === 'ready' ? 'Report ready'
+        : step.report === 'generating' ? 'Writing report…'
+        : step.report === 'queued' || !step.report && ['done', 'failed'].includes(step.status) && !step.options?.skip_report
+          ? isTime(step.report_next) ? 'Report failed · retrying' : 'Writing report…'
+          : 'No report';
       return {
-        ...node, id: id(node.id), lane, row: rows.get(node.lane) ?? 0,
+        ...node, reportState, id: id(node.id), lane, row: rows.get(node.lane) ?? 0,
         standing: stepStanding(run.steps[index], { after: waitsFor, paused: run.paused }, next, now)
       };
     }),

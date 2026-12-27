@@ -32,7 +32,7 @@
       if (feedbackKey && feedbackKey !== key) resolve(feedbackKey);
       feedbackKey = key;
       feedbackState = nextFeedback;
-      if (listed && error) notify({ tone: 'error', text: `${label || 'The source'} could not be updated`, detail: error, key, action: { label: 'Try again', run: () => void refresh() } });
+      if (listed && error) notify({ tone: 'error', text: `${label || 'The location'} could not be updated`, detail: error, key, action: { label: 'Try again', run: () => void refresh() } });
       else if (!error) resolve(key);
     }
   }
@@ -60,8 +60,8 @@
 
 {#if block}
   <Empty
-    title={block === 'all-off' ? 'Every source is switched off' : block === 'off' ? `${label} is switched off` : `${label} is no longer set up`}
-    description={block === 'gone' ? 'Its files stay where they are. Pick another source.' : block === 'off' ? 'Switch it on to see its waiting files, or pick another source.' : 'Switch one on to see its waiting files.'}
+    title={block === 'all-off' ? 'Every location is switched off' : block === 'off' ? `${label} is switched off` : `${label} is no longer set up`}
+    description={block === 'gone' ? 'Its prompts stay where they are. Pick another location.' : block === 'off' ? 'Switch it on to see its drafts, or pick another location.' : 'Switch one on to see its drafts.'}
   ><a class="btn mt-4" href="#settings/sources">Open Settings</a></Empty>
 {:else}
   <p class="help mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1">
@@ -73,7 +73,7 @@
   {#if error && !listed}
     <div class="mt-3 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3" role="alert">
       <p class="font-medium text-bad">{label} cannot be {errorCode === 'source_unavailable' ? 'reached' : 'read'} now.</p>
-      <p class="mt-1 text-xs">{reason}.{#if status?.last_read_at}{' '}Last read {relative(status.last_read_at)}{#if status.waiting !== undefined}, with {files(status.waiting)} waiting{/if}.{/if} The files are safe there; the other sources still work.</p>
+      <p class="mt-1 text-xs">{reason}.{#if status?.last_read_at}{' '}Last read {relative(status.last_read_at)}{#if status.waiting !== undefined}, with {files(status.waiting)} waiting{/if}.{/if} The files are safe there; the other locations still work.</p>
       <div class="mt-3 flex flex-wrap gap-2"><button bind:this={actions[1]} type="button" class="btn aria-disabled:opacity-50" aria-disabled={asking === id} on:click={refresh}>{asking === id ? 'Trying…' : 'Try again'}</button><a class="btn-quiet" href="#settings/sources">Open Settings</a></div>
     </div>
   {:else if loading && !listed}

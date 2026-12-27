@@ -10,7 +10,7 @@
   export let onpick: (id: string) => void = () => undefined;
 </script>
 
-<div class="flex min-w-0 flex-wrap gap-1.5" role="group" aria-label="Source">
+<div class="flex min-w-0 flex-wrap gap-1.5" role="group" aria-label="Draft locations">
   {#each usableSources(sources) as source (source.id)}
     {@const id = storedSource(source.id)}
     {@const count = (id === value ? shownCount : undefined) ?? source.status.waiting}

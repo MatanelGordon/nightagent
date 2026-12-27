@@ -48,7 +48,7 @@ describe('ChainTab', () => {
 
     expect(screen.getByRole('heading', { name: 'The queue is empty' })).toBeVisible();
     expect(screen.getByText('Add a prompt. In working hours it starts by itself.')).toBeVisible();
-    expect(screen.getByText('Working hours open Sun 27 Dec 00:00 UTC.')).toBeVisible();
+    expect(screen.getByText('Queued prompts start Sun 27 Dec 00:00 UTC.')).toBeVisible();
     expect(screen.getByRole('link', { name: 'Open settings' })).toHaveAttribute('href', '#settings');
     await userEvent.setup().click(screen.getByRole('button', { name: 'Add a prompt' }));
     expect(onadd).toHaveBeenCalledOnce();
@@ -96,6 +96,28 @@ describe('ChainTab', () => {
     ]);
     expect(within(flow()).getByRole('link', { name: '2a-build.md' })).toHaveAttribute('href', '#step/2026-12-26_0000/2a-build.md');
     expect(within(flow()).getByRole('link', { name: 'Every day' })).toHaveAttribute('href', '#schedules/day');
+  });
+
+  it('shows the answer preview and report state when a step finishes', async () => {
+    const active = run('test-run', [step('work.md', 'running')]);
+    vi.mocked(fetch).mockImplementation(async () => new Response('First line of the answer\nSecond line'));
+    const view = render(ChainTab, { props: { queue: empty, next: open, runs: [active] } });
+    const done = { ...active, steps: [{ ...active.steps[0], status: 'done', report: 'queued' }] };
+    await view.rerender({ runs: [done] });
+    expect(await within(flow()).findByText('First line of the answer')).toBeVisible();
+    expect(within(flow()).getByText('Writing report…')).toBeVisible();
+    expect(get(notices)).toContainEqual(expect.objectContaining({ text: 'work.md finished', link: { label: 'View answer', href: '#raw/test-run/work.md' } }));
+    await view.rerender({ runs: [{ ...done, steps: [{ ...done.steps[0], report_next: '2026-12-27T00:00:00Z' }] }] });
+    expect(within(flow()).getByText('Report failed · retrying')).toBeVisible();
+    await view.rerender({ runs: [{ ...done, steps: [{ ...done.steps[0], report: 'ready' }] }] });
+    expect(within(flow()).getByText('Report ready')).toBeVisible();
+  });
+
+  it('notifies about a step that starts and finishes between reads', async () => {
+    const view = render(ChainTab, { props: { queue: empty, next: open, runs: [] } });
+    const fast = run('fast-run', [step('fast.md', 'done', { finished: new Date().toISOString() })], { finished: new Date().toISOString() });
+    await view.rerender({ runs: [fast] });
+    expect(get(notices)).toContainEqual(expect.objectContaining({ text: 'fast.md finished' }));
   });
 
   it('shows the run at work with how far it is, and pauses and resumes it', async () => {
@@ -189,7 +211,7 @@ describe('ChainTab', () => {
     const byName = { ...queue, by_name: { source: '', waiting: 4, runs: 4 } };
     const view = render(ChainTab, { props: { queue: byName, next: closed, runNow: true } });
     const status = view.container.querySelector<HTMLElement>('[data-chain-status]')!;
-    expect(status).toHaveTextContent('Working hours open Sun 27 Dec 00:00 UTC. Run now starts every prompt of the queue and 4 waiting files that run by their names. Open settings');
+    expect(status).toHaveTextContent('Queued prompts start Sun 27 Dec 00:00 UTC. Run now starts every prompt of the queue and 4 waiting files that run by their names. Open settings');
 
     await view.rerender({ queue: { ...empty, by_name: byName.by_name } });
     expect(status).toHaveTextContent('Run now starts 4 waiting files that run by their names.');

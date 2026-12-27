@@ -52,6 +52,7 @@ describe('parseHash', () => {
     ['#prompts/chain', { tab: 'chain' }],
     ['#prompts/queue', { tab: 'queue' }],
     ['#prompts/waiting', { tab: 'waiting' }],
+    ['#prompts/waiting/team%20share/notes%2Fa.md', { tab: 'waiting', source: 'team share', name: 'notes/a.md' }],
     ['#prompts/waiting/inbox', { tab: 'waiting', source: 'inbox' }],
     ['#prompts/history', { tab: 'history' }],
     ['#prompts/history/2026-12-21_2239', { tab: 'history', run: '2026-12-21_2239' }],

@@ -13,9 +13,10 @@ const item = (name: string, more: Partial<WaitingItem> = {}): WaitingItem => ({
 const list = (items: WaitingItem[], by_name = false): WaitingList => ({ source: '', by_name, items });
 const planned: NextRun = { read: true, at: '2026-12-26T10:00:00Z', timezone: 'UTC', nightly: { ok: true } };
 const noDays: NextRun = { read: true, at: '', timezone: 'UTC', nightly: { ok: false, code: 'no_days' } };
-const draftLine = 'A file marked Draft waits in its source. Nothing runs it until you choose when.';
+const draftLine = 'Drafts are prompts that are not queued. Pick one to edit, queue or run.';
 
 const row = (name: string) => within(screen.getByRole('button', { name: `Edit ${name}` }).closest('li')!);
+const editor = () => within(screen.getByRole('region', { name: 'plan.md' }));
 const posts = () => vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'POST');
 
 beforeEach(() => {
@@ -59,14 +60,34 @@ describe('WaitingTab', () => {
     expect(await screen.findByText('Markdown · 1 line')).toBeVisible();
   });
 
+  it('uses configured defaults and constrained options', async () => {
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      if (String(input).endsWith('/settings')) return Response.json({ values: { harness: { model: 'default-model', workdir: '/srv/work', timeout: '2h' }, budget: { max_retries: 3 } } });
+      if (String(input).endsWith('/models')) return Response.json({ items: [{ fields: { model: 'other-model' } }] });
+      return Response.json({ name: 'plan.md', content: '# Plan' });
+    });
+    const user = userEvent.setup();
+    render(WaitingTab, { props: { waiting: list([item('plan.md')]) } });
+    await user.click(screen.getByRole('button', { name: 'Edit plan.md' }));
+    await user.click(await screen.findByText('Options'));
+    expect(await screen.findByRole('option', { name: 'Default (default-model)' })).toBeVisible();
+    expect(screen.getByRole('combobox', { name: 'Model' })).toHaveValue('');
+    expect(screen.getByRole('option', { name: 'other-model' })).toBeVisible();
+    expect(screen.getByLabelText('Working folder')).toHaveAttribute('placeholder', '/srv/work');
+    expect(screen.getByRole('spinbutton', { name: 'Timeout' })).toBeVisible();
+    expect(screen.getByRole('combobox', { name: 'Timeout unit' })).toBeVisible();
+    expect(screen.getByRole('spinbutton', { name: 'Max retries' })).toHaveAttribute('min', '0');
+  });
+
   it('refuses invalid timeout and retry options before saving', async () => {
     const user = userEvent.setup();
     render(WaitingTab, { props: { waiting: list([item('plan.md')]) } });
     await user.click(screen.getByRole('button', { name: 'Edit plan.md' }));
+    await user.click(await screen.findByText('Options'));
     const timeout = await screen.findByLabelText('Timeout');
     const retries = screen.getByLabelText('Max retries');
     const save = screen.getByRole('button', { name: 'Save' });
-    await user.type(timeout, 'abc');
+    await user.type(timeout, '-1');
     await user.type(retries, '-5');
     expect(timeout).toHaveAttribute('aria-invalid', 'true');
     expect(retries).toHaveAttribute('aria-invalid', 'true');
@@ -75,7 +96,7 @@ describe('WaitingTab', () => {
     expect(save).toBeDisabled();
     expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false);
     await user.clear(timeout);
-    await user.type(timeout, '1h30m');
+    await user.type(timeout, '90');
     expect(save).toBeDisabled();
     await user.clear(retries);
     await user.type(retries, '0');
@@ -106,22 +127,41 @@ describe('WaitingTab', () => {
       : Response.json({ name: 'plan.md', content: '# Plan' }));
     render(WaitingTab, { props: { waiting: list([item('plan.md')]) } });
     await user.click(screen.getByRole('button', { name: 'Edit plan.md' }));
+    await user.click(await screen.findByText('Options'));
     const timeout = await screen.findByLabelText('Timeout');
-    await user.type(timeout, '999999999999h');
+    await user.type(timeout, '999999999999');
+    await user.selectOptions(screen.getByLabelText('Timeout unit'), 'h');
     await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Timeout is invalid.')).toHaveClass('text-bad');
     expect(timeout).toHaveAttribute('aria-invalid', 'true');
-    expect(timeout).toHaveValue('999999999999h');
+    expect(timeout).toHaveValue(999999999999);
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
     await user.clear(timeout);
-    await user.type(timeout, '1h');
+    await user.type(timeout, '1');
     expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+  });
+
+  it('uses danger styling and keeps the prompt on Enter in the delete dialog', async () => {
+    const user = userEvent.setup();
+    render(WaitingTab, { props: { waiting: list([item('plan.md')]) } });
+    await user.click(screen.getByRole('button', { name: 'Edit plan.md' }));
+    const button = await screen.findByRole('button', { name: 'Delete' });
+    expect(button).toHaveClass('btn-danger');
+    await user.click(button);
+    const dialog = within(screen.getByRole('alertdialog'));
+    expect(dialog.getByRole('button', { name: 'Delete' })).toHaveClass('btn-danger');
+    expect(dialog.getByRole('button', { name: 'Keep file' })).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false);
   });
 
   it('runs one file by itself and goes to its run', async () => {
     const user = userEvent.setup();
     render(WaitingTab, { props: { waiting: { ...list([item('plan.md')]), source: 'lab' }, source: 'lab', next: noDays } });
-    await user.click(row('plan.md').getByRole('button', { name: 'Run now' }));
+    await user.click(await screen.findByRole('button', { name: 'Edit plan.md' }));
+    expect(row('plan.md').queryByRole('button', { name: 'Run now' })).toBeNull();
+    await user.click(editor().getByRole('button', { name: 'Run now' }));
     await waitFor(() => expect(location.hash).toBe('#run/2026-12-25_1200'));
     expect(String(posts()[0][0])).toMatch(/\/api\/runs$/);
     expect(JSON.parse(String(posts()[0][1]?.body))).toEqual({ source: 'lab', file: 'plan.md' });
@@ -129,20 +169,25 @@ describe('WaitingTab', () => {
   });
 
   it('says so when that run waits behind another one', async () => {
-    vi.mocked(fetch).mockResolvedValue(Response.json({ id: '2026-12-25_1200', behind: '2026-12-25_1000' }, { status: 201 }));
+    vi.mocked(fetch).mockImplementation(async (_input, init) => init?.method === 'POST' ? Response.json({ id: '2026-12-25_1200', behind: '2026-12-25_1000' }, { status: 201 }) : Response.json({ name: 'plan.md', content: '# Plan' }));
     render(WaitingTab, { props: { waiting: list([item('plan.md')]), next: planned } });
-    await userEvent.setup().click(row('plan.md').getByRole('button', { name: 'Run now' }));
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Edit plan.md' }));
+    await user.click(await screen.findByRole('button', { name: 'Run now' }));
     await waitFor(() => expect(get(notices)[0]).toMatchObject({ tone: 'info', text: 'This run starts after 2026-12-25_1000 finishes.' }));
     expect(location.hash).toBe('#run/2026-12-25_1200');
   });
 
   it('stays and says what to do when the run cannot start', async () => {
-    vi.mocked(fetch).mockResolvedValue(Response.json({ error: 'fork/exec: no such file', code: 'start_failed' }, { status: 500 }));
+    vi.mocked(fetch).mockImplementation(async (_input, init) => init?.method === 'POST' ? Response.json({ error: 'fork/exec: no such file', code: 'start_failed' }, { status: 500 }) : Response.json({ name: 'plan.md', content: '# Plan' }));
     render(WaitingTab, { props: { waiting: list([item('plan.md')]), next: planned } });
-    await userEvent.setup().click(row('plan.md').getByRole('button', { name: 'Run now' }));
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Edit plan.md' }));
+    await user.click(await screen.findByRole('button', { name: 'Run now' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('The run could not start. The Activity page has the details.');
     expect(location.hash).toBe('#prompts/waiting');
-    expect(row('plan.md').getByRole('button', { name: 'Run now' })).toBeEnabled();
+    await user.click(screen.getByRole('button', { name: 'Edit plan.md' }));
+    expect(await screen.findByRole('button', { name: 'Run now' })).toBeEnabled();
   });
 
   it('asks before Run now drops unsaved text, and starts nothing until then', async () => {
@@ -153,7 +198,7 @@ describe('WaitingTab', () => {
     render(WaitingTab, { props: { waiting: list([item('plan.md')]), next: planned } });
     await user.click(screen.getByRole('button', { name: 'Edit plan.md' }));
     await user.type(await screen.findByRole('textbox', { name: 'Prompt text' }), ' more');
-    await user.click(row('plan.md').getByRole('button', { name: 'Run now' }));
+    await user.click(editor().getByRole('button', { name: 'Run now' }));
     expect(screen.getByRole('alertdialog', { name: 'Discard unsaved prompt changes?' })).toBeVisible();
     expect(posts()).toHaveLength(0);
     await user.click(screen.getByRole('button', { name: 'Discard and leave' }));
@@ -163,17 +208,20 @@ describe('WaitingTab', () => {
     expect(screen.queryByRole('textbox', { name: 'Prompt text' })).toBeNull();
   });
 
-  it('disables Run now and explains a state fault', () => {
+  it('disables Run now and explains a state fault', async () => {
     const next = { ...noDays, nightly: { ok: false, code: 'fault' as const } };
     render(WaitingTab, { props: { waiting: list([item('plan.md')]), next } });
-    expect(row('plan.md').getByRole('button', { name: 'Run now' })).toBeDisabled();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Edit plan.md' }));
+    expect(await screen.findByRole('button', { name: 'Run now' })).toBeDisabled();
     expect(screen.getByText(/Restart it/)).toBeVisible();
   });
 
-  it('offers no Run now for a file that cannot run', () => {
+  it('offers no Run now for a file that cannot run', async () => {
     render(WaitingTab, { props: { waiting: list([item('broken.md', { issue: 'The front matter is not valid.' })]), next: planned } });
-    expect(row('broken.md').queryByRole('button', { name: 'Run now' })).toBeNull();
-    expect(row('broken.md').getByRole('button', { name: 'Add to the queue…' })).toBeVisible();
+    vi.mocked(fetch).mockImplementation(async () => Response.json({ name: 'broken.md', content: '# Broken' }));
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Edit broken.md' }));
+    expect(await screen.findByRole('button', { name: 'Add to the queue…' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Run now' })).toBeNull();
   });
 
   it.each([
