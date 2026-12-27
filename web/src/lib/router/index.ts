@@ -28,10 +28,12 @@ const definitions: RouteDefinition[] = [
   { id: 'runs', title: words.runs, section: 'runs', pattern: /^runs$/ },
   { id: 'run', title: words.run, section: 'runs', pattern: /^run\/([^/]+)$/, params: ['run'] },
   { id: 'step', title: words.step, section: 'runs', pattern: /^step\/([^/]+)\/([^/]+)(?:\/(rerun))?$/, params: ['run', 'step', 'rerun'] },
-  { id: 'report', title: words.report, section: 'responses', pattern: /^report\/([^/]+)\/([^/]+)$/, params: ['run', 'step'] },
-  { id: 'page', title: 'Page', section: 'responses', pattern: /^page\/([^/]+)\/([^/]+)$/, params: ['run', 'step'] },
-  { id: 'raw', title: words.answer, section: 'responses', pattern: /^raw\/([^/]+)\/([^/]+)$/, params: ['run', 'step'] },
-  { id: 'night', title: words.runSummary, section: 'responses', pattern: /^night\/([^/]+)$/, params: ['run'] },
+  { id: 'report', title: words.report, section: 'runs', pattern: /^run\/([^/]+)\/([^/]+)\/report$/, params: ['run', 'step'] },
+  { id: 'report', title: words.report, section: 'runs', pattern: /^report\/([^/]+)\/([^/]+)$/, params: ['run', 'step'] },
+  { id: 'page', title: 'Page', section: 'runs', pattern: /^page\/([^/]+)\/([^/]+)$/, params: ['run', 'step'] },
+  { id: 'raw', title: words.answer, section: 'runs', pattern: /^raw\/([^/]+)\/([^/]+)$/, params: ['run', 'step'] },
+  { id: 'night', title: words.runSummary, section: 'runs', pattern: /^run\/([^/]+)\/summary$/, params: ['run'] },
+  { id: 'night', title: words.runSummary, section: 'runs', pattern: /^night\/([^/]+)$/, params: ['run'] },
   { id: 'responses', title: words.reports, section: 'responses', pattern: /^responses$/ },
   // The Prompts page's tabs and its Add a prompt flow (.plan/scheduling/plan.md S1, S3, S10, S13).
   { id: 'prompts', title: words.prompts, section: 'prompts', pattern: /^prompts$/ },
@@ -91,7 +93,7 @@ export function parseHash(hash: string): Route {
       id: definition.id,
       title: definition.title,
       section: definition.section,
-      hash: `#${raw}`,
+      hash: definition.id === 'night' ? `#run/${encodeURIComponent(params.run)}/summary` : definition.id === 'report' ? `#run/${encodeURIComponent(params.run)}/${encodeURIComponent(params.step)}/report` : `#${raw}`,
       params,
       unknown: false
     };
@@ -136,9 +138,9 @@ export function createHashRouter(browser: Window = window, shown: (route: Route)
   let changeVersion = 0;
 
   function normalize(route: Route) {
-    if (!route.unknown) return route;
-    browser.history.replaceState(browser.history.state, '', `${browser.location.pathname}${browser.location.search}${firstPage}`);
-    return parseHash(firstPage);
+    if (!route.unknown && (browser.location.hash === route.hash || !browser.location.hash)) return route;
+    browser.history.replaceState(browser.history.state, '', `${browser.location.pathname}${browser.location.search}${route.hash}`);
+    return route.unknown ? parseHash(firstPage) : route;
   }
 
   async function change() {

@@ -152,6 +152,53 @@ describe('run-flow pages', () => {
     expect(within(screen.getByRole('menu', { name: 'Run again' })).getByRole('menuitem', { name: 'All prompts' })).toBeDisabled();
   });
 
+  it('opens larger runs as a list', async () => {
+    const large = { ...run, steps: Array.from({ length: 5 }, (_, i) => ({ ...step, name: `${i}-step.md` })) };
+    window.location.hash = `#run/${run.id}`;
+    render(RunPage, { fetcher: fetcher(large), poll: false });
+    expect(await screen.findByRole('list', { name: `Run ${run.id} as a list` })).toBeVisible();
+  });
+
+  it('shows all run states in the flow legend', async () => {
+    const mixed = { ...run, steps: [step, { ...step, name: 'waiting.md', status: 'waiting_for_budget' }, { ...step, name: 'done.md', status: 'done' }] };
+    window.location.hash = `#run/${run.id}`;
+    render(RunPage, { fetcher: fetcher(mixed), poll: false });
+    const legend = await screen.findByRole('list', { name: 'Legend' });
+    for (const state of ['Failed', 'Waiting', 'Done']) expect(within(legend).getByText(state)).toBeVisible();
+  });
+
+  it('counts outcomes and describes attempts without ratios', async () => {
+    const mixed = { ...run, steps: [{ ...step, options: { max_retries: 2 } }, { ...step, name: 'done.md', status: 'done' }] };
+    window.location.hash = `#run/${run.id}`;
+    render(RunPage, { fetcher: fetcher(mixed), poll: false });
+    expect(await screen.findByText('1 failed · 1 done')).toBeVisible();
+    expect(within(screen.getByRole('table')).getByText('2 (max 3)')).toBeVisible();
+  });
+
+  it('explains each missing report in the steps table', async () => {
+    const missing = { ...run, steps: [{ ...step, report: '' }, { ...step, name: 'off.md', report: '', options: { skip_report: true } }, { ...step, name: 'error.md', report: 'queued', report_next: '2026-12-27T01:00:00Z' }] };
+    window.location.hash = `#run/${run.id}`;
+    render(RunPage, { fetcher: fetcher(missing), poll: false });
+    const table = await screen.findByRole('table');
+    for (const reason of ['Not generated', 'Off for this step', 'Failed · Retry']) expect(within(table).getByRole('link', { name: reason })).toBeVisible();
+  });
+
+  it('shows the full failure reason in the run and steps table even after a report error', async () => {
+    const reason = 'The harness stopped after a very long error message that does not fit in the flow node.';
+    const broken = { ...run, steps: [{ ...step, events: [{ at: step.finished, status: 'failed', note: reason }, { at: step.report_at, status: 'report_error', note: 'model unavailable' }] }] };
+    window.location.hash = `#run/${run.id}`;
+    render(RunPage, { fetcher: fetcher(broken), poll: false });
+    expect(await screen.findByRole('region', { name: 'Failed steps' })).toHaveTextContent(reason);
+    expect(within(screen.getByRole('table')).getByText(reason)).toBeVisible();
+  });
+
+  it('opens the run summary as a run tab and keeps its step links', async () => {
+    window.location.hash = `#run/${run.id}/summary`;
+    render(RunPage, { fetcher: fetcher(run), poll: false });
+    expect(await screen.findByRole('tab', { name: 'Run summary' })).toHaveAttribute('aria-selected', 'true');
+    expect(within(screen.getByRole('tabpanel', { name: 'Run summary' })).getByRole('link', { name: 'Report' })).toHaveAttribute('href', `#run/${run.id}/${step.name}/report`);
+  });
+
   it('Run switches Steps and Events with End/Home and asks before canceling', async () => {
     const liveRun = { ...run, finished: '', steps: [{ ...step, status: 'running', finished: '' }] };
     window.location.hash = `#run/${run.id}`;
@@ -160,6 +207,11 @@ describe('run-flow pages', () => {
     const steps = screen.getByRole('tab', { name: /Steps/ });
     steps.focus();
     await fireEvent.keyDown(steps, { key: 'End' });
+    const summary = screen.getByRole('tab', { name: 'Run summary' });
+    expect(summary).toHaveFocus();
+    await fireEvent.keyDown(summary, { key: 'Home' });
+    expect(steps).toHaveFocus();
+    await fireEvent.keyDown(steps, { key: 'ArrowRight' });
     expect(screen.getByRole('tab', { name: /Events/ })).toHaveFocus();
     expect(screen.getByRole('tabpanel', { name: /Events/ })).toBeVisible();
     await userEvent.setup().click(screen.getByRole('button', { name: 'Cancel' }));
@@ -198,7 +250,8 @@ describe('run-flow pages', () => {
     // Open in Logs went into the menu, so the focus goes to the first action that is left.
     const retry = await screen.findByRole('button', { name: 'Retry' });
     await waitFor(() => expect(retry).toHaveFocus());
-    await userEvent.setup().click((await moreActions()).getByRole('menuitem', { name: 'Regenerate report' }));
+    await moreActions();
+    await userEvent.setup().keyboard('{Escape}');
     expect(screen.getByRole('button', { name: 'More actions' })).toHaveFocus();
     await stepView.rerender({ fetcher: fetcher(liveRun), poll: false, connect: () => (async function* () {})() });
     await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus());
@@ -489,7 +542,7 @@ describe('run-flow pages', () => {
   it.each([
     [{ state: 'cut', limit_mb: 200 }, 'Stored up to 200 MB of an attempt, cut on '],
     [{ state: 'removed', keep_days: 7 }, 'Removed after 7 days, on ']
-  ] as const)('shows the timestamp of %s output before opening Details', async (output, prefix) => {
+  ] as const)('shows the timestamp of %s output in the header', async (output, prefix) => {
     window.location.hash = `#step/${run.id}/${step.name}`;
     const at = '2026-12-22T15:30:00Z';
     const when = instant(at);
@@ -497,13 +550,14 @@ describe('run-flow pages', () => {
     expect(await screen.findByText(prefix + when)).toBeVisible();
   });
 
-  it('Step exposes Log, Answer, Report and Details and preserves legacy facts', async () => {
+  it('Step exposes views and preserves details once', async () => {
     window.location.hash = `#step/${run.id}/${step.name}`;
     render(StepPage, { fetcher: fetcher(run), poll: false, connect: () => (async function* () {})() });
     await waitFor(() => expect(screen.getByRole('heading', { name: step.name })).toBeVisible());
-    expect(screen.getAllByRole('tab').map((tab) => tab.textContent?.trim())).toEqual(expect.arrayContaining(['Log', 'Answer', 'Report', 'Details']));
-    await userEvent.setup().click(screen.getByRole('tab', { name: 'Details' }));
-    const details = screen.getByRole('tabpanel', { name: 'Details' });
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent?.trim())).toEqual(expect.arrayContaining(['Output log', 'Answer', 'Report']));
+    expect(screen.queryByRole('tab', { name: 'Details' })).toBeNull();
+    const details = screen.getByRole('complementary', { name: 'Step details' });
+    expect(within(details).getByText('Usage-limit waits')).toBeVisible();
     expect(within(details).getByText('abc12345')).toBeVisible();
     expect(within(details).getByRole('list', { name: 'Step timeline' })).toBeVisible();
   });
@@ -544,7 +598,9 @@ describe('run-flow pages', () => {
     await waitFor(() => expect(screen.getByRole('heading', { name: step.name })).toBeVisible());
     expect(screen.getByRole('button', { name: 'Retry' })).toBeVisible();
     expect((await moreActions()).getByRole('menuitem', { name: 'Run again' })).toHaveAttribute('href', `#prompts/add/history/${run.id}/${step.name}`);
-    await userEvent.setup().click(screen.getByRole('menuitem', { name: 'Regenerate report' }));
+    await userEvent.setup().keyboard('{Escape}');
+    await userEvent.setup().click(screen.getByRole('tab', { name: 'Report' }));
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Regenerate report' }));
     await waitFor(() => expect(load.mock.calls.some(([input, init]) => init?.method === 'POST' && String(input).endsWith('/report'))).toBe(true));
     await userEvent.setup().click((await moreActions()).getByRole('menuitem', { name: 'Rerun chain from here' }));
     expect(screen.getByRole('alertdialog', { name: 'Rerun chain' })).toBeVisible();
@@ -563,18 +619,21 @@ describe('run-flow pages', () => {
     expect(screen.getByRole('button', { name: 'Retry' })).toBeDisabled();
     const more = await moreActions();
     expect(more.getByRole('menuitem', { name: 'Rerun chain from here' })).toBeDisabled();
-    expect(more.getByRole('menuitem', { name: 'Regenerate report' })).toBeEnabled();
     expect(more.getByRole('menuitem', { name: 'Run again' })).toBeDisabled();
     expect(more.getByRole('menuitem', { name: 'Run again' })).toHaveAttribute('title', 'Prompts removed after 7 days.');
     expect(screen.getByText('Prompts removed after 7 days.')).toBeVisible();
+    await userEvent.setup().keyboard('{Escape}');
+    await userEvent.setup().click(screen.getByRole('tab', { name: 'Report' }));
+    expect(screen.getByRole('button', { name: 'Regenerate report' })).toBeEnabled();
   });
 
   it('Viewer loads reports inside the app and announces an unavailable document', async () => {
     window.location.hash = `#report/${run.id}/${step.name}`;
     const view = render(ReportPage, { fetcher: fetcher(run), poll: false });
-    await waitFor(() => expect(screen.getByTitle(`Report for ${step.name}`)).toHaveAttribute('src', expect.stringContaining('/responses/')));
+    await waitFor(() => expect(screen.getByTitle(`Report for ${step.name}`)).toHaveAttribute('src', expect.stringMatching(/\/responses\/.*\?embed=1$/)));
     await view.rerender({ fetcher: fetcher({ ...run, steps: [{ ...step, report: '' }] }), poll: false });
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Nothing to show here'));
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Not generated'));
+    expect(screen.getByRole('button', { name: 'Generate report' })).toBeEnabled();
   });
 
   it('Page, Raw and Night wrappers keep each document in a titled frame', async () => {
@@ -582,7 +641,7 @@ describe('run-flow pages', () => {
     for (const [component, route, title] of [
       [PagePage, `#page/${run.id}/${step.name}`, `Page for ${step.name}`],
       [RawPage, `#raw/${run.id}/${step.name}`, `Raw output for ${step.name}`],
-      [NightPage, `#night/${run.id}`, `Night report for ${run.id}`]
+      [NightPage, `#night/${run.id}`, `Run summary for ${run.id}`]
     ] as const) {
       window.location.hash = route;
       const view = render(component, { fetcher: fetcher(candidate), poll: false });

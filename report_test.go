@@ -102,7 +102,7 @@ func TestReportStatusOverridesHarnessWarning(t *testing.T) {
 	rendered, err := os.ReadFile(filepath.Join(s.folder("responses"), runID, outputName(name, ".html")))
 	must(t, err)
 	html := string(rendered)
-	if strings.Contains(html, "Needs review") || strings.Contains(html, "Model error") || !strings.Contains(html, "<h1>Step completed</h1>") || !strings.Contains(html, "Completed work") || !strings.Contains(html, "The step finished successfully.") || !strings.Contains(html, ">done<") || !strings.Contains(html, "1 m 12 s") {
+	if strings.Contains(html, "Needs review") || strings.Contains(html, "Model error") || !strings.Contains(html, `<h1 class="mono">1a-work.md</h1>`) || !strings.Contains(html, "The work is complete.") || !strings.Contains(html, "Completed work") || !strings.Contains(html, "The step finished successfully.") || !strings.Contains(html, ">done<") || !strings.Contains(html, "1 m 12 s") {
 		t.Fatalf("done report was flagged or lost its facts: %s", html)
 	}
 	for _, want := range []string{"23:40:12 CET", "21 Dec · 23:39 CET", "21 Dec · 23:40 CET"} {
@@ -377,7 +377,7 @@ func TestReportTemplateIsDarkOfflineAndComplete(t *testing.T) {
 	for _, want := range []string{
 		"color-scheme:dark", "--ink-950:#090b18", "@media(max-width:619px)", `font-family:"Space Grotesk"`, `font-family:"JetBrains Mono"`,
 		`<svg class="mark-icon" viewBox="0 0 24 24"`,
-		"Step failed", "Split the budget module", "The refactor is mostly complete.",
+		`<h1 class="mono">1b-refactor.md</h1>`, "Split the budget module", "The refactor is mostly complete.",
 		"Inject the clock", "Tests can control time.", "The type check fails.",
 		"Restore the public exports.", "Check &lt;script&gt;alert(1)&lt;/script&gt; against the log.",
 		"2026-12-21_2239", "1b-refactor.md", "failed", "2 attempts", "1 usage-limit wait",

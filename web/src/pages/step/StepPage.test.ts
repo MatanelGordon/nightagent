@@ -25,6 +25,18 @@ async function showStep(more: Partial<HistoryStep> = {}, address = '', refuse?: 
 afterEach(() => { window.location.hash = ''; });
 
 describe('StepPage', () => {
+  it('opens a done step on safe Markdown with a Raw switch', async () => {
+    window.location.hash = '#step/r/1a-work.md';
+    const source = '# Answer title\n\n**Done** ![remote](https://example.com/image.png) <script>alert(1)</script>';
+    const run = { id: 'r', started: step.started, finished: step.finished, steps: [step] };
+    render(StepPage, { fetcher: async (input: RequestInfo | URL) => String(input).includes('/results/') ? new Response(source) : Response.json({ runs: [run] }), poll: false, connect: () => (async function* () {})() });
+    expect(await screen.findByRole('heading', { name: 'Answer title' })).toBeVisible();
+    const answer = screen.getByRole('tabpanel', { name: 'Answer' });
+    expect(answer.querySelector('img, script')).toBeNull();
+    await userEvent.setup().click(within(answer).getByRole('switch', { name: 'Raw' }));
+    expect(answer.querySelector('pre')).toHaveTextContent('# Answer title');
+  });
+
   it('never breaks a run name inside itself', async () => {
     const header = await showStep({ rerun_of: { run: '2026-12-20_2239', step: '1a-work.md' } });
 
@@ -34,14 +46,14 @@ describe('StepPage', () => {
   });
 
   it.each([
-    ['', 'Retry', ['Rerun chain from here', 'Regenerate report', 'Run again', 'Open in Logs']],
-    ['/rerun', 'Rerun chain from here', ['Retry', 'Regenerate report', 'Run again', 'Open in Logs']]
+    ['', 'Retry', ['Rerun chain from here', 'Run again', 'Open in Logs']],
+    ['/rerun', 'Rerun chain from here', ['Retry', 'Run again', 'Open in Logs']]
   ])('shows one action at the address "%s" and keeps the others under More actions', async (address, shown, hidden) => {
     const header = await showStep({ report: 'ready' }, address);
     const actions = within(header.getByRole('heading').parentElement!.querySelector<HTMLElement>('[data-run-actions]')!);
 
     expect(actions.getAllByRole('button').map((button) => button.getAttribute('aria-label') ?? button.textContent?.trim())).toEqual([shown, 'More actions']);
-    expect(actions.getByRole('button', { name: shown })).toHaveClass('btn-primary');
+    expect(actions.getByRole('button', { name: shown })).toHaveClass('btn');
     expect(actions.getByRole('button', { name: shown })).toHaveAccessibleDescription('Runs now, in this run');
     expect(actions.getByRole('button', { name: shown })).toHaveAttribute('title', 'Runs now, in this run');
     expect(header.queryByText('Runs now, in this run')).toBeNull();
@@ -50,9 +62,12 @@ describe('StepPage', () => {
     const entries = (await moreActions()).getAllByRole('menuitem');
     expect(actions.getByRole('menu')).toBeVisible();
     expect(entries.map((entry) => entry.textContent?.trim())).toEqual(hidden);
-    expect(entries.map((entry) => entry.querySelector('use')?.getAttribute('href'))).toEqual(['#i-retry', '#i-reports', '#i-play', '#i-logs']);
+    expect(entries.map((entry) => entry.querySelector('use')?.getAttribute('href'))).toEqual(['#i-retry', '#i-play', '#i-logs']);
     expect(entries.at(-2)).toHaveAttribute('href', '#prompts/add/history/2026-12-21_2239/1a-work.md');
     expect(entries.at(-1)).toHaveAttribute('href', '#logs/step/2026-12-21_2239/1a-work.md');
+    await userEvent.setup().keyboard('{Escape}');
+    await userEvent.setup().click(screen.getByRole('tab', { name: 'Report' }));
+    expect(screen.getByRole('button', { name: 'Regenerate report' })).toBeEnabled();
   });
 
   it('keeps Cancel and Open in Logs of a running step outside a menu', async () => {
@@ -86,10 +101,10 @@ describe('StepPage', () => {
     expect(header.queryByRole('button', { name: 'More actions' })).toBeNull();
   });
 
-  it.each([[1, '1 retry', '1 day'], [2, '2 retries', '2 days']])('counts %i in words that fit', async (count, retries, days) => {
+  it.each([[1, '1 day'], [2, '2 days']])('counts %i in words that fit', async (count, days) => {
     const header = await showStep({ waits: count, output: { state: 'removed', at: '', keep_days: count } });
 
-    expect(screen.getByText(retries)).toBeInTheDocument();
+    expect(screen.getByRole('complementary', { name: 'Step details' })).toHaveTextContent(`Usage-limit waits${count}`);
     expect(header.getByText(`Removed after ${days}.`)).toBeVisible();
   });
 });

@@ -63,7 +63,7 @@ async function checkStepActions(page, header, width) {
 
   const entry = await moreAction(page, 'Open in Logs');
   const menu = page.getByRole('menu', {name: 'More actions', exact: true});
-  const names = ['Rerun chain from here', 'Regenerate report', 'Run again', 'Open in Logs'];
+  const names = ['Rerun chain from here', 'Run again', 'Open in Logs'];
   assert.deepEqual(await menu.getByRole('menuitem').allInnerTexts(), names);
   const [box, ...entries] = await atRest('the menu of the step at ' + width + ' px', () =>
     Promise.all(
@@ -271,7 +271,7 @@ async function main() {
     const runID = (await reviewLink.getAttribute('href')).split('/')[1];
     await waiting.goto(url + '/night/#report/' + runID + '/1b-review.md');
     await waiting
-      .getByRole('heading', {name: /Nothing to show here|The report is being written/})
+      .getByRole('heading', {name: /The step has not finished|The report is being written/})
       .waitFor();
     const statusAfterRelease = page.waitForResponse(
       (response) => response.ok() && response.url().includes('/api/status'),
@@ -302,6 +302,7 @@ async function main() {
 
     await budgetLink.click();
     await heading('1a-budget.md').waitFor();
+    await page.getByRole('tab', {name: 'Output log'}).click();
     const log = page.getByRole('log', {name: 'Log lines'});
     await log
       .getByText(/Fake Claude started/)
@@ -338,6 +339,7 @@ async function main() {
       path.join(temp, 'share', 'results', runID, '.state', '1a-budget.md.log'),
       'Written after Back\n',
     );
+    await page.getByRole('tab', {name: 'Output log'}).click();
     const returnedLog = page.getByRole('log', {name: 'Log lines'});
     await returnedLog.getByText('Written after Back', {exact: true}).waitFor();
     assert.equal(
@@ -348,9 +350,25 @@ async function main() {
 
     await page.getByRole('link', {name: runID, exact: true}).first().click();
     await heading(runID).waitFor();
+    assert.equal(await page.title(), `${runID} · Runs · NightAgent`);
+    await page.getByRole('link', {name: 'Back to Runs'}).waitFor();
+    await page.getByRole('list', {name: 'Legend'}).getByText('Done', {exact: true}).waitFor();
+    await page
+      .locator('[data-run-summary]')
+      .getByText(/\d+ done/)
+      .waitFor();
+    const reportCells = await page
+      .getByRole('table')
+      .locator('tbody tr td:last-child')
+      .allTextContents();
+    assert.ok(reportCells.every((value) => value.trim() && value.trim() !== '—'));
     const runRoute = new URL(page.url()).hash.slice(1);
     const runCanvas = page.locator(`[aria-label="Run ${runID} flow canvas"] [data-flow-canvas]`);
     await runCanvas.waitFor();
+    await page.waitForFunction(() => {
+      const node = document.querySelector('[aria-label^="Run "] .svelte-flow__viewport');
+      return node && new DOMMatrix(getComputedStyle(node).transform).a >= 1;
+    });
     await checkCanvas(page, runCanvas, 'run-1280');
     const runCanvasBox = await runCanvas.boundingBox();
     assert.ok(runCanvasBox, 'Run canvas has no layout box');
@@ -413,9 +431,17 @@ async function main() {
     await heading('1a-budget.md').waitFor();
     // The app shows the clock of the configured zone, as the report does below; the browser names the zone.
     await page
-      .getByText('ended ' + localClock(reportStep.finished).replace('JST', 'GMT+9') + ' after')
+      .getByText(
+        new RegExp(
+          'ended ' + localClock(reportStep.finished).replace(' JST', '') + ' (?:JST|GMT\\+9) after',
+        ),
+      )
       .waitFor();
-    await page.getByRole('tab', {name: 'Details'}).click();
+    assert.equal(await page.getByRole('tab', {name: 'Details'}).count(), 0);
+    await page
+      .getByRole('complementary', {name: 'Step details'})
+      .getByText('Usage-limit waits')
+      .waitFor();
     await page.getByText('abc123 Make a file').waitFor();
     assert.match(
       await page.getByRole('link', {name: 'Diff', exact: true}).getAttribute('href'),
@@ -426,6 +452,30 @@ async function main() {
     await goto('report/' + runID + '/1a-budget.md');
     const frame = page.frameLocator('iframe.document');
     await frame.getByRole('heading', {name: 'Overnight session summary'}).waitFor();
+    await frame
+      .getByRole('link', {name: 'Step details', exact: true})
+      .first()
+      .waitFor({state: 'hidden'});
+    await frame.getByRole('link', {name: 'Answer', exact: true}).first().waitFor({state: 'hidden'});
+    await page.locator('iframe.document').evaluate((node) => {
+      const doc = node.contentDocument;
+      const content = doc.createElement('div');
+      content.style.height = '1000px';
+      content.id = 'height-probe';
+      doc.body.append(content);
+    });
+    await page.waitForFunction(() => {
+      const node = document.querySelector('iframe.document');
+      return node.clientHeight >= node.contentDocument.body.scrollHeight;
+    });
+    await page
+      .locator('iframe.document')
+      .evaluate((node) => node.contentDocument.getElementById('height-probe').remove());
+    await frame
+      .locator('.answer-block')
+      .getByText('The simulated task completed successfully.', {exact: false})
+      .first()
+      .waitFor();
     const reportStarted = frame
       .locator('.details dt')
       .filter({hasText: /^Started$/})
@@ -473,15 +523,16 @@ async function main() {
     );
     await frame.getByText('The simulated task completed successfully.').waitFor();
 
-    await page.getByRole('link', {name: 'Night overview'}).click();
-    await frame.getByText('NightAgent · Run summary', {exact: true}).waitFor();
-    const summaryTimes = await frame.locator('header small').textContent();
-    assert.ok(summaryTimes.includes(localClock(reportRun.started)));
-    assert.ok(summaryTimes.includes(localClock(reportRun.finished)));
-    await frame
-      .getByRole('navigation', {name: 'follow-up'})
-      .getByRole('link', {name: 'Page', exact: true})
-      .click();
+    await page.getByRole('link', {name: 'Run summary'}).click();
+    const summary = page.getByRole('tabpanel', {name: 'Run summary'});
+    await summary.waitFor();
+    assert.equal(new URL(page.url()).hash, `#run/${runID}/summary`);
+    await page
+      .locator('[data-run-summary]')
+      .getByText(localClock(reportRun.started).replace(' JST', ''), {exact: false})
+      .first()
+      .waitFor();
+    await summary.getByRole('link', {name: 'Page', exact: true}).first().click();
     await page.waitForFunction(() => location.hash.startsWith('#page/'));
     await frame.getByText('Script ran').waitFor();
     await frame.getByText('API blocked').waitFor();

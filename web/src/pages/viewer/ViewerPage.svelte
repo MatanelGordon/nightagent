@@ -12,6 +12,8 @@
   import Button from '../../lib/ui/Button.svelte';
   import Empty from '../../lib/ui/Empty.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
+  import ReportMissing from './ReportMissing.svelte';
+  import { sizeReport, stripReportChrome } from './embed';
 
   export let kind: 'report' | 'page' | 'raw' | 'night';
   export let title: string;
@@ -33,7 +35,7 @@
   let pageElement: HTMLElement;
 
   const ready = (candidate: RunStep, view = kind) => view === 'report' ? candidate.report === 'ready' : view === 'page' ? !!candidate.page : view === 'raw' ? isTerminal(candidate.status) || candidate.report === 'ready' : true;
-  const viewHash = (view: string, candidate: RunStep) => `#${view}/${encodeURIComponent(runID)}/${encodeURIComponent(candidate.name)}`;
+  const viewHash = (view: string, candidate: RunStep) => view === 'report' ? `#run/${encodeURIComponent(runID)}/${encodeURIComponent(candidate.name)}/report` : `#${view}/${encodeURIComponent(runID)}/${encodeURIComponent(candidate.name)}`;
 
   function readRoute() {
     const parts = hashParts();
@@ -114,7 +116,7 @@
   function adoptLinks(event: Event) {
     const frame = event.currentTarget as HTMLIFrameElement;
     let links: NodeListOf<HTMLAnchorElement>;
-    try { if (!frame.contentDocument) return; links = frame.contentDocument.querySelectorAll<HTMLAnchorElement>('a[href]'); } catch { return; }
+    try { if (!frame.contentDocument) return; if (kind === 'report') stripReportChrome(frame); links = frame.contentDocument.querySelectorAll<HTMLAnchorElement>('a[href]'); } catch { return; }
     for (const anchor of links) {
       const target = new URL(anchor.href);
       const match = /\/(responses|pages|results)\/([^/]+)\/([^/]+)\.(html|md)$/.exec(target.pathname);
@@ -144,7 +146,7 @@
 
   $: if (fetcher !== activeFetcher) { activeFetcher = fetcher; loads.reset(); void load(); }
   $: available = !!run && (kind === 'night' || !!step && ready(step));
-  $: documentTitle = kind === 'night' ? 'Night report' : step?.slug || step?.name || title;
+  $: documentTitle = kind === 'night' ? 'Run summary' : step?.slug || step?.name || title;
   $: url = !run ? '' : kind === 'night' ? documentURL(`responses/${encodeURIComponent(run.id)}/`) : !step ? '' : kind === 'report' ? documentURL(`responses/${encodeURIComponent(run.id)}/${encodeURIComponent(stem(step.name))}.html`) : kind === 'page' ? documentURL(`pages/${encodeURIComponent(run.id)}/${encodeURIComponent(stem(step.name))}.html`) : documentURL(`results/${encodeURIComponent(run.id)}/${encodeURIComponent(stem(step.name))}.md`);
   $: candidates = run && kind !== 'night' ? run.steps.filter((item) => ready(item)) : [];
   $: index = step ? candidates.findIndex((item) => item.name === step!.name) : -1;
@@ -161,6 +163,8 @@
     <h1 class="sr-only">{title}</h1><p class="py-12 text-center text-muted" role="status">Loading {title.toLocaleLowerCase()}</p>
   {:else if error && !run}
     <h1 class="sr-only">{title}</h1><div class="panel p-5" role="alert"><p class="text-bad">{error}</p><Button label="Try again" onclick={load} /></div>
+  {:else if !available && kind === 'report' && step}
+    <h1 class="sr-only">{title}</h1><ReportMissing run={runID} {step} {fetcher} onchanged={refresh} />
   {:else if !available}
     <h1 class="sr-only">{title}</h1><Empty title={step && ['queued', 'generating'].includes(step.report ?? '') ? 'The report is being written' : 'Nothing to show here'} description="This view opens by itself as soon as it is ready."><a class="btn-quiet mt-3" href="#responses">Back to Reports</a></Empty>
   {:else}
@@ -168,10 +172,10 @@
       <header class="flex flex-wrap items-center gap-3 border-b border-line pb-3">
         <div class="min-w-0 flex-1"><h1 class="truncate text-base font-semibold">{documentTitle}</h1><p class="font-mono text-xs text-faint">{run?.id}</p></div>
         {#if step}<nav class="tabs order-3 w-full overflow-x-auto tab:order-none tab:w-auto" aria-label="Views of this step">{#each ['report', 'page', 'raw'] as view}{#if ready(step, view as typeof kind)}<a class="tab" data-view={view} aria-current={kind === view ? 'page' : undefined} href={viewHash(view, step)} on:click={(event) => rememberViewFocus(event, view as StepView)}>{view === 'raw' ? 'Raw output' : view[0].toUpperCase() + view.slice(1)}</a>{/if}{/each}</nav>{/if}
-        <div class="flex flex-wrap items-center gap-1">{#if previous}<a class="btn-quiet" data-key="Previous" href={viewHash(kind, previous)}>Previous</a>{/if}{#if next}<a class="btn-quiet" data-key="Next" href={viewHash(kind, next)}>Next</a>{/if}{#if step}<a class="btn-quiet" href={`#step/${encodeURIComponent(run!.id)}/${encodeURIComponent(step.name)}`}>Step details</a>{/if}{#if kind !== 'night'}<a class="btn-quiet" href={`#night/${encodeURIComponent(run!.id)}`}>Night overview</a>{/if}<a class="btn-quiet" href={url} target="_blank" rel="noopener"><Icon name="open" />Open in new tab</a></div>
+        <div class="flex flex-wrap items-center gap-1">{#if kind === 'report' && step}<ReportMissing run={runID} {step} {fetcher} onchanged={refresh} />{/if}{#if previous}<a class="btn-quiet" data-key="Previous" href={viewHash(kind, previous)}>Previous</a>{/if}{#if next}<a class="btn-quiet" data-key="Next" href={viewHash(kind, next)}>Next</a>{/if}{#if step}<a class="btn-quiet" href={`#step/${encodeURIComponent(run!.id)}/${encodeURIComponent(step.name)}`}>Step details</a>{/if}{#if kind !== 'night'}<a class="btn-quiet" href={`#run/${encodeURIComponent(run!.id)}/summary`}>Run summary</a>{/if}<a class="btn-quiet" href={url} target="_blank" rel="noopener"><Icon name="open" />Open in new tab</a></div>
       </header>
       {#key frameVersion}
-        <iframe class="document mt-3 block h-[calc(100vh-12rem)] min-h-[480px] w-full rounded-panel border border-line bg-ink-950" src={url} title={`${title} for ${step?.name ?? run?.id}`} on:load={adoptLinks}></iframe>
+        <iframe use:sizeReport={kind === 'report'} class={`document mt-3 block w-full rounded-panel border border-line bg-ink-950 ${kind === 'report' ? 'min-h-0' : 'h-[calc(100vh-12rem)] min-h-[480px]'}`} src={kind === 'report' ? `${url}?embed=1` : url} title={`${title} for ${step?.name ?? run?.id}`} on:load={adoptLinks}></iframe>
       {/key}
     </div>
   {/if}

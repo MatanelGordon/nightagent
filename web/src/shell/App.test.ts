@@ -54,6 +54,14 @@ describe('App routing', () => {
     expect(screen.queryByRole('heading', { name: 'This page could not load' })).toBeNull();
   });
 
+  it('names the run in the browser title', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => json({ runs: [], healthy: true })));
+    window.location.hash = '#run/run-id';
+    render(App);
+    await waitFor(() => expect(document.title).toBe('run-id · Runs · NightAgent'));
+    expect(screen.getByRole('link', { name: 'Back to Runs' })).toHaveAttribute('href', '#runs');
+  });
+
   it('reloads a schedule when the hash changes to another schedule', async () => {
     const fetcher = vi.fn(async (input: RequestInfo | URL) => {
       const url = new URL(String(input));

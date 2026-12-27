@@ -260,7 +260,12 @@ async function checkBase(browser, temp, port, basePath) {
           title,
           `${basePath || '/'} ${hash || '(empty)'}`,
         );
-        assert.equal(await page.title(), `${title} · NightAgent`);
+        assert.equal(
+          await page.title(),
+          ['run', 'night'].includes(route)
+            ? `${hash.split('/')[1]} · Runs · NightAgent`
+            : `${title} · NightAgent`,
+        );
         const layout = await page.locator('main').evaluate((main) => {
           // An address that names a section opens scrolled to it on a phone; the gutter is measured from the top.
           window.scrollTo(0, 0);

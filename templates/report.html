@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
-<title>{{headline .Step.Status}} · {{.Step.Name}} · NightAgent</title>
+<title>{{.Step.Name}} · NightAgent</title>
 <style>
 {{.Font}}
 :root{color-scheme:dark;--ink-950:#090b18;--ink-900:#0e1022;--ink-850:#11142b;--ink-800:#161936;--ink-700:#1d2143;--line:#2b3055;--line-strong:#3a416c;--fg:#ecedf6;--muted:#a3a7c7;--faint:#8e93bd;--accent:#f2b84b;--accent-hi:#ffcd70;--accent-ink:#1a1722;--info:#9b9fff;--running:#b1a1ff;--ok:#4fd18b;--bad:#ff787e;--warn:#ffd37d;font-family:Inter,ui-sans-serif,system-ui,sans-serif;background:var(--ink-900);color:var(--fg)}
@@ -41,7 +41,7 @@ p,li,dd,a{overflow-wrap:anywhere}
 .state.waiting_for_budget .dot{background:var(--warn)}.state.waiting_for_budget .state-word{color:var(--warn)}
 .state.canceled .dot{background:var(--muted)}
 .hero h1{margin-top:12px;font-family:"Space Grotesk",Inter,ui-sans-serif,sans-serif;font-size:24px;line-height:1.12;font-weight:800;letter-spacing:-.035em;overflow-wrap:anywhere}
-.prompt{margin-top:8px;color:var(--muted);font-size:14px}
+.answer{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}.answer-block:has(details[open]) .answer-preview{display:none}.answer-block summary{cursor:pointer;color:var(--info);margin-top:8px}
 .meta{display:flex;flex-wrap:wrap;gap:2px 8px;margin-top:24px;font-size:12px;line-height:1.9;letter-spacing:.04em;color:var(--faint)}
 .meta strong{color:var(--fg);font-weight:500}.sep{color:var(--line-strong)}
 .accent-rule{height:1px;margin-top:12px;background:var(--line-strong)}
@@ -94,8 +94,7 @@ p,li,dd,a{overflow-wrap:anywhere}
       <div class="stamp mono">Report<strong>{{.Step.Finished.Format "02 Jan"}}</strong><strong>{{.Step.Finished.Format "15:04:05 MST"}}</strong></div>
       <div class="hero-copy">
         <p class="state {{.Step.Status}} mono"><i class="dot" aria-hidden="true"></i><span class="state-word">{{label .Step.Status}}</span><span>· {{.Step.Attempts}} {{if eq .Step.Attempts 1}}attempt{{else}}attempts{{end}} · {{.Step.Waits}} {{if eq .Step.Waits 1}}usage-limit wait{{else}}usage-limit waits{{end}}</span></p>
-        <h1>{{headline .Step.Status}}</h1>
-        <p class="prompt mono">{{.Step.Name}}</p>
+        <h1 class="mono">{{.Step.Name}}</h1>
         <p class="meta mono"><span>RUN <strong>{{.Run}}</strong></span><span class="sep">·</span><span>STEP <strong>{{.Step.Slug}}</strong></span><span class="sep">·</span><span>ATTEMPT <strong>{{.Step.Attempts}}</strong></span>{{if and (not .Step.Started.IsZero) (not .Step.Finished.IsZero)}}<span class="sep">·</span><strong>{{duration (.Step.Finished.Sub .Step.Started)}}</strong>{{end}}<span class="sep">·</span><strong>{{.Model}}</strong></p>
         <div class="accent-rule" aria-hidden="true"></div>
       </div>
@@ -104,8 +103,12 @@ p,li,dd,a{overflow-wrap:anywhere}
 </header>
 
 <main class="document">
+  <section class="section" aria-labelledby="answer">
+    <h2 class="section-title mono" id="answer">Answer</h2>
+    <div class="section-content answer-block">{{if .AnswerPreview}}<pre class="answer answer-preview">{{.AnswerPreview}}…</pre><details><summary>Show all</summary><pre class="answer">{{.Answer}}</pre></details>{{else if .Answer}}<pre class="answer">{{.Answer}}</pre>{{else}}<p class="notes">No answer was stored.</p>{{end}}</div>
+  </section>
   <section class="section" aria-labelledby="what-happened">
-    <h2 class="section-title mono" id="what-happened">What happened</h2>
+    <h2 class="section-title mono" id="what-happened">Summary</h2>
     <div class="section-content summary"><h3>{{.Summary.Title}}</h3><p>{{.Summary.TLDR}}</p></div>
   </section>
 

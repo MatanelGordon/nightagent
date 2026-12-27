@@ -10,7 +10,7 @@
     report: () => import('./pages/viewer/ReportPage.svelte'),
     page: () => import('./pages/viewer/PagePage.svelte'),
     raw: () => import('./pages/viewer/RawPage.svelte'),
-    night: () => import('./pages/viewer/NightPage.svelte'),
+    night: () => import('./pages/run/RunPage.svelte'),
     responses: () => import('./pages/reports/ReportsPage.svelte'),
     prompts: () => import('./pages/prompts/PromptsPage.svelte'),
     schedules: () => import('./pages/schedules/SchedulesPage.svelte'),
@@ -41,7 +41,7 @@
   const view = createPageView(pages, parseHash(window.location.hash));
   const router = createHashRouter(window, view.show);
   $: route = $view.route;
-  $: document.title = `${route.title} · NightAgent`;
+  $: document.title = `${(route.id === 'run' || route.id === 'night') ? `${route.params.run} · Runs` : route.title} · NightAgent`;
 
   onMount(() => {
     const uninstallUILog = installUILog(onRequestFailed);

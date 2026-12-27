@@ -43,3 +43,7 @@ export function runTriggerLabel(run: Run): string {
   if (current.trigger === 'recurring') return 'Recurring';
   return 'Chain or Run now';
 }
+
+export function failureReason(step: RunStep): string {
+  return step.status === 'failed' ? [...step.events].reverse().find((event) => event.status === 'failed')?.note || 'Step failed' : '';
+}
