@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { render } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
-import { createHashRouter, parseHash, settingsAddress, settingsLocation } from './index';
+import { createHashRouter, parseHash, runsHash, settingsAddress, settingsLocation } from './index';
 import RouterHarness from './RouterHarness.svelte';
 import { goBack, goForward, visit } from '../ui/test-history';
 
@@ -30,7 +30,9 @@ describe('parseHash', () => {
     ['#raw/run/1a-budget.md', 'step', 'Step'],
     ['#night/run', 'night', 'Run summary'],
     ['#run/run/summary', 'night', 'Run summary'],
-    ['#responses', 'responses', 'Reports'],
+    ['#runs/prompts', 'runs', 'Runs'],
+    ['#runs/prompts/run/1a-budget.md', 'runs', 'Runs'],
+    ['#runs?filter=failed', 'runs', 'Runs'],
     ['#prompts', 'prompts', 'Prompts'],
     ['#schedules', 'schedules', 'Schedules'],
     ['#schedules/new', 'schedule-new', 'New schedule'],
@@ -55,15 +57,50 @@ describe('parseHash', () => {
     ['#prompts/waiting', { tab: 'waiting' }],
     ['#prompts/waiting/team%20share/notes%2Fa.md', { tab: 'waiting', source: 'team share', name: 'notes/a.md' }],
     ['#prompts/waiting/inbox', { tab: 'waiting', source: 'inbox' }],
-    ['#prompts/history', { tab: 'history' }],
-    ['#prompts/history/2026-12-21_2239', { tab: 'history', run: '2026-12-21_2239' }],
-    ['#prompts/history/2026-12-21_2239/1a-budget.md', { tab: 'history', run: '2026-12-21_2239', step: '1a-budget.md' }],
     ['#prompts/add', { tab: 'add' }],
     ['#prompts/add/waiting/team%20share/notes%2Fa.md', { tab: 'add', source: 'team share', name: 'notes/a.md' }],
     ['#prompts/add/history-list/2026-12-21_2239/%5B%221a-fix%2Ctests.md%22%2C%222a-%25%23%20%D7%A9%D7%9C%D7%95%D7%9D.md%22%5D', { tab: 'add', history: 'history-list', run: '2026-12-21_2239', steps: '["1a-fix,tests.md","2a-%# שלום.md"]' }],
     ['#prompts/add/history/2026-12-21_2239/1a.md,2a.md', { tab: 'add', run: '2026-12-21_2239', steps: '1a.md,2a.md' }]
   ])('maps %s to the Prompts page with %o', (hash, params) => {
     expect(parseHash(hash)).toMatchObject({ id: 'prompts', section: 'prompts', unknown: false, params });
+  });
+
+  it.each([
+    ['#runs', {}],
+    ['#runs?filter=week', { filter: 'week' }],
+    ['#runs/prompts', { view: 'prompts' }],
+    ['#runs/prompts?q=two%20words&status=failed&source=inbox&in=2026-12-21_2239', { view: 'prompts', q: 'two words', status: 'failed', source: 'inbox', in: '2026-12-21_2239' }],
+    ['#runs/prompts/2026-12-21_2239/1a%20budget.md?q=budget', { view: 'prompts', run: '2026-12-21_2239', step: '1a budget.md', q: 'budget' }],
+    // A query never changes what the path names.
+    ['#runs/prompts/r/s.md?run=other&step=other', { view: 'prompts', run: 'r', step: 's.md' }]
+  ])('maps %s to Runs with %o', (hash, params) => {
+    expect(parseHash(hash)).toMatchObject({ id: 'runs', section: 'runs', unknown: false, hash, params });
+  });
+
+  // History was a tab of Prompts and Reports a page: their addresses lead to the view of Runs that took their place.
+  it.each([
+    ['#prompts/history', '#runs/prompts', { view: 'prompts' }],
+    ['#prompts/history/2026-12-21_2239', '#runs/prompts?in=2026-12-21_2239', { view: 'prompts', in: '2026-12-21_2239' }],
+    ['#prompts/history/2026-12-21_2239/1a%20budget.md', '#runs/prompts/2026-12-21_2239/1a%20budget.md', { view: 'prompts', run: '2026-12-21_2239', step: '1a budget.md' }],
+    ['#responses', '#runs', {}]
+  ])('leads %s to %s', (old, hash, params) => {
+    expect(parseHash(old)).toMatchObject({ id: 'runs', section: 'runs', unknown: false, hash, params });
+  });
+
+  it('keeps Run again of a past prompt on the Prompts page', () => {
+    for (const hash of ['#prompts/add/history/r/1a.md', '#prompts/add/history-list/r/%5B%221a.md%22%5D']) expect(parseHash(hash)).toMatchObject({ id: 'prompts', hash });
+  });
+
+  it('writes the addresses of Runs without what is empty', () => {
+    expect(runsHash()).toBe('#runs');
+    expect(runsHash({ filter: 'failed' })).toBe('#runs?filter=failed');
+    expect(runsHash({ view: 'prompts', q: '', status: '', source: '', in: '' })).toBe('#runs/prompts');
+    expect(runsHash({ view: 'prompts', in: '2026-12-21_2239' })).toBe('#runs/prompts?in=2026-12-21_2239');
+    expect(runsHash({ view: 'prompts', q: 'two words & more', status: 'failed', source: 'team share' })).toBe('#runs/prompts?q=two%20words%20%26%20more&status=failed&source=team%20share');
+    expect(runsHash({ view: 'prompts', run: 'r 1', step: 'notes/a.md', q: 'a' })).toBe('#runs/prompts/r%201/notes%2Fa.md?q=a');
+    for (const to of [{ view: 'prompts' as const, run: 'r 1', step: 'notes/a.md', q: 'two words', status: 'done', source: 'inbox' }, { filter: 'week' }]) {
+      expect(parseHash(runsHash(to)).params).toEqual(to);
+    }
   });
 
   it('keeps report and answer routes under Runs', () => {
@@ -93,7 +130,7 @@ describe('parseHash', () => {
     expect(settingsLocation('#settings/models')).toEqual({ section: 'models', modelsView: 'list' });
   });
 
-  it('accepts a query on the Activity page only', () => {
+  it('accepts a query on the Activity page and on the views of Runs only', () => {
     expect(parseHash('#logs?range=six-hours&sources=system,ui&from=2026-12-21T20%3A00%3A00.000Z&to=2026-12-21T22%3A00%3A00.000Z')).toMatchObject({
       id: 'logs',
       section: 'logs',
@@ -107,7 +144,8 @@ describe('parseHash', () => {
     });
     expect(parseHash('#logs/run/r1?range=hour')).toMatchObject({ id: 'prompts', hash: '#prompts', unknown: true });
     expect(parseHash('#logs/step/r1/a.md?range=hour')).toMatchObject({ id: 'prompts', hash: '#prompts', unknown: true });
-    expect(parseHash('#runs?range=hour')).toMatchObject({ id: 'prompts', hash: '#prompts', unknown: true });
+    expect(parseHash('#run/r1?filter=failed')).toMatchObject({ id: 'prompts', hash: '#prompts', unknown: true });
+    expect(parseHash('#settings?q=a')).toMatchObject({ id: 'prompts', hash: '#prompts', unknown: true });
   });
 
   it('sends an unknown Prompts tab to the queue', () => {
@@ -118,6 +156,7 @@ describe('parseHash', () => {
     expect(parseHash('#nope')).toMatchObject({ id: 'prompts', hash: '#prompts', unknown: true });
     expect(parseHash('#tonight')).toMatchObject({ id: 'prompts', hash: '#prompts', unknown: true });
     expect(parseHash('#run/%E0%A4%A')).toMatchObject({ id: 'prompts', hash: '#prompts', unknown: true });
+    expect(parseHash('#prompts/history/%E0%A4%A')).toMatchObject({ id: 'prompts', hash: '#prompts', unknown: true });
   });
 });
 
@@ -144,6 +183,22 @@ describe('createHashRouter', () => {
     expect(seen.at(-1)).toEqual({ hash: '#settings/sources', section: 'sources' });
     router.stop();
     stop();
+  });
+
+  it('writes the new address of History and of Reports into the address bar', async () => {
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    window.history.replaceState(null, '', '/#prompts/history/r1');
+    const router = createHashRouter(window);
+    router.start();
+    expect(window.location.hash).toBe('#runs/prompts?in=r1');
+    for (const [old, now] of [['#prompts/history/r1/1a-x.md', '#runs/prompts/r1/1a-x.md'], ['#prompts/history', '#runs/prompts'], ['#responses', '#runs']]) {
+      window.history.replaceState(null, '', `/${old}`);
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+      expect(window.location.hash).toBe(now);
+    }
+    await tick();
+    router.stop();
+    scrollTo.mockRestore();
   });
 
   it('normalizes an unknown address and publishes hash changes', async () => {

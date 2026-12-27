@@ -18,10 +18,9 @@
   import { words } from '../../lib/words';
   import Tabs from '../../lib/ui/Tabs.svelte';
   import AddPrompt from './add/AddPrompt.svelte';
-  import ByPrompt from '../runs/prompts/ByPrompt.svelte';
   import ChainTab from './chain/ChainTab.svelte';
   import WaitingTab from './waiting/WaitingTab.svelte';
-  import { runAgainHash } from '../run/presentation';
+  import { takeEditedText } from '../runs/edited-text';
   import { listSchedules, type ScheduleSummary } from '../schedules/api';
 
   export let title = 'Prompts';
@@ -63,7 +62,8 @@
   let receivedParams = params;
   let explicitParams = Object.keys(params).length > 0;
   let pendingFile: File | null = null;
-  let initialHistoryContent: string | null = null;
+  // The text a person edited in By prompt before running it again: Runs kept it for this address.
+  let initialHistoryContent = takeEditedText(window.location.hash);
   let waitingTab: WaitingTab | undefined;
   let chainTab: ChainTab | undefined;
   let addTab: AddPrompt | undefined;
@@ -73,7 +73,7 @@
   let activeLoad: Promise<PageRead> | null = null;
 
   $: if (params !== receivedParams) { receivedParams = params; explicitParams = Object.keys(params).length > 0; routeParams = { ...params }; }
-  $: tab = routeParams.tab === 'waiting' || routeParams.tab === 'history' || routeParams.tab === 'add' ? routeParams.tab : 'chain';
+  $: tab = routeParams.tab === 'waiting' || routeParams.tab === 'add' ? routeParams.tab : 'chain';
   $: activeRun = runs.filter((run) => !isTime(run.finished)).at(-1)?.id ?? '';
   $: aboutToStart = !!queue?.entries.some((entry) => entry.when?.code === 'next');
   $: sources = configuredSources(sourceList);
@@ -250,7 +250,6 @@
   function selectTab(next: string) {
     initialHistoryContent = null;
     if (next === 'waiting') showWaiting(chosen);
-    else if (next === 'history') go('#prompts/history', { tab: 'history' });
     else go('#prompts', {});
   }
 
@@ -284,11 +283,6 @@
   function scheduleWaiting(item: WaitingItem) {
     const from = waiting?.source || (sources.length ? 'default' : 'inbox');
     go(`#prompts/add/waiting/${encodeURIComponent(from)}/${encodeURIComponent(item.name)}`, { tab: 'add', source: from, name: item.name });
-  }
-  function scheduleHistory(pick: { run: string; steps: string[]; content?: string }) {
-    const hash = runAgainHash({ id: pick.run }, pick.steps.map((name) => ({ name })));
-    initialHistoryContent = pick.content ?? null;
-    go(hash, parseHash(hash).params);
   }
 
   async function rereadAll() { await Promise.all([load(true, false), loadWaiting('afterWrite')]); }
@@ -342,7 +336,7 @@
 <section data-route="prompts" aria-label={title} aria-busy={loading || (tab === 'waiting' && waitingLoading)} class="min-w-0">
   <h1 class="sr-only">{title}</h1>
   <div class="flex flex-wrap items-end justify-between gap-3">
-    <Tabs label="Prompt views" value={shownTab} tabs={[{ value: 'chain', label: 'Queue', count: queueCount }, { value: 'waiting', label: words.drafts, count: waitingCount }, { value: 'history', label: 'History' }]} onchange={selectTab} />
+    <Tabs label="Prompt views" value={shownTab} tabs={[{ value: 'chain', label: 'Queue', count: queueCount }, { value: 'waiting', label: words.drafts, count: waitingCount }]} onchange={selectTab} />
     <!-- On a phone the two stand on one line under the tabs, each as high as a finger needs. -->
     {#if tab !== 'add'}
       <div class="flex flex-wrap items-center justify-end gap-x-2 gap-y-1 max-tab:w-full max-tab:[&>button]:min-h-11 max-tab:[&>button]:flex-1 max-tab:[&>button]:justify-center max-tab:[&>p]:basis-full" data-page-actions>
@@ -373,8 +367,6 @@
       name={routeParams.name ?? ''} onselect={selectDraft} onpicksource={showWaiting} onrelist={() => loadWaiting('refresh')}
       onschedule={scheduleWaiting} onimport={importByName} onrefresh={() => loadWaiting('afterWrite')}
     />
-  {:else if tab === 'history'}
-    <div class="mt-5"><ByPrompt params={routeParams} {sources} onschedule={scheduleHistory} /></div>
   {:else}
     <ChainTab bind:this={chainTab} {queue} {sources} {runs} {schedules} runNow={offersRunNow && start?.ok !== false} {next} loading={loading} error={queueError} onadd={openAdd} onrefresh={async () => (await load(true)).queue} />
   {/if}

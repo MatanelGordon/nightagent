@@ -17,14 +17,14 @@
   import Empty from '../../lib/ui/Empty.svelte';
   import HintedAction from '../../lib/ui/HintedAction.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
-  import Menu from '../../lib/ui/Menu.svelte';
   import Status from '../../lib/ui/Status.svelte';
   import Tabs from '../../lib/ui/Tabs.svelte';
   import { copyNotes, hasForeignSteps, loadRunSources, showsCopies, stepSourceLabel, type CopyAttempt, type RunSources } from './copy';
   import CopyState from './CopyState.svelte';
   import { graphForRun } from './graph';
   import { reportState } from '../viewer/report-state';
-  import { chooseRunTiming, failureReason, historyRemovedReason, inPlaceTiming, runAgainHash, runTriggerLabel, type HistoryStep } from './presentation';
+  import RunAgain from '../runs/RunAgain.svelte';
+  import { failureReason, historyRemovedReason, inPlaceTiming, runTriggerLabel, type HistoryStep } from './presentation';
 
   export let title = 'Run';
   export let fetcher: Fetcher | undefined = undefined;
@@ -125,16 +125,6 @@
     confirmingCancel = false;
   }
 
-  function runAgain(choice: string) {
-    if (!run) return;
-    if (choice === 'choose') {
-      window.location.hash = `#prompts/history/${encodeURIComponent(run.id)}`;
-      return;
-    }
-    const steps = choice === 'failed' ? failedAndSkipped : run.steps;
-    if (steps.length) window.location.hash = runAgainHash(run, steps);
-  }
-
   async function moveFocusOnFinish(finished: boolean) {
     const focused = previousFinished !== undefined && previousFinished !== finished && actionsElement?.contains(document.activeElement)
       ? document.activeElement as HTMLElement
@@ -168,13 +158,7 @@
   $: states = [...new Set(graph.nodes.map((node) => node.state))];
   $: outcomes = states.map((state) => `${graph.nodes.filter((node) => node.state === state).length} ${flowStates[state].word.toLowerCase()}`).join(' · ');
   $: failed = run?.steps.find((step) => step.status === 'failed');
-  $: failedAndSkipped = run?.steps.filter((step) => ['failed', 'skipped', 'not_started'].includes(step.status)) ?? [];
   $: removedReason = run ? historyRemovedReason(run) : '';
-  $: runAgainItems = [
-    { value: 'all', label: 'All prompts', disabled: !!removedReason || !run?.steps.length },
-    { value: 'failed', label: 'Failed and skipped', disabled: !!removedReason || !failedAndSkipped.length },
-    { value: 'choose', label: 'Choose…', disabled: !!removedReason }
-  ];
   $: events = run ? run.steps.flatMap((step) => step.events.map((event) => ({ at: event.at, status: stepState(event.status), title: event.status, note: `${step.name}${event.note ? ` · ${event.note}` : ''}` }))).sort((a, b) => new Date(a.at).valueOf() - new Date(b.at).valueOf()) : [];
 </script>
 
@@ -198,7 +182,7 @@
       </div>
       <div bind:this={actionsElement} data-run-actions class="flex w-full flex-wrap items-start gap-1 max-tab:[&_a]:min-h-11 max-tab:[&_button]:min-h-11 desk:w-auto">
         {#if failed}<HintedAction hint={inPlaceTiming}><Button label="Retry failed" variant="primary" disabled={!!busy || !!removedReason} onclick={() => act('retry', () => controlStep(run!.id, failed!.name, 'retry', fetcher))}><Icon name="retry" /></Button></HintedAction>{/if}
-        <Menu label="Run again" hint={chooseRunTiming} items={runAgainItems} onselect={runAgain} />
+        <RunAgain {run} />
         {#if !isTime(run.finished)}<Button label={run.paused ? 'Resume' : 'Pause'} variant="quiet" disabled={!!busy} onclick={() => act('pause', () => controlRun(run!.id, run!.paused ? 'resume' : 'pause', fetcher))}><Icon name={run.paused ? 'play' : 'pause'} /></Button><Button label="Cancel" variant="quiet" disabled={!!busy} onclick={() => confirmingCancel = true}><Icon name="x" /></Button>{/if}
       </div>
     </header>
@@ -221,7 +205,7 @@
       <Tabs label="Run details" value={tab} tabs={[{ value: 'steps', label: 'Steps', count: run.steps.length }, { value: 'events', label: 'Events', count: events.length }, { value: 'summary', label: 'Run summary' }]} onchange={(next) => { tab = next as typeof tab; const hash = `#run/${encodeURIComponent(runID)}${next === 'summary' ? '/summary' : ''}`; if (location.hash !== hash) location.hash = hash; }} />
       {#if tab === 'steps'}
         <div role="tabpanel" aria-label="Steps" tabindex="0" class="min-w-0"><p class="py-2.5 text-xs text-faint">Duration is running time. Usage-limit waits are counted separately.</p>
-          {#if wide}<div class="max-w-full overflow-x-auto"><table class="tbl"><caption class="sr-only">Steps of run {run.id}. Each row opens the step.</caption><thead><tr><th scope="col">Step</th>{#if copies}<th scope="col">Source</th>{/if}<th scope="col">State</th>{#if copies}<th scope="col">Answer back at the source</th>{/if}<th scope="col" class="text-right">Attempts</th><th scope="col" class="text-right">Usage-limit waits</th><th scope="col" class="text-right">Duration</th><th scope="col"><span class="sr-only">Report</span></th></tr></thead><tbody>
+          {#if wide}<div class="max-w-full overflow-x-auto"><table class="tbl"><caption class="sr-only">Steps of run {run.id}. Each row opens the step.</caption><thead><tr><th scope="col">Step</th>{#if copies}<th scope="col">Source</th>{/if}<th scope="col">Status</th>{#if copies}<th scope="col">Answer back at the source</th>{/if}<th scope="col" class="text-right">Attempts</th><th scope="col" class="text-right">Usage-limit waits</th><th scope="col" class="text-right">Duration</th><th scope="col"><span class="sr-only">Report</span></th></tr></thead><tbody>
           {#each steps as step (step.name)}<tr class="relative"><td><a href={`#step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`} class="font-mono whitespace-nowrap text-fg after:absolute after:inset-0 hover:text-link">{step.name}</a>{#if failureReason(step)}<p class="mt-1 whitespace-normal text-xs text-bad [overflow-wrap:anywhere]">{failureReason(step)}</p>{/if}</td>{#if copies}<td class="max-w-48 truncate text-muted">{stepSourceLabel(step, sources)}</td>{/if}<td><Status state={stepState(step.status)} /></td>{#if copies}<td class="py-1"><CopyState run={run.id} {step} {sources} {fetcher} {attempts} onchanged={copyChanged} /></td>{/if}<td class="text-right font-mono text-muted">{step.attempts}{#if maxAttempts(step) !== undefined}{` (max ${maxAttempts(step)})`}{/if}</td><td class="text-right font-mono text-muted">{step.waits || '—'}</td><td class="whitespace-nowrap text-right font-mono">{elapsed(step.started, step.finished)}</td><td class="text-right"><a href={reportHash(run.id, step.name)} class="relative z-10 text-xs text-link hover:underline">{reportState(step)}</a></td></tr>{/each}
         </tbody></table></div>
           {:else}

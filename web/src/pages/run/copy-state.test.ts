@@ -105,6 +105,9 @@ describe('copies on the Run page', () => {
     render(RunPage, { props: { fetcher, poll: false } });
     const button = await screen.findByRole('button', { name: 'Copy the answer of 2a-lab.md now' });
     expect(within(await table()).getByRole('columnheader', { name: 'Source' })).toBeInTheDocument();
+    // The column is called Status here as in the list of runs.
+    expect(within(await table()).getByRole('columnheader', { name: 'Status' })).toBeInTheDocument();
+    expect(within(await table()).queryByRole('columnheader', { name: 'State' })).toBeNull();
     const row = button.closest('tr')!;
     expect(row).toHaveTextContent('Lab');
     expect(row).toHaveTextContent('Copy failed · next try');

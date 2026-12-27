@@ -89,7 +89,5 @@ describe('design foundations', () => {
       const content = readFileSync(path, 'utf8');
       expect(content.match(/<section[^>]*data-route=[^>]*>/)?.[0] ?? '', path).not.toContain('tab:px-6');
     }
-    // What Reports shows first has no margin or padding of its own on top of the gutter.
-    expect(readFileSync('src/pages/reports/ReportsPage.svelte', 'utf8')).not.toMatch(/class="[^"]*\b(m-4|pt-4)\b/);
   });
 });

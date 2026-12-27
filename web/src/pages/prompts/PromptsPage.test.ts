@@ -8,6 +8,7 @@ import { nightly } from '../../lib/format';
 import type { When } from '../../lib/queue';
 import { parseHash } from '../../lib/router';
 import { runAgainHash } from '../run/presentation';
+import { keepEditedText } from '../runs/edited-text';
 import { goBack, visit } from '../../lib/ui/test-history';
 import PromptsPage from './PromptsPage.svelte';
 import promptsPageSource from './PromptsPage.svelte?raw';
@@ -152,7 +153,8 @@ describe('PromptsPage', () => {
     render(PromptsPage, { props: { poll: false } });
     expect(await screen.findByRole('heading', { name: 'Queue' })).toBeInTheDocument();
     expect(await details('2a follow-up.md')).toBeVisible();
-    expect(screen.getAllByRole('tab').map((tab) => tab.textContent?.replace(/\s*\d+$/, '').trim())).toEqual(['Queue', 'Drafts', 'History']);
+    // What ran is on the Runs page, By prompt.
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent?.replace(/\s*\d+$/, '').trim())).toEqual(['Queue', 'Drafts']);
     expect(screen.getByRole('tab', { name: /Queue\s*3/ })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tab', { name: /Drafts\s*2/ })).toBeVisible();
 
@@ -162,9 +164,9 @@ describe('PromptsPage', () => {
 
     const waitingTab = screen.getByRole('tab', { name: /Drafts\s*2/ });
     waitingTab.focus();
-    await fireEvent.keyDown(waitingTab, { key: 'End' });
-    expect(screen.getByRole('tab', { name: 'History' })).toHaveFocus();
-    await waitFor(() => expect(location.hash).toBe('#prompts/history'));
+    await fireEvent.keyDown(waitingTab, { key: 'Home' });
+    expect(screen.getByRole('tab', { name: /Queue\s*3/ })).toHaveFocus();
+    await waitFor(() => expect(location.hash).toBe('#prompts'));
   });
 
   it('says when the working hours open, and starts the whole chain before that with Run now', async () => {
@@ -318,8 +320,7 @@ describe('PromptsPage', () => {
     expect(JSON.parse(String(post?.[1]?.body)).history_steps).toEqual({ run: '2026-12-21_2239', steps: names });
   });
 
-  it('keeps a comma-containing prompt intact when History Choose opens Run again', async () => {
-    const user = userEvent.setup();
+  it('keeps a comma-containing prompt intact when By prompt opens Run again', async () => {
     const normal = mockAPI();
     const item = {
       run: '2026-12-21_2239', step: '1a-fix,tests.md', chain: 'a', slug: 'fix-tests', trigger: 'schedule', schedule: 'Chain', source: '',
@@ -336,13 +337,10 @@ describe('PromptsPage', () => {
       if (decodeURIComponent(url.pathname).endsWith(`/api/history/${item.run}/${item.step}`)) return json(item);
       return normal(input, init);
     });
-    render(PromptsPage, { props: { params: { tab: 'history' }, poll: false } });
+    // The address that Run again of By prompt leads to (RunsPage.test.ts).
+    location.hash = runAgainHash({ id: item.run }, [{ name: item.step }]);
+    render(PromptsPage, { props: { poll: false } });
 
-    await user.click(await screen.findByRole('checkbox', { name: `Select ${item.step} from ${item.run}` }));
-    await user.click(screen.getByRole('button', { name: 'Run again' }));
-
-    const expected = runAgainHash({ id: item.run }, [{ name: item.step }]);
-    await waitFor(() => expect(location.hash).toBe(expected));
     expect(await screen.findByRole('heading', { name: 'Run again' })).toBeVisible();
     await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true));
     const post = vi.mocked(fetch).mock.calls.find(([, init]) => init?.method === 'POST');
@@ -486,9 +484,10 @@ describe('PromptsPage', () => {
       if (url.endsWith(`/api/history/${historical.run}/${historical.step}`)) return json(historical);
       return normal(input, init);
     });
-    render(PromptsPage, { props: { params: { tab: 'history', run: historical.run, step: historical.step }, poll: false } });
-    const dialog = await screen.findByRole('dialog', { name: historical.step });
-    await user.click(await within(dialog).findByRole('button', { name: 'Edit, then run' }));
+    // Edit, then run of By prompt keeps the text for this address (RunsPage.test.ts).
+    location.hash = runAgainHash({ id: historical.run }, [{ name: historical.step }]);
+    keepEditedText(location.hash, historical.content);
+    render(PromptsPage, { props: { poll: false } });
 
     expect(await screen.findByRole('heading', { name: 'Run again' })).toBeVisible();
     const editor = screen.getByLabelText('Prompt text');

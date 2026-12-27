@@ -168,7 +168,7 @@
   {:else if !available && kind === 'report' && step}
     <h1 class="sr-only">{title}</h1><ReportMissing run={runID} {step} {fetcher} onchanged={refresh} />
   {:else if !available}
-    <h1 class="sr-only">{title}</h1><Empty title={step && ['queued', 'generating'].includes(step.report ?? '') ? 'The report is being written' : 'Nothing to show here'} description="This view opens by itself as soon as it is ready."><a class="btn-quiet mt-3" href="#responses">Back to Reports</a></Empty>
+    <h1 class="sr-only">{title}</h1><Empty title={step && ['queued', 'generating'].includes(step.report ?? '') ? 'The report is being written' : 'Nothing to show here'} description="This view opens by itself as soon as it is ready."><a class="btn-quiet mt-3" href={`#run/${encodeURIComponent(runID)}`}>Back to the run</a></Empty>
   {:else}
     <div class="viewer min-w-0">
       <header class="flex flex-wrap items-center gap-3 border-b border-line pb-3">

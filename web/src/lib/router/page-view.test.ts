@@ -60,8 +60,8 @@ describe('createPageView', () => {
     const first = view.show(parseHash('#prompts'));
     await arrive('prompts');
     await first;
-    void view.show(parseHash('#prompts/history'));
-    expect(shown().route.hash).toBe('#prompts/history');
+    void view.show(parseHash('#prompts/waiting'));
+    expect(shown().route.hash).toBe('#prompts/waiting');
     expect(asked).toEqual(['prompts']);
   });
 

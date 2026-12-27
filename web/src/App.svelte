@@ -10,7 +10,6 @@
     report: () => import('./pages/viewer/ReportPage.svelte'),
     page: () => import('./pages/viewer/PagePage.svelte'),
     night: () => import('./pages/run/RunPage.svelte'),
-    responses: () => import('./pages/reports/ReportsPage.svelte'),
     prompts: () => import('./pages/prompts/PromptsPage.svelte'),
     schedules: () => import('./pages/schedules/SchedulesPage.svelte'),
     'schedule-new': () => import('./pages/schedules/NewSchedulePage.svelte'),

@@ -4,13 +4,13 @@ import { writable, type Readable } from 'svelte/store';
 
 export type RouteID =
   | 'runs' | 'run' | 'step' | 'report' | 'page' | 'night'
-  | 'responses' | 'prompts' | 'schedules' | 'schedule-new' | 'schedule' | 'schedule-edit'
+  | 'prompts' | 'schedules' | 'schedule-new' | 'schedule' | 'schedule-edit'
   | 'settings' | 'logs' | 'logs-run' | 'logs-step';
 
 export type Route = {
   id: RouteID;
   title: string;
-  section: 'runs' | 'logs' | 'prompts' | 'schedules' | 'responses' | 'settings';
+  section: 'runs' | 'logs' | 'prompts' | 'schedules' | 'settings';
   hash: string;
   params: Record<string, string>;
   unknown: boolean;
@@ -26,6 +26,9 @@ type RouteDefinition = {
 
 const definitions: RouteDefinition[] = [
   { id: 'runs', title: words.runs, section: 'runs', pattern: /^runs$/ },
+  // By prompt, and one prompt's details over that list.
+  { id: 'runs', title: words.runs, section: 'runs', pattern: /^runs\/(prompts)$/, params: ['view'] },
+  { id: 'runs', title: words.runs, section: 'runs', pattern: /^runs\/(prompts)\/([^/]+)\/([^/]+)$/, params: ['view', 'run', 'step'] },
   { id: 'run', title: words.run, section: 'runs', pattern: /^run\/([^/]+)$/, params: ['run'] },
   { id: 'step', title: words.step, section: 'runs', pattern: /^step\/([^/]+)\/([^/]+)(?:\/(rerun))?$/, params: ['run', 'step', 'rerun'] },
   { id: 'report', title: words.report, section: 'runs', pattern: /^run\/([^/]+)\/([^/]+)\/report$/, params: ['run', 'step'] },
@@ -33,16 +36,12 @@ const definitions: RouteDefinition[] = [
   { id: 'page', title: 'Page', section: 'runs', pattern: /^page\/([^/]+)\/([^/]+)$/, params: ['run', 'step'] },
   { id: 'night', title: words.runSummary, section: 'runs', pattern: /^run\/([^/]+)\/summary$/, params: ['run'] },
   { id: 'night', title: words.runSummary, section: 'runs', pattern: /^night\/([^/]+)$/, params: ['run'] },
-  { id: 'responses', title: words.reports, section: 'responses', pattern: /^responses$/ },
   // The Prompts page's tabs and its Add a prompt flow (.plan/scheduling/plan.md S1, S3, S10, S13).
   { id: 'prompts', title: words.prompts, section: 'prompts', pattern: /^prompts$/ },
   // prompts/queue is the chain's address from before it had that name.
-  { id: 'prompts', title: words.prompts, section: 'prompts', pattern: /^prompts\/(chain|queue|waiting|history|add)$/, params: ['tab'] },
+  { id: 'prompts', title: words.prompts, section: 'prompts', pattern: /^prompts\/(chain|queue|waiting|add)$/, params: ['tab'] },
   { id: 'prompts', title: words.prompts, section: 'prompts', pattern: /^prompts\/(waiting)\/([^/]+)$/, params: ['tab', 'source'] },
   { id: 'prompts', title: words.prompts, section: 'prompts', pattern: /^prompts\/(waiting)\/([^/]+)\/([^/]+)$/, params: ['tab', 'source', 'name'] },
-  // history/<run> lists only that run's prompts (Choose… under Run again, history U5).
-  { id: 'prompts', title: words.prompts, section: 'prompts', pattern: /^prompts\/(history)\/([^/]+)$/, params: ['tab', 'run'] },
-  { id: 'prompts', title: words.prompts, section: 'prompts', pattern: /^prompts\/(history)\/([^/]+)\/([^/]+)$/, params: ['tab', 'run', 'step'] },
   { id: 'prompts', title: words.prompts, section: 'prompts', pattern: /^prompts\/(add)\/waiting\/([^/]+)\/([^/]+)$/, params: ['tab', 'source', 'name'] },
   // New run-again links serialize their step list; the history route below keeps old links working.
   { id: 'prompts', title: words.prompts, section: 'prompts', pattern: /^prompts\/(add)\/(history-list)\/([^/]+)\/([^/]+)$/, params: ['tab', 'history', 'run', 'steps'] },
@@ -70,24 +69,46 @@ function prompts(unknown: boolean): Route {
 
 export const reportHash = (run: string, step: string) => `#run/${encodeURIComponent(run)}/${encodeURIComponent(step)}/report`;
 
+export type RunsAddress = { view?: 'prompts'; run?: string; step?: string; q?: string; status?: string; source?: string; in?: string; filter?: string };
+
+const runsQuery = ['q', 'status', 'source', 'in', 'filter'] as const;
+
+// The address of a view of Runs: By run, By prompt, or one prompt's details over By prompt.
+export function runsHash(to: RunsAddress = {}): string {
+  const path = ['runs', ...(to.view ? [to.view, ...(to.run && to.step ? [to.run, to.step] : [])] : [])];
+  const query = runsQuery.filter((name) => to[name]).map((name) => `${name}=${encodeURIComponent(to[name]!)}`);
+  return `#${path.map(encodeURIComponent).join('/')}${query.length ? `?${query.join('&')}` : ''}`;
+}
+
+// History was a tab of Prompts and Reports a page of its own before both became views of Runs.
+function moved(raw: string): string {
+  if (raw === 'responses') return 'runs';
+  const history = /^prompts\/history(?:\/([^/]+)(?:\/([^/]+))?)?$/.exec(raw);
+  if (!history) return raw;
+  const [run, step] = history.slice(1).map((part) => part && decodeURIComponent(part));
+  return runsHash(step ? { view: 'prompts', run, step } : { view: 'prompts', in: run }).slice(1);
+}
+
 export function parseHash(hash: string): Route {
   // raw/<run>/<step> is the answer's address from before the step page showed it.
-  const raw = hash.replace(/^#\/?/, '').replace(/^raw\/(?=[^/]+\/[^/]+$)/, 'step/');
+  let raw = hash.replace(/^#\/?/, '').replace(/^raw\/(?=[^/]+\/[^/]+$)/, 'step/');
+  try { raw = moved(raw); } catch { return prompts(true); }
   if (raw === '') return prompts(false);
   const queryAt = raw.indexOf('?');
   const path = queryAt < 0 ? raw : raw.slice(0, queryAt);
-  if (queryAt >= 0 && path !== 'logs') return prompts(true);
+  if (queryAt >= 0 && path !== 'logs' && path !== 'runs' && !path.startsWith('runs/')) return prompts(true);
   for (const definition of definitions) {
     const match = definition.pattern.exec(path);
     if (!match) continue;
     const params: Record<string, string> = {};
     try {
-      definition.params?.forEach((name, index) => {
-        if (match[index + 1] !== undefined) params[name] = decodeURIComponent(match[index + 1]);
-      });
+      // The path is read last: a query never changes what the path names.
       if (queryAt >= 0) {
         new URLSearchParams(raw.slice(queryAt + 1)).forEach((value, name) => { params[name] = value; });
       }
+      definition.params?.forEach((name, index) => {
+        if (match[index + 1] !== undefined) params[name] = decodeURIComponent(match[index + 1]);
+      });
     } catch {
       return prompts(true);
     }

@@ -100,20 +100,20 @@ describe('run-flow pages', () => {
   it('Runs filters failures, opens a row and paginates with the real API shape', async () => {
     const load = fetcher({ items: [run], next_cursor: 'older' });
     render(RunsPage, { fetcher: load, poll: false });
-    await waitFor(() => expect(screen.getByRole('table', { name: 'Runs, newest first' })).toBeVisible());
+    await waitFor(() => expect(screen.getByRole('table', { name: 'Runs' })).toBeVisible());
     await userEvent.setup().click(screen.getByRole('button', { name: /Failed/ }));
-    expect(screen.getByRole('link', { name: run.id })).toHaveAttribute('href', `#run/${run.id}`);
+    expect(screen.getByRole('link', { name: step.name })).toHaveAttribute('href', `#run/${run.id}`);
     expect(screen.getByRole('button', { name: /Failed/ })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('link', { name: 'Run again' })).toHaveAttribute('href', `#prompts/add/history/${run.id}/${step.name}`);
+    expect(screen.getByRole('button', { name: 'Show 50 more' })).toBeVisible();
   });
 
   it('Runs labels old and rerun triggers and disables removed prompt copies', async () => {
     const archived = { ...run, id: '2026-12-20_2200', trigger: 'rerun', archive: { state: 'removed', at: '2026-12-29T00:00:00Z', keep_days: 7 } };
     render(RunsPage, { fetcher: fetcher({ items: [run, archived], next_cursor: null }), poll: false });
-    await waitFor(() => expect(screen.getByRole('table', { name: 'Runs, newest first' })).toBeVisible());
+    await waitFor(() => expect(screen.getByRole('table', { name: 'Runs' })).toBeVisible());
     const rows = screen.getAllByRole('row');
-    const legacyRow = rows.find((row) => within(row).queryByRole('link', { name: run.id }));
-    const archivedRow = rows.find((row) => within(row).queryByRole('link', { name: archived.id }));
+    const legacyRow = rows.find((row) => row.textContent?.includes(run.id));
+    const archivedRow = rows.find((row) => row.textContent?.includes(archived.id));
     expect(within(legacyRow!).getByText('Chain or Run now')).toBeVisible();
     expect(within(archivedRow!).getByText('Rerun')).toBeVisible();
     expect(within(archivedRow!).getByRole('button', { name: 'Run again' })).toBeDisabled();
@@ -141,6 +141,15 @@ describe('run-flow pages', () => {
     await userEvent.setup().click(within(screen.getByRole('menu', { name: 'Run again' })).getByRole('menuitem', { name: 'All prompts' }));
     expect(window.location.hash).toBe(`#prompts/add/history/${run.id}/${step.name}`);
     all.unmount();
+
+    // Choose… lists the prompts of this run in Runs, by prompt.
+    window.location.hash = `#run/${run.id}`;
+    const choose = render(RunPage, { fetcher: fetcher(run), poll: false });
+    await waitFor(() => expect(screen.getByRole('heading', { name: run.id })).toBeVisible());
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Run again' }));
+    await userEvent.setup().click(within(screen.getByRole('menu', { name: 'Run again' })).getByRole('menuitem', { name: 'Choose…' }));
+    expect(window.location.hash).toBe(`#runs/prompts?in=${run.id}`);
+    choose.unmount();
 
     window.location.hash = `#run/${run.id}`;
     render(RunPage, { fetcher: fetcher({ ...run, archive: { state: 'removed', at: '2026-12-29T00:00:00Z', keep_days: 7 } }), poll: false });
@@ -456,7 +465,7 @@ describe('run-flow pages', () => {
       return pending;
     });
     render(RunsPage, { fetcher: load, poll: true });
-    await screen.findByRole('table', { name: 'Runs, newest first' });
+    await screen.findByRole('table', { name: 'Runs' });
 
     polling = true;
     const firstPoll = pollers[0]();
