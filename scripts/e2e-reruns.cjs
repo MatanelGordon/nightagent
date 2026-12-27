@@ -177,7 +177,7 @@ async function main() {
     await page.getByRole('option', {name: /normal\.md, Normal prompt/}).click();
     const dependency = page.getByRole('region', {name: 'What it waits for', exact: true});
     assert.ok((await dependency.boundingBox()).height <= 60);
-    assert.equal(await dependency.locator('[data-flow-canvas]').count(), 0);
+    await expectCount(dependency.locator('[data-flow-canvas]'), 0);
     await page
       .getByRole('status', {name: 'What it waits for', exact: true})
       .filter({hasText: 'Waits for nothing.'})
