@@ -130,6 +130,31 @@ describe('createPageView', () => {
     expect(asked).toEqual(['prompts', 'runs', 'settings']);
   });
 
+  it('fetches nothing more ahead once the app is gone', async () => {
+    const { view, arrive, asked, idle } = setup();
+    const first = view.show(parseHash('#prompts'));
+    await arrive('prompts');
+    await first;
+    idle[0]();
+    await Promise.resolve();
+    expect(asked).toEqual(['prompts', 'runs']);
+    view.stop();
+    await arrive('runs');
+    await Promise.resolve();
+    expect(asked).toEqual(['prompts', 'runs']);
+  });
+
+  it('fetches nothing ahead when the app is gone before the browser is idle', async () => {
+    const { view, arrive, asked, idle } = setup();
+    const first = view.show(parseHash('#prompts'));
+    await arrive('prompts');
+    await first;
+    view.stop();
+    idle[0]();
+    await Promise.resolve();
+    expect(asked).toEqual(['prompts']);
+  });
+
   it('fetches nothing ahead when the browser asks to save data', async () => {
     const { view, arrive, asked, idle } = setup(true);
     const first = view.show(parseHash('#prompts'));

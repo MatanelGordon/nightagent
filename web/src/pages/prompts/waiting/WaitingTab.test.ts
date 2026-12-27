@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dismiss, notices } from '../../../lib/notices';
 import type { WaitingItem, WaitingList } from '../../../lib/queue';
 import { noNextRun, type NextRun } from '../../../lib/runs/hours';
+import { posts } from '../../../lib/uilog/test-posts';
 import WaitingTab from './WaitingTab.svelte';
 
 const item = (name: string, more: Partial<WaitingItem> = {}): WaitingItem => ({
@@ -17,7 +18,6 @@ const draftLine = 'Drafts are prompts that are not queued. Pick one to edit, que
 
 const row = (name: string) => within(screen.getByRole('button', { name: `Edit ${name}` }).closest('li')!);
 const editor = () => within(screen.getByRole('region', { name: 'plan.md' }));
-const posts = () => vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'POST');
 
 beforeEach(() => {
   location.hash = '#prompts/waiting';

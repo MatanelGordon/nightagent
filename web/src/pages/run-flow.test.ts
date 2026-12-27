@@ -4,6 +4,7 @@ import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import NoticeHost from '../lib/notices/NoticeHost.svelte';
 import { dismiss, notices } from '../lib/notices';
+import { posts as sent } from '../lib/uilog/test-posts';
 import '../lib/flow/FlowCanvas.svelte'; globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver;
 import RunPage from './run/RunPage.svelte';
 import { graphForRun } from './run/graph';
@@ -306,8 +307,8 @@ describe('run-flow pages', () => {
     await userEvent.setup().click(screen.getByRole('button', { name: 'Cancel' }));
     await userEvent.setup().click(screen.getByRole('button', { name: 'Cancel active steps' }));
 
-    await waitFor(() => expect(load.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(3));
-    expect(load.mock.calls.filter(([, init]) => init?.method === 'POST').map(([input]) => decodeURIComponent(String(input)))).toEqual([
+    await waitFor(() => expect(sent(load)).toHaveLength(3));
+    expect(sent(load).map(([input]) => decodeURIComponent(String(input)))).toEqual([
       expect.stringMatching(/\/3a-grandchild\.md\/cancel$/),
       expect.stringMatching(/\/2a-child\.md\/cancel$/),
       expect.stringMatching(/\/1a-parent\.md\/cancel$/)
@@ -337,8 +338,8 @@ describe('run-flow pages', () => {
     await userEvent.setup().click(screen.getByRole('button', { name: 'Cancel' }));
     await userEvent.setup().click(screen.getByRole('button', { name: 'Cancel active steps' }));
 
-    await waitFor(() => expect(load.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(3));
-    expect(load.mock.calls.filter(([, init]) => init?.method === 'POST').map(([input]) => decodeURIComponent(String(input)))).toEqual([
+    await waitFor(() => expect(sent(load)).toHaveLength(3));
+    expect(sent(load).map(([input]) => decodeURIComponent(String(input)))).toEqual([
       expect.stringMatching(/\/2b-child\.md\/cancel$/),
       expect.stringMatching(/\/1b-now-finished\.md\/cancel$/),
       expect.stringMatching(/\/1a-still-running\.md\/cancel$/)
@@ -527,7 +528,7 @@ describe('run-flow pages', () => {
     const poll = pollers[0]();
     await waitFor(() => expect(getCalls).toBe(2));
     const action = userEvent.setup().click(screen.getByRole('button', { name: actionLabel }));
-    await waitFor(() => expect(load.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true));
+    await waitFor(() => expect(sent(load)).not.toHaveLength(0));
     expect(getCalls).toBe(2);
     releasePoll(Response.json({ ...status, runs: [run] }));
     await Promise.all([poll, action]);

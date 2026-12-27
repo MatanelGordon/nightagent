@@ -8,7 +8,7 @@ export type PageLoader = () => Promise<{ default: ComponentType }>;
 // the page could not load. slow is the title of a page that has been on its way for a while.
 export type PageView = { route: Route; page: ComponentType | null; failed: boolean; slow: string };
 
-export type PageViewStore = Readable<PageView> & { show(route: Route): Promise<void> };
+export type PageViewStore = Readable<PageView> & { show(route: Route): Promise<void>; stop(): void };
 
 type Browser = Window & { navigator: Navigator & { connection?: { saveData?: boolean } } };
 
@@ -21,6 +21,7 @@ export function createPageView(loaders: Record<RouteID, PageLoader>, first: Rout
   const state = writable<PageView>({ route: first, page: null, failed: false, slow: '' });
   let latest = 0;
   let ahead = false;
+  let stopped = false;
 
   async function load(id: RouteID): Promise<ComponentType> {
     const page = loaded.get(id) ?? (await loaders[id]()).default;
@@ -32,7 +33,10 @@ export function createPageView(loaders: Record<RouteID, PageLoader>, first: Rout
   // and says then that it could not load.
   async function loadOthers() {
     try {
-      for (const id of Object.keys(loaders) as RouteID[]) await load(id);
+      for (const id of Object.keys(loaders) as RouteID[]) {
+        if (stopped) return;
+        await load(id);
+      }
     } catch {
       return;
     }
@@ -64,5 +68,10 @@ export function createPageView(loaders: Record<RouteID, PageLoader>, first: Rout
     await tick();
   }
 
-  return { subscribe: state.subscribe, show };
+  // stop ends the fetching ahead: the app is gone.
+  function stop() {
+    stopped = true;
+  }
+
+  return { subscribe: state.subscribe, show, stop };
 }

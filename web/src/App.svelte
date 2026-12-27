@@ -46,6 +46,7 @@
     router.start();
     return () => {
       router.stop();
+      view.stop();
       uninstallUILog();
     };
   });

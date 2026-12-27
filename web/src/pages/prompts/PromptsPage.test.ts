@@ -10,6 +10,7 @@ import { parseHash } from '../../lib/router';
 import { runAgainHash } from '../run/presentation';
 import { keepEditedText } from '../runs/edited-text';
 import { goBack, visit } from '../../lib/ui/test-history';
+import { posts as sent } from '../../lib/uilog/test-posts';
 import PromptsPage from './PromptsPage.svelte';
 import promptsPageSource from './PromptsPage.svelte?raw';
 import '../../lib/flow/FlowCanvas.svelte';
@@ -302,9 +303,9 @@ describe('PromptsPage', () => {
 
     render(PromptsPage, { props: { params: route.params, poll: false } });
     await screen.findByRole('heading', { name: 'Run again' });
-    await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true));
+    await waitFor(() => expect(sent()).not.toHaveLength(0));
 
-    const post = vi.mocked(fetch).mock.calls.find(([, init]) => init?.method === 'POST');
+    const post = sent()[0];
     expect(JSON.parse(String(post?.[1]?.body)).history_steps).toEqual({ run: '2026-12-21_2239', steps: names });
   });
 
@@ -314,9 +315,9 @@ describe('PromptsPage', () => {
     const route = parseHash(`#prompts/add/history/2026-12-21_2239/${encoded}`);
 
     render(PromptsPage, { props: { params: route.params, poll: false } });
-    await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true));
+    await waitFor(() => expect(sent()).not.toHaveLength(0));
 
-    const post = vi.mocked(fetch).mock.calls.find(([, init]) => init?.method === 'POST');
+    const post = sent()[0];
     expect(JSON.parse(String(post?.[1]?.body)).history_steps).toEqual({ run: '2026-12-21_2239', steps: names });
   });
 
@@ -342,8 +343,8 @@ describe('PromptsPage', () => {
     render(PromptsPage, { props: { poll: false } });
 
     expect(await screen.findByRole('heading', { name: 'Run again' })).toBeVisible();
-    await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true));
-    const post = vi.mocked(fetch).mock.calls.find(([, init]) => init?.method === 'POST');
+    await waitFor(() => expect(sent()).not.toHaveLength(0));
+    const post = sent()[0];
     expect(JSON.parse(String(post?.[1]?.body)).history).toMatchObject({ run: item.run, step: item.step });
   });
 
@@ -492,18 +493,18 @@ describe('PromptsPage', () => {
     expect(await screen.findByRole('heading', { name: 'Run again' })).toBeVisible();
     const editor = screen.getByLabelText('Prompt text');
     expect(editor).toHaveValue('# Archived');
-    await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true));
-    let post = vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'POST').at(-1);
+    await waitFor(() => expect(sent()).not.toHaveLength(0));
+    let post = sent().at(-1);
     expect(JSON.parse(String(post?.[1]?.body)).history).toEqual({ run: historical.run, step: historical.step });
 
     await user.type(editor, '\nChanged');
     await waitFor(() => {
-      post = vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'POST').at(-1);
+      post = sent().at(-1);
       expect(JSON.parse(String(post?.[1]?.body)).history.content).toBe('# Archived\nChanged');
     });
     await user.click(addPrompt());
     await waitFor(() => {
-      const final = vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'POST').at(-1);
+      const final = sent().at(-1);
       const body = JSON.parse(String(final?.[1]?.body));
       expect(body.dry_run).toBe(false);
       expect(body.history.content).toBe('# Archived\nChanged');

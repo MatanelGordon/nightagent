@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from '../../App.svelte';
 // App imports a page when its address is first opened. The pages of this file are imported here, so that compiling
 // them is not part of a test's wait.
@@ -23,11 +23,6 @@ const status = {
   schedule: { start: '22:39', stop_after: '06:00' }
 };
 const withPage = { ...status, runs: [{ ...run, steps: [{ ...step, page: true }] }] };
-
-// App fetches every other page as soon as the first one shows, and goes on after it is gone. Here that compiles the
-// whole app during the first waits of this file. A browser that saves data fetches only the page that is opened.
-beforeAll(() => { Object.defineProperty(window.navigator, 'connection', { configurable: true, value: { saveData: true } }); });
-afterAll(() => { delete (window.navigator as { connection?: unknown }).connection; });
 
 afterEach(() => {
   window.location.hash = '';

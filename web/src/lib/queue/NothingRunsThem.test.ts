@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dismiss, notices } from '../notices';
+import { posts } from '../uilog/test-posts';
 import type { QueueEntry, QueueState } from './types';
 import NothingRunsThem from './NothingRunsThem.svelte';
 
@@ -20,7 +21,6 @@ function show(more: Record<string, unknown> = {}) {
   };
   return { ...render(NothingRunsThem, { props }), props };
 }
-const posts = () => vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'POST');
 
 beforeEach(() => vi.stubGlobal('fetch', vi.fn(async () => json({ drafts: [], queue: queued(0) }))));
 afterEach(() => {

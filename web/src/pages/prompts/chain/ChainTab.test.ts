@@ -4,6 +4,7 @@ import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { instant } from '../../../lib/format';
 import { dismiss, notices } from '../../../lib/notices';
+import { posts as sent } from '../../../lib/uilog/test-posts';
 import { share, team } from '../../settings/source-test-data';
 import ChainTab from './ChainTab.svelte';
 import { chainOf, closed, entry as entryOf, finished, noDays, now, open, run, schedule, step, working } from './test-data';
@@ -16,7 +17,7 @@ function json(body: unknown, etag = `"${queue.revision}"`) {
   return new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json', ETag: etag } });
 }
 const refused = (error: string, code = '') => new Response(JSON.stringify({ error, code }), { status: 409, headers: { 'Content-Type': 'application/json' } });
-const posts = () => vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'POST').map(([url]) => String(url).replace(/^.*\/api\//, ''));
+const posts = () => sent().map(([url]) => String(url).replace(/^.*\/api\//, ''));
 
 // The graph and its list for a phone both name a prompt; a browser shows only one of them.
 const details = () => screen.getAllByRole('button', { name: 'Details 2a follow-up.md' })[0];

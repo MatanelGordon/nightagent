@@ -30,7 +30,8 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = new URL(String(input), window.location.href).pathname;
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
-    calls.push({ path, method: init?.method ?? 'GET', body, headers: new Headers(init?.headers), credentials: init?.credentials });
+    // Not the page's own POST logs/ui: it leaves a moment after a notice, also one of an earlier test.
+    if (!path.endsWith('/logs/ui')) calls.push({ path, method: init?.method ?? 'GET', body, headers: new Headers(init?.headers), credentials: init?.credentials });
     if (path === '/night/mcp') return mcp();
     if (path === '/api/connect/token') return json({ scope: body.scope, token: 'nightagent_w_new', tokens: { ...info.tokens, [body.scope]: true } });
     if (path === '/api/connect/revoke') return json({ scope: body.scope, tokens: { ...info.tokens, [body.scope]: false } });
