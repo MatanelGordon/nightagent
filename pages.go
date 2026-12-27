@@ -81,7 +81,8 @@ func serveResponse(w http.ResponseWriter, r *http.Request, s *settings, base str
 	name := "index.html"
 	switch {
 	case len(parts) == 0:
-		http.Redirect(w, r, base+"/#responses", http.StatusFound)
+		// The Reports page is gone: a run and its steps hold the reports.
+		http.Redirect(w, r, base+"/#runs", http.StatusFound)
 		return
 	case len(parts) == 2:
 		name = parts[1]

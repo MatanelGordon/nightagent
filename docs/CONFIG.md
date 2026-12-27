@@ -573,7 +573,7 @@ Releases before the log, such as 0.1.1, do not know the section `logs` or the se
 
 ## History
 
-Every run copies the prompts it takes into `folders.archive`, as `<run>/<prompt>`, byte for byte: front matter, line endings, a BOM and any encoding stay as they were. With `folders.snapshot: move`, the default, that copy is the only one left, because the original leaves the inbox. The copies are the history of your prompts. The [HTTP API](API.md#history) lists them, reads or downloads one, and puts one back as a waiting file, with the same or edited text. **Put back as a draft** on **Prompts › History** gives it a name that no start takes. Putting a prompt back starts no run and never changes the run it came from.
+Every run copies the prompts it takes into `folders.archive`, as `<run>/<prompt>`, byte for byte: front matter, line endings, a BOM and any encoding stay as they were. With `folders.snapshot: move`, the default, that copy is the only one left, because the original leaves the inbox. The copies are the history of your prompts. The [HTTP API](API.md#history) lists them, reads or downloads one, and puts one back as a waiting file, with the same or edited text. **Put back as a draft** on **Runs › By prompt** gives it a name that no start takes. Putting a prompt back starts no run and never changes the run it came from.
 
 | Setting | Default | Allowed | Effect |
 | --- | --- | --- | --- |

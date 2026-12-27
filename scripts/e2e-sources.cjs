@@ -203,7 +203,7 @@ async function main() {
     const guarded = async (home, dirty, question) => {
       const asked = page.getByRole('alertdialog', {name: question});
       const discard = asked.getByRole('button', {name: /^Discard/});
-      await visit('#schedules', '#runs', home, '#responses');
+      await visit('#schedules', '#runs', home, '#schedules/new');
       await page.goBack();
       await at(home);
       const field = await dirty();
@@ -219,7 +219,7 @@ async function main() {
       assert.equal(await length(), before);
       await page.goForward();
       await discard.click();
-      await at('#responses');
+      await at('#schedules/new');
       assert.equal(await length(), before);
       await page.goBack();
       await at(home);
@@ -237,7 +237,7 @@ async function main() {
       await page.goForward();
       await at(home);
       await page.goForward();
-      await at('#responses');
+      await at('#schedules/new');
     };
     await guarded(
       '#settings/sources',

@@ -76,25 +76,13 @@ test('expectCount waits for the first element to detach when zero are expected',
   assert.deepEqual(empty.waits, [{index: 0, options: {state: 'detached'}}]);
 });
 
-test('empty run pages check every repeated reason, link and start button', () => {
-  const runners = [
-    ['e2e-reruns.cjs', /const expectedEmptyControls = 2;/],
-    ['e2e-notices.cjs', /const expectedEmptyControls = 2;/],
-  ];
-  for (const [name, expected] of runners) {
+test('empty run pages check that Runs holds no start button and no line about the queue', () => {
+  for (const name of ['e2e-reruns.cjs', 'e2e-notices.cjs']) {
     const source = script(name);
-    assert.match(source, expected);
-    assert.match(source, /await expectCount\(reasons, expectedEmptyControls\);/);
-    assert.match(
-      source,
-      /for \(let index = 0; index < expectedEmptyControls; index \+= 1\)\s+await reasons\.nth\(index\)\.waitFor\(\);/,
-    );
-    assert.match(source, /await expectCount\(addPrompts, expectedEmptyControls\);/);
-    assert.match(
-      source,
-      /for \(let index = 0; index < expectedEmptyControls; index \+= 1\)\s+await addPrompts\.nth\(index\)\.waitFor\(\);/,
-    );
-    assert.match(source, /await expectCount\(starts, expectedEmptyControls\);/);
+    assert.match(source, /await heading\('No runs yet'\)\.waitFor\(\);/);
+    assert.match(source, /await expectCount\(starts, 0\);/);
+    assert.match(source, /await expectCount\(reasons, 0\);/);
+    assert.match(source, /getByRole\('link', \{name: 'Open Prompts', exact: true\}\)/);
     assert.doesNotMatch(source, /\.(?:count|all)\(\)/);
   }
 });

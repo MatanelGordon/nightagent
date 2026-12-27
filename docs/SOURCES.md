@@ -240,7 +240,7 @@ are in the chain, you choose:
 
 - **Keep them:** they still run from the copy in the chain. Their answers stay
   on this machine, also when you later add a source with the same ID.
-  An old prompt that you run again from History after that goes by the ID:
+  An old prompt that you run again from **Runs › By prompt** after that goes by the ID:
   its answer is copied to the new source.
 - **Drop them:** they leave the chain. The waiting originals stay in the source.
 

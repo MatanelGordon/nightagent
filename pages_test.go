@@ -57,8 +57,8 @@ func TestResponsePages(t *testing.T) {
 			}
 		}
 		for path, target := range map[string]string{
-			"/responses":       base + "/#responses",
-			"/responses/":      base + "/#responses",
+			"/responses":       base + "/#runs",
+			"/responses/":      base + "/#runs",
 			"/responses/" + id: base + "/responses/" + id + "/",
 		} {
 			response := get(path)

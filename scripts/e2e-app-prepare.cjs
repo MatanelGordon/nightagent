@@ -6,6 +6,7 @@ const {cp, mkdir, mkdtemp, readFile, rm, writeFile} = require('node:fs/promises'
 const {homedir, tmpdir} = require('node:os');
 const path = require('node:path');
 const {launch} = require('./e2e-browser.cjs');
+const {expectCount} = require('./e2e-locator.cjs');
 const {desktopSchedules, phoneSchedules} = require('./e2e-schedules.cjs');
 const {inputsSchedules, inputsEditor, inputsSettings} = require('./e2e-inputs.cjs');
 const {DOCUMENTATION_SCREENSHOT_STYLE} = require('./e2e-screenshot-support.cjs');
@@ -152,14 +153,14 @@ async function main() {
         name + ' overflows',
       );
 
-    // Prompts: the three tabs, Add a prompt, and the Drafts tab's editor with live refresh.
+    // Prompts: the two tabs, Add a prompt, and the Drafts tab's editor with live refresh.
     // Adding to the chain (joins, conflicts) is covered by scripts/e2e-schedule.cjs.
     await goto('prompts');
     await heading('Prompts').waitFor();
     await page.getByRole('tab', {name: /Queue/}).focus();
     await page.keyboard.press('End');
     assert.equal(
-      await page.getByRole('tab', {name: /History/}).getAttribute('aria-selected'),
+      await page.getByRole('tab', {name: /Drafts/}).getAttribute('aria-selected'),
       'true',
     );
     await page.getByRole('tab', {name: /Queue/}).click();
@@ -531,18 +532,23 @@ async function main() {
       code: 'nothing_scheduled',
       retryable: false,
     });
-    await page.getByRole('link', {name: 'Reports', exact: true}).click();
-    await heading('Reports').waitFor();
-    const report = page.locator('section[aria-labelledby="reports-night"] button').first();
-    await report.waitFor({timeout: limit(35000)});
-    await page.waitForFunction(
-      (element) => !element.innerText.includes('Loading reports'),
-      await page.locator('main').elementHandle(),
-    );
-    await report.getByText('1a-budget.md', {exact: true}).waitFor();
-    await report.click();
-    await page.locator('iframe[title="budget report"]').waitFor();
-    await shot('responses-desktop');
+    // Reports has no page of its own: the navigation leads to Runs, the row to the run, and the report
+    // opens with its step.
+    await expectCount(page.getByRole('link', {name: 'Reports', exact: true}), 0);
+    await page.getByRole('link', {name: 'Runs', exact: true}).click();
+    await heading('Runs').waitFor();
+    await page
+      .getByRole('table', {name: 'Runs', exact: true})
+      .getByRole('row')
+      .filter({has: page.getByText(startedRun.id, {exact: true})})
+      .getByRole('link', {name: '1a-budget.md +3', exact: true})
+      .click();
+    await heading(startedRun.id).waitFor();
+    await goto(`report/${startedRun.id}/1a-budget.md`);
+    await page
+      .frameLocator('iframe')
+      .getByRole('heading', {name: 'Overnight session summary'})
+      .waitFor({timeout: limit(35000)});
 
     const scheduled = path.join(temp, 'share', 'scheduled');
     await desktopSchedules({page, goto, heading, shot, scheduled});
@@ -550,7 +556,6 @@ async function main() {
     await page.setViewportSize({width: 390, height: 844});
     for (const [name, route] of [
       ['prompts', 'prompts'],
-      ['responses', 'responses'],
       ['settings', 'settings'],
     ]) {
       await goto(route);

@@ -383,12 +383,20 @@ async function main() {
     await page.getByRole('list', {name: `Run ${runID} as a list`}).waitFor();
     await shot('run-desktop');
 
+    // By run leads with the names of the prompts; the id of the run stands under them.
     await goto('runs');
     await heading('Runs').waitFor();
     const runRow = page
+      .getByRole('table', {name: 'Runs', exact: true})
       .getByRole('row')
-      .filter({has: page.getByRole('link', {name: runID, exact: true})});
-    await runRow.getByRole('link', {name: 'Run again', exact: true}).click();
+      .filter({has: page.getByText(runID, {exact: true})});
+    await runRow.getByRole('link', {name: '1a-budget.md +3', exact: true}).waitFor();
+    // Run again of a row is the menu of the run page.
+    await runRow.getByRole('button', {name: 'Run again', exact: true}).click();
+    await page
+      .getByRole('menu', {name: 'Run again'})
+      .getByRole('menuitem', {name: 'All prompts'})
+      .click();
     assert.equal(
       new URL(page.url()).hash,
       '#prompts/add/history/' +

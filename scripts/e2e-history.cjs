@@ -6,6 +6,7 @@ const {mkdir, mkdtemp, readFile, rm, writeFile} = require('node:fs/promises');
 const {tmpdir} = require('node:os');
 const path = require('node:path');
 const {launch} = require('./e2e-browser.cjs');
+const {expectCount, until} = require('./e2e-locator.cjs');
 const {DOCUMENTATION_SCREENSHOT_STYLE} = require('./e2e-screenshot-support.cjs');
 const {endsWithin, limit, limitSetting} = require('./e2e-time.cjs');
 
@@ -141,7 +142,7 @@ async function checkCombination(browser, basePath, width, port) {
     assert.deepEqual(
       listed.items.map((item) => item.step).sort(),
       [otherName, runName].sort(),
-      'History did not list every prompt the run took',
+      'the history did not list every prompt the run took',
     );
 
     context = await browser.newContext({
@@ -168,14 +169,37 @@ async function checkCombination(browser, basePath, width, port) {
       );
     });
 
-    await page.goto(address + '#prompts/history', {waitUntil: 'networkidle'});
-    const table = page.getByRole('table', {name: 'Prompt history'});
+    // The old addresses of History lead to By prompt, the address bar included.
+    const at = (hash) => page.waitForFunction((want) => location.hash === want, hash);
+    for (const [old, now] of [
+      ['#prompts/history', '#runs/prompts'],
+      [`#prompts/history/${run.id}`, `#runs/prompts?in=${run.id}`],
+      [`#prompts/history/${run.id}/${runName}`, `#runs/prompts/${run.id}/${runName}`],
+    ]) {
+      await page.goto(address + old);
+      await at(now);
+    }
+
+    await page.goto(address + '#runs/prompts', {waitUntil: 'networkidle'});
+    assert.equal(await page.locator('[data-page-title]').innerText(), 'Runs');
+    assert.equal(
+      await page
+        .getByRole('group', {name: 'Runs view', exact: true})
+        .getByRole('button', {name: 'By prompt', exact: true})
+        .getAttribute('aria-pressed'),
+      'true',
+      'By prompt is not the chosen view',
+    );
+    const table = page.getByRole('table', {name: 'Prompts that ran', exact: true});
     await table.waitFor();
-    await table.getByText(runName, {exact: true}).waitFor();
-    await table.getByText(otherName, {exact: true}).waitFor();
+    const row = (name) => table.getByRole('row').filter({hasText: name});
+    await row(runName).waitFor();
+    await row(otherName).waitFor();
+    if (width === 1440)
+      await table.getByRole('columnheader', {name: 'Status', exact: true}).waitFor();
     assert.ok(
       await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
-      `${basePath || '/'} history overflows at ${width}px`,
+      `${basePath || '/'} By prompt overflows at ${width}px`,
     );
     if (basePath === '/night' && width === 1440) {
       await mkdir(screenshots, {recursive: true});
@@ -191,7 +215,59 @@ async function checkCombination(browser, basePath, width, port) {
       });
     }
 
+    // Select all ticks every prompt. The bar of the selection stands above the rows and covers none.
+    const selectAll = table.getByRole('checkbox', {name: 'Select all', exact: true});
+    const bar = page.getByRole('region', {name: 'Selected prompt actions', exact: true});
+    await selectAll.check();
+    await bar.getByText('2 selected', {exact: true}).waitFor();
+    for (const name of [runName, otherName]) {
+      assert.equal(
+        await table.getByRole('checkbox', {name: `Select ${name} from ${run.id}`}).isChecked(),
+        true,
+        `Select all left ${name} out`,
+      );
+      const [barBox, rowBox] = [await bar.boundingBox(), await row(name).boundingBox()];
+      assert.ok(
+        barBox.y + barBox.height <= rowBox.y,
+        `the bar of the selection covers ${name} at ${width}px`,
+      );
+    }
+    await selectAll.uncheck();
+    await bar.waitFor({state: 'hidden'});
+
+    // The search needs no button, stands in the address and is still there after a reload.
+    const search = page.getByLabel('Search prompts', {exact: true});
+    await expectCount(page.getByRole('button', {name: 'Search', exact: true}), 0);
+    const entries = await page.evaluate(() => history.length);
+    await search.fill('second');
+    await row(runName).waitFor({state: 'hidden'});
+    await row(otherName).waitFor();
+    await at('#runs/prompts?q=second');
+    assert.equal(
+      await page.evaluate(() => history.length),
+      entries,
+      'typing in the search added a step for Back',
+    );
+    await page.reload({waitUntil: 'networkidle'});
+    await until(
+      'the search to be there after the reload',
+      async () => (await search.inputValue()) === 'second',
+    );
+    await row(otherName).waitFor();
+    await row(runName).waitFor({state: 'hidden'});
+
+    // A search that finds nothing offers the way back.
+    await search.fill('no prompt has this name');
+    await row(otherName).waitFor({state: 'hidden'});
+    await page.getByRole('button', {name: 'Clear search', exact: true}).click();
+    await until('Clear search to empty the field', async () => (await search.inputValue()) === '');
+    await row(runName).waitFor();
+    await row(otherName).waitFor();
+    await at('#runs/prompts');
+
+    // A prompt opens over the list, with an address of its own.
     await table.getByText(runName, {exact: true}).click();
+    await at(`#runs/prompts/${run.id}/${runName}`);
     const details = page.getByRole('dialog', {name: runName});
     await details.waitFor();
     await details.getByText('Original prompt').waitFor();
@@ -236,7 +312,7 @@ async function checkCombination(browser, basePath, width, port) {
     await healthy(child, origin + '/healthz', () => output);
 
     await page.goto(
-      address + `#prompts/history/${encodeURIComponent(run.id)}/${encodeURIComponent(runName)}`,
+      address + `#runs/prompts/${encodeURIComponent(run.id)}/${encodeURIComponent(runName)}`,
       {waitUntil: 'networkidle'},
     );
     const removed = page.getByRole('dialog', {name: runName});
@@ -262,7 +338,7 @@ async function main() {
       for (const width of [1440, 390]) await checkCombination(browser, basePath, width, port++);
     }
     console.log(
-      'History listed, downloaded, restored and explained removed prompts under / and /night/ at 1440px and 390px.',
+      'By prompt listed, searched, selected, downloaded, restored and explained removed prompts under / and /night/ at 1440px and 390px.',
     );
   } finally {
     await browser.close();

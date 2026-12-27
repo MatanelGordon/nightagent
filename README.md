@@ -218,11 +218,13 @@ Review the project and write a short implementation plan.
 | `extra_args` | Extra arguments for this prompt's command. |
 | `skip_report` | Skip the automatic report. You can still ask for one later. |
 
-NightAgent keeps an exact copy of every prompt a run took for `history.keep_days`, 7 days by default. **Run again** adds the selected copies to the chain and says when they start. Outside the working hours **Run now** starts only those copies as a separate run and leaves the chain unchanged; **Save as draft** makes waiting files. **Put back as a draft** makes a waiting file that nothing runs until you add it to the chain. See [History](docs/API.md#history).
+**Runs** is the one place for what has run. **By run** has a row for each run, led by the names of its prompts; a click on the row opens the run, and each step there has its answer, its report and its output log. **By prompt** has a row for each prompt that ran, with a search that filters while you type and stays in the address.
 
-<img src="docs/screenshots/history-desktop.png" alt="The History page: two exact prompt copies from a completed run, with their state, origin and retention" width="100%">
+NightAgent keeps an exact copy of every prompt a run took for `history.keep_days`, 7 days by default. Select prompts in **By prompt**, or all of them with **Select all**: **Run again** adds the selected copies to the chain and says when they start. Outside the working hours **Run now** starts only those copies as a separate run and leaves the chain unchanged; **Save as draft** makes waiting files. **Put back as a draft** makes a waiting file that nothing runs until you add it to the chain. See [History](docs/API.md#history) for the API.
 
-<p align="center"><sub><b>History</b> · inspect exact prompt copies and put selected prompts back in the inbox</sub></p>
+<img src="docs/screenshots/history-desktop.png" alt="Runs, By prompt: two exact prompt copies from a completed run, with their status, trigger and retention" width="100%">
+
+<p align="center"><sub><b>Runs › By prompt</b> · inspect exact prompt copies and put selected prompts back in the inbox</sub></p>
 
 ### Recurring prompts
 

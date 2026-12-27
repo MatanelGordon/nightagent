@@ -50,7 +50,7 @@ func (e *engine) bringHistory() {
 			events.emit(historyCopied, where{}, fmt.Sprintf("The prompt copies of %d runs were copied from %s to %s", copied, from, now), fields{"from": from, "to": now, "runs": copied})
 		}
 		if err != nil {
-			e.historyNotCopied(fmt.Sprintf("Some prompt copies are still only in %s, so History does not show them", from), from, copied, err)
+			e.historyNotCopied(fmt.Sprintf("Some prompt copies are still only in %s, so Runs does not show them", from), from, copied, err)
 			left = append(left, from)
 			continue
 		}
