@@ -110,7 +110,11 @@ function helpers({context, app, api}, page) {
     add: async (name, starts) => {
       await whenItStarts(page).filter({hasText: starts}).waitFor();
       const sentence = (await whenItStarts(page).innerText()).trim();
-      await button(page, 'Add to queue').click();
+      // The button names what happens: a prompt that starts right away runs now.
+      await button(
+        page,
+        sentence.startsWith('Starts right away') ? 'Run now' : 'Add to queue',
+      ).click();
       await notice(page, `${name} was added. ${sentence}`);
       return sentence;
     },
