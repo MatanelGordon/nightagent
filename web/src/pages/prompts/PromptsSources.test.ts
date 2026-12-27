@@ -74,8 +74,17 @@ async function scheduleAll(user: ReturnType<typeof userEvent.setup>) {
 }
 function show(params: Record<string, string> = {}, poll = false) { return render(PromptsPage, { props: { params, poll } }); }
 
-beforeEach(() => {
+// A step that the leave guard refused is undone a moment later. A test that ends before that would hand it to the
+// next one, which then opens at the wrong address.
+async function addressAtRest() {
+  for (let seen = location.hash, still = 0; still < 3; still = location.hash === seen ? still + 1 : 0, seen = location.hash) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
+beforeEach(async () => {
   location.hash = '#prompts';
+  await addressAtRest();
   entries = []; handlers = [];
   sources = [share, lab, vault, broken];
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
@@ -87,7 +96,7 @@ beforeEach(() => {
     return new Response(JSON.stringify(reply.body), { status: reply.status ?? 200, headers: { 'Content-Type': 'application/json', ETag: `"${revision}"` } });
   }));
 });
-afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+afterEach(async () => { vi.useRealTimers(); await addressAtRest(); vi.unstubAllGlobals(); });
 
 describe('Waiting with several sources', () => {
   it('restores a selected draft from its address', async () => {
