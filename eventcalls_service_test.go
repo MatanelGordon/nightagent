@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -115,25 +114,26 @@ func finishRunNow(t *testing.T, got *capturedEvents) {
 }
 
 // stopBySignal sends SIGTERM to the service, as systemd does, once or more.
-// The test listens too and waits for each signal: one that arrives after the
-// handlers are given back would kill the tests.
+// Only stopContext listens: if it stopped listening after the first signal, the
+// next one would kill the tests. Its listening is never given back here, because
+// a signal can arrive after the service has ended, and would kill them too.
 func stopBySignal(t *testing.T, got *capturedEvents, times int) {
 	s := testSettings(t, func(c config) { c["report"]["url"] = "" })
-	arrived := make(chan os.Signal, times)
-	signal.Notify(arrived, syscall.SIGTERM)
-	defer signal.Stop(arrived)
-	ctx, stop := stopContext()
-	defer stop()
+	ctx, _ := stopContext()
 	service := startService(t, ctx, s, nil)
 	if _, ok := got.waitFor("service.started", 5*time.Second); !ok {
 		t.Fatal("no service.started")
 	}
-	for range times {
+	must(t, syscall.Kill(os.Getpid(), syscall.SIGTERM))
+	<-ctx.Done()
+	for i := 1; i < times; i++ {
 		must(t, syscall.Kill(os.Getpid(), syscall.SIGTERM))
-		<-arrived
-		<-ctx.Done()
 	}
 	must(t, service.wait(t))
+	if times > 1 {
+		// By now a stopContext that lets go after the first signal has done so.
+		must(t, syscall.Kill(os.Getpid(), syscall.SIGTERM))
+	}
 	stopped := wantLast(t, got, "service.stopped")
 	if stopped.Data["mode"] != "serve" || stopped.Data["reason"] != "signal" {
 		t.Errorf("stopped: %+v", stopped.Data)
