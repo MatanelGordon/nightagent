@@ -30,6 +30,7 @@ type chainFacts struct {
 	opens  time.Time            // when they open next, or zero without a weekday
 	fault  bool                 // nothing starts until a restart
 	behind string               // the unfinished run that the chain waits behind
+	taken  map[string]bool      // the entries that this run took itself
 	retry  time.Time            // when a start that failed is tried again, or zero
 	stays  map[string]string    // the entries that a start left in the chain (chainState)
 	steps  map[stepRef]stepLink // how the steps of runs stand that prompts wait for
@@ -50,7 +51,10 @@ func (e *engine) chainFacts(q *queueState, now time.Time) chainFacts {
 		}
 	}
 	if owner := e.slotOwner(); owner != nil {
-		facts.behind = owner.ID
+		facts.behind, facts.taken = owner.ID, map[string]bool{}
+		for _, p := range owner.Steps {
+			facts.taken[p.Entry] = true
+		}
 	}
 	if q.Revision == e.queue.Revision {
 		facts.retry, facts.stays = e.retryAt(now), e.chainStays()
@@ -87,6 +91,9 @@ func (f chainFacts) when(entry queueEntry, names map[string]string) queueWhen {
 		return queueWhen{Code: "hours", At: opens}
 	case !f.retry.IsZero():
 		return queueWhen{Code: "retry", At: optionalTime(f.retry)}
+	}
+	if f.taken[entry.ID] { // q is older than the run: it does not wait behind itself
+		return queueWhen{Code: "next"}
 	}
 	return queueWhen{Code: "next", Behind: f.behind}
 }

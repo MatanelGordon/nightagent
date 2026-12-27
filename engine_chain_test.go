@@ -514,6 +514,27 @@ func TestChainWhen(t *testing.T) {
 	}
 }
 
+// TestChainWhenOfATakenPrompt: the answer to an addition is made from the chain
+// as it was saved. When the run that took the prompt has started by then, the
+// prompt does not wait behind its own run. A prompt added later does.
+func TestChainWhenOfATakenPrompt(t *testing.T) {
+	e, s := chainEngine(t, func(c config) { c["schedule"]["stop_after"] = "" })
+	addToChain(t, e, 1, "first.md")
+	e.mu.Lock()
+	saved := cloneQueue(e.queue)
+	e.mu.Unlock()
+	chainTick(e, time.Now())
+	wantChainRuns(t, e, 1, "first.md")
+	view, found := e.queueEntryViewOf(s, saved, saved.Entries[0].ID)
+	if got := fmt.Sprintf("%+v", view.When); !found || got != fmt.Sprintf("%+v", queueWhen{Code: "next"}) {
+		t.Fatalf("the prompt that the run took: %s", got)
+	}
+	addToChain(t, e, 2, "second.md")
+	if when := apiWhen(t, e)["second.md"]; when["code"] != "next" || when["behind"] != e.runs[0].ID {
+		t.Fatalf("the prompt added during the run: %v", when)
+	}
+}
+
 // TestChainAPI: the status says whether the working hours are open, and the
 // chain and a dry run say when each prompt starts.
 func TestChainAPI(t *testing.T) {
