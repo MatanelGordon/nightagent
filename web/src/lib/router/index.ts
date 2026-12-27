@@ -70,6 +70,18 @@ function prompts(unknown: boolean): Route {
 
 export const reportHash = (run: string, step: string) => `#run/${encodeURIComponent(run)}/${encodeURIComponent(step)}/report`;
 
+// The address of the Runs list: By run, or By prompt with its search, its filters and the open details.
+export function runsHash(to: { view?: 'prompts'; run?: string; step?: string; q?: string; status?: string; source?: string; in?: string; filter?: string } = {}): string {
+  const path = ['runs', to.view, to.run, to.run ? to.step : ''].filter((part): part is string => Boolean(part)).map(encodeURIComponent).join('/');
+  const query = new URLSearchParams();
+  for (const name of ['q', 'status', 'source', 'in', 'filter'] as const) {
+    const value = to[name];
+    if (value) query.set(name, value);
+  }
+  const text = query.toString();
+  return `#${path}${text ? `?${text}` : ''}`;
+}
+
 export function parseHash(hash: string): Route {
   // raw/<run>/<step> is the answer's address from before the step page showed it.
   const raw = hash.replace(/^#\/?/, '').replace(/^raw\/(?=[^/]+\/[^/]+$)/, 'step/');

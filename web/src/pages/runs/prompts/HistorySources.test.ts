@@ -24,7 +24,7 @@ const sent = () => vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method
 
 beforeEach(() => {
   refusal = null;
-  location.hash = '#prompts/history';
+  location.hash = '#runs/prompts';
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input));
     if (url.pathname === '/api/history') return json({ items, next_cursor: '', keep_days: 7, kept_since: '' });
@@ -44,20 +44,44 @@ afterEach(() => {
 describe('History with several sources', () => {
   it('names the source of every prompt and filters the ones shown', async () => {
     const user = userEvent.setup();
-    render(ByPrompt, { props: { sources } });
-    const filter = await screen.findByRole('group', { name: 'Filter by source' });
+    const view = render(ByPrompt, { props: { sources } });
+    const filter = () => screen.getByRole('group', { name: 'Filter by source' });
+    await screen.findByRole('group', { name: 'Filter by source' });
     const line = (step: string) => screen.getByText(step).closest('tr')!;
     expect(line('share.md')).toHaveTextContent('Inbox');
     expect(line('lab.md')).toHaveTextContent('Lab');
     expect(line('old.md')).toHaveTextContent('gone (removed)');
+    await user.click(within(filter()).getByRole('button', { name: 'Lab' }));
+    expect(location.hash).toBe('#runs/prompts?source=lab');
+    expect(screen.queryByText('share.md')).toBeNull();
+    expect(line('lab.md')).toBeVisible();
+    await user.click(within(filter()).getByRole('button', { name: 'Inbox' }));
+    expect(location.hash).toBe('#runs/prompts?source=inbox');
+    expect(line('share.md')).toBeVisible();
+    // With a tick the actions stand where the filters were, so only the address can filter now.
     await user.click(screen.getByRole('checkbox', { name: 'Select share.md from r1' }));
-    await user.click(within(filter).getByRole('button', { name: 'Lab' }));
+    expect(screen.queryByRole('group', { name: 'Filter by source' })).toBeNull();
+    await view.rerender({ sources, params: { view: 'prompts', source: 'lab' } });
     expect(screen.queryByText('share.md')).toBeNull();
     expect(line('lab.md')).toBeVisible();
     // A hidden prompt must not run again or be put back.
     expect(screen.queryByRole('region', { name: 'Selected prompt actions' })).toBeNull();
-    await user.click(within(filter).getByRole('button', { name: 'All sources' }));
+    await user.click(within(filter()).getByRole('button', { name: 'All sources' }));
     expect(line('share.md')).toBeVisible();
+    expect(screen.getByRole('checkbox', { name: 'Select share.md from r1' })).not.toBeChecked();
+  });
+
+  it('keeps the source filter when a search finds nothing', async () => {
+    const user = userEvent.setup();
+    const normal = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (input, init) => new URL(String(input)).searchParams.get('q')
+      ? json({ items: [], next_cursor: '', keep_days: 7, kept_since: '' })
+      : normal(input, init));
+    render(ByPrompt, { props: { sources } });
+    await user.type(await screen.findByRole('searchbox', { name: 'Search prompts' }), 'nothing');
+    expect(await screen.findByText('No matching prompts')).toBeVisible();
+    expect(within(screen.getByRole('group', { name: 'Filter by source' })).getByRole('button', { name: 'Lab' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Clear search' })).toBeVisible();
   });
 
   it('puts a prompt back into its own source and links there', async () => {
@@ -73,12 +97,13 @@ describe('History with several sources', () => {
   });
 
   it.each([
-    ['with several sources', sources, 'Chain · Lab'],
-    ['with only the Inbox', [], 'Chain · lab']
+    ['with several sources', sources, 'Lab'],
+    ['with only the Inbox', [], 'lab']
   ])('separates the source from what started the run in the details %s', async (_when, known, text) => {
     render(ByPrompt, { props: { sources: known, params: { run: 'r1', step: 'lab.md' } } });
     const dialog = await screen.findByRole('dialog', { name: 'lab.md' });
-    expect((await within(dialog).findByText('Ran from')).nextElementSibling?.textContent).toBe(text);
+    expect((await within(dialog).findByText('Trigger')).nextElementSibling?.textContent).toBe('Queued');
+    expect(within(dialog).getByText('From').nextElementSibling?.textContent).toBe(text);
   });
 
   it.each([['source_gone', 409], ['source_unavailable', 503]])('offers the share when the source answers %s', async (code, status) => {

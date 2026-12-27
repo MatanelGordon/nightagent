@@ -1,15 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { relative } from '../../../lib/format';
-import { origin, removesIn } from './format';
+import { removesIn, triggerDetail } from './format';
 
-describe('prompt history formatting', () => {
-  it('keeps completion relative and explains when a copy goes', () => {
+describe('formatting of the prompts that ran', () => {
+  it('keeps completion relative and names what happens to a copy', () => {
     const finished = '2026-12-22T21:04:00Z';
-    const removal = '2026-12-29T21:04:00Z';
+    const now = Date.parse('2026-12-23T21:04:00Z');
 
-    expect(relative(finished, Date.parse('2026-12-23T21:04:00Z'))).toBe('1 day ago');
-    expect(removesIn(removal, Date.parse('2026-12-23T21:04:00Z'))).toBe('goes in 6 days');
-    expect(removesIn('2026-12-23T21:04:00Z', Date.parse('2026-12-23T21:04:00Z'))).toBe('goes today');
+    expect(relative(finished, now)).toBe('1 day ago');
+    expect(removesIn('2026-12-29T21:04:00Z', now)).toBe('Deleted in 6 days');
+    expect(removesIn('2026-12-24T21:04:00Z', now)).toBe('Deleted in 1 day');
+    expect(removesIn('2026-12-23T21:04:00Z', now)).toBe('Deleted today');
   });
 
   it('keeps empty values explicit', () => {
@@ -17,7 +18,9 @@ describe('prompt history formatting', () => {
     expect(removesIn(null)).toBe('');
   });
 
-  it('calls an immediate prompt run Run now', () => {
-    expect(origin({ trigger: 'immediate', rerun_of: null, schedule: '' } as never)).toBe('Run now');
+  it('names the schedule or the prompt that ran again beside the trigger', () => {
+    expect(triggerDetail({ rerun_of: null, schedule: 'Nightly audit' })).toBe('Nightly audit');
+    expect(triggerDetail({ rerun_of: { run: 'r1', step: 'a.md', edited: true }, schedule: 'Nightly audit' })).toBe('r1/a.md · edited');
+    expect(triggerDetail({ rerun_of: null, schedule: '' })).toBe('');
   });
 });
