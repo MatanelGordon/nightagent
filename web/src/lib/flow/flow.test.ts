@@ -196,8 +196,8 @@ describe('chain flow components', () => {
     render(ChainNodeView, { id: 'one', data: { node }, selected: false, standalone: true });
 
     expect(screen.getByText('28 s')).toHaveClass('whitespace-nowrap');
-    expect(screen.getByTitle('Budget wait')).toHaveClass('whitespace-nowrap');
-    expect(screen.getByTitle('Budget wait').parentElement?.textContent).toBe('28 s · 1 m 20 s');
+    expect(screen.getByTitle('Usage-limit wait')).toHaveClass('whitespace-nowrap');
+    expect(screen.getByTitle('Usage-limit wait').parentElement?.textContent).toBe('28 s · 1 m 20 s');
     expect(screen.getByText('A bucket with a long name')).toHaveClass('min-w-0', 'truncate');
   });
 

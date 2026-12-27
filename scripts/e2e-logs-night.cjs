@@ -274,7 +274,7 @@ async function fromStepAndRun(t, width, run) {
   const step = run.steps.find(item => item.name === FAILED);
   await page.goto(t.url + '#step/' + run.id + '/' + FAILED);
   await page.getByRole('heading', {name: FAILED, exact: true}).waitFor();
-  await (await moreAction(page, 'Open in Logs')).click();
+  await (await moreAction(page, 'Open in Activity')).click();
   await page.waitForFunction(address => location.hash === address, '#logs/step/' + run.id + '/' + FAILED);
   await settled(page);
   await scopeLoaded(page, 'logs-step');
@@ -293,7 +293,7 @@ async function fromStepAndRun(t, width, run) {
   await page.evaluate(address => { location.hash = address; }, '#run/' + run.id);
   await page.getByRole('tab', {name: /^Events/}).click();
   const before = await loads(page);
-  await page.locator('main').getByRole('link', {name: 'Open in Logs', exact: true}).click();
+  await page.locator('main').getByRole('link', {name: 'Open in Activity', exact: true}).click();
   await page.waitForFunction(address => location.hash === address, '#logs/run/' + run.id);
   await settled(page, before);
   await scopeLoaded(page, 'logs-run');

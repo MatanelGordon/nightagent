@@ -117,7 +117,7 @@ async function addresses(t, width, run) {
   await page.goto(t.url + '#run/' + run.id);
   await page.getByRole('heading', {name: run.id}).waitFor();
   await page.getByRole('tab', {name: /^Events/}).click();
-  await page.locator('main').getByRole('link', {name: 'Open in Logs', exact: true}).click();
+  await page.locator('main').getByRole('link', {name: 'Open in Activity', exact: true}).click();
   await page.waitForFunction(id => location.hash === '#logs/run/' + id, run.id);
   await page.getByRole('heading', {name: 'Activity', exact: true}).waitFor();
   await settled(page);
@@ -138,7 +138,7 @@ async function addresses(t, width, run) {
   await page.getByRole('heading', {name: STEP, exact: true}).waitFor();
   await page.evaluate(() => window.scrollTo(0, 0));
   const before = await loads(page);
-  await (await moreAction(page, 'Open in Logs')).click();
+  await (await moreAction(page, 'Open in Activity')).click();
   await page.waitForFunction(address => location.hash === address, '#logs/step/' + run.id + '/' + STEP);
   await settled(page, before);
   asked = page.seen.ranges.at(-1).searchParams;
@@ -405,7 +405,7 @@ async function keyboard(t, width, run) {
   await press('Tab', async () => (await focused()).text.trim().startsWith('Steps'));
   await page.keyboard.press('ArrowRight');
   assert.ok((await focused()).text.trim().startsWith('Events'), 'the run tabs did not move to Events');
-  await press('Tab', async () => (await focused()).text.trim() === 'Open in Logs' && await page.evaluate(() => !!document.activeElement.closest('main')));
+  await press('Tab', async () => (await focused()).text.trim() === 'Open in Activity' && await page.evaluate(() => !!document.activeElement.closest('main')));
   await page.keyboard.press('Enter');
   await page.waitForFunction(id => location.hash === '#logs/run/' + id, run.id);
   await settled(page);

@@ -124,7 +124,7 @@ describe('ChainTab', () => {
     const active = run('failed-run', [step('broken.md', 'running')]);
     const view = render(ChainTab, { props: { queue: empty, next: open, runs: [active] } });
     await view.rerender({ runs: [{ ...active, steps: [{ ...active.steps[0], status: 'failed' }] }] });
-    expect(get(notices)).toContainEqual(expect.objectContaining({ tone: 'info', text: 'broken.md failed' }));
+    expect(get(notices)).toContainEqual(expect.objectContaining({ tone: 'error', text: 'broken.md failed', link: { label: 'View step', href: '#step/failed-run/broken.md' } }));
     expect(get(notices)).not.toContainEqual(expect.objectContaining({ text: 'broken.md finished' }));
   });
 
@@ -335,7 +335,8 @@ describe('ChainTab', () => {
     const calls: [string, string, unknown][] = [];
     vi.mocked(fetch).mockImplementation(async (input, init) => {
       const method = init?.method ?? 'GET';
-      if (method !== 'GET') calls.push([method, String(input).replace(/^.*\/api\//, ''), init?.body ? JSON.parse(String(init.body)) : undefined]);
+      // The log of what the page showed is sent a moment later, so that of an earlier test can come in here.
+      if (method !== 'GET' && !String(input).endsWith('/logs/ui')) calls.push([method, String(input).replace(/^.*\/api\//, ''), init?.body ? JSON.parse(String(init.body)) : undefined]);
       return json({ ...blocked, content: '# Follow up', utf8: true, too_large: false, options: {} });
     });
     const onrefresh = vi.fn(async () => undefined);

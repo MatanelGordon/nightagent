@@ -65,8 +65,8 @@ describe('StepPage', () => {
   });
 
   it.each([
-    ['', 'Retry', ['Rerun chain from here', 'Run again', 'Open in Logs']],
-    ['/rerun', 'Rerun chain from here', ['Retry', 'Run again', 'Open in Logs']]
+    ['', 'Retry', ['Rerun chain from here', 'Run again', 'Open in Activity']],
+    ['/rerun', 'Rerun chain from here', ['Retry', 'Run again', 'Open in Activity']]
   ])('shows one action at the address "%s" and keeps the others under More actions', async (address, shown, hidden) => {
     const header = await showStep({ report: 'ready' }, address);
     const actions = within(header.getByRole('heading').parentElement!.querySelector<HTMLElement>('[data-run-actions]')!);
@@ -89,11 +89,11 @@ describe('StepPage', () => {
     expect(screen.getByRole('button', { name: 'Regenerate report' })).toBeEnabled();
   });
 
-  it('keeps Cancel and Open in Logs of a running step outside a menu', async () => {
+  it('keeps Cancel and Open in Activity of a running step outside a menu', async () => {
     const header = await showStep({ status: 'running', finished: zero });
 
     expect(header.getByRole('button', { name: 'Cancel' })).toBeEnabled();
-    expect(header.getByRole('link', { name: 'Open in Logs' })).toHaveAttribute('href', '#logs/step/2026-12-21_2239/1a-work.md');
+    expect(header.getByRole('link', { name: 'Open in Activity' })).toHaveAttribute('href', '#logs/step/2026-12-21_2239/1a-work.md');
     expect(header.queryByRole('button', { name: 'More actions' })).toBeNull();
   });
 
@@ -116,7 +116,7 @@ describe('StepPage', () => {
     expect(header.getByRole('status')).toHaveTextContent('Went on in the queue');
     expect(header.getByRole('link', { name: 'See it in the queue' })).toHaveAttribute('href', '#prompts');
     for (const name of ['Retry', 'Rerun chain from here', 'Cancel']) expect(header.queryByRole('button', { name })).toBeNull();
-    expect(header.getByRole('link', { name: 'Open in Logs' })).toBeVisible();
+    expect(header.getByRole('link', { name: 'Open in Activity' })).toBeVisible();
     expect(header.queryByRole('button', { name: 'More actions' })).toBeNull();
   });
 

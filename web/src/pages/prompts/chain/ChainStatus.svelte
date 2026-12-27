@@ -34,6 +34,7 @@
 
   $: total = run?.steps.length || 1;
   $: percent = 100 * finished / total;
+  $: failedPercent = 100 * (run?.steps.filter((step) => step.status === 'failed').length ?? 0) / total;
   $: inFlight = run?.steps.filter((step) => step.status === 'running').length ?? 0;
 
   let stopError = '';
@@ -61,6 +62,7 @@
       {#if paused}<p class="w-full text-xs text-warn">{paused}</p>{/if}
       <div class="relative h-1.5 w-full max-w-[420px] overflow-hidden rounded-full bg-line-strong" role="progressbar" aria-label="Steps finished" aria-valuemin={0} aria-valuemax={total} aria-valuenow={finished}>
         <span data-finished class="absolute inset-y-0 left-0 rounded-full bg-ok" style:width={`${percent}%`}></span>
+        {#if failedPercent}<span data-failed class="absolute inset-y-0 bg-bad" style:left={`${percent - failedPercent}%`} style:width={`${failedPercent}%`}></span>{/if}
         {#if inFlight}<span data-in-flight class="absolute inset-y-0 rounded-full bg-running motion-safe:animate-pulse" style:left={`${percent}%`} style:width={`${50 * inFlight / total}%`}></span>{/if}
       </div>
     </div>

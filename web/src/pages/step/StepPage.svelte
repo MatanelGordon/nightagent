@@ -212,7 +212,7 @@
   $: more = run && step ? [
     ...inPlace.filter((item) => item !== shown),
     { href: runAgainHash(run, [step]), label: 'Run again', icon: 'play', disabled: !!removedReason, reason: removedReason },
-    { href: logsHref, label: 'Open in Logs', icon: 'logs' }
+    { href: logsHref, label: 'Open in Activity', icon: 'logs' }
   ] : [];
 </script>
 
@@ -232,7 +232,7 @@
         {:else}
           <!-- A moved step runs from the chain by itself, so nothing here may start it a second time. -->
           {#if finished}<a class="btn-quiet" href="#prompts"><Icon name="prompts" />See it in the queue</a>{:else}<Button label="Cancel" disabled={!!busy} onclick={() => confirmAction = 'cancel'}><Icon name="x" /></Button>{/if}
-          <a class="btn-quiet" href={logsHref}><Icon name="logs" />Open in Logs</a>
+          <a class="btn-quiet" href={logsHref}><Icon name="logs" />Open in Activity</a>
         {/if}
       </div>
       {#if finalReason}<p class="mt-1 max-w-[80ch] text-sm text-muted desk:col-span-2">{finalReason}</p>{/if}

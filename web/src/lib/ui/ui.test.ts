@@ -343,7 +343,7 @@ describe('shared UI', () => {
       label: 'More actions', dots: true,
       items: [
         { value: 'retry', label: 'Retry', icon: 'retry' },
-        { href: '#logs', label: 'Open in Logs', icon: 'logs' },
+        { href: '#logs', label: 'Open in Activity', icon: 'logs' },
         { href: '#prompts/add', label: 'Run again', disabled: true, reason: 'Prompts removed after 7 days.' }
       ]
     });

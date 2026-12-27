@@ -80,8 +80,8 @@
       const before = previous.get(id);
       const justFinished = before ? !isTerminal(before) : lastObservedAt !== undefined && isTime(step.finished) && Date.parse(step.finished) >= lastObservedAt - 1000;
       if (justFinished) notify({
-        tone: step.status === 'done' ? 'success' : 'info', text: `${step.name} ${step.status === 'done' ? 'finished' : 'failed'}`,
-        link: { label: 'View answer', href: `#step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}` }
+        tone: step.status === 'done' ? 'success' : 'error', text: `${step.name} ${step.status === 'done' ? 'finished' : 'failed'}`,
+        link: { label: step.status === 'done' ? 'View answer' : 'View step', href: `#step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}` }
       });
       const version = JSON.stringify([step.finished, step.attempts, step.output]);
       if (previews[id]?.version === version) displayed[id] = previews[id];

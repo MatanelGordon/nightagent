@@ -175,7 +175,7 @@
     requested = address;
     const item = list.items.find((item) => item.name === name);
     if (item) void edit(item);
-    else editorError = `Prompt ${name} is no longer available.`;
+    else { requested = ''; editorError = `Prompt ${name} is no longer available.`; }
   }
 
   async function edit(item: WaitingItem) {
@@ -190,7 +190,12 @@
       savedOptions = item.issue ? null : { timeout, retries: maxRetries };
       view = 'write';
       message = '';
-    } catch (caught) { if (version === editVersion) editorError = problem(caught); }
+    } catch (caught) {
+      if (version !== editVersion) return;
+      // The same row must open at the next try.
+      requested = '';
+      editorError = problem(caught);
+    }
   }
 
   function problem(caught: unknown) { return caught instanceof Error ? caught.message : String(caught); }
@@ -365,9 +370,9 @@
 
       {#if selected}
         <section class="flex min-w-0 flex-col desk:min-h-0" aria-labelledby="prompt-editor-title">
-          <header class="flex min-h-14 flex-wrap items-center gap-2 border-b border-line px-4 py-2 tab:px-6"><button type="button" class="btn-icon" aria-label="Back to drafts" on:click={() => requestLeave(closeEditor)}>←</button><div class="min-w-0 flex-1"><h3 id="prompt-editor-title" class="truncate font-mono text-sm font-medium">{selected}</h3><p class="st"><i class={`dot ${dirty ? 'bg-muted' : 'bg-ok'}`}></i>{readOnly ? 'Read only' : dirty ? 'Unsaved changes' : 'Saved'}</p></div>{#if selectedItem}
+          <header class="flex min-h-14 flex-wrap items-center gap-2 border-b border-line px-4 py-2 tab:px-6"><button type="button" class="btn-icon" aria-label="Back to drafts" on:click={() => requestLeave(closeEditor)}>←</button><div class="min-w-0 flex-1 max-tab:basis-[calc(100%-3rem)]"><h3 id="prompt-editor-title" class="truncate font-mono text-sm font-medium">{selected}</h3><p class="st"><i class={`dot ${dirty ? 'bg-muted' : 'bg-ok'}`}></i>{readOnly ? 'Read only' : dirty ? 'Unsaved changes' : 'Saved'}</p></div>{#if selectedItem}
             {#if !selectedItem.issue}<button type="button" class="btn" disabled={saving || !!fault || !!block} on:click={() => selectedItem && runNow(selectedItem)}>Run now</button>{/if}
-            <button type="button" class="btn-primary" disabled={saving || !!block} on:click={() => selectedItem && onschedule(selectedItem)}>Add to the queue…</button>
+            <button type="button" class="btn" disabled={saving || !!block} on:click={() => selectedItem && onschedule(selectedItem)}>Add to the queue…</button>
           {/if}<button type="button" class="btn-danger" disabled={readOnly || saving} on:click={() => deleteOpen = true}>Delete</button><button type="button" class="btn-primary" disabled={!dirty || saving || readOnly || !!timeoutError || !!retriesError} on:click={save}>Save</button></header>
           <div class="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 tab:px-6">
             {#key selected}<DraftOptions bind:model bind:maxRetries bind:timeout bind:workdir {readOnly} {timeoutError} {retriesError} ontimeout={() => refusedTimeout = ''} onretries={() => refusedRetries = ''} />{/key}

@@ -238,6 +238,8 @@ async function outsideHours(now, service) {
     await page.reload();
     await stands(page, 'other.md', at);
     await upload('after.md', '# After\n\nGo on from later.');
+    // The graph is drawn again for the chosen file; the answer of the service says that it is there.
+    await whenItStarts(page).filter({hasText: 'Starts'}).waitFor();
     const pick = page.getByRole('button', {name: /^Run after \S+ later\.md$/});
     const other = page.getByRole('button', {name: /^Run after \S+ other\.md$/});
     await pick.waitFor();

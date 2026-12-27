@@ -192,10 +192,15 @@ describe('run-flow pages', () => {
 
   it('opens the run summary as a run tab and keeps its step links', async () => {
     window.location.hash = `#run/${run.id}/summary`;
-    render(RunPage, { fetcher: fetcher(run), poll: false });
+    const done = { ...step, name: '1b-done.md', status: 'done', attempts: 1 };
+    render(RunPage, { fetcher: fetcher({ ...run, steps: [step, done] }), poll: false });
     expect(await screen.findByRole('tab', { name: 'Run summary' })).toHaveAttribute('aria-selected', 'true');
-    expect(within(screen.getByRole('tabpanel', { name: 'Run summary' })).getByRole('link', { name: 'Report' })).toHaveAttribute('href', `#run/${run.id}/${step.name}/report`);
-    expect(within(screen.getByRole('tabpanel', { name: 'Run summary' })).getByRole('link', { name: 'Answer' })).toHaveAttribute('href', `#step/${run.id}/${step.name}`);
+    const summary = within(screen.getByRole('tabpanel', { name: 'Run summary' }));
+    expect(summary.getAllByRole('link', { name: 'Report' })[0]).toHaveAttribute('href', `#run/${run.id}/${step.name}/report`);
+    // A step that failed has no answer to open.
+    expect(summary.getByRole('link', { name: 'Answer' })).toHaveAttribute('href', `#step/${run.id}/${done.name}`);
+    expect(summary.getByText(/^2 attempts · 1 usage-limit wait ·/)).toBeVisible();
+    expect(summary.getByText(/^1 attempt · 1 usage-limit wait ·/)).toBeVisible();
   });
 
   it('Run switches Steps and Events with End/Home and asks before canceling', async () => {
@@ -243,10 +248,10 @@ describe('run-flow pages', () => {
 
     window.location.hash = `#step/${run.id}/${step.name}`;
     const stepView = render(StepPage, { fetcher: fetcher(liveRun), poll: false, connect: () => (async function* () {})() });
-    const openLogs = await screen.findByRole('link', { name: 'Open in Logs' });
+    const openLogs = await screen.findByRole('link', { name: 'Open in Activity' });
     openLogs.focus();
     await stepView.rerender({ fetcher: fetcher(doneRun), poll: false, connect: () => (async function* () {})() });
-    // Open in Logs went into the menu, so the focus goes to the first action that is left.
+    // Open in Activity went into the menu, so the focus goes to the first action that is left.
     const retry = await screen.findByRole('button', { name: 'Retry' });
     await waitFor(() => expect(retry).toHaveFocus());
     await moreActions();

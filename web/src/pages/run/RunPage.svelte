@@ -1,6 +1,6 @@
 <script lang="ts">
   import Dialog from '../../lib/ui/Dialog.svelte';
-  import { displayZone } from '../../lib/format';
+  import { displayZone, plural } from '../../lib/format';
   import { onMount, tick } from 'svelte';
   import { writable } from 'svelte/store';
   import ChainGraph from '../../lib/flow/ChainGraph.svelte';
@@ -249,13 +249,13 @@
         <div role="tabpanel" aria-label="Run summary" tabindex="0" class="mt-4 space-y-3">
           {#each steps as step (step.name)}
             <article class="panel flex flex-wrap items-center justify-between gap-3 p-4">
-              <div class="min-w-0"><a class="font-mono text-link [overflow-wrap:anywhere]" href={`#step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`}>{step.name}</a><p class="mt-1 text-xs text-muted">{step.attempts} attempts · {step.waits} usage-limit waits · {elapsed(step.started, step.finished)}</p></div>
-              <nav class="flex flex-wrap items-center gap-2" aria-label={step.name}><Status state={stepState(step.status)} /><a class="btn-quiet" href={reportHash(run.id, step.name)}>{reportState(step)}</a>{#if step.page}<a class="btn-quiet" href={`#page/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`}>Page</a>{/if}{#if isTime(step.finished)}<a class="btn-quiet" href={`#step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`}>Answer</a>{/if}</nav>
+              <div class="min-w-0"><a class="font-mono text-link [overflow-wrap:anywhere]" href={`#step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`}>{step.name}</a><p class="mt-1 text-xs text-muted">{plural(step.attempts, 'attempt')} · {plural(step.waits, 'usage-limit wait')} · {elapsed(step.started, step.finished)}</p></div>
+              <nav class="flex flex-wrap items-center gap-2" aria-label={step.name}><Status state={stepState(step.status)} /><a class="btn-quiet" href={reportHash(run.id, step.name)}>{reportState(step)}</a>{#if step.page}<a class="btn-quiet" href={`#page/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`}>Page</a>{/if}{#if step.status === 'done'}<a class="btn-quiet" href={`#step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`}>Answer</a>{/if}</nav>
             </article>
           {/each}
         </div>
       {:else}
-        <div role="tabpanel" aria-label="Events" tabindex="0" class="pt-4"><div class="mb-2 flex justify-end"><a class="btn-quiet" href={`#logs/run/${encodeURIComponent(run.id)}`}>Open in Logs<Icon name="arrow" /></a></div><Timeline label={`Events of run ${run.id}`} {events} /></div>
+        <div role="tabpanel" aria-label="Events" tabindex="0" class="pt-4"><div class="mb-2 flex justify-end"><a class="btn-quiet" href={`#logs/run/${encodeURIComponent(run.id)}`}>Open in Activity<Icon name="arrow" /></a></div><Timeline label={`Events of run ${run.id}`} {events} /></div>
       {/if}
     </div>
   {/if}

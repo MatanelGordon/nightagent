@@ -49,6 +49,14 @@ describe('ChainStatus', () => {
     expect(bar.querySelector('[data-in-flight]')).toHaveStyle('width: 50%');
   });
 
+  it('draws failed steps red, not as progress that went well', () => {
+    const steps = (['done', 'failed', 'pending', 'pending'] as const).map((status, index) => ({ ...working.steps[0], name: `${index}.md`, status }));
+    render(ChainStatus, { next: open, runs: [{ ...working, steps }] });
+    const failed = screen.getByRole('progressbar', { name: 'Steps finished' }).querySelector('[data-failed]');
+    expect(failed).toHaveClass('bg-bad');
+    expect(failed).toHaveStyle({ left: '25%', width: '25%' });
+  });
+
   it('leaves the words out while a run works', () => {
     render(ChainStatus, { next: withRows(open), runs: [working] });
     expect(week()).toBeNull();

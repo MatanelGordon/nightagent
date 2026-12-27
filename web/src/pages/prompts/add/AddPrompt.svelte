@@ -247,10 +247,11 @@
     checkSoon();
   }
 
-  // While a person types, the page keeps the last answer and asks again after a short rest. Until an answer
-  // speaks against the text the button can be used: a click checks first.
+  // While a person types, the page keeps the last answer and asks again after a short rest. The button waits for
+  // the first answer, because only that says what the button does; after it a click checks first.
   function checkSoon() {
-    if (error || !plan) { error = ''; valid = true; }
+    error = '';
+    valid = !!plan;
     checkVersion += 1;
     checking = false;
     unchecked = true;
@@ -266,7 +267,7 @@
     uploadContent = '';
     origin = 'waiting';
     showRename = false;
-    error = item.issue ? `This file cannot run: ${item.issue}` : '';
+    error = item.issue ? `This prompt cannot run: ${item.issue}` : '';
     valid = false;
     if (!item.issue) await validateChoice();
   }
@@ -466,6 +467,11 @@
 
   async function act(action: () => Promise<void>) {
     if (!origin || busy) return;
+    // Adding something else leaves the page, and what was written and set aside with it.
+    if (origin !== 'write' && (writtenName || writtenContent)) {
+      pendingLeave = () => { leaving = false; writtenName = writtenContent = ''; void act(action); };
+      return;
+    }
     busy = true;
     error = '';
     try {
@@ -490,9 +496,11 @@
   }
 
   async function add() {
+    // The queue may have changed while a written prompt was saved.
+    if (!valid) await validateChoice();
     const input = inputFor();
     const label = displayName;
-    if (!valid || !input) return;
+    if (!valid || !input) { error ||= 'Nothing was added to the queue. Try again.'; return; }
     try {
       const added = await addQueueEntry(input, queue, false);
       // Without a plan it has left the queue before the answer: its run has started.
@@ -517,7 +525,7 @@
   <div class="flex flex-wrap items-start gap-3">
     <div class="min-w-0 flex-1">
       <h2 id="add-heading" class="font-display text-xl font-bold tracking-tight">{rerun ? 'Run again' : 'Add a prompt'}</h2>
-      {#if rerun}<p class="mt-1 max-w-[70ch] text-sm text-muted">The kept prompt goes back into the queue.</p>{/if}
+      {#if rerun}<p class="mt-1 max-w-[70ch] text-sm text-muted">The prompt goes back into the queue.</p>{/if}
     </div>
     <button type="button" class="btn-quiet" on:click={cancel} disabled={busy}>Close</button>
   </div>

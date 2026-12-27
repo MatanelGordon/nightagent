@@ -86,7 +86,7 @@
     } catch (caught) {
       update(id, {
         loading: false,
-        error: caught instanceof QueueClientError && caught.status < 500 ? caught.message : 'This source could not be read. Try again.',
+        error: caught instanceof QueueClientError && caught.status < 500 ? caught.message : 'This share could not be read. Try again.',
         errorCode: caught instanceof QueueClientError ? caught.code : ''
       });
     }
@@ -162,8 +162,8 @@
         <div class="mt-3 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3" role="alert"><p class="text-bad">Drafts could not be read. Try again.</p><button type="button" class="btn mt-3" on:click={() => read('', 'refresh')}>Try again</button></div>
       {/if}
       {#if inboxEnabled || added.length}
-        <SearchField label="Search prompts" placeholder="Search by name, first line, or source" bind:value={query} />
-        {#if query.trim() && sharedGroups.length === 0}<p class="mt-4 text-sm text-muted">No prompt or source matches.</p>
+        <SearchField label="Search prompts" placeholder="Search by name, first line, or share" bind:value={query} />
+        {#if query.trim() && sharedGroups.length === 0}<p class="mt-4 text-sm text-muted">No prompt or share matches.</p>
         {:else}<PromptSourceList groups={sharedGroups} {sources} {selectedSource} {selectedFile} onpick={chooseWaiting} onrefresh={(id) => read(id, 'refresh')} />{/if}
       {:else}<p class="text-sm text-muted">No drafts or shares available. <a class="text-link hover:underline" href="#settings/sources">Open Settings › Sources</a></p>{/if}
     </div>

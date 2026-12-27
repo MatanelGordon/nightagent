@@ -481,6 +481,7 @@ describe('AddPrompt', () => {
     await waitFor(() => expect(sent('POST', '/api/queue').at(-1)).toMatchObject({ name: 'dropped.md', content: '# Dropped' }));
     await user.click(button('Write'));
     expect(screen.getByLabelText('Prompt text')).toHaveValue('# Review the release');
+    await waitFor(() => expect(button('Add to queue')).toBeEnabled());
     await user.click(button('Add to queue'));
     await waitFor(() => expect(sent('PUT', '/api/prompts/Release.md')).toEqual([{ content: '# Review the release', original: '', draft: true }]));
   });
@@ -523,11 +524,38 @@ describe('AddPrompt', () => {
     const user = userEvent.setup();
     const ondone = vi.fn();
     render(AddPrompt, { props: props({ queue: empty, ondone }) });
+    await write('Release', '# First');
+    // Only the first answer says what the button does, so nothing can be pressed before it.
+    expect(button('Add to queue')).toBeDisabled();
+    await waitFor(() => expect(button('Add to queue')).toBeEnabled());
     await write('Release', '# Newest');
     await user.click(button('Add to queue'));
     await waitFor(() => expect(ondone).toHaveBeenCalledWith('chain'));
-    expect(sent('POST', '/api/queue')[0]).toMatchObject({ name: 'Release.md', content: '# Newest', dry_run: true });
+    expect(sent('POST', '/api/queue')[1]).toMatchObject({ name: 'Release.md', content: '# Newest', dry_run: true });
     expect(sent('PUT', '/api/prompts/Release.md')).toHaveLength(1);
+  });
+
+  it('asks before something else is added while written text is set aside', async () => {
+    const user = userEvent.setup();
+    const ondone = vi.fn();
+    render(AddPrompt, { props: props({ queue: empty, ondone }) });
+    await write('Release', '# Review the release');
+    const picker = screen.getByRole('heading', { name: 'The prompt' }).closest('section')!;
+    await fireEvent.drop(picker, { dataTransfer: { files: [new File(['# Dropped'], 'dropped.md')] } });
+    await waitFor(() => expect(button('Add to queue')).toBeEnabled());
+    await user.click(button('Add to queue'));
+    const question = within(screen.getByRole('alertdialog', { name: 'Discard unsaved prompt changes?' }));
+    await user.click(question.getByRole('button', { name: 'Keep editing' }));
+    expect(ondone).not.toHaveBeenCalled();
+    await user.click(button('Write'));
+    expect(screen.getByLabelText('Prompt text')).toHaveValue('# Review the release');
+
+    await fireEvent.drop(picker, { dataTransfer: { files: [new File(['# Dropped'], 'dropped.md')] } });
+    await waitFor(() => expect(button('Add to queue')).toBeEnabled());
+    await user.click(button('Add to queue'));
+    await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Discard and leave' }));
+    await waitFor(() => expect(ondone).toHaveBeenCalledWith('chain'));
+    expect(sent('POST', '/api/queue').at(-1)).toMatchObject({ name: 'dropped.md', content: '# Dropped' });
   });
 
   it('writes nothing when the check of a click right after typing is refused', async () => {

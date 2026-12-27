@@ -46,6 +46,7 @@
   let defaultTimeout = '';
   let defaultRetries = '';
   let models: string[] = [];
+  let defaultsMissing = false;
 
   $: if (timeout !== observedTimeout) {
     observedTimeout = timeout;
@@ -78,7 +79,7 @@
         defaultTimeout = String(values?.harness?.timeout ?? '');
         if (!timeout && !amount && defaultTimeout) unit = timeoutParts(defaultTimeout).unit;
         defaultRetries = String(values?.budget?.max_retries ?? '');
-      }).catch(() => { /* An unavailable default leaves the existing option intact. */ });
+      }).catch(() => { defaultsMissing = true; });
     void getModels().then((list) => {
       models = (list.items ?? []).map((item) => String(item.fields.model ?? '')).filter(Boolean);
     }).catch(() => { /* The saved model remains selectable. */ });
@@ -87,6 +88,7 @@
 
 <details class="rounded-panel border border-line p-3" bind:open>
   <summary class="cursor-pointer font-medium">Options</summary>
+  {#if defaultsMissing}<p class="mt-2 text-xs text-warn" role="status">The defaults could not be read. An empty field still uses its default.</p>{/if}
   <div class="mt-3 grid gap-3 tab:grid-cols-2">
     <label class="field"><span class="label">Model</span><select class="input mt-1 font-mono" disabled={readOnly} bind:value={model}>
       <option value="">{defaultModel ? `Default (${defaultModel})` : 'Default'}</option>

@@ -61,9 +61,9 @@ async function checkStepActions(page, header, width) {
     'a note under the button',
   );
 
-  const entry = await moreAction(page, 'Open in Logs');
+  const entry = await moreAction(page, 'Open in Activity');
   const menu = page.getByRole('menu', {name: 'More actions', exact: true});
-  const names = ['Rerun chain from here', 'Run again', 'Open in Logs'];
+  const names = ['Rerun chain from here', 'Run again', 'Open in Activity'];
   assert.deepEqual(await menu.getByRole('menuitem').allInnerTexts(), names);
   const [box, ...entries] = await atRest('the menu of the step at ' + width + ' px', () =>
     Promise.all(

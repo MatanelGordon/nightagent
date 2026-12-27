@@ -79,6 +79,29 @@ describe('WaitingTab', () => {
     expect(screen.getByRole('spinbutton', { name: 'Max retries' })).toHaveAttribute('min', '0');
   });
 
+  it('says when the defaults cannot be read', async () => {
+    vi.mocked(fetch).mockImplementation(async (input) => String(input).endsWith('/settings')
+      ? Response.json({ error: 'down' }, { status: 500 }) : Response.json({ name: 'plan.md', content: '# Plan', items: [] }));
+    const user = userEvent.setup();
+    render(WaitingTab, { props: { waiting: list([item('plan.md')]) } });
+    await user.click(screen.getByRole('button', { name: 'Edit plan.md' }));
+    await user.click(await screen.findByText('Options'));
+    expect(await screen.findByText(/^The defaults could not be read\./)).toBeVisible();
+  });
+
+  it('opens a draft at the next click when the first read failed', async () => {
+    let reads = 0;
+    vi.mocked(fetch).mockImplementation(async (input) => !String(input).includes('plan.md') ? Response.json({ items: [] })
+      : ++reads === 1 ? Response.json({ error: 'The share is busy.' }, { status: 503 }) : Response.json({ name: 'plan.md', content: '# Plan' }));
+    const user = userEvent.setup();
+    const props = { waiting: list([item('plan.md')]), name: '' };
+    const view = render(WaitingTab, { props: { ...props, onselect: (name: string) => void view.rerender({ name }) } });
+    await user.click(screen.getByRole('button', { name: 'Edit plan.md' }));
+    expect(await screen.findByText('The share is busy.')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Edit plan.md' }));
+    expect(await screen.findByLabelText('Prompt text')).toHaveValue('# Plan');
+  });
+
   it('refuses invalid timeout and retry options before saving', async () => {
     const user = userEvent.setup();
     render(WaitingTab, { props: { waiting: list([item('plan.md')]) } });
