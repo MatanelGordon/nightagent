@@ -628,7 +628,7 @@ describe('A prompt of the queue whose source was removed', () => {
     const first = await row('Details 1a a.md');
     await waitFor(() => expect(first).toHaveTextContent('lab (removed)'));
     expect(first).not.toHaveTextContent('Source lab');
-    expect(await row('Details 1b b.md')).toHaveTextContent('History · r1/1b-old.md · from lab (removed)');
+    expect(await row('Details 1b b.md')).toHaveTextContent('Rerun · r1/1b-old.md · from lab (removed)');
     await user.click(within(first).getByRole('button', { name: 'Details 1a a.md' }));
     const dialog = await screen.findByRole('dialog', { name: '1a a.md' });
     expect(within(dialog).getByText('lab (removed)')).toBeVisible();

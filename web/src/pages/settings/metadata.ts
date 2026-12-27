@@ -50,7 +50,7 @@ const help: Record<string, string> = {
   'folders.schedule_by_name': "On: every start runs the inbox's files, ordered by their names, as before. Off: files only wait until you add them to the queue on the Prompts page or through the API.",
   'files.max_mb': 'The most MiB that the files attached to one prompt may have together, from 1 to 1024.',
   'files.max_count': 'The most files that may be attached to one prompt, from 1 to 10000.',
-  'history.keep_days': 'Days after a run ends that its prompts are kept, byte for byte, so History can run them again. 0 keeps them forever. Answers, reports and run pages stay.',
+  'history.keep_days': 'Days after a run ends that its prompts are kept, byte for byte, so Runs can run them again. 0 keeps them forever. Answers, reports and run pages stay.',
   'harness.join_note': 'The text put before a join step\'s prompt, with {count} and {answers}. An empty path adds no note.',
   'assistant.prompt': 'What the Settings assistant is told before every request. Leave empty to use the shipped text. Keep the JSON response format so the assistant can read the answer.',
   'assistant.template': 'The file with the shipped instructions. Reset to default brings its text back.',

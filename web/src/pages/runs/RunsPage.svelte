@@ -14,6 +14,7 @@
   import { elapsed, formatInstant, runState, stepState, type Fetcher, type Run } from '../../lib/timeline/run-data';
   import { words } from '../../lib/words';
   import { historyRemovedReason, runAgainHash, runTriggerLabel } from '../run/presentation';
+  import { scheduleOf } from '../../lib/runs/trigger';
   import { keepEditedText } from './edited-text';
   import ByPrompt from './prompts/ByPrompt.svelte';
   import RunAgain from './RunAgain.svelte';
@@ -176,11 +177,11 @@
           <tbody>
             {#each visible as run (run.id)}
               <tr class="relative">
-                <td class="py-2"><a href={`#run/${encodeURIComponent(run.id)}`} title={run.steps.map((step) => step.name).join(', ')} class="block max-w-[45vw] truncate font-mono text-fg after:absolute after:inset-0 hover:text-link tab:max-w-72">{promptNames(run)}</a><p class="font-mono text-xs text-faint">{run.id}</p><div class="mt-1 flex flex-wrap items-center gap-x-2 tab:hidden"><Status state={runState(run)} detail={run.paused ? 'Paused' : ''} /><span class="text-xs text-faint">{formatInstant(run.started, { timeZone: $displayZone })} · {runTriggerLabel(run)}</span></div></td>
+                <td class="py-2"><a href={`#run/${encodeURIComponent(run.id)}`} title={run.steps.map((step) => step.name).join(', ')} class="block max-w-[45vw] truncate font-mono text-fg after:absolute after:inset-0 hover:text-link tab:max-w-72">{promptNames(run)}</a><p class="font-mono text-xs text-faint">{run.id}</p><div class="mt-1 flex flex-wrap items-center gap-x-2 tab:hidden"><Status state={runState(run)} detail={run.paused ? 'Paused' : ''} /><span class="text-xs text-faint">{formatInstant(run.started, { timeZone: $displayZone })} · {runTriggerLabel(run)}{#if scheduleOf(run)}{' · '}{scheduleOf(run)}{/if}</span></div></td>
                 <td class="hidden whitespace-nowrap text-muted tab:table-cell">{formatInstant(run.started, { timeZone: $displayZone })}</td>
                 <td class="hidden text-right font-mono whitespace-nowrap tab:table-cell">{elapsed(run.started, run.finished)}</td>
                 <td><div class="flex items-center gap-2.5"><span class="flex h-1.5 w-14 flex-none gap-px overflow-hidden rounded-full tab:w-24" role="img" aria-label={run.steps.map((step) => stepState(step.status)).join(', ')}>{#each run.steps as step}<span class={`flex-1 ${color[step.status] ?? 'bg-line-strong'}`}></span>{/each}</span><span class="whitespace-nowrap text-xs text-muted"><span class="font-mono">{run.steps.length}</span><span class="hidden tab:inline">{' '}{run.steps.length === 1 ? 'step' : 'steps'}</span>{#if run.steps.some((step) => step.status === 'failed')}{' · '}<span class="text-bad">{run.steps.filter((step) => step.status === 'failed').length} failed</span>{/if}</span></div></td>
-                <td class="hidden whitespace-nowrap text-muted tab:table-cell">{runTriggerLabel(run)}</td>
+                <td class="hidden text-muted tab:table-cell"><span class="block whitespace-nowrap">{runTriggerLabel(run)}</span>{#if scheduleOf(run)}<span class="mt-1 block max-w-28 truncate text-xs text-faint" title={scheduleOf(run)}>{scheduleOf(run)}</span>{/if}</td>
                 <td class="hidden tab:table-cell"><Status state={runState(run)} detail={run.paused ? 'Paused' : ''} /></td>
                 <td class="text-right">{#if historyRemovedReason(run)}<button type="button" class="btn-quiet relative z-10" disabled title={historyRemovedReason(run)} aria-label="Run again">Run again</button><span class="sr-only">{historyRemovedReason(run)}</span>{:else}<div class="relative z-10 inline-flex [&_[role=menu]]:left-auto [&_[role=menu]]:right-0"><RunAgain {run} hint={false} /></div>{/if}</td>
               </tr>

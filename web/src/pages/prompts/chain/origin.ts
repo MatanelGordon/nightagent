@@ -6,7 +6,7 @@ export function origin(entry: QueueEntry, all: Source[]) {
   if ((all.length || entry.detached) && entry.from === 'source') return sourceLabel(storedSource(entry.source), all, entry.detached);
   if (entry.from === 'history' && entry.rerun_of) {
     const from = entry.source && (all.length || entry.detached) ? ` · from ${sourceLabel(storedSource(entry.source), all, entry.detached)}` : '';
-    return `History · ${entry.rerun_of.run}/${entry.rerun_of.step}${from}`;
+    return `Rerun · ${entry.rerun_of.run}/${entry.rerun_of.step}${from}`;
   }
   if (entry.from === 'run') return entry.went_on ? `Went on from run ${entry.went_on.run}` : 'Went on from a run';
   if (entry.from === 'source') return entry.source ? `Source ${entry.source}` : 'Inbox';
@@ -15,7 +15,7 @@ export function origin(entry: QueueEntry, all: Source[]) {
   return 'Imported';
 }
 
-// originChip is the origin only where a person needs to tell it apart on the chain: History, a run the prompt
+// originChip is the origin only where a person needs to tell it apart on the chain: a rerun, a run the prompt
 // went on from, and its source where there are several. An uploaded prompt has none, and neither has one from the
 // Inbox while that is the only source.
 export function originChip(entry: QueueEntry, all: Source[]) {

@@ -29,7 +29,7 @@ describe('the list of By prompt', () => {
     expect(screen.getAllByText('team').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Deleted in 6 days').length).toBeGreaterThan(0);
     const teamRow = box(kept[1]).closest('tr')!;
-    expect(teamRow.querySelector('.tab\\:hidden')?.textContent).toBe('Schedule · team');
+    expect(teamRow.querySelector('.tab\\:hidden')?.textContent).toBe('Schedule · Nightly audit · team');
     expect(within(box(kept[2]).closest('tr')!).getAllByText('Run now').length).toBeGreaterThan(0);
 
     expect(screen.queryByRole('button', { name: 'Search' })).toBeNull();
@@ -69,11 +69,11 @@ describe('the list of By prompt', () => {
     const view = render(ByPrompt, { params: { view: 'prompts' } });
     const entries = history.length;
     await user.type(await screen.findByRole('searchbox', { name: 'Search prompts' }), 'follow up');
-    await waitFor(() => expect(location.hash).toBe('#runs/prompts?q=follow+up'));
+    await waitFor(() => expect(location.hash).toBe('#runs/prompts?q=follow%20up'));
     // Typing replaces the entry; a filter adds one.
     expect(history.length).toBe(entries);
     await user.click(screen.getByRole('button', { name: /^Failed/ }));
-    expect(location.hash).toBe('#runs/prompts?q=follow+up&status=failed');
+    expect(location.hash).toBe('#runs/prompts?q=follow%20up&status=failed');
     expect(history.length).toBe(entries + 1);
     view.unmount();
 
