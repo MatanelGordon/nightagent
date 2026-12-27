@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import NoticeHost from '../../../lib/notices/NoticeHost.svelte';
 import { dismiss, notices } from '../../../lib/notices';
 import type { Source } from '../../../lib/sources';
+import { posts } from '../../../lib/uilog/test-posts';
 import ByPrompt from './ByPrompt.svelte';
 
 const row = (step: string, source: string) => ({
@@ -20,7 +21,7 @@ const source = (id: string, name: string): Source => ({
 const sources = [source('default', 'Inbox'), source('lab', 'Lab')];
 let refusal: { status: number; code: string; error: string } | null = null;
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
-const sent = () => vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'POST').map(([, init]) => JSON.parse(String(init?.body)).items);
+const sent = () => posts().map(([, init]) => JSON.parse(String(init?.body)).items);
 
 beforeEach(() => {
   refusal = null;
