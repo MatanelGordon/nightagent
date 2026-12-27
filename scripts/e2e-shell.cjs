@@ -466,6 +466,25 @@ async function checkBase(browser, temp, port, basePath) {
       const runs = page.getByRole('table', {name: 'Runs', exact: true});
       const runRow = runs.getByRole('row').filter({has: page.getByText(runID, {exact: true})});
       await runRow.getByRole('link', {name: '1a-shell.md', exact: true}).waitFor();
+      if (width === 390) {
+        // Run again stays on one line, and the table does not scroll sideways for it.
+        const button = runRow.getByRole('button', {name: 'Run again', exact: true});
+        const again = await button.evaluate((element) => {
+          const lines = new Set();
+          const texts = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+          for (let text = texts.nextNode(); text; text = texts.nextNode()) {
+            const words = document.createRange();
+            words.selectNodeContents(text);
+            for (const box of words.getClientRects()) {
+              if (box.width > 0) lines.add(Math.round(box.top));
+            }
+          }
+          const frame = element.closest('table').parentElement;
+          return {lines: lines.size, scroll: frame.scrollWidth, room: frame.clientWidth};
+        });
+        assert.equal(again.lines, 1, 'Run again of a row breaks onto two lines at 390px');
+        assert.equal(again.scroll, again.room, 'Runs scrolls sideways at 390px');
+      }
       if (width < 620) await checkWidth(page, `Runs with ${runID} at ${width}px`);
       else {
         for (const name of ['Prompts', 'Started', 'Duration', 'Steps', 'Trigger', 'Status'])

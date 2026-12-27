@@ -111,7 +111,7 @@ async function checkTableStays(page, address, listed, width) {
         );
       await boxes[1].waitFor();
       await expectCount(
-        page.getByRole('group', {name: 'Filter by source', exact: true}),
+        page.getByRole('group', {name: 'Filter by where it came from', exact: true}),
         hash.includes('source') ? 1 : 0,
       );
       const before = await top();

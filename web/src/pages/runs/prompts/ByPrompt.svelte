@@ -8,7 +8,7 @@
   import { plural, relative } from '../../../lib/format';
   import { notify, resolve, resolveLoadsOnDestroy } from '../../../lib/notices';
   import { storedSource, sourceLabel } from '../../../lib/queue';
-  import { navigateHash, runsHash } from '../../../lib/router';
+  import { navigateHash, parseHash, runsHash } from '../../../lib/router';
   import { scheduleOf, triggerOf } from '../../../lib/runs/trigger';
   import type { Source } from '../../../lib/sources';
   import Button from '../../../lib/ui/Button.svelte';
@@ -165,8 +165,10 @@
   }
 
   // Typing replaces the entry of the browser history: Back leaves the list and does not walk through the letters.
+  // Not after the person has left: a page that is still loading keeps this one mounted, and its address is not ours.
   function search() {
     clearTimeout(typing);
+    if (parseHash(location.hash).params.view !== 'prompts') return;
     if (queryDraft.trim() === query) return;
     query = queryDraft.trim();
     history.replaceState(history.state, '', address());
@@ -290,7 +292,7 @@
 <!-- Shown where the person is: in the open details, otherwise on the page. -->
 {#snippet putBackProblem()}
   {#if actionProblem}
-    <div class="mt-3 rounded-ctl border border-bad/30 bg-bad/10 p-3 text-bad" role="alert">
+    <div class="mt-4 rounded-ctl border border-bad/30 bg-bad/10 p-3 text-bad" role="alert">
       <p>{actionProblem.message}</p>
       {#if historyNeedsName(actionProblem.code)}
         <div class="mt-3 flex flex-wrap items-end gap-2">
@@ -333,7 +335,7 @@
       {/if}
     </div>
     {#if sourceChoices.length > 1 || sourceFilter !== null}
-      <div class="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="Filter by source">
+      <div class="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="Filter by where it came from">
         <button type="button" class="chip" aria-pressed={sourceFilter === null} on:click={() => filterSource(null)}>From anywhere</button>
         {#each sourceChoices as id (id)}<button type="button" class="chip max-w-full" aria-pressed={sourceFilter === id} on:click={() => filterSource(id)}><span class="truncate">{sourceLabel(id, sources)}</span></button>{/each}
       </div>
@@ -343,7 +345,7 @@
     {#if selectedRuns.size > 1}<p class="absolute left-1 top-full max-w-full truncate text-xs leading-4 text-warn">Choose prompts from one run to run them again.</p>{/if}
   </div>
 
-  {#if retentionIssue}<p class="mt-3 rounded-ctl border border-warn/30 bg-warn/10 p-3 text-warn" role="alert">Prompt retention is paused: {retentionIssue}</p>{/if}
+  {#if retentionIssue}<p class="mt-4 rounded-ctl border border-warn/30 bg-warn/10 p-3 text-warn" role="alert">Prompt retention is paused: {retentionIssue}</p>{/if}
   {#if !detail}{@render putBackProblem()}{/if}
 
   {#if loading && !items.length}
@@ -364,7 +366,7 @@
               <tr aria-selected={selected.has(historyKey(entry))}>
                 <td><label class="grid size-11 cursor-pointer place-items-center"><input class="size-4 accent-accent" type="checkbox" checked={selected.has(historyKey(entry))} disabled={entry.prompt !== 'kept'} aria-label={`Select ${entry.step} from ${entry.run}`} on:change={() => toggle(entry)} /></label></td>
                 <td class="min-w-44 py-2"><button type="button" class="block max-w-[28ch] text-left" on:click={() => openDetails(entry)}><span class="block truncate font-mono text-fg hover:text-link">{entry.step}</span><span class="block truncate text-xs text-muted">{entry.title}</span></button>{#if entry.prompt !== 'kept'}<span class="mt-1 block text-xs text-bad">Its copy is missing, so it cannot run again.</span>{/if}</td>
-                <td class="whitespace-nowrap"><a class="font-mono text-fg hover:text-link" href={`#run/${encodeURIComponent(entry.run)}`}>{entry.run}</a><span class="mt-1 block text-xs text-faint">{relative(entry.run_finished) || 'Not finished'}</span><span class="mt-1 block text-xs text-muted tab:hidden">{triggerOf(entry)}{#if scheduleOf(entry)}{' · '}{scheduleOf(entry)}{/if}{#if showFrom}{' · '}{from(entry, sources)}{/if}</span></td>
+                <td class="whitespace-nowrap"><a class="font-mono text-fg hover:text-link" href={`#run/${encodeURIComponent(entry.run)}`}>{entry.run}</a><span class="mt-1 block text-xs text-faint">{relative(entry.run_finished) || 'Not finished'}</span><span class="mt-1 block text-xs text-muted tab:hidden">{triggerOf(entry)}{#if scheduleOf(entry)}{' · '}{scheduleOf(entry)}{/if}{#if showFrom}{' · '}{from(entry, sources)}{/if}</span><span class="mt-1 block text-xs text-faint tab:hidden">{removesIn(entry.removes_at)}</span></td>
                 <td><HistoryState state={entry.status} /></td>
                 <td class="hidden tab:table-cell"><span class="block whitespace-nowrap">{triggerOf(entry)}</span>{#if triggerDetail(entry)}<span class="mt-1 block max-w-28 truncate text-xs text-faint" title={triggerDetail(entry)}>{triggerDetail(entry)}</span>{/if}</td>
                 {#if showFrom}<td class="hidden tab:table-cell"><span class="block max-w-28 truncate" title={from(entry, sources)}>{from(entry, sources)}</span></td>{/if}

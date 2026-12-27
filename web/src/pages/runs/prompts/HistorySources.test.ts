@@ -45,8 +45,8 @@ describe('History with several sources', () => {
   it('names the source of every prompt and filters the ones shown', async () => {
     const user = userEvent.setup();
     const view = render(ByPrompt, { props: { sources } });
-    const filter = () => screen.getByRole('group', { name: 'Filter by source' });
-    await screen.findByRole('group', { name: 'Filter by source' });
+    const filter = () => screen.getByRole('group', { name: 'Filter by where it came from' });
+    await screen.findByRole('group', { name: 'Filter by where it came from' });
     const line = (step: string) => screen.getByText(step).closest('tr')!;
     expect(line('share.md')).toHaveTextContent('Inbox');
     expect(line('lab.md')).toHaveTextContent('Lab');
@@ -60,7 +60,7 @@ describe('History with several sources', () => {
     expect(line('share.md')).toBeVisible();
     // With a tick the actions stand where the filters were, so only the address can filter now.
     await user.click(screen.getByRole('checkbox', { name: 'Select share.md from r1' }));
-    expect(screen.queryByRole('group', { name: 'Filter by source' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Filter by where it came from' })).toBeNull();
     await view.rerender({ sources, params: { view: 'prompts', source: 'lab' } });
     expect(screen.queryByText('share.md')).toBeNull();
     expect(line('lab.md')).toBeVisible();
@@ -80,7 +80,7 @@ describe('History with several sources', () => {
     render(ByPrompt, { props: { sources } });
     await user.type(await screen.findByRole('searchbox', { name: 'Search prompts' }), 'nothing');
     expect(await screen.findByText('No matching prompts')).toBeVisible();
-    expect(within(screen.getByRole('group', { name: 'Filter by source' })).getByRole('button', { name: 'Lab' })).toBeVisible();
+    expect(within(screen.getByRole('group', { name: 'Filter by where it came from' })).getByRole('button', { name: 'Lab' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Clear search' })).toBeVisible();
   });
 
@@ -171,6 +171,6 @@ describe('History with several sources', () => {
   it('has no source filter with only the share', async () => {
     render(ByPrompt);
     expect(await screen.findByText('lab.md')).toBeVisible();
-    expect(screen.queryByRole('group', { name: 'Filter by source' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Filter by where it came from' })).toBeNull();
   });
 });

@@ -30,6 +30,8 @@ describe('the list of By prompt', () => {
     expect(screen.getAllByText('Deleted in 6 days').length).toBeGreaterThan(0);
     const teamRow = box(kept[1]).closest('tr')!;
     expect(teamRow.querySelector('.tab\\:hidden')?.textContent).toBe('Schedule · Nightly audit · team');
+    // The Retention column is hidden on a phone: the line under it says when the copy is deleted.
+    expect([...teamRow.querySelectorAll('.tab\\:hidden')].map((line) => line.textContent)).toContain('Deleted in 6 days');
     expect(within(box(kept[2]).closest('tr')!).getAllByText('Run now').length).toBeGreaterThan(0);
 
     expect(screen.queryByRole('button', { name: 'Search' })).toBeNull();
@@ -42,6 +44,17 @@ describe('the list of By prompt', () => {
     vi.mocked(fetch).mockResolvedValueOnce(json(list([{ ...kept[0], run: '2026-12-20_2300', step: '1c-old.md' }], '')));
     await user.click(screen.getByRole('button', { name: 'Show 50 more' }));
     expect(await screen.findByText('1c-old.md')).toBeVisible();
+  });
+
+  it('neither searches nor writes the address when the person leaves within the typing pause', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    render(ByPrompt, { params: { view: 'prompts' } });
+    await user.type(await screen.findByRole('searchbox', { name: 'Search prompts' }), 'b');
+    // A page whose code is still loading keeps this view mounted for a moment.
+    history.replaceState(null, '', '#settings');
+    await vi.advanceTimersByTimeAsync(400);
+    expect(location.hash).toBe('#settings');
+    expect(fetch).not.toHaveBeenCalledWith(expect.stringMatching(/q=b/), expect.anything());
   });
 
   it('drops the answer of an earlier search that arrives late', async () => {
@@ -82,7 +95,7 @@ describe('the list of By prompt', () => {
     await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringMatching(/history\?.*run=2026-12-22_2300&q=follow\+up&status=failed/), expect.anything()));
     expect(await screen.findByRole('searchbox', { name: 'Search prompts' })).toHaveValue('follow up');
     expect(screen.getByRole('button', { name: /^Failed/ })).toHaveAttribute('aria-pressed', 'true');
-    expect(within(screen.getByRole('group', { name: 'Filter by source' })).getByRole('button', { name: 'team' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(screen.getByRole('group', { name: 'Filter by where it came from' })).getByRole('button', { name: 'team' })).toHaveAttribute('aria-pressed', 'true');
     expect(await screen.findByText(kept[1].step)).toBeVisible();
     expect(screen.queryByText(kept[0].step)).toBeNull();
   });

@@ -89,6 +89,14 @@ describe('Runs, by run', () => {
     expect(within(link.closest('tr')!).getByRole('button', { name: 'Run again' }).closest('.z-10')).not.toBeNull();
   });
 
+  it('keeps Run again on one line, and lets the names give way on a phone', async () => {
+    show('#runs');
+    const link = within(await table()).getByRole('link', { name: 'review.md' });
+    expect(within(link.closest('tr')!).getByRole('button', { name: 'Run again' }).closest('td')).toHaveClass('min-[360px]:whitespace-nowrap');
+    expect(link.closest('td')).toHaveClass('min-[360px]:max-tab:w-full', 'min-[360px]:max-tab:max-w-0');
+    expect(link).toHaveClass('truncate');
+  });
+
   it('has nothing in its toolbar but the switch and the filters', async () => {
     const { container } = show('#runs');
     await table();

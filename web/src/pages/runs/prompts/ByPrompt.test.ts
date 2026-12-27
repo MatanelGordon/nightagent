@@ -230,6 +230,8 @@ describe('ByPrompt', () => {
     await user.click(screen.getByRole('button', { name: 'Put back as a draft' }));
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('already in the inbox');
+    // As far below the bar as the table: the line about two runs stands in that gap and may not touch it.
+    expect(alert).toHaveClass('mt-4');
     await user.click(within(alert).getByRole('button', { name: 'Use a free name' }));
     await waitFor(() => expect(fetch).toHaveBeenLastCalledWith(expect.stringContaining('/api/history/enqueue'), expect.objectContaining({ body: expect.stringContaining('"on_conflict":"rename"') })));
   });
