@@ -188,12 +188,12 @@ func TestBridgeSaysWhatIsWrong(t *testing.T) {
 		}
 	}))
 	t.Cleanup(page.Close)
-	gone := httptest.NewServer(http.NotFoundHandler())
-	gone.Close()
+	// Not the port of a server that was closed: the next server can be given that one.
+	const nobody = "http://127.0.0.1:1"
 	for _, test := range []struct{ name, url, token, want string }{
 		{"a wrong token", mcpTestServer(t, e).URL, "nightagent_r_wrong", "answered 401: Send the access token"},
 		{"switched off", mcpTestServer(t, off).URL, offRead, "answered 404: MCP is switched off"},
-		{"nobody there", gone.URL, read, "cannot be reached at " + gone.URL + "/mcp"},
+		{"nobody there", nobody, read, "cannot be reached at " + nobody + "/mcp"},
 		{"a redirect", page.URL + "/moved", read, "answered 302"},
 		{"cut off", page.URL + "/cut", read, "ended before its answer"},
 		{"silent", page.URL + "/silent", read, "no sign of life"},
