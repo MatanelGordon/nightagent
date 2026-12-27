@@ -102,6 +102,7 @@
     mode = chosen;
     query = '';
     onclear();
+    if (mode === 'write' && (writtenName || writtenContent)) onwrite(writtenName, writtenContent);
   }
 
   function chooseDevice(file?: File) {

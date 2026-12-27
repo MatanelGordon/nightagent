@@ -1,6 +1,7 @@
 <script lang="ts">
   import { nothingRuns } from '../drafts';
 
+  export let number = 3;
   export let sentence: string;
   export let ready = false;
   export let outside = false;
@@ -15,7 +16,7 @@
 
 <section class="panel mt-4" aria-labelledby="add-when">
   <header class="flex items-center gap-2 border-b border-line px-4 py-3">
-    <span class="grid size-5 place-items-center rounded-full bg-ink-700 font-mono text-xs">3</span>
+    <span class="grid size-5 place-items-center rounded-full bg-ink-700 font-mono text-xs">{number}</span>
     <h3 id="add-when" class="text-sm font-semibold">When it runs</h3>
   </header>
   <div role="radiogroup" aria-labelledby="add-when" class="space-y-3 px-4 py-3">

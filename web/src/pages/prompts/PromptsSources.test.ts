@@ -532,7 +532,7 @@ describe('Adding from any source', () => {
     expect(await screen.findByText('From Lab')).toBeVisible();
     await confirmTiming(user, 'Save draft');
     await waitFor(() => expect(refused).toBe(true));
-    await user.click(await screen.findByRole('button', { name: 'Put it in the inbox instead' }));
+    await user.click(await screen.findByRole('button', { name: 'Save it in Drafts instead' }));
     expect(await screen.findByRole('button', { name: 'Edit share.md' })).toBeVisible();
     expect(JSON.parse(String(calls('POST', '/api/history/enqueue')[1][1]?.body)).items[0].source).toBe('');
   });
@@ -578,7 +578,7 @@ describe('Put back with only the share left', () => {
     }];
     show({ tab: 'add', run: 'r1', steps: '1a-old.md' });
     await confirmTiming(user, 'Save draft');
-    await user.click(await screen.findByRole('button', { name: 'Put it in the inbox instead' }));
+    await user.click(await screen.findByRole('button', { name: 'Save it in Drafts instead' }));
     expect(await screen.findByRole('button', { name: 'Edit share.md' })).toBeVisible();
   });
 });

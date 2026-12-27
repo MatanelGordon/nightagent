@@ -125,17 +125,7 @@ async function main() {
       if (message.type() === 'error' && !/status of 409/.test(message.text()))
         errors.push('console error: ' + message.text());
     });
-    const goto = async (hash) => {
-      const wasRerun = await page
-        .getByRole('heading', {name: 'Run again', exact: true})
-        .isVisible();
-      await page.goto(app + '#' + hash);
-      if (wasRerun)
-        await page
-          .getByRole('alertdialog', {name: 'Discard unsaved prompt changes?'})
-          .getByRole('button', {name: 'Discard and leave'})
-          .click();
-    };
+    const goto = (hash) => page.goto(app + '#' + hash);
     const heading = (name) => page.getByRole('heading', {name, exact: true}).first();
 
     // An empty chain: Runs explains twice why nothing starts before a click, and Prompts says how a prompt gets there.

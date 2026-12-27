@@ -458,4 +458,96 @@ describe('AddPrompt', () => {
     }));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
+
+  const write = async (name: string, text: string) => {
+    await fireEvent.input(screen.getByLabelText('Name'), { target: { value: name } });
+    await fireEvent.input(screen.getByLabelText('Prompt text'), { target: { value: text } });
+  };
+
+  it('keeps the written name and text while another source is looked at or a file is dropped', async () => {
+    const user = userEvent.setup();
+    render(AddPrompt, { props: props({ queue: empty }) });
+    await write('Release', '# Review the release');
+    for (const other of ['Upload', 'Drafts/Shares']) {
+      await user.click(button(other));
+      expect(button('Add to queue')).toBeDisabled();
+      await user.click(button('Write'));
+      expect(screen.getByLabelText('Name')).toHaveValue('Release');
+      expect(screen.getByLabelText('Prompt text')).toHaveValue('# Review the release');
+    }
+    const picker = screen.getByRole('heading', { name: 'The prompt' }).closest('section')!;
+    await fireEvent.drop(picker, { dataTransfer: { files: [new File(['# Dropped'], 'dropped.md')] } });
+    expect(await screen.findByText('dropped.md')).toBeVisible();
+    await waitFor(() => expect(sent('POST', '/api/queue').at(-1)).toMatchObject({ name: 'dropped.md', content: '# Dropped' }));
+    await user.click(button('Write'));
+    expect(screen.getByLabelText('Prompt text')).toHaveValue('# Review the release');
+    await user.click(button('Add to queue'));
+    await waitFor(() => expect(sent('PUT', '/api/prompts/Release.md')).toEqual([{ content: '# Review the release', original: '', draft: true }]));
+  });
+
+  it.each([
+    ['Run again', { run: history[0].run, steps: history[0].step }],
+    ['a draft', { source: 'inbox', name: 'next.md' }]
+  ])('closes %s without a question until something is changed', async (_what, params) => {
+    const user = userEvent.setup();
+    const oncancel = vi.fn();
+    render(AddPrompt, { props: props({ params, oncancel }) });
+    await waitFor(() => expect(button('Add to queue')).toBeEnabled());
+    await user.click(button('Close'));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(oncancel).toHaveBeenCalledOnce();
+
+    await user.click(screen.getAllByRole('button', { name: /^Run after / }).at(-1)!);
+    await user.click(button('Close'));
+    expect(screen.getByRole('alertdialog', { name: 'Discard unsaved prompt changes?' })).toBeVisible();
+    expect(oncancel).toHaveBeenCalledOnce();
+  });
+
+  it('checks written text once after a rest, and keeps the button and the sentence meanwhile', async () => {
+    render(AddPrompt, { props: props({ queue: empty }) });
+    await write('Release', '# R');
+    await waitFor(() => expect(whenItStarts()).toHaveTextContent(atTheOpening));
+    const before = sent('POST', '/api/queue').length;
+    expect(before).toBe(1);
+    for (const text of ['# Re', '# Rev', '# Revi']) {
+      await write('Release', text);
+      expect(button('Add to queue')).toBeEnabled();
+      expect(whenItStarts()).toHaveTextContent(atTheOpening);
+    }
+    expect(sent('POST', '/api/queue')).toHaveLength(before);
+    await waitFor(() => expect(sent('POST', '/api/queue')).toHaveLength(before + 1));
+    expect(sent('POST', '/api/queue').at(-1)).toMatchObject({ content: '# Revi', dry_run: true });
+  });
+
+  it('checks the newest text before a click right after typing adds it', async () => {
+    const user = userEvent.setup();
+    const ondone = vi.fn();
+    render(AddPrompt, { props: props({ queue: empty, ondone }) });
+    await write('Release', '# Newest');
+    await user.click(button('Add to queue'));
+    await waitFor(() => expect(ondone).toHaveBeenCalledWith('chain'));
+    expect(sent('POST', '/api/queue')[0]).toMatchObject({ name: 'Release.md', content: '# Newest', dry_run: true });
+    expect(sent('PUT', '/api/prompts/Release.md')).toHaveLength(1);
+  });
+
+  it('writes nothing when the check of a click right after typing is refused', async () => {
+    const user = userEvent.setup();
+    refuse();
+    render(AddPrompt, { props: props({ queue: empty, next: noDays, onrefresh: vi.fn(async () => noDays) }) });
+    await write('Release', '# Newest');
+    await user.click(button('Add to queue'));
+    await waitFor(() => expect(whenItStarts()).toHaveTextContent('Nothing starts it.'));
+    expect(sent('PUT', '/api/prompts/Release.md')).toEqual([]);
+    expect(screen.getByLabelText('Prompt text')).toHaveValue('# Newest');
+  });
+
+  it('numbers only the steps that ask for something', async () => {
+    const view = render(AddPrompt, { props: props({ queue: empty }) });
+    const number = (name: string) => screen.getByRole('heading', { name }).previousElementSibling?.textContent;
+    expect(number('What it waits for')).toBeUndefined();
+    expect(number('When it runs')).toBe('2');
+    await view.rerender(props());
+    expect(number('What it waits for')).toBe('2');
+    expect(number('When it runs')).toBe('3');
+  });
 });
