@@ -65,7 +65,7 @@ describe('the queue as one graph', () => {
     expect(chips({ from: 'upload' })).toBeUndefined();
     expect(chips({ from: 'source', source: '' }, [])).toBeUndefined();
     expect([chips({ from: 'source', source: '' }), chips({ from: 'source', source: 'team' })]).toEqual(['Inbox', 'Team']);
-    expect(chips({ from: 'history', rerun_of: { run: '2026-12-20_0000', step: 'old.md' } }, [])).toBe('History · 2026-12-20_0000/old.md');
+    expect(chips({ from: 'history', rerun_of: { run: '2026-12-20_0000', step: 'old.md' } }, [])).toBe('Rerun · 2026-12-20_0000/old.md');
     expect(chips({ from: 'run', went_on: { run: working.id, step: '3a-tests.md' } }, [])).toBe('Went on');
   });
 

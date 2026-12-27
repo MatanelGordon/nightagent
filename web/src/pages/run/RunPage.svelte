@@ -24,6 +24,7 @@
   import { graphForRun } from './graph';
   import { reportState } from '../viewer/report-state';
   import RunAgain from '../runs/RunAgain.svelte';
+  import { scheduleOf } from '../../lib/runs/trigger';
   import { failureReason, historyRemovedReason, inPlaceTiming, runTriggerLabel, type HistoryStep } from './presentation';
 
   export let title = 'Run';
@@ -176,7 +177,7 @@
           <div class="flex gap-1.5"><dt class="text-faint">Started</dt><dd class="text-muted">{formatInstant(run.started, { timeZone: $displayZone })}</dd></div>
           <div class="flex gap-1.5"><dt class="text-faint">Finished</dt><dd class="text-muted">{isTime(run.finished) ? formatInstant(run.finished, { timeZone: $displayZone }) : 'not yet'}</dd></div>
           <div class="flex gap-1.5"><dt class="text-faint">Duration</dt><dd class="font-mono text-fg">{elapsed(run.started, run.finished)}</dd></div>
-          <div class="flex gap-1.5"><dt class="text-faint">Trigger</dt><dd class="text-muted">{runTriggerLabel(run)}</dd></div>
+          <div class="flex gap-1.5"><dt class="text-faint">Trigger</dt><dd class="text-muted">{runTriggerLabel(run)}</dd>{#if scheduleOf(run)}<dd class="text-fg">{scheduleOf(run)}</dd>{/if}</div>
           <div class="flex gap-1.5"><dt class="text-faint">Steps</dt><dd class="text-muted">{outcomes}</dd></div>
         </dl>
       </div>

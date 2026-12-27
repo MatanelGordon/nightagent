@@ -114,10 +114,28 @@ describe('run-flow pages', () => {
     const rows = screen.getAllByRole('row');
     const legacyRow = rows.find((row) => row.textContent?.includes(run.id));
     const archivedRow = rows.find((row) => row.textContent?.includes(archived.id));
-    expect(within(legacyRow!).getByText('Chain or Run now')).toBeVisible();
+    expect(within(legacyRow!).getByText('Queued')).toBeVisible();
     expect(within(archivedRow!).getByText('Rerun')).toBeVisible();
+    expect(within(legacyRow!).queryByText('Nightly audit')).toBeNull();
     expect(within(archivedRow!).getByRole('button', { name: 'Run again' })).toBeDisabled();
     expect(within(archivedRow!).getByRole('button', { name: 'Run again' })).toHaveAttribute('title', 'Prompts removed after 7 days.');
+  });
+
+  it('a run that a schedule started names the schedule beside its trigger, in the list and on its page', async () => {
+    const scheduled = { ...run, origin: { kind: 'recurring', schedule_id: 'nightly-audit', name: 'Nightly audit', scheduled_for: '2026-12-21T22:39:00Z', summary: 'Every night' } };
+    const list = render(RunsPage, { fetcher: fetcher({ items: [scheduled], next_cursor: null }), poll: false });
+    await waitFor(() => expect(screen.getByRole('table', { name: 'Runs' })).toBeVisible());
+    const cell = screen.getByRole('cell', { name: /^Schedule/ });
+    expect(within(cell).getByText('Schedule')).toBeVisible();
+    expect(within(cell).getByText('Nightly audit')).toBeVisible();
+    list.unmount();
+
+    window.location.hash = `#run/${run.id}`;
+    render(RunPage, { fetcher: fetcher(scheduled), poll: false });
+    await waitFor(() => expect(screen.getByRole('heading', { name: run.id })).toBeVisible());
+    const trigger = screen.getByText('Trigger').parentElement!;
+    expect(within(trigger).getByText('Schedule')).toBeVisible();
+    expect(within(trigger).getByText('Nightly audit')).toBeVisible();
   });
 
   it('Run again stays distinct from in-place Retry and explains removed prompt copies', async () => {
