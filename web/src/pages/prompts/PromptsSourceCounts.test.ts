@@ -31,7 +31,7 @@ async function list(id: string) {
 const calls = (path: string) => vi.mocked(fetch).mock.calls.map(([input]) => new URL(String(input))).filter((url) => url.pathname === path);
 const lists = (id: string) => calls(`/api/sources/${id}/prompts`).length
   + calls('/api/queue/waiting').filter((url) => (url.searchParams.get('source') ?? '') === id).length;
-const count = (value: number) => waitFor(() => expect(screen.getByRole('tab', { name: new RegExp(`Waiting\\s*${value}$`) })).toBeVisible());
+const count = (value: number) => waitFor(() => expect(screen.getByRole('tab', { name: new RegExp(`Drafts\\s*${value}$`) })).toBeVisible());
 const show = (params: Record<string, string> = {}) => render(PromptsPage, { props: { params } });
 
 beforeEach(() => {
@@ -78,7 +78,7 @@ describe('The count of waiting files', () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     places.bucket = place(['b.md', 'c.md'], 2, 0);
     show();
-    await user.click(await screen.findByRole('tab', { name: /Waiting/ }));
+    await user.click(await screen.findByRole('tab', { name: /Drafts/ }));
     await user.click(await screen.findByRole('button', { name: /^bucket/ }));
     await screen.findByRole('button', { name: 'Edit b.md' });
     await user.click(screen.getByRole('tab', { name: /Queue/ }));

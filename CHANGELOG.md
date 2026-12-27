@@ -129,6 +129,7 @@
 - **An update now removes the prompt copies of old runs.** `archive/<run>/` goes `history.keep_days` after its run ended, 7 days by default. Runs that ended before the update keep their copies for 7 days from its first start. Answers, reports and run pages stay, but Retry and Rerun of such a run answer that its prompts were removed. With `folders.snapshot: move`, the default, that copy is the only one left of a prompt. To keep every copy, set `history.keep_days: 0`, or add `NIGHTAGENT_HISTORY_KEEP_DAYS=0` to `nightagent.env` before you update. Remove the `history` section before you go back to an earlier release, see [Operations](docs/OPERATIONS.md#go-back-to-an-earlier-release).
 
 - **Add a prompt** opens a Markdown editor for a new prompt. Write its name and text, then save it as a draft, queue it or run it. A name conflict preserves the text, and leaving asks before discarding a prompt. The footer names the action: Run now, Add to queue or Save draft. Upload and Drafts/Shares remain available, with a compact selected-prompt row. The dependency canvas is hidden when there is nothing to wait for, and the answer destination is a note.
+- **Drafts and Queue.** The Drafts tab replaces Waiting. Each draft has its own address, with Run now, Add to the queue, a safe Delete confirmation and an Options section with configured defaults and numeric controls. The Queue says when queued prompts start, fills its progress bar as steps finish, and shows each finished answer preview, report state and completion notice.
 
 ## 0.2.0
 

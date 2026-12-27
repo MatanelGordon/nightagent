@@ -135,7 +135,7 @@ describe('Add a prompt while nothing would start it', () => {
   it.each([
     ['has a copy in the queue', [{ ...waiting.items[0], runs: false, queued: true }], /already in the queue/],
     ['is blocked', [{ ...waiting.items[0], runs: false, blocked: true }], /name fits.*skip/i],
-    ['is missing', [], /Check Waiting/]
+    ['is missing', [], /Check Drafts/]
   ] as const)('cannot call a file a draft when it %s', async (_label, items, reason) => {
     answer('GET', '/api/queue/waiting', () => json({ ...waiting, items }));
     render(AddPrompt, { props: props({ params: nextFile }) });
@@ -146,7 +146,7 @@ describe('Add a prompt while nothing would start it', () => {
   it.each([
     ['does not report a draft if a copy was added to the queue since the file was picked',
       json({ ...waiting, items: [{ ...waiting.items[0], queued: true }] }), /already in the queue/],
-    ['does not claim a draft and offers Try again when the final listing fails', json({ error: 'raw error' }, 500), /Check Waiting/]
+    ['does not claim a draft and offers Try again when the final listing fails', json({ error: 'raw error' }, 500), /Check Drafts/]
   ] as const)('%s', async (_label, result, reason) => {
     const user = userEvent.setup();
     const ondone = vi.fn();
@@ -357,7 +357,7 @@ describe('A device file kept as a draft', () => {
     expect(sent('PUT', '/api/prompts/1a-plan.md')).toEqual([{ content: '# Plan', original: '', draft: true }]);
     expect(get(notices)).toMatchObject([{
       tone: 'success', text: 'plan.md is a draft. Nothing runs it until you choose when.',
-      link: { href: '#prompts/waiting', label: 'Open Waiting' }
+      link: { href: '#prompts/waiting', label: 'Open Drafts' }
     }]);
   });
 

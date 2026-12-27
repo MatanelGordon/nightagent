@@ -12,7 +12,7 @@ describe('draft notices', () => {
   it('says that nothing runs a draft, with a link to it', () => {
     expect(draftNotices([{ name: 'plan.md', source: '' }], [])).toEqual([{
       tone: 'success', key: 'draft:', text: 'plan.md is a draft. Nothing runs it until you choose when.',
-      link: { href: '#prompts/waiting', label: 'Open Waiting' }
+      link: { href: '#prompts/waiting', label: 'Open Drafts' }
     }]);
   });
 

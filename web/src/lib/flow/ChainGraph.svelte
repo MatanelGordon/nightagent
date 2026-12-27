@@ -79,7 +79,8 @@
                   {#if !node.standing}<Status live="off" state={node.state} />{/if}
                 </div>
                 {#if node.standing}<Status live="off" state={node.state} label={node.standing} class="mt-1 max-w-full" />{/if}
-                {#if node.summary}<p class="mt-1 truncate text-xs text-faint">{node.summary}</p>{/if}
+                {#if node.answerPreview || node.summary}<p class="mt-1 truncate text-xs text-faint">{node.answerPreview || node.summary}</p>{/if}
+                {#if node.reportState}<p class="mt-1 text-xs text-muted">{node.reportState}</p>{/if}
                 {#if !node.standing && waitsFor(node)}<p class="mt-1 text-xs text-faint">{waitsFor(node)}</p>{/if}
                 {#if node.chip}<p class="mt-1 text-xs text-faint [overflow-wrap:anywhere]">{node.chip}</p>{/if}
                 {#if selectable && node.selectable !== undefined}<PickButton {node} onpick={onselect} />{/if}
@@ -103,7 +104,8 @@
                   {#if !node.standing}<Status live="off" state={node.state} />{/if}
                 </div>
                 {#if node.standing}<Status live="off" state={node.state} label={node.standing} class="mt-1 max-w-full" />{/if}
-                <p class="mt-1 truncate text-xs text-faint">{node.summary ?? '—'}</p>
+                <p class="mt-1 truncate text-xs text-faint">{node.answerPreview || node.summary || '—'}</p>
+                {#if node.reportState}<p class="mt-1 text-xs text-muted">{node.reportState}</p>{/if}
                 {#if !node.standing && waitsFor(node)}<p class="mt-1 text-xs text-faint">{waitsFor(node)}</p>{/if}
                 <p class="mt-1 font-mono text-xs text-faint">{#if node.attempts !== undefined}{node.attempts}{#if node.maxAttempts !== undefined}/{node.maxAttempts}{/if}{/if}{#if node.duration}{' · '}{node.duration}{/if}{#if node.wait}{' · waited '}{node.wait}{/if}</p>
                 {#if node.chip}<p class="mt-1 text-xs text-faint [overflow-wrap:anywhere]">{node.chip}</p>{/if}

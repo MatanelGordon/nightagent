@@ -209,7 +209,7 @@ describe('HistoryTab', () => {
     })));
     const notice = await within(screen.getByRole('region', { name: 'Notices' })).findByRole('status');
     expect(notice).toHaveTextContent(`${kept[0].step} is a draft. Nothing runs it until you choose when.`);
-    expect(within(notice).getByRole('link', { name: 'Open Waiting' })).toHaveAttribute('href', '#prompts/waiting');
+    expect(within(notice).getByRole('link', { name: 'Open Drafts' })).toHaveAttribute('href', '#prompts/waiting');
     expect(screen.queryByLabelText('Put back complete')).toBeNull();
   });
 

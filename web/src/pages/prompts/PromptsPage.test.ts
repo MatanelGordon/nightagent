@@ -152,15 +152,15 @@ describe('PromptsPage', () => {
     render(PromptsPage, { props: { poll: false } });
     expect(await screen.findByRole('heading', { name: 'Queue' })).toBeInTheDocument();
     expect(await details('2a follow-up.md')).toBeVisible();
-    expect(screen.getAllByRole('tab').map((tab) => tab.textContent?.replace(/\s*\d+$/, '').trim())).toEqual(['Queue', 'Waiting', 'History']);
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent?.replace(/\s*\d+$/, '').trim())).toEqual(['Queue', 'Drafts', 'History']);
     expect(screen.getByRole('tab', { name: /Queue\s*3/ })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByRole('tab', { name: /Waiting\s*2/ })).toBeVisible();
+    expect(screen.getByRole('tab', { name: /Drafts\s*2/ })).toBeVisible();
 
-    await user.click(screen.getByRole('tab', { name: /Waiting\s*2/ }));
+    await user.click(screen.getByRole('tab', { name: /Drafts\s*2/ }));
     expect(location.hash).toBe('#prompts/waiting');
-    expect(await screen.findByRole('heading', { name: 'Waiting files' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Drafts' })).toBeVisible();
 
-    const waitingTab = screen.getByRole('tab', { name: /Waiting\s*2/ });
+    const waitingTab = screen.getByRole('tab', { name: /Drafts\s*2/ });
     waitingTab.focus();
     await fireEvent.keyDown(waitingTab, { key: 'End' });
     expect(screen.getByRole('tab', { name: 'History' })).toHaveFocus();
@@ -171,7 +171,7 @@ describe('PromptsPage', () => {
     const user = userEvent.setup();
     render(PromptsPage, { props: { poll: false } });
 
-    expect(await screen.findByText(/^Working hours open Wed 23 Dec 22:30 UTC\./)).toBeVisible();
+    expect(await screen.findByText(/^Queued prompts start Wed 23 Dec 22:30 UTC\./)).toBeVisible();
     expect(screen.getByText(/Run now starts every prompt of the queue and 1 waiting file that runs by its name\./)).toBeVisible();
     // Run now stands beside Add a prompt: on a phone both on one line under the tabs, each 44 px high.
     const actions = document.querySelector<HTMLElement>('[data-page-actions]')!;
@@ -199,7 +199,7 @@ describe('PromptsPage', () => {
     render(PromptsPage, { props: { poll: false } });
 
     await details('2a follow-up.md');
-    await waitFor(() => expect(screen.getByText(/Working hours|2026-12-24_1000/)).toBeVisible());
+    await waitFor(() => expect(screen.getByText(/Queued prompts start|Working hours|2026-12-24_1000/)).toBeVisible());
     expect(screen.queryByRole('button', { name: 'Run now' })).toBeNull();
     expect(screen.queryByText(/Run now starts/)).toBeNull();
   });
@@ -212,7 +212,7 @@ describe('PromptsPage', () => {
     expect(document.querySelector('[data-page-actions]')).toBeNull();
 
     await view.rerender({ params: { tab: 'add', source: 'inbox', name: 'merge.md' } });
-    await waitFor(() => expect(screen.getByRole('tab', { name: /^Waiting/ })).toHaveAttribute('aria-selected', 'true'));
+    await waitFor(() => expect(screen.getByRole('tab', { name: /^Drafts/ })).toHaveAttribute('aria-selected', 'true'));
   });
 
   it('explains how to recover when the queue is unavailable', async () => {
@@ -632,7 +632,7 @@ describe('PromptsPage', () => {
     expect(screen.getByRole('alertdialog', { name: 'Discard unsaved prompt changes?' })).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Keep editing' }));
 
-    await user.click(screen.getByRole('button', { name: 'Back to waiting files' }));
+    await user.click(screen.getByRole('button', { name: 'Back to drafts' }));
     expect(screen.getByRole('alertdialog', { name: 'Discard unsaved prompt changes?' })).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Discard and leave' }));
     expect(screen.queryByLabelText('Prompt text')).not.toBeInTheDocument();
@@ -649,17 +649,17 @@ describe('PromptsPage', () => {
     await goBack();
 
     expect(await screen.findByRole('alertdialog', { name: 'Discard unsaved prompt changes?' })).toBeVisible();
-    expect(location.hash).toBe('#prompts/waiting');
+    expect(location.hash).toBe('#prompts/waiting/default/merge.md');
     await user.click(screen.getByRole('button', { name: 'Discard and leave' }));
-    await waitFor(() => expect(location.hash).toBe('#runs'));
+    await waitFor(() => expect(location.hash).toBe('#prompts/waiting'));
   });
 
   it('does not reuse permission from navigation to the current hash', async () => {
     const user = userEvent.setup();
     await visit('#prompts/waiting');
     render(PromptsPage, { props: { poll: false } });
-    await screen.findByRole('heading', { name: 'Waiting files' });
-    await user.click(screen.getByRole('tab', { name: /Waiting/ }));
+    await screen.findByRole('heading', { name: 'Drafts' });
+    await user.click(screen.getByRole('tab', { name: /Drafts/ }));
     await tick();
 
     await visit('#runs');
@@ -669,7 +669,7 @@ describe('PromptsPage', () => {
     await goBack();
 
     expect(await screen.findByRole('alertdialog', { name: 'Discard unsaved prompt changes?' })).toBeVisible();
-    expect(location.hash).toBe('#runs');
+    expect(location.hash).toBe('#prompts/waiting/default/merge.md');
   });
 
   it('does not reuse permission from a cancelled navigation', async () => {
@@ -681,11 +681,11 @@ describe('PromptsPage', () => {
     await visit('#prompts/waiting', '#prompts');
     render(PromptsPage, { props: { poll: false } });
     await screen.findByRole('heading', { name: 'Queue' });
-    await user.click(screen.getByRole('tab', { name: /Waiting/ }));
+    await user.click(screen.getByRole('tab', { name: /Drafts/ }));
     await tick();
     window.removeEventListener('click', cancelNavigation, { capture: true });
     expect(location.hash).toBe('#prompts');
-    await screen.findByRole('heading', { name: 'Waiting files' });
+    await screen.findByRole('heading', { name: 'Drafts' });
 
     await visit('#runs');
     await user.click(await screen.findByRole('button', { name: 'Edit merge.md' }));
@@ -694,7 +694,7 @@ describe('PromptsPage', () => {
     await goBack();
 
     expect(await screen.findByRole('alertdialog', { name: 'Discard unsaved prompt changes?' })).toBeVisible();
-    expect(location.hash).toBe('#runs');
+    expect(location.hash).toBe('#prompts/waiting/default/merge.md');
   });
 
   it('preserves supported front matter when editing a waiting prompt body', async () => {

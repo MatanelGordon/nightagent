@@ -62,8 +62,10 @@ export function missedText(next: NextRun): string {
 // hoursText says whether prompts start by themselves now, and until or from when.
 export function hoursText(next: NextRun, now?: number): string {
   if (!next.read) return unreadRun;
-  if (next.hours?.open) return next.hours.closes ? `Working hours are open until ${timeNear(next.hours.closes, next, now)}.` : 'Working hours are open.';
-  return hasNextRun(next) ? `Working hours open ${runTime(next)}.` : noRunReason(next);
+  if (next.hours?.open) return next.hours.closes && !allDay(next)
+    ? `Queued prompts start immediately. Working hours close at ${timeNear(next.hours.closes, next, now)}.`
+    : 'Queued prompts start immediately.';
+  return hasNextRun(next) ? `Queued prompts start ${runTime(next)}.` : noRunReason(next);
 }
 
 // rowText says a row of the working hours in words: "Sun–Thu 18:30–07:30", "Fri–Sat 24 hours from 09:00".
@@ -73,7 +75,8 @@ export function rowText(row: string): string {
 }
 export const rowsText = (rows: string[]): string => rows.map(rowText).join(', ');
 // weekText says the working hours of the whole week, '' when the status gave none.
-export const weekText = (next: NextRun): string => rowsText(next.hours?.windows ?? []);
+const allDay = (next: NextRun): boolean => (next.hours?.windows ?? []).some((row) => /^Every day (?:00:00-23:59|(\d\d:\d\d)-\1)$/.test(row));
+export const weekText = (next: NextRun): string => allDay(next) ? 'Every day, all day' : rowsText(next.hours?.windows ?? []);
 
 // standing says where a prompt of the chain stands, in a few words.
 export function standing(when: When | undefined, next: NextRun, now?: number): string {

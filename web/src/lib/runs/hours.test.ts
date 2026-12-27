@@ -41,11 +41,11 @@ describe('the working hours', () => {
   });
 
   it.each([
-    ['open until a time today', { ...planned, hours: { open: true, closes: '2026-12-26T07:30:00Z' } }, 'Working hours are open until 07:30 UTC.'],
-    ['open until tomorrow', { ...planned, hours: { open: true, closes: '2026-12-27T07:30:00Z' } }, 'Working hours are open until Sun 27 Dec 07:30 UTC.'],
-    ['open and never closing', { ...planned, hours: { open: true } }, 'Working hours are open.'],
-    ['closed', { ...planned, hours: { open: false, opens: planned.at } }, 'Working hours open Sun 27 Dec 00:00 UTC.'],
-    ['a service that does not say', planned, 'Working hours open Sun 27 Dec 00:00 UTC.'],
+    ['open until a time today', { ...planned, hours: { open: true, closes: '2026-12-26T07:30:00Z' } }, 'Queued prompts start immediately. Working hours close at 07:30 UTC.'],
+    ['open until tomorrow', { ...planned, hours: { open: true, closes: '2026-12-27T07:30:00Z' } }, 'Queued prompts start immediately. Working hours close at Sun 27 Dec 07:30 UTC.'],
+    ['open and never closing', { ...planned, hours: { open: true } }, 'Queued prompts start immediately.'],
+    ['closed', { ...planned, hours: { open: false, opens: planned.at } }, 'Queued prompts start Sun 27 Dec 00:00 UTC.'],
+    ['a service that does not say', planned, 'Queued prompts start Sun 27 Dec 00:00 UTC.'],
     ['no weekday', { ...noDays, hours: { open: false } }, noWeekday],
     ['a status that was never read', noNextRun, 'The working hours could not be read.']
   ])('says whether prompts start by themselves now: %s', (_name, next, text) => {

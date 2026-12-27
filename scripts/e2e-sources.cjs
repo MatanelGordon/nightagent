@@ -264,9 +264,8 @@ async function main() {
     );
     await writeFile(path.join(temp, 'share', 'inbox', 'draft.md'), '# Draft.\n');
     await guarded(
-      '#prompts/waiting',
+      '#prompts/waiting/default/draft.md',
       async () => {
-        await page.getByRole('button', {name: 'Edit draft.md'}).click();
         const text = page.getByRole('textbox', {name: 'Prompt text'});
         await text.fill('Not saved');
         return text;
@@ -335,7 +334,7 @@ async function main() {
     await chooseDevice('kept-device.md', '# Kept from this device.\n');
     await page.getByRole('radio', {name: 'Save draft', exact: true}).check();
     await page.getByRole('button', {name: 'Save draft', exact: true}).click();
-    await page.getByRole('heading', {name: 'Waiting files'}).waitFor();
+    await page.getByRole('heading', {name: 'Drafts'}).waitFor();
     assert.ok(
       (await readdir(inbox)).includes('kept-device.md'),
       'the device file was not kept in the Inbox',
@@ -371,7 +370,7 @@ async function main() {
     await writeFile(path.join(team, 'inbox', 'queued.md'), '# Queued from the team source.\n');
     await writeFile(path.join(archive, 'inbox', 'answer.md'), '# Answer for the archive.\n');
     await page.goto(origin + '/#prompts/waiting/team');
-    const picker = page.getByRole('group', {name: 'Source', exact: true});
+    const picker = page.getByRole('group', {name: 'Draft locations', exact: true});
     await page.getByRole('button', {name: 'Edit queued.md'}).waitFor();
     await picker.getByRole('button', {name: /Archive/}).click();
     await page.getByRole('button', {name: 'Edit answer.md'}).waitFor();
@@ -611,13 +610,13 @@ async function main() {
     await page.goto('about:blank');
     await page.clock.install();
     await page.goto(origin + '/#prompts/waiting');
-    const picker = page.getByRole('group', {name: 'Source', exact: true});
+    const picker = page.getByRole('group', {name: 'Draft locations', exact: true});
     const counts = async (count) => {
       const other = picker.getByRole('button', {name: /^Archive/});
       await other.getByText(String(count), {exact: true}).waitFor();
       assert.equal(await other.getAttribute('aria-pressed'), 'false');
       await page
-        .getByRole('tab', {name: /^Waiting/})
+        .getByRole('tab', {name: /^Drafts/})
         .getByText(String(inbox + count), {exact: true})
         .waitFor();
     };

@@ -167,11 +167,23 @@ async function main() {
     await page.getByRole('button', {name: 'Add a prompt', exact: true}).first().click();
     await heading('Add a prompt').waitFor();
     await page.getByRole('button', {name: 'Cancel'}).click();
-    await page.getByRole('tab', {name: /Waiting/}).click();
+    await page.getByRole('tab', {name: /Drafts/}).click();
     await page
-      .getByText('Files here run by their names at each start (Settings › Working hours).')
+      .getByText('Prompts here run by their names at each start (Settings › Working hours).')
       .waitFor();
     await page.getByRole('button', {name: 'Edit 1a-budget.md'}).click();
+    await page.waitForURL(/#prompts\/waiting\/default\/1a-budget.md$/);
+    await page.waitForFunction(() => Number.isInteger(history.state?.nightagentEntry));
+    await page.reload();
+    await page.getByRole('button', {name: 'Edit 1a-budget.md'}).waitFor();
+    assert.equal(
+      await page.getByRole('button', {name: 'Edit 1a-budget.md'}).getAttribute('aria-current'),
+      'page',
+    );
+    const editor = page.getByRole('region', {name: '1a-budget.md'});
+    await editor.getByRole('button', {name: 'Run now', exact: true}).waitFor();
+    await editor.getByRole('button', {name: 'Add to the queue…', exact: true}).waitFor();
+    await page.getByText('Options', {exact: true}).click();
     await waitForValue(page.getByLabel('Working folder'), '/home/night/work');
     await page.getByRole('button', {name: 'Preview'}).click();
     await page
@@ -183,7 +195,10 @@ async function main() {
     await prompt.fill('# Budget\n\nA draft that survives refresh.');
     await prompt.focus();
     await writeFile(path.join(inbox, '1c-dropped.md'), 'Dropped into the Inbox.');
-    await page.getByRole('button', {name: 'Edit 1c-dropped.md'}).waitFor({timeout: limit(10000)});
+    await page.waitForResponse(
+      (response) => response.url().includes('/api/queue/waiting') && response.ok(),
+      {timeout: limit(10000)},
+    );
     assert.equal(await prompt.inputValue(), '# Budget\n\nA draft that survives refresh.');
     assert.ok(
       await prompt.evaluate((element) => element === document.activeElement),
@@ -194,7 +209,7 @@ async function main() {
       name: 'Discard unsaved prompt changes?',
     });
     await historyLeave.waitFor();
-    assert.match(page.url(), /#prompts\/waiting$/);
+    await page.waitForURL(/#prompts\/waiting\/default\/1a-budget.md$/);
     await historyLeave.getByRole('button', {name: 'Keep editing'}).click();
     await waitForValue(prompt, '# Budget\n\nA draft that survives refresh.');
     await page.getByRole('link', {name: 'Runs', exact: true}).click();
@@ -207,7 +222,7 @@ async function main() {
     const retriesField = page.getByLabel('Max retries', {exact: true});
     const oldTimeout = await timeoutField.inputValue();
     const oldRetries = await retriesField.inputValue();
-    await timeoutField.fill('abc');
+    await timeoutField.fill('-1');
     await retriesField.fill('-5');
     await page.waitForFunction(
       () => document.querySelectorAll('input[aria-invalid="true"]').length >= 2,
@@ -225,9 +240,25 @@ async function main() {
       /A draft that survives refresh/,
     );
     await page.getByRole('button', {name: 'Delete', exact: true}).click();
-    const deletePrompt = page.getByRole('alertdialog', {name: 'Delete waiting file'});
+    const deletePrompt = page.getByRole('alertdialog', {name: 'Delete draft'});
     await deletePrompt.getByText(/from the inbox/).waitFor();
-    await deletePrompt.getByRole('button', {name: 'Keep file'}).click();
+    assert.equal(
+      await deletePrompt
+        .getByRole('button', {name: 'Keep file'})
+        .evaluate((element) => document.activeElement === element),
+      true,
+    );
+    assert.ok(
+      (await deletePrompt.getByRole('button', {name: 'Delete'}).getAttribute('class')).includes(
+        'btn-danger',
+      ),
+    );
+    await page.keyboard.press('Enter');
+    await deletePrompt.waitFor({state: 'detached'});
+    assert.match(
+      await readFile(path.join(inbox, '1a-budget.md'), 'utf8'),
+      /A draft that survives refresh/,
+    );
     await page.getByRole('tab', {name: /Queue/}).click();
     // The chain is empty, and the four files of the Inbox run by their names.
     await page.getByText(/Run now starts 4 waiting files that run by their names\./).waitFor();

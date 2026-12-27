@@ -20,7 +20,7 @@ export function draftNotices(drafts: Draft[], sources: Source[]): NoticeInput[] 
       key: `draft:${id}`,
       link: {
         href: `#prompts/waiting${id && `/${encodeURIComponent(id)}`}`,
-        label: `Open ${sources.length || id ? sourceLabel(id, sources) : 'Waiting'}`
+        label: `Open ${sources.length || id ? sourceLabel(id, sources) : 'Drafts'}`
       }
     };
   });

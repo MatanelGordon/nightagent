@@ -10,7 +10,7 @@
     type QueueEntryDetail, type QueueState, type StepRef
   } from '../../../lib/queue';
   import type { Source } from '../../../lib/sources';
-  import { controlStep, type Run } from '../../../lib/timeline/run-data';
+  import { controlStep, documentURL, isTerminal, isTime, stem, type Run } from '../../../lib/timeline/run-data';
   import Empty from '../../../lib/ui/Empty.svelte';
   import Sheet from '../../../lib/ui/Sheet.svelte';
   import type { ScheduleSummary } from '../../schedules/api';
@@ -32,7 +32,7 @@
   export let error = '';
   export let onadd: (file?: File) => void = () => undefined;
   export let onrefresh: () => Promise<QueueState | void> = async () => undefined;
-  resolveLoadsOnDestroy('queue');
+  const pageActive = resolveLoadsOnDestroy('queue');
 
   let detail: QueueEntryDetail | null = null;
   let detailError = '';
@@ -62,7 +62,47 @@
 
   $: dirty = detail !== null && (name !== originalName || content !== originalContent);
 
+  let previews: Record<string, { version: string; text: string }> = {};
+  let previous = new Map<string, string>();
+  let lastObservedAt: number | undefined;
+
+  $: if (!loading) observeRuns(runs);
   $: graph = chainGraph({ runs, queue, schedules, sources, next });
+  $: nodes = graph.nodes.map((node) => previews[node.id] ? { ...node, answerPreview: previews[node.id].text } : node);
+
+  function observeRuns(runs: Run[]) {
+    const current = new Map<string, string>();
+    const displayed: typeof previews = {};
+    for (const run of shownRuns(runs)) for (const step of run.steps) {
+      const id = stepKey({ run: run.id, step: step.name });
+      current.set(id, step.status);
+      if (!['done', 'failed'].includes(step.status)) continue;
+      const before = previous.get(id);
+      const justFinished = before ? !isTerminal(before) : lastObservedAt !== undefined && isTime(step.finished) && Date.parse(step.finished) >= lastObservedAt - 1000;
+      if (justFinished) notify({
+        tone: step.status === 'done' ? 'success' : 'info', text: `${step.name} finished`,
+        link: { label: 'View answer', href: `#raw/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}` }
+      });
+      const version = JSON.stringify([step.finished, step.attempts, step.output]);
+      if (previews[id]?.version === version) displayed[id] = previews[id];
+      else {
+        displayed[id] = { version, text: 'Reading answer…' };
+        void readPreview(id, version, run.id, step.name);
+      }
+    }
+    previous = current;
+    lastObservedAt = Date.now();
+    previews = displayed;
+  }
+
+  async function readPreview(id: string, version: string, run: string, name: string) {
+    let text = 'Answer unavailable';
+    try {
+      const response = await fetch(documentURL(`results/${encodeURIComponent(run)}/${encodeURIComponent(stem(name))}.md`), { headers: { Range: 'bytes=0-4095' } });
+      if (response.ok) text = (await response.text()).split(/\r?\n/).find((line) => line.trim())?.trim().slice(0, 240) || 'No answer stored';
+    } catch { /* The output may have been removed. */ }
+    if (pageActive() && previews[id]?.version === version) previews = { ...previews, [id]: { version, text } };
+  }
   $: byName = usableSources(sources).filter((item) => item.schedule_by_name);
 
   // What Run now starts; '' is nothing that the page knows of.
@@ -295,7 +335,7 @@
     <Empty title="The queue is empty" description="Add a prompt. In working hours it starts by itself."><button type="button" class="btn mt-4" on:click={() => onadd()}>Add a prompt</button></Empty>
   {:else}
     <div class="panel mt-4 min-w-0 p-3 tab:p-4">
-      <ChainGraph label="Queue" tall nodes={graph.nodes} edges={graph.edges} lanes={graph.lanes} focus={graph.focus} anchor={graph.anchor} onopen={open} />
+      <ChainGraph label="Queue" tall {nodes} edges={graph.edges} lanes={graph.lanes} focus={graph.focus} anchor={graph.anchor} onopen={open} />
     </div>
   {/if}
   <NeedsAttention runs={shownRuns(runs)} onchanged={onrefresh} />

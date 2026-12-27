@@ -66,3 +66,7 @@ Import from `web/src/lib/format`.
 
 Go uses `humanDuration` and `humanCost` for generated reports. Both languages
 test the same examples in `testdata/display-format.json`.
+
+The Queue progress bar fills as steps finish and pulses over part of the track while a step is running.
+
+Finished Queue steps show the first line of the saved answer and the state of their report. A newly finished step offers **View answer** in a toast.

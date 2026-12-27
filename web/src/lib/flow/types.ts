@@ -11,6 +11,8 @@ export type ChainNode = {
   label: string;
   state: FlowState;
   summary?: string;
+  answerPreview?: string;
+  reportState?: string;
   // standing: where it stands, in words, such as "Next" or "After 2b tests.md". Shown in place of what it waits for.
   standing?: string;
   // opens: its name opens it on this page (onopen), for a prompt that has no page of its own.

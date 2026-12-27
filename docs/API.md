@@ -357,7 +357,7 @@ Without `If-Match`, labels resolve against the current chain. With it, an old re
 | 409 | `unknown_step` | A parent ID or label names no entry. |
 | 409 | `source_gone` | The Inbox is switched off or read-only, so it cannot take the drafts of `POST /api/queue/drafts`. |
 | 409 | `no_run` | With `require_run: true`, no working hours will come: no weekday is chosen, or NightAgent has a fault. Nothing was added. |
-| 409 | `waiting_changed` | A waiting file, its attachments or its source changed during a move to drafts. Check the Waiting tab and try again. |
+| 409 | `waiting_changed` | A waiting file, its attachments or its source changed during a move to drafts. Check the Drafts tab and try again. |
 | 409 | `queue_full` | The chain already has 1,000 entries, or an import would go past them; nothing was added. |
 | 410 | `prompt_removed`, `prompt_missing` | A kept history copy was removed or is missing. |
 | 412 | `queue_changed` | `If-Match` names an older revision, or the chain changed while its prompts were moved to the drafts. Read and merge the current chain. |

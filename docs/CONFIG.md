@@ -27,7 +27,7 @@ On the Settings page, **Working hours** is one form without a mode. At the top a
 
 To enter "Sunday to Thursday 18:30 to 07:30, Friday and Saturday 00:00 to 23:00" from the default hours: set the start to 18:30, press **Other days, other hours**, set the times of the new line to 00:00 and 23:00, then **Save**.
 
-Settings › Working hours also has **Run now**, which starts every prompt of the chain at once instead of waiting for working hours. Such a run stops at the next `schedule.stop_after` that lies ahead, or with rows when the working hours close, and uses the next occurrence of the cutoff time. A prompt that **Run now** starts by itself, from Add a prompt, Run again or the Waiting tab, has no stop time and no cutoff. Running processes keep the configuration they started with.
+Settings › Working hours also has **Run now**, which starts every prompt of the chain at once instead of waiting for working hours. Such a run stops at the next `schedule.stop_after` that lies ahead, or with rows when the working hours close, and uses the next occurrence of the cutoff time. A prompt that **Run now** starts by itself, from Add a prompt, Run again or the Drafts tab, has no stop time and no cutoff. Running processes keep the configuration they started with.
 
 ## Sources
 
@@ -291,7 +291,9 @@ Each start takes everything in the chain that can run at that moment into one ru
 
 **Run now** on **Prompts** and under **Settings › Working hours** starts the whole chain outside the working hours. Inside them there is nothing to start by hand.
 
-A draft is a waiting file that no start takes. It is never in the chain, and nothing runs it until you press **Run now** or **Add to the queue…** beside it on **Prompts › Waiting**. Where files run by their names, a draft gets a name that does not fit: `1a-plan.md` becomes `plan.md`. A file whose name fits can run by name. If a start would skip it for now, **Waiting** says so. It is still eligible once the problem clears.
+Open a draft from its list. Its address includes the folder and prompt name, so reloading returns to that draft. In the draft editor, expand **Options** to choose a configured model, set a timeout with its unit, set the maximum number of retries or change the working folder. Deleting a draft requires confirmation, with **Keep file** selected first.
+
+A draft is a waiting file that no start takes. It is never in the chain, and nothing runs it until you press **Run now** or **Add to the queue…** in its editor on **Prompts › Drafts**. Where files run by their names, a draft gets a name that does not fit: `1a-plan.md` becomes `plan.md`. A file whose name fits can run by name. If a start would skip it for now, **Drafts** says so. It is still eligible once the problem clears.
 
 Without a weekday in `schedule.days`, and without a row in `schedule.windows`, there are no working hours, and nothing starts a prompt of the chain by itself. **Add to queue** and **Add all by name** then refuse and say so: choose **Run now** or **Save draft**, or choose a weekday. If NightAgent could not save its state, restart it before starting a run. The Activity page has the details.
 
@@ -347,7 +349,7 @@ With rows, the words of [When a prompt runs](#when-a-prompt-runs) mean this:
 - **The first start of the working hours** is the first start after an opening. Each row opens once on each of its days, also while other hours are open: in the example Friday 00:00 is an opening. That start takes the inbox files that run by their names, and files that a source keeps run once for each opening. So a file put in the inbox on Thursday night is taken on Friday at 00:00 and not on Saturday. An opening never stops or restarts a run.
 - **Run now** outside the hours, and a recurring run, stop when the working hours close: those that are open at the start, or else the next ones. **Run now** on Saturday at 23:30 in the example runs until Monday 07:30. With the whole week open there is no stop time. Without rows both keep their rule: the next `schedule.stop_after` that lies ahead.
 
-**Prompts** ends its line about the working hours with the hours in words, also without rows: "Working hours open Sun 27 Dec 18:30. Sun–Thu 18:30–07:30, Fri–Sat 00:00–23:00." A row of 24 hours reads `Fri–Sat 24 hours from 09:00`.
+**Prompts** ends its line about the working hours with the hours in words, also without rows: "Queued prompts start Sun 27 Dec 18:30. Sun–Thu 18:30–07:30, Fri–Sat 00:00–23:00." An all-day week reads “Every day, all day.” A row of 24 hours reads `Fri–Sat 24 hours from 09:00`.
 
 A release before this one refuses a settings file with `schedule.windows`. See [Go back to an earlier release](OPERATIONS.md#go-back-to-an-earlier-release).
 

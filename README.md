@@ -180,7 +180,7 @@ A prompt is Markdown. The chain may receive uploaded text, a waiting inbox file,
 
 Put files for `report.md` in `report.files/` beside it. NightAgent refuses links and special files, checks count and size limits, and carries that one folder through the chain, run archive, history and Put back. The harness receives its archived path as `NIGHTAGENT_FILES_DIR`. Reference material in `share/context/` is read live and offered as `NIGHTAGENT_CONTEXT_DIR` whenever the folder holds a visible entry. See [Prompt files and Context folder](docs/CONFIG.md#prompt-files).
 
-For compatibility, an upgraded configuration without `folders.schedule_by_name` keeps the earlier behavior: runnable inbox files are also added at every start. Fresh example configurations set it to `false`, so inbox files only wait until you add them to the chain. Use the Waiting tab on the Prompts page, or the [chain API](docs/API.md#queue), to add a waiting file; turn `folders.schedule_by_name` off after that workflow is in use.
+For compatibility, an upgraded configuration without `folders.schedule_by_name` keeps the earlier behavior: runnable inbox files are also added at every start. Fresh example configurations set it to `false`, so inbox files only wait until you add them to the chain. Use the Drafts tab on the Prompts page, or the [chain API](docs/API.md#queue), to add a waiting file; turn `folders.schedule_by_name` off after that workflow is in use.
 
 Prompts can also wait in other shared folders and in S3-compatible storage. Add them in **Settings › Sources**; answers can be copied back there. See [Prompt sources](docs/SOURCES.md).
 
