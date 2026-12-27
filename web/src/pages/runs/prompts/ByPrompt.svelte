@@ -1,18 +1,20 @@
 <script lang="ts">
   // The "By prompt" view of Runs: one row for each prompt that ran.
-  // The Prompts page renders it for #prompts/history and #prompts/history/<run>/<step>.
-  // params: the route's params: run alone lists only that run's prompts (Choose… on the Run page);
-  // run and step open one entry's details.
+  // params: the route's params of #runs/prompts. q, status and source are the search and the filters, in lists only
+  // that run's prompts (Choose… on the Run page); run and step open one prompt's details over the list.
   // onschedule: opens Add a prompt at step 2 with these kept copies as the file
   // (scheduling S13; several steps go to history_steps).
-  import { onMount } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import { plural, relative } from '../../../lib/format';
-  import { actionBar, notify, resolve, resolveLoadsOnDestroy } from '../../../lib/notices';
+  import { notify, resolve, resolveLoadsOnDestroy } from '../../../lib/notices';
   import { storedSource, sourceLabel } from '../../../lib/queue';
+  import { navigateHash, runsHash } from '../../../lib/router';
+  import { triggerOf } from '../../../lib/runs/trigger';
   import type { Source } from '../../../lib/sources';
   import Button from '../../../lib/ui/Button.svelte';
   import Empty from '../../../lib/ui/Empty.svelte';
   import Icon from '../../../lib/ui/Icon.svelte';
+  import IconButton from '../../../lib/ui/IconButton.svelte';
   import SearchField from '../../../lib/ui/SearchField.svelte';
   import { draftNotices } from '../../prompts/drafts';
   import HistoryDetails from './HistoryDetails.svelte';
@@ -21,7 +23,7 @@
     enqueueHistory, historyKey, historyNeedsName, historyProblem, historyRetryRefs, listHistory, readHistory,
     type HistoryDetail, type HistoryEntry, type HistoryProblem, type HistoryRef
   } from './api';
-  import { origin, removesIn } from './format';
+  import { removesIn, triggerDetail } from './format';
 
   export let params: Record<string, string> = {};
   export let onschedule: (pick: { run: string; steps: string[]; content?: string }) => void = () => {};
@@ -29,6 +31,8 @@
   // sources is empty when only the Inbox is configured, and also when the sources could not be read.
   export let sources: Source[] = [];
   const pageActive = resolveLoadsOnDestroy('history');
+  // The search is answered by the service: a short wait after a key keeps the whole answer under 300 ms.
+  const typingDelay = 150;
 
   let items: HistoryEntry[] = [];
   let cursor = '';
@@ -37,37 +41,78 @@
   let loading = true;
   let loadingMore = false;
   let listError = '';
+  let listRequest = 0;
   let queryDraft = '';
   let query = '';
+  let typing: ReturnType<typeof setTimeout> | undefined;
   let status: '' | 'failed' | 'done' = '';
+  // sourceFilter: null shows every source, '' the Inbox. seenSources keeps the choices when a search finds nothing.
+  let sourceFilter: string | null = null;
+  let seenSources: string[] = [];
+  let runFilter = '';
   let selected = new Set<string>();
   let detailRef: HistoryRef | null = null;
   let detail: HistoryDetail | null = null;
   let detailProblem: HistoryProblem | null = null;
   let detailLoading = false;
   let detailRequest = 0;
-  let loadedRoute = '';
+  let adopted: string | null = null;
   let mounted = false;
   let busy = false;
   let actionProblem: HistoryProblem | null = null;
   let retryRefs: HistoryRef[] = [];
   let rename = '';
   let retryUsesInbox = false;
-  let sourceFilter: string | null = null;
-  // runFilter: #prompts/history/<run> lists only that run (Choose… under Run again). A details
-  // route (run and step) keeps the filter it was opened from.
-  let runFilter = '';
 
-  $: sourceOf = (entry: Pick<HistoryEntry, 'source'>) => storedSource(entry.source);
-  $: itemSources = sources.length ? [...new Set(items.map(sourceOf))] : [];
-  $: if (sourceFilter !== null && !itemSources.includes(sourceFilter)) sourceFilter = null;
-  $: shown = sourceFilter === null ? items : items.filter((entry) => sourceOf(entry) === sourceFilter);
-  $: selectedEntries = items.filter((entry) => selected.has(historyKey(entry)));
+  const sourceOf = (entry: Pick<HistoryEntry, 'source'>) => storedSource(entry.source);
+  const from = (entry: Pick<HistoryEntry, 'source'>, known: Source[]) => sourceLabel(sourceOf(entry), known);
+  const visible = (all: HistoryEntry[], source: string | null) => source === null ? all : all.filter((entry) => sourceOf(entry) === source);
+  const unique = (values: string[]) => [...new Set(values)];
+
+  $: shown = visible(items, sourceFilter);
+  $: selectable = shown.filter((entry) => entry.prompt === 'kept');
+  // Only rows on the page count as selected, so an action never reaches a prompt that a filter hides.
+  $: selectedEntries = selectable.filter((entry) => selected.has(historyKey(entry)));
   $: selectedRuns = new Set(selectedEntries.map((entry) => entry.run));
-  $: routeKey = params.run && params.step ? historyKey({ run: params.run, step: params.step }) : '';
-  $: if (mounted && routeKey !== loadedRoute) syncRoute();
-  $: routeRun = params.run && params.step ? null : params.run || '';
-  $: if (mounted && routeRun !== null && routeRun !== runFilter) { runFilter = routeRun; void load(true); }
+  $: allSelected = selectable.length > 0 && selectedEntries.length === selectable.length;
+  $: sourceChoices = sources.length || sourceFilter !== null ? seenSources : [];
+  $: showFrom = sources.length > 0 || items.some((entry) => entry.source);
+  $: filtered = Boolean(query || status || sourceFilter !== null);
+  $: if (mounted) adopt(params);
+  $: if (mounted) typed(queryDraft);
+
+  // The address of the list with its search and filters, and of ref's details when it is given.
+  function address(ref: HistoryRef | null = detailRef) {
+    return runsHash({ view: 'prompts', run: ref?.run, step: ref?.step, q: query, status, source: sourceFilter === null ? '' : sourceFilter || 'inbox', in: runFilter });
+  }
+
+  // adopt takes over what the address says. Typing replaces the address without a word to the router, so params
+  // count only when they change.
+  function adopt(next: Record<string, string>) {
+    const key = JSON.stringify([next.q, next.status, next.source, next.in, next.run, next.step]);
+    if (key === adopted) return;
+    const first = adopted === null;
+    adopted = key;
+    const nextQuery = next.q ?? '';
+    const nextStatus = next.status === 'failed' || next.status === 'done' ? next.status : '';
+    const nextRun = next.in ?? '';
+    const reload = first || nextQuery !== query || nextStatus !== status || nextRun !== runFilter;
+    if (nextQuery !== query) { clearTimeout(typing); query = nextQuery; queryDraft = nextQuery; }
+    status = nextStatus;
+    runFilter = nextRun;
+    showSource(next.source ? storedSource(next.source === 'inbox' ? '' : next.source) : null);
+    if (reload) void load(true);
+    const ref = next.run && next.step ? { run: next.run, step: next.step } : null;
+    if ((ref && historyKey(ref)) !== (detailRef && historyKey(detailRef))) void showDetails(ref);
+  }
+
+  // A tick goes with its row: a prompt that is no longer on the page is not selected any more.
+  function showSource(next: string | null) {
+    sourceFilter = next;
+    if (next !== null) seenSources = unique([...seenSources, next]);
+    const keys = new Set(visible(items, next).map(historyKey));
+    selected = new Set([...selected].filter((key) => keys.has(key)));
+  }
 
   function merge(next: HistoryEntry[], reset: boolean) {
     if (reset) items = next;
@@ -78,47 +123,70 @@
     }
   }
 
+  // An answer that a later search or filter has overtaken is dropped.
   async function load(reset = true) {
+    const request = reset ? ++listRequest : listRequest;
+    const current = () => pageActive() && request === listRequest;
     if (reset) loading = true;
     else loadingMore = true;
     try {
       const result = await listHistory({ q: query, status, run: runFilter, cursor: reset ? '' : cursor });
-      if (!pageActive()) return;
-      // A reply without items (an older service, a proxy page) lists nothing rather than breaking the tab.
+      if (!current()) return;
+      // A reply without items (an older service, a proxy page) lists nothing rather than breaking the view.
       merge(Array.isArray(result.items) ? result.items : [], reset);
       cursor = result.next_cursor || '';
       keepDays = result.keep_days;
       retentionIssue = result.retention_issue || '';
       listError = '';
       resolve('load:history');
-      selected = new Set([...selected].filter((key) => items.some((item) => historyKey(item) === key && item.prompt === 'kept')));
+      seenSources = unique([...seenSources, ...items.map(sourceOf)]);
+      showSource(sourceFilter);
     } catch (reason) {
       const message = (await historyProblem(reason)).message;
-      if (!pageActive()) return;
-      if (items.length) notify({ tone: 'error', text: 'Prompt history could not be updated. Try again or check the Activity page.', key: 'load:history' });
+      if (!current()) return;
+      if (items.length) notify({ tone: 'error', text: 'The prompts that ran could not be updated. Try again or check the Activity page.', key: 'load:history' });
       else listError = message;
     } finally {
-      if (pageActive()) {
+      if (current()) {
         loading = false;
         loadingMore = false;
       }
     }
   }
 
-  function applySearch() {
+  function typed(draft: string) {
+    clearTimeout(typing);
+    if (draft.trim() !== query) typing = setTimeout(search, typingDelay);
+  }
+
+  // Typing replaces the entry of the browser history: Back leaves the list and does not walk through the letters.
+  function search() {
+    clearTimeout(typing);
+    if (queryDraft.trim() === query) return;
     query = queryDraft.trim();
+    history.replaceState(history.state, '', address());
     void load(true);
   }
 
   function setStatus(next: typeof status) {
     status = next;
     void load(true);
+    navigateHash(address());
   }
 
-  // A prompt that the filter hides must not stay selected.
   function filterSource(next: string | null) {
-    sourceFilter = next;
-    if (next !== null) selected = new Set(items.filter((entry) => sourceOf(entry) === next && selected.has(historyKey(entry))).map(historyKey));
+    showSource(next);
+    navigateHash(address());
+  }
+
+  function clearSearch() {
+    clearTimeout(typing);
+    query = '';
+    queryDraft = '';
+    status = '';
+    showSource(null);
+    void load(true);
+    navigateHash(address());
   }
 
   function toggle(entry: HistoryEntry) {
@@ -129,42 +197,41 @@
     actionProblem = null;
   }
 
-  async function openDetails(ref: HistoryRef, updateRoute = true) {
+  // Select all means the rows shown.
+  function toggleAll() {
+    selected = new Set(allSelected ? [] : selectable.map(historyKey));
+    actionProblem = null;
+  }
+
+  async function showDetails(ref: HistoryRef | null) {
     const request = ++detailRequest;
-    const key = historyKey(ref);
     detailRef = ref;
     detail = null;
     detailProblem = null;
+    detailLoading = ref !== null;
+    if (!ref) return;
     actionProblem = null;
-    detailLoading = true;
-    if (updateRoute) {
-      loadedRoute = historyKey(ref);
-      location.hash = `#prompts/history/${encodeURIComponent(ref.run)}/${encodeURIComponent(ref.step)}`;
-    }
+    const current = () => pageActive() && request === detailRequest;
     try {
       const loaded = await readHistory(ref);
-      if (pageActive() && request === detailRequest && detailRef && historyKey(detailRef) === key) detail = loaded;
+      if (current()) detail = loaded;
     } catch (reason) {
       const problem = await historyProblem(reason);
-      if (pageActive() && request === detailRequest && detailRef && historyKey(detailRef) === key) detailProblem = problem;
+      if (current()) detailProblem = problem;
     } finally {
-      if (pageActive() && request === detailRequest && detailRef && historyKey(detailRef) === key) detailLoading = false;
+      if (current()) detailLoading = false;
     }
+  }
+
+  function openDetails(ref: HistoryRef) {
+    search();
+    void showDetails(ref);
+    navigateHash(address(ref));
   }
 
   function closeDetails() {
-    detailRequest += 1;
-    detailRef = null;
-    detail = null;
-    detailProblem = null;
-    loadedRoute = routeKey;
-    location.hash = runFilter ? `#prompts/history/${encodeURIComponent(runFilter)}` : '#prompts/history';
-  }
-
-  function syncRoute() {
-    loadedRoute = routeKey;
-    if (params.run && params.step) void openDetails({ run: params.run, step: params.step }, false);
-    else if (detailRef) { detailRequest += 1; detailRef = null; detail = null; detailProblem = null; detailLoading = false; }
+    void showDetails(null);
+    navigateHash(address(null));
   }
 
   function schedule(refs: HistoryRef[], content?: string) {
@@ -210,12 +277,8 @@
     void putBack(retryRefs, 'fail', true);
   }
 
-  onMount(() => {
-    runFilter = routeRun ?? '';
-    mounted = true;
-    void load(true);
-    syncRoute();
-  });
+  onMount(() => { mounted = true; });
+  onDestroy(() => clearTimeout(typing));
 </script>
 
 <!-- Shown where the person is: in the open details, otherwise on the page. -->
@@ -236,66 +299,71 @@
   {/if}
 {/snippet}
 
-<section class="min-w-0" aria-busy={loading} aria-label="Prompt history">
-  <form class="flex flex-wrap items-center gap-2" role="search" on:submit|preventDefault={applySearch}>
-    <SearchField class="min-w-[min(100%,260px)] flex-1 tab:max-w-[420px]" label="Search prompt history" placeholder="Run, prompt, schedule or source…" bind:value={queryDraft} />
-    <Button label="Search" type="submit" variant="quiet" />
-    <div class="flex gap-1.5" role="group" aria-label="Filter prompt history">
-      <button type="button" class="chip" aria-pressed={status === ''} on:click={() => setStatus('')}>All</button>
-      <button type="button" class="chip" aria-pressed={status === 'failed'} on:click={() => setStatus('failed')}><i class="dot bg-bad"></i>Failed</button>
-      <button type="button" class="chip" aria-pressed={status === 'done'} on:click={() => setStatus('done')}><i class="dot bg-ok"></i>Done</button>
+<section class="min-w-0" aria-busy={loading} aria-label="By prompt">
+  <!-- The actions for the ticked rows stand where the filters were: nothing floats over the rows. -->
+  {#if selectedEntries.length}
+    <div class="flex min-h-9 flex-wrap items-center gap-2 max-tab:[&_button]:min-h-11" role="region" aria-label="Selected prompt actions">
+      <span class="px-1 text-muted">{selectedEntries.length} selected</span>
+      <Button label="Run again" variant="primary" disabled={busy || selectedRuns.size !== 1} onclick={() => schedule(selectedEntries)}><Icon name="play" /></Button>
+      <Button label="Put back as a draft" disabled={busy} onclick={() => putBack(selectedEntries)}><Icon name="copy" /></Button>
+      <IconButton label="Clear selection" icon="x" onclick={() => selected = new Set()} />
+      {#if selectedRuns.size > 1}<p class="basis-full px-1 text-xs text-warn">Choose prompts from one run to run them again.</p>{/if}
     </div>
-    {#if runFilter}
-      <span class="chip" aria-pressed="true">Run <span class="font-mono">{runFilter}</span><a class="-mr-1 grid place-items-center text-faint hover:text-fg" href="#prompts/history" aria-label="Show every run"><Icon name="x" /></a></span>
+  {:else}
+    <div class="flex min-h-9 flex-wrap items-center gap-2" role="search">
+      <SearchField class="min-w-[min(100%,260px)] flex-1 tab:max-w-[420px]" label="Search prompts" placeholder="Run, prompt, schedule or source…" bind:value={queryDraft} />
+      <div class="flex gap-1.5" role="group" aria-label="Filter by status">
+        <button type="button" class="chip" aria-pressed={status === ''} on:click={() => setStatus('')}>All</button>
+        <button type="button" class="chip" aria-pressed={status === 'failed'} on:click={() => setStatus('failed')}><i class="dot bg-bad"></i>Failed</button>
+        <button type="button" class="chip" aria-pressed={status === 'done'} on:click={() => setStatus('done')}><i class="dot bg-ok"></i>Done</button>
+      </div>
+      {#if runFilter}
+        <span class="chip" aria-pressed="true">Run <span class="font-mono">{runFilter}</span><a class="-mr-1 grid place-items-center text-faint hover:text-fg" href={runsHash({ view: 'prompts', q: query, status, source: sourceFilter === null ? '' : sourceFilter || 'inbox' })} aria-label="Show every run"><Icon name="x" /></a></span>
+      {/if}
+    </div>
+    {#if sourceChoices.length > 1 || sourceFilter !== null}
+      <div class="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="Filter by source">
+        <button type="button" class="chip" aria-pressed={sourceFilter === null} on:click={() => filterSource(null)}>All sources</button>
+        {#each sourceChoices as id (id)}<button type="button" class="chip max-w-full" aria-pressed={sourceFilter === id} on:click={() => filterSource(id)}><span class="truncate">{sourceLabel(id, sources)}</span></button>{/each}
+      </div>
     {/if}
-  </form>
-  {#if itemSources.length > 1}
-    <div class="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="Filter by source">
-      <button type="button" class="chip" aria-pressed={sourceFilter === null} on:click={() => filterSource(null)}>All sources</button>
-      {#each itemSources as id (id)}<button type="button" class="chip max-w-full" aria-pressed={sourceFilter === id} on:click={() => filterSource(id)}><span class="truncate">{sourceLabel(id, sources)}</span></button>{/each}
-    </div>
   {/if}
 
   {#if retentionIssue}<p class="mt-3 rounded-ctl border border-warn/30 bg-warn/10 p-3 text-warn" role="alert">Prompt retention is paused: {retentionIssue}</p>{/if}
   {#if !detail}{@render putBackProblem()}{/if}
 
-  {#if loading}
-    <p class="py-12 text-center text-muted" role="status">Loading prompt history…</p>
+  {#if loading && !items.length}
+    <p class="py-12 text-center text-muted" role="status">Loading prompts…</p>
   {:else if listError && !items.length}
     <div class="mt-3 rounded-ctl border border-bad/30 bg-bad/10 p-3" role="alert"><p class="text-bad">{listError}</p><Button label="Try again" variant="quiet" onclick={() => load(true)} /></div>
-  {:else if !items.length && !listError}
-    <Empty title={query || status ? 'No matching prompts' : 'No prompt history yet'} description={query || status ? 'Try another search or filter.' : keepDays === 0 ? 'Prompts appear here after a run takes them, for as long as you keep them.' : `Prompts appear here after a run takes them, for ${plural(keepDays, 'day')} (Settings › Folders & history).`} />
   {:else}
-    <div class="mt-4 max-w-full overflow-x-auto">
-      <table class="tbl" aria-label="Prompt history">
-        <thead><tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">Prompt</th><th scope="col">Run</th><th scope="col">State</th><th scope="col" class="hidden tab:table-cell">From</th><th scope="col" class="hidden tab:table-cell">Retention</th></tr></thead>
-        <tbody>
-          {#each shown as entry (historyKey(entry))}
-            <tr aria-selected={selected.has(historyKey(entry))}>
-              <td><label class="grid size-11 cursor-pointer place-items-center"><input class="size-4 accent-accent" type="checkbox" checked={selected.has(historyKey(entry))} disabled={entry.prompt !== 'kept'} aria-label={`Select ${entry.step} from ${entry.run}`} on:change={() => toggle(entry)} /></label></td>
-              <td class="min-w-52 py-2"><button type="button" class="block max-w-[36ch] text-left" on:click={() => openDetails(entry)}><span class="block truncate font-mono text-fg hover:text-link">{entry.step}</span><span class="block truncate text-xs text-muted">{entry.title}</span></button>{#if entry.prompt !== 'kept'}<span class="mt-1 block text-xs text-bad">The kept copy is missing and cannot be scheduled.</span>{/if}</td>
-              <td class="whitespace-nowrap"><a class="font-mono text-fg hover:text-link" href={`#run/${encodeURIComponent(entry.run)}`}>{entry.run}</a><span class="mt-1 block text-xs text-faint">{relative(entry.run_finished) || 'Not finished'}</span><span class="mt-1 block text-xs text-muted tab:hidden">{origin(entry)}{#if sources.length}{' · '}{sourceLabel(sourceOf(entry), sources)}{:else if entry.source}{' · '}{entry.source}{/if}</span></td>
-              <td><HistoryState state={entry.status} /></td>
-              <td class="hidden max-w-64 tab:table-cell"><span class="block truncate">{origin(entry)}</span>{#if sources.length}<span class="mt-1 block truncate text-xs text-faint">{sourceLabel(sourceOf(entry), sources)}</span>{:else if entry.source}<span class="mt-1 block font-mono text-xs text-faint">{entry.source}</span>{/if}</td>
-              <td class="hidden whitespace-nowrap text-xs text-faint tab:table-cell">{removesIn(entry.removes_at)}</td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </div>
-    <div class="mt-3 flex items-center justify-between gap-3"><p class="text-xs text-faint">Showing {shown.length}{shown.length < items.length ? ` of the ${items.length} loaded` : ''} {items.length === 1 ? 'prompt' : 'prompts'}</p>{#if cursor}<Button label={loadingMore ? 'Loading…' : 'Show 50 more'} variant="quiet" disabled={loadingMore} onclick={() => load(false)}><Icon name="chevron" /></Button>{/if}</div>
+    {#if !shown.length}
+      <Empty title={filtered || runFilter ? 'No matching prompts' : 'No prompts here yet'} description={filtered || runFilter ? 'Try another search or filter.' : keepDays === 0 ? 'Prompts appear here after a run takes them, for as long as you keep them.' : `Prompts appear here after a run takes them, for ${plural(keepDays, 'day')} (Settings › Folders & history).`}>
+        {#if filtered}<div class="mt-3"><Button label="Clear search" onclick={clearSearch} /></div>{/if}
+      </Empty>
+    {:else}
+      <div class="mt-4 max-w-full overflow-x-auto">
+        <table class="tbl" aria-label="Prompts that ran">
+          <thead><tr><th scope="col"><label class="grid size-11 cursor-pointer place-items-center"><input class="size-4 accent-accent" type="checkbox" aria-label="Select all" checked={allSelected} indeterminate={!allSelected && selectedEntries.length > 0} disabled={!selectable.length} on:change={toggleAll} /></label></th><th scope="col">Prompt</th><th scope="col">Run</th><th scope="col">Status</th><th scope="col" class="hidden tab:table-cell">Trigger</th>{#if showFrom}<th scope="col" class="hidden tab:table-cell">From</th>{/if}<th scope="col" class="hidden tab:table-cell">Retention</th></tr></thead>
+          <tbody>
+            {#each shown as entry (historyKey(entry))}
+              <tr aria-selected={selected.has(historyKey(entry))}>
+                <td><label class="grid size-11 cursor-pointer place-items-center"><input class="size-4 accent-accent" type="checkbox" checked={selected.has(historyKey(entry))} disabled={entry.prompt !== 'kept'} aria-label={`Select ${entry.step} from ${entry.run}`} on:change={() => toggle(entry)} /></label></td>
+                <td class="min-w-44 py-2"><button type="button" class="block max-w-[28ch] text-left" on:click={() => openDetails(entry)}><span class="block truncate font-mono text-fg hover:text-link">{entry.step}</span><span class="block truncate text-xs text-muted">{entry.title}</span></button>{#if entry.prompt !== 'kept'}<span class="mt-1 block text-xs text-bad">Its copy is missing, so it cannot run again.</span>{/if}</td>
+                <td class="whitespace-nowrap"><a class="font-mono text-fg hover:text-link" href={`#run/${encodeURIComponent(entry.run)}`}>{entry.run}</a><span class="mt-1 block text-xs text-faint">{relative(entry.run_finished) || 'Not finished'}</span><span class="mt-1 block text-xs text-muted tab:hidden">{triggerOf(entry)}{#if showFrom}{' · '}{from(entry, sources)}{/if}</span></td>
+                <td><HistoryState state={entry.status} /></td>
+                <td class="hidden tab:table-cell"><span class="block whitespace-nowrap">{triggerOf(entry)}</span>{#if triggerDetail(entry)}<span class="mt-1 block max-w-28 truncate text-xs text-faint" title={triggerDetail(entry)}>{triggerDetail(entry)}</span>{/if}</td>
+                {#if showFrom}<td class="hidden tab:table-cell"><span class="block max-w-28 truncate" title={from(entry, sources)}>{from(entry, sources)}</span></td>{/if}
+                <td class="hidden whitespace-nowrap text-xs text-faint tab:table-cell">{removesIn(entry.removes_at)}</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+    {/if}
+    {#if items.length}<div class="mt-3 flex items-center justify-between gap-3"><p class="text-xs text-faint">Showing {shown.length}{shown.length < items.length ? ` of the ${items.length} loaded` : ''} {items.length === 1 ? 'prompt' : 'prompts'}</p>{#if cursor}<Button label={loadingMore ? 'Loading…' : 'Show 50 more'} variant="quiet" disabled={loadingMore} onclick={() => load(false)}><Icon name="chevron" /></Button>{/if}</div>{/if}
   {/if}
 </section>
-
-{#if selected.size}
-  <div use:actionBar class="float fixed inset-x-4 max-tab:[&_button]:min-h-11 bottom-20 z-30 flex max-w-[calc(100vw-2rem)] flex-wrap items-center gap-2 p-2.5 tab:bottom-4 tab:left-auto tab:right-6" role="region" aria-label="Selected prompt actions">
-    <span class="px-1 text-xs text-muted">{selected.size} selected</span>
-    <Button label="Run again" variant="primary" disabled={busy || selectedRuns.size !== 1} onclick={() => schedule(selectedEntries)}><Icon name="play" /></Button>
-    <Button label="Put back as a draft" disabled={busy} onclick={() => putBack(selectedEntries)}><Icon name="copy" /></Button>
-    <button class="btn-icon" type="button" aria-label="Clear selection" on:click={() => selected = new Set()}><Icon name="x" /></button>
-    {#if selectedRuns.size > 1}<p class="basis-full px-1 text-xs text-warn">Choose prompts from one run to run them again.</p>{/if}
-  </div>
-{/if}
 
 <HistoryDetails
   ref={detailRef} {detail} {sources} problem={detailProblem} loading={detailLoading} {busy}

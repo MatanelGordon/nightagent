@@ -6,41 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import NoticeHost from '../../../lib/notices/NoticeHost.svelte';
 import { dismiss, notices } from '../../../lib/notices';
 import ByPrompt from './ByPrompt.svelte';
-
-const kept = [
-  {
-    run: '2026-12-22_2300', step: '1a-budget.md', chain: 'a', slug: 'budget', trigger: 'schedule', schedule: 'Nightly audit',
-    source: '', rerun_of: null, status: 'done', attempts: 1, started: '2026-12-22T21:00:00Z', finished: '2026-12-22T21:02:00Z',
-    run_finished: '2026-12-22T21:04:00Z', prompt: 'kept', removes_at: '2026-12-29T21:04:00Z', title: 'Check the budget', bytes: 47,
-    report: 'ready', page: true, output: null,
-    links: { answer: '/results/2026-12-22_2300/1a-budget.md', report: '/responses/2026-12-22_2300/1a-budget.html', page: '/pages/2026-12-22_2300/1a-budget.html' }
-  },
-  {
-    run: '2026-12-22_2300', step: '2a-follow-up.md', chain: 'a', slug: 'follow-up', trigger: 'schedule', schedule: 'Nightly audit',
-    source: 'team', rerun_of: null, status: 'failed', attempts: 2, started: '2026-12-22T21:02:00Z', finished: '2026-12-22T21:04:00Z',
-    run_finished: '2026-12-22T21:04:00Z', prompt: 'kept', removes_at: '2026-12-29T21:04:00Z', title: 'Follow up', bytes: 31,
-    report: '', page: false, output: null, links: {}
-  },
-  {
-    run: '2026-12-21_2300', step: '1b-missing.md', chain: 'b', slug: 'missing', trigger: 'manual', schedule: '',
-    source: '', rerun_of: null, status: 'skipped', attempts: 0, started: '', finished: '', run_finished: '2026-12-21T21:04:00Z',
-    prompt: 'missing', removes_at: '2026-12-28T21:04:00Z', title: 'Missing copy', bytes: 0, report: '', page: false, output: null, links: {}
-  }
-];
-
-const exact = '---\r\nmodel: sonnet\r\n---\r\n# Check the budget\r\n';
-
-function json(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
-}
-
-function list(items = kept, next = 'older') {
-  return { items, next_cursor: next, keep_days: 7, kept_since: '2026-12-01T00:00:00Z' };
-}
-
-function detail() {
-  return { ...kept[0], content: exact, utf8: true, too_large: false, digest: '1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef', options: { model: 'sonnet' }, issue: '' };
-}
+import { detail, exact, json, kept, list, stubHistory } from './fixtures';
 
 // refuseNames answers a Put back with a taken name as long as refused says so.
 function refuseNames(refused: (body: { on_conflict: string; items: { name?: string }[] }) => boolean) {
@@ -56,14 +22,8 @@ describe('ByPrompt', () => {
   beforeEach(() => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.setSystemTime(new Date('2026-12-23T21:04:00Z'));
-    location.hash = '#prompts/history';
-    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = new URL(String(input));
-      if (url.pathname.endsWith('/api/history') && (!init?.method || init.method === 'GET')) return json(list());
-      if (url.pathname.endsWith('/api/history/2026-12-22_2300/1a-budget.md')) return json(detail());
-      if (url.pathname.endsWith('/api/history/enqueue')) return json({ items: [{ run: kept[0].run, step: kept[0].step, name: kept[0].step, source: '', renamed: false, edited: false }], failed: null });
-      return json({ error: 'not found', code: 'not_found', retryable: false }, 404);
-    }));
+    location.hash = '#runs/prompts';
+    stubHistory();
   });
 
   afterEach(() => {
@@ -72,38 +32,11 @@ describe('ByPrompt', () => {
     vi.unstubAllGlobals();
   });
 
-  it('lists history, filters on the API, and appends the next page', async () => {
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    render(ByPrompt);
-    expect(await screen.findByRole('table', { name: 'Prompt history' })).toBeVisible();
-    expect(screen.getAllByRole('link', { name: kept[0].run })[0]).toHaveAttribute('href', `#run/${kept[0].run}`);
-    expect(screen.getAllByText('Nightly audit').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('team').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('goes in 6 days').length).toBeGreaterThan(0);
-    const teamRow = screen.getByRole('checkbox', { name: `Select ${kept[1].step} from ${kept[1].run}` }).closest('tr')!;
-    expect(teamRow.querySelector('.tab\\:hidden')?.textContent).toBe('Nightly audit · team');
-
-    await user.type(screen.getByRole('searchbox', { name: 'Search prompt history' }), 'follow up{Enter}');
-    await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringMatching(/history\?.*q=follow\+up/), expect.anything()));
-    await user.click(screen.getByRole('button', { name: /^Failed/ }));
-    await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringMatching(/status=failed/), expect.anything()));
-
-    vi.mocked(fetch).mockResolvedValueOnce(json(list([{ ...kept[0], run: '2026-12-20_2300', step: '1c-old.md' }], '')));
-    await user.click(screen.getByRole('button', { name: 'Show 50 more' }));
-    expect(await screen.findByText('1c-old.md')).toBeVisible();
-  });
-
-  it('lists only one run from #prompts/history/<run> and links back to every run', async () => {
-    render(ByPrompt, { params: { tab: 'history', run: kept[0].run } });
-    await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`history\\?.*run=${kept[0].run}`)), expect.anything()));
-    expect(screen.getByRole('link', { name: 'Show every run' })).toHaveAttribute('href', '#prompts/history');
-  });
-
   it('lists nothing, without breaking, when the reply has no items', async () => {
     vi.mocked(fetch).mockResolvedValueOnce(json({ keep_days: 7 }));
     render(ByPrompt);
-    await waitFor(() => expect(screen.getByRole('region', { name: 'Prompt history' })).toHaveAttribute('aria-busy', 'false'));
-    expect(screen.queryByRole('table', { name: 'Prompt history' })).toBeNull();
+    await waitFor(() => expect(screen.getByRole('region', { name: 'By prompt' })).toHaveAttribute('aria-busy', 'false'));
+    expect(screen.queryByRole('table')).toBeNull();
   });
 
   it.each([[1, '1 day'], [7, '7 days']])('says how long prompts are kept when there are none: %i', async (keep_days, text) => {
@@ -130,14 +63,39 @@ describe('ByPrompt', () => {
     render(ByPrompt, { props: { params: { run: kept[0].run, step: kept[0].step } } });
     const dialog = await screen.findByRole('dialog', { name: kept[0].step });
     await within(dialog).findByText('Original prompt');
-    expect(within(dialog).getByText('Original prompt').nextElementSibling?.textContent).toBe(exact);
+    expect(dialog.querySelector('pre')?.textContent).toBe(exact);
+    expect(within(dialog).getByText('Original prompt').nextElementSibling).toHaveTextContent('Download original');
     expect(within(dialog).getByText('1234567890ab')).toBeVisible();
-    expect(within(dialog).getByText('Ran from').nextElementSibling).toHaveTextContent(/^Nightly audit$/);
+    expect(within(dialog).getByText('Trigger').nextElementSibling).toHaveTextContent(/^Schedule · Nightly audit$/);
+    expect(within(dialog).queryByText('From')).toBeNull();
     expect(within(dialog).getByText(/Done/)).toBeVisible();
     expect(within(dialog).getByRole('link', { name: 'Download original' })).toHaveAttribute('href', expect.stringContaining('/api/history/2026-12-22_2300/1a-budget.md/raw'));
     expect(within(dialog).getByRole('link', { name: 'Answer' })).toHaveAttribute('href', kept[0].links.answer);
+    const outputs = within(dialog).getByRole('list', { name: 'Run outputs' });
+    expect(within(outputs).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      'Answer: what the agent returned', 'Report: the summary made from the answer', 'Page: the web page in the answer'
+    ]);
     await user.click(within(dialog).getByRole('button', { name: 'Close' }));
-    expect(location.hash).toBe('#prompts/history');
+    expect(location.hash).toBe('#runs/prompts');
+  });
+
+  it('opens details at their own address, which keeps the search', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    render(ByPrompt, { props: { params: { view: 'prompts', q: 'budget' } } });
+    await user.click(await screen.findByRole('button', { name: /1a-budget\.md/ }));
+    expect(location.hash).toBe('#runs/prompts/2026-12-22_2300/1a-budget.md?q=budget');
+    const dialog = await screen.findByRole('dialog', { name: kept[0].step });
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(location.hash).toBe('#runs/prompts?q=budget');
+  });
+
+  it('keeps the actions of the details to one row of three', async () => {
+    render(ByPrompt, { props: { params: { run: kept[0].run, step: kept[0].step } } });
+    const dialog = await screen.findByRole('dialog', { name: kept[0].step });
+    const actions = await within(dialog).findByRole('group', { name: 'Prompt actions' });
+    expect(within(actions).getAllByRole('button').map((button) => button.textContent?.trim())).toEqual(['Run again', 'Put back as a draft', 'Edit, then run']);
+    expect(within(actions).queryByRole('link')).toBeNull();
+    expect(actions).toHaveClass('tab:flex-nowrap');
   });
 
   it('distinguishes editing a kept prompt from running its archived bytes', async () => {
@@ -190,7 +148,7 @@ describe('ByPrompt', () => {
     await nextTurn;
     await tick();
     const secondDialog = screen.getByRole('dialog', { name: kept[1].step });
-    expect(await within(secondDialog).findByText('Loading kept prompt…')).toBeVisible();
+    expect(await within(secondDialog).findByText('Loading prompt…')).toBeVisible();
     expect(within(secondDialog).queryByText(exact)).toBeNull();
 
     releaseSecond(json({ ...detail(), ...kept[1], content: '# Follow up' }));

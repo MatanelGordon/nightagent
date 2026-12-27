@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { historyRemovedReason, runTriggerLabel } from './presentation';
 
 describe('run presentation', () => {
-  it('calls the immediate trigger Run now', () => {
-    expect(runTriggerLabel({ trigger: 'immediate' } as never)).toBe('Run now');
+  it('names the trigger of a run with the words of the shared list', () => {
+    const label = (run: object) => runTriggerLabel(run as never);
+    expect([{ trigger: 'immediate' }, { trigger: 'rerun' }, { trigger: 'schedule' }, {}, { trigger: 'recurring' }, { origin: { schedule_id: 'weekly', name: 'Weekly audit' } }].map(label))
+      .toEqual(['Run now', 'Rerun', 'Queued', 'Queued', 'Schedule', 'Schedule']);
   });
 
   it('says after how many days the prompts were removed', () => {
