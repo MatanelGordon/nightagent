@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { get } from 'svelte/store';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { elapsed } from '../../lib/format';
 import { dismiss, notices } from '../../lib/notices';
 import { runAgainHash } from '../run/presentation';
 import { takeEditedText } from './edited-text';
@@ -95,6 +96,17 @@ describe('Runs, by run', () => {
     expect(within(link.closest('tr')!).getByRole('button', { name: 'Run again' }).closest('td')).toHaveClass('min-[360px]:whitespace-nowrap');
     expect(link.closest('td')).toHaveClass('min-[360px]:max-desk:w-full', 'min-[360px]:max-desk:max-w-0');
     expect(link.firstElementChild).toHaveClass('truncate');
+  });
+
+  it('says how long the run took in the line under the name, which a narrow window shows', async () => {
+    show('#runs', api([one, run('2026-12-18_2200', ['later.md'], { started: '0001-01-01T00:00:00Z' }), run('2026-12-17_2200', ['nightly.md'], { started: '2026-12-17T22:00:00Z', trigger: 'schedule', schedule: 'weekly_dependency_audit_full' })]));
+    const line = (name: string) => screen.getByRole('link', { name }).closest('td')!.querySelector('.desk\\:hidden')!;
+    await table();
+    expect(line('review.md').textContent).toContain(` · ${elapsed(one.started, one.finished)} · `);
+    // A run without a duration has no gap in its line.
+    expect(line('later.md').textContent).not.toMatch(/· —|·\s*·/);
+    // A long name without a space breaks inside its cell.
+    expect(line('nightly.md').lastElementChild).toHaveClass('min-w-0', '[overflow-wrap:anywhere]');
   });
 
   it('cuts only the file name short, never the count of the other prompts', async () => {

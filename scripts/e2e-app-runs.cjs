@@ -402,7 +402,18 @@ async function main() {
         const box = count.getBoundingClientRect();
         const again = link.closest('tr').querySelector('button').getBoundingClientRect();
         const frame = link.closest('table').parentElement;
+        // The line under the name: status, start, duration and trigger.
+        // A long name without a space must break in it.
+        const line = link.closest('td').querySelector('div');
+        const long = document.createTextNode(' · weekly_dependency_audit_full_of_every_module');
+        line.lastElementChild.append(long);
+        const lineWidth = line.scrollWidth;
+        long.remove();
         return {
+          line: line.getBoundingClientRect().width > 0 && line.textContent,
+          duration: link.closest('tr').children[2].textContent.trim(),
+          lineWidth,
+          cellWidth: link.closest('td').clientWidth,
           count: count.textContent.trim(),
           inside: box.width > 0 && box.left >= cell.left && box.right <= cell.right,
           cut: name.scrollWidth > name.clientWidth,
@@ -420,6 +431,15 @@ async function main() {
       if (width >= 390) assert.ok(!row.cut, `1a-budget.md is cut at ${width}px`);
       assert.ok(row.again < 48, `Run again of a row breaks onto two lines at ${width}px`);
       assert.equal(row.scroll, 0, `Runs scrolls sideways at ${width}px`);
+      assert.match(row.duration, /\d/, 'the run has no duration');
+      assert.ok(
+        String(row.line).includes(' · ' + row.duration + ' · '),
+        `the duration ${row.duration} is not visible under the name at ${width}px: ${row.line}`,
+      );
+      assert.ok(
+        row.lineWidth <= row.cellWidth,
+        `a long schedule name leaves the first cell at ${width}px`,
+      );
       assert.equal(
         await runLink.getAttribute('title'),
         '1a-budget.md, 2a-local-check.md, 3a-follow-up.md, 1b-review.md',
