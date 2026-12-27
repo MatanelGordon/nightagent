@@ -102,9 +102,11 @@ export function parseHash(hash: string): Route {
     if (!match) continue;
     const params: Record<string, string> = {};
     try {
-      // The path is read last: a query never changes what the path names.
+      // Runs takes only its own names from the query, so a query never changes what the path names.
       if (queryAt >= 0) {
-        new URLSearchParams(raw.slice(queryAt + 1)).forEach((value, name) => { params[name] = value; });
+        new URLSearchParams(raw.slice(queryAt + 1)).forEach((value, name) => {
+          if (path === 'logs' || (runsQuery as readonly string[]).includes(name)) params[name] = value;
+        });
       }
       definition.params?.forEach((name, index) => {
         if (match[index + 1] !== undefined) params[name] = decodeURIComponent(match[index + 1]);

@@ -78,6 +78,77 @@ async function downloadBytes(download) {
   return Buffer.concat(chunks);
 }
 
+// checkTableStays ticks and clears boxes and asks that the table never moves: with and without the row of
+// the places prompts came from, and when the line about several runs comes. The list is made up from the
+// real one (two runs, two places), so the service needs neither.
+async function checkTableStays(page, address, listed, width) {
+  const [first, second] = listed.items;
+  const elsewhere = '2000-01-01_0000';
+  const rows = [
+    {...first, source: ''},
+    {...first, run: elsewhere, source: ''},
+    {...second, run: elsewhere, source: 'team'},
+    {...second, source: ''},
+  ];
+  const list = (url) => url.pathname.endsWith('/api/history');
+  await page.route(list, (route) =>
+    route.fulfill({json: {...listed, items: rows, next_cursor: ''}}),
+  );
+  const table = page.getByRole('table', {name: 'Prompts that ran', exact: true});
+  const bar = page.getByRole('region', {name: 'Selected prompt actions', exact: true});
+  const line = page.getByText('Choose prompts from one run to run them again.', {exact: true});
+  const top = async () => (await table.boundingBox()).y;
+  const tops = [];
+  for (const wide of [...new Set([width, 800])]) {
+    for (const hash of ['#runs/prompts', '#runs/prompts?source=inbox']) {
+      await page.setViewportSize({width: wide, height: 900});
+      await page.goto(address + hash);
+      await page.reload({waitUntil: 'networkidle'});
+      const boxes = rows
+        .slice(0, 2)
+        .map((item) =>
+          table.getByRole('checkbox', {name: `Select ${item.step} from ${item.run}`, exact: true}),
+        );
+      await boxes[1].waitFor();
+      await expectCount(
+        page.getByRole('group', {name: 'Filter by where it came from', exact: true}),
+        hash.includes('source') ? 1 : 0,
+      );
+      const before = await top();
+      const moves = [];
+      await boxes[0].check();
+      await bar.getByText('1 selected', {exact: true}).waitFor();
+      moves.push(['the first box was ticked', await top()]);
+      await boxes[1].check();
+      await line.waitFor();
+      moves.push(['the line about several runs came', await top()]);
+      const [lineBox, barBox, tableBox] = [
+        await line.boundingBox(),
+        await bar.boundingBox(),
+        await table.boundingBox(),
+      ];
+      await boxes[1].uncheck();
+      await boxes[0].uncheck();
+      await bar.waitFor({state: 'hidden'});
+      moves.push(['the last box was cleared', await top()]);
+      for (const [when, now] of moves)
+        assert.equal(
+          now,
+          before,
+          `the table moved by ${now - before}px when ${when} at ${wide}px (${hash})`,
+        );
+      assert.ok(
+        lineBox.y >= barBox.y + barBox.height && lineBox.y + lineBox.height <= tableBox.y,
+        `the line about several runs is not between the actions and the table at ${wide}px (${hash})`,
+      );
+      tops.push(`${wide}px ${hash.includes('source') ? 'several' : 'one'} ${before}`);
+    }
+  }
+  console.log(`table top in px, the same through every tick: ${tops.join(', ')}`);
+  await page.unroute(list);
+  await page.setViewportSize({width, height: width === 390 ? 844 : 900});
+}
+
 async function checkCombination(browser, basePath, width, port) {
   const temp = await mkdtemp(path.join(tmpdir(), 'nightagent-history-'));
   const origin = 'http://127.0.0.1:' + port;
@@ -264,6 +335,11 @@ async function checkCombination(browser, basePath, width, port) {
     await row(runName).waitFor();
     await row(otherName).waitFor();
     await at('#runs/prompts');
+
+    await checkTableStays(page, address, listed, width);
+    await page.goto(address + '#runs/prompts');
+    await page.reload({waitUntil: 'networkidle'});
+    await row(runName).waitFor();
 
     // A prompt opens over the list, with an address of its own.
     await table.getByText(runName, {exact: true}).click();

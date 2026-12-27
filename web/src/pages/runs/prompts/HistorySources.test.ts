@@ -45,8 +45,8 @@ describe('History with several sources', () => {
   it('names the source of every prompt and filters the ones shown', async () => {
     const user = userEvent.setup();
     const view = render(ByPrompt, { props: { sources } });
-    const filter = () => screen.getByRole('group', { name: 'Filter by source' });
-    await screen.findByRole('group', { name: 'Filter by source' });
+    const filter = () => screen.getByRole('group', { name: 'Filter by where it came from' });
+    await screen.findByRole('group', { name: 'Filter by where it came from' });
     const line = (step: string) => screen.getByText(step).closest('tr')!;
     expect(line('share.md')).toHaveTextContent('Inbox');
     expect(line('lab.md')).toHaveTextContent('Lab');
@@ -60,13 +60,13 @@ describe('History with several sources', () => {
     expect(line('share.md')).toBeVisible();
     // With a tick the actions stand where the filters were, so only the address can filter now.
     await user.click(screen.getByRole('checkbox', { name: 'Select share.md from r1' }));
-    expect(screen.queryByRole('group', { name: 'Filter by source' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Filter by where it came from' })).toBeNull();
     await view.rerender({ sources, params: { view: 'prompts', source: 'lab' } });
     expect(screen.queryByText('share.md')).toBeNull();
     expect(line('lab.md')).toBeVisible();
     // A hidden prompt must not run again or be put back.
     expect(screen.queryByRole('region', { name: 'Selected prompt actions' })).toBeNull();
-    await user.click(within(filter()).getByRole('button', { name: 'All sources' }));
+    await user.click(within(filter()).getByRole('button', { name: 'From anywhere' }));
     expect(line('share.md')).toBeVisible();
     expect(screen.getByRole('checkbox', { name: 'Select share.md from r1' })).not.toBeChecked();
   });
@@ -80,8 +80,22 @@ describe('History with several sources', () => {
     render(ByPrompt, { props: { sources } });
     await user.type(await screen.findByRole('searchbox', { name: 'Search prompts' }), 'nothing');
     expect(await screen.findByText('No matching prompts')).toBeVisible();
-    expect(within(screen.getByRole('group', { name: 'Filter by source' })).getByRole('button', { name: 'Lab' })).toBeVisible();
+    expect(within(screen.getByRole('group', { name: 'Filter by where it came from' })).getByRole('button', { name: 'Lab' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Clear search' })).toBeVisible();
+  });
+
+  it('says when a filter finds nothing among the loaded prompts and offers to load more', async () => {
+    const user = userEvent.setup();
+    vi.mocked(fetch).mockImplementation(async (input) => new URL(String(input)).searchParams.get('cursor')
+      ? json({ items: [items[1]], next_cursor: '', keep_days: 7, kept_since: '' })
+      : json({ items: [items[0], items[2]], next_cursor: 'older', keep_days: 7, kept_since: '' }));
+    render(ByPrompt, { props: { sources, params: { view: 'prompts', source: 'lab' } } });
+    expect(await screen.findByText('None among the 2 prompts loaded')).toBeVisible();
+    expect(screen.queryByText('No matching prompts')).toBeNull();
+    expect(screen.getByRole('searchbox', { name: 'Search prompts' })).toHaveAttribute('placeholder', 'Run, prompt, schedule or share…');
+    await user.click(screen.getByRole('button', { name: 'Show 50 more' }));
+    expect(await screen.findByText('lab.md')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Show 50 more' })).toBeNull();
   });
 
   it('puts a prompt back into its own source and links there', async () => {
@@ -157,6 +171,6 @@ describe('History with several sources', () => {
   it('has no source filter with only the share', async () => {
     render(ByPrompt);
     expect(await screen.findByText('lab.md')).toBeVisible();
-    expect(screen.queryByRole('group', { name: 'Filter by source' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Filter by where it came from' })).toBeNull();
   });
 });

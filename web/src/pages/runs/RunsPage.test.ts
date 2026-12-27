@@ -89,6 +89,14 @@ describe('Runs, by run', () => {
     expect(within(link.closest('tr')!).getByRole('button', { name: 'Run again' }).closest('.z-10')).not.toBeNull();
   });
 
+  it('keeps Run again on one line, and lets the names give way on a phone', async () => {
+    show('#runs');
+    const link = within(await table()).getByRole('link', { name: 'review.md' });
+    expect(within(link.closest('tr')!).getByRole('button', { name: 'Run again' }).closest('td')).toHaveClass('min-[360px]:whitespace-nowrap');
+    expect(link.closest('td')).toHaveClass('min-[360px]:max-tab:w-full', 'min-[360px]:max-tab:max-w-0');
+    expect(link).toHaveClass('truncate');
+  });
+
   it('has nothing in its toolbar but the switch and the filters', async () => {
     const { container } = show('#runs');
     await table();
@@ -118,6 +126,13 @@ describe('Runs, by run', () => {
     expect(screen.getAllByRole('row')).toHaveLength(5);
     await user.click(screen.getByRole('button', { name: /This week/ }));
     await waitFor(() => expect(window.location.hash).toBe('#runs?filter=week'));
+  });
+
+  it('names the id of a run without prompts once', async () => {
+    const bare = run('2026-12-18_2200', [], { started: '2026-12-18T22:00:00Z' });
+    show('#runs', api([bare]));
+    const row = within(await table()).getByRole('link', { name: 'No prompts' }).closest('tr')!;
+    expect(within(row).getAllByText(bare.id)).toHaveLength(1);
   });
 
   it('runs a row again with the menu of the run page, never through a file-choosing screen', async () => {

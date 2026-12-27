@@ -8,7 +8,7 @@
   import { plural, relative } from '../../../lib/format';
   import { notify, resolve, resolveLoadsOnDestroy } from '../../../lib/notices';
   import { storedSource, sourceLabel } from '../../../lib/queue';
-  import { navigateHash, runsHash } from '../../../lib/router';
+  import { navigateHash, parseHash, runsHash } from '../../../lib/router';
   import { scheduleOf, triggerOf } from '../../../lib/runs/trigger';
   import type { Source } from '../../../lib/sources';
   import Button from '../../../lib/ui/Button.svelte';
@@ -28,7 +28,7 @@
   export let params: Record<string, string> = {};
   export let onschedule: (pick: { run: string; steps: string[]; content?: string }) => void = () => {};
 
-  // sources is empty when only the Inbox is configured, and also when the sources could not be read.
+  // sources is empty when only the Inbox is configured, and also when they could not be read.
   export let sources: Source[] = [];
   const pageActive = resolveLoadsOnDestroy('history');
   // The search is answered by the service: a short wait after a key keeps the whole answer under 300 ms.
@@ -75,21 +75,26 @@
   $: selectedEntries = selectable.filter((entry) => selected.has(historyKey(entry)));
   $: selectedRuns = new Set(selectedEntries.map((entry) => entry.run));
   $: allSelected = selectable.length > 0 && selectedEntries.length === selectable.length;
+  $: picking = selectedEntries.length > 0;
   $: sourceChoices = sources.length || sourceFilter !== null ? seenSources : [];
   $: showFrom = sources.length > 0 || items.some((entry) => entry.source);
   $: filtered = Boolean(query || status || sourceFilter !== null);
+  // A filter that finds nothing among the rows loaded may find something in the next ones.
+  $: more = !shown.length && items.length > 0 && cursor !== '';
   $: if (mounted) adopt(params);
   $: if (mounted) typed(queryDraft);
 
-  // The address of the list with its search and filters, and of ref's details when it is given.
-  function address(ref: HistoryRef | null = detailRef) {
-    return runsHash({ view: 'prompts', run: ref?.run, step: ref?.step, q: query, status, source: sourceFilter === null ? '' : sourceFilter || 'inbox', in: runFilter });
-  }
+  // What the address says: the search and the filters, and ref's details when it is given.
+  const where = (ref: HistoryRef | null = detailRef, run = runFilter) => (
+    { run: ref?.run, step: ref?.step, q: query, status, source: sourceFilter === null ? '' : sourceFilter || 'inbox', in: run }
+  );
+  const address = (ref?: HistoryRef | null, run?: string) => runsHash({ view: 'prompts', ...where(ref, run) });
+  const addressKey = (of: Record<string, string | undefined>) => JSON.stringify([of.q, of.status, of.source, of.in, of.run, of.step].map((part) => part || ''));
 
   // adopt takes over what the address says. Typing replaces the address without a word to the router, so params
   // count only when they change.
   function adopt(next: Record<string, string>) {
-    const key = JSON.stringify([next.q, next.status, next.source, next.in, next.run, next.step]);
+    const key = addressKey(next);
     if (key === adopted) return;
     const first = adopted === null;
     adopted = key;
@@ -160,11 +165,14 @@
   }
 
   // Typing replaces the entry of the browser history: Back leaves the list and does not walk through the letters.
+  // Not after the person has left: a page that is still loading keeps this one mounted, and its address is not ours.
   function search() {
     clearTimeout(typing);
+    if (parseHash(location.hash).params.view !== 'prompts') return;
     if (queryDraft.trim() === query) return;
     query = queryDraft.trim();
     history.replaceState(history.state, '', address());
+    adopted = addressKey(where());
     void load(true);
   }
 
@@ -284,7 +292,7 @@
 <!-- Shown where the person is: in the open details, otherwise on the page. -->
 {#snippet putBackProblem()}
   {#if actionProblem}
-    <div class="mt-3 rounded-ctl border border-bad/30 bg-bad/10 p-3 text-bad" role="alert">
+    <div class="mt-4 rounded-ctl border border-bad/30 bg-bad/10 p-3 text-bad" role="alert">
       <p>{actionProblem.message}</p>
       {#if historyNeedsName(actionProblem.code)}
         <div class="mt-3 flex flex-wrap items-end gap-2">
@@ -299,37 +307,45 @@
   {/if}
 {/snippet}
 
+<!-- Not while a search is loading: its answer would get the cursor of the search before it. -->
+{#snippet showMore()}
+  <Button label={loadingMore ? 'Loading…' : 'Show 50 more'} variant="quiet" disabled={loadingMore || loading} onclick={() => load(false)}><Icon name="chevron" /></Button>
+{/snippet}
+
 <section class="min-w-0" aria-busy={loading} aria-label="By prompt">
-  <!-- The actions for the ticked rows stand where the filters were: nothing floats over the rows. -->
-  {#if selectedEntries.length}
-    <div class="flex min-h-9 flex-wrap items-center gap-2 max-tab:[&_button]:min-h-11" role="region" aria-label="Selected prompt actions">
+  <!-- The actions for the ticked rows stand where the filters were: nothing floats over the rows. Both are always
+       laid out in one cell and one of them shows, so the table stays where it is when a box is ticked or cleared. -->
+  <div class="relative grid [&>*]:col-start-1 [&>*]:row-start-1">
+    <div class={`flex min-h-9 flex-wrap items-center content-start gap-2 self-start max-tab:[&_button]:min-h-11 ${picking ? '' : 'invisible'}`} role="region" aria-label="Selected prompt actions" aria-hidden={!picking} inert={!picking}>
       <span class="px-1 text-muted">{selectedEntries.length} selected</span>
       <Button label="Run again" variant="primary" disabled={busy || selectedRuns.size !== 1} onclick={() => schedule(selectedEntries)}><Icon name="play" /></Button>
       <Button label="Put back as a draft" disabled={busy} onclick={() => putBack(selectedEntries)}><Icon name="copy" /></Button>
       <IconButton label="Clear selection" icon="x" onclick={() => selected = new Set()} />
-      {#if selectedRuns.size > 1}<p class="basis-full px-1 text-xs text-warn">Choose prompts from one run to run them again.</p>{/if}
     </div>
-  {:else}
+    <div class={picking ? 'invisible' : ''} aria-hidden={picking} inert={picking}>
     <div class="flex min-h-9 flex-wrap items-center gap-2" role="search">
-      <SearchField class="min-w-[min(100%,260px)] flex-1 tab:max-w-[420px]" label="Search prompts" placeholder="Run, prompt, schedule or source…" bind:value={queryDraft} />
+      <SearchField class="min-w-[min(100%,260px)] flex-1 tab:max-w-[420px]" label="Search prompts" placeholder="Run, prompt, schedule or share…" bind:value={queryDraft} />
       <div class="flex gap-1.5" role="group" aria-label="Filter by status">
         <button type="button" class="chip" aria-pressed={status === ''} on:click={() => setStatus('')}>All</button>
         <button type="button" class="chip" aria-pressed={status === 'failed'} on:click={() => setStatus('failed')}><i class="dot bg-bad"></i>Failed</button>
         <button type="button" class="chip" aria-pressed={status === 'done'} on:click={() => setStatus('done')}><i class="dot bg-ok"></i>Done</button>
       </div>
       {#if runFilter}
-        <span class="chip" aria-pressed="true">Run <span class="font-mono">{runFilter}</span><a class="-mr-1 grid place-items-center text-faint hover:text-fg" href={runsHash({ view: 'prompts', q: query, status, source: sourceFilter === null ? '' : sourceFilter || 'inbox' })} aria-label="Show every run"><Icon name="x" /></a></span>
+        <span class="chip" aria-pressed="true">Run <span class="font-mono">{runFilter}</span><a class="-mr-1 grid place-items-center text-faint hover:text-fg" href={address(null, '')} aria-label="Show every run"><Icon name="x" /></a></span>
       {/if}
     </div>
     {#if sourceChoices.length > 1 || sourceFilter !== null}
-      <div class="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="Filter by source">
-        <button type="button" class="chip" aria-pressed={sourceFilter === null} on:click={() => filterSource(null)}>All sources</button>
+      <div class="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="Filter by where it came from">
+        <button type="button" class="chip" aria-pressed={sourceFilter === null} on:click={() => filterSource(null)}>From anywhere</button>
         {#each sourceChoices as id (id)}<button type="button" class="chip max-w-full" aria-pressed={sourceFilter === id} on:click={() => filterSource(id)}><span class="truncate">{sourceLabel(id, sources)}</span></button>{/each}
       </div>
     {/if}
-  {/if}
+    </div>
+    <!-- In the gap above the table, which is as high as this line. -->
+    {#if selectedRuns.size > 1}<p class="absolute left-1 top-full max-w-full truncate text-xs leading-4 text-warn">Choose prompts from one run to run them again.</p>{/if}
+  </div>
 
-  {#if retentionIssue}<p class="mt-3 rounded-ctl border border-warn/30 bg-warn/10 p-3 text-warn" role="alert">Prompt retention is paused: {retentionIssue}</p>{/if}
+  {#if retentionIssue}<p class="mt-4 rounded-ctl border border-warn/30 bg-warn/10 p-3 text-warn" role="alert">Prompt retention is paused: {retentionIssue}</p>{/if}
   {#if !detail}{@render putBackProblem()}{/if}
 
   {#if loading && !items.length}
@@ -338,8 +354,8 @@
     <div class="mt-3 rounded-ctl border border-bad/30 bg-bad/10 p-3" role="alert"><p class="text-bad">{listError}</p><Button label="Try again" variant="quiet" onclick={() => load(true)} /></div>
   {:else}
     {#if !shown.length}
-      <Empty title={filtered || runFilter ? 'No matching prompts' : 'No prompts here yet'} description={filtered || runFilter ? 'Try another search or filter.' : keepDays === 0 ? 'Prompts appear here after a run takes them, for as long as you keep them.' : `Prompts appear here after a run takes them, for ${plural(keepDays, 'day')} (Settings › Folders & history).`}>
-        {#if filtered}<div class="mt-3"><Button label="Clear search" onclick={clearSearch} /></div>{/if}
+      <Empty title={more ? `None among the ${plural(items.length, 'prompt')} loaded` : filtered || runFilter ? 'No matching prompts' : 'No prompts here yet'} description={more ? 'Older prompts may match. Show more of them, or try another filter.' : filtered || runFilter ? 'Try another search or filter.' : keepDays === 0 ? 'Prompts appear here after a run takes them, for as long as you keep them.' : `Prompts appear here after a run takes them, for ${plural(keepDays, 'day')} (Settings › Folders & history).`}>
+        {#if filtered}<div class="mt-3 flex flex-wrap justify-center gap-2">{#if more}{@render showMore()}{/if}<Button label="Clear search" onclick={clearSearch} /></div>{/if}
       </Empty>
     {:else}
       <div class="mt-4 max-w-full overflow-x-auto">
@@ -350,7 +366,7 @@
               <tr aria-selected={selected.has(historyKey(entry))}>
                 <td><label class="grid size-11 cursor-pointer place-items-center"><input class="size-4 accent-accent" type="checkbox" checked={selected.has(historyKey(entry))} disabled={entry.prompt !== 'kept'} aria-label={`Select ${entry.step} from ${entry.run}`} on:change={() => toggle(entry)} /></label></td>
                 <td class="min-w-44 py-2"><button type="button" class="block max-w-[28ch] text-left" on:click={() => openDetails(entry)}><span class="block truncate font-mono text-fg hover:text-link">{entry.step}</span><span class="block truncate text-xs text-muted">{entry.title}</span></button>{#if entry.prompt !== 'kept'}<span class="mt-1 block text-xs text-bad">Its copy is missing, so it cannot run again.</span>{/if}</td>
-                <td class="whitespace-nowrap"><a class="font-mono text-fg hover:text-link" href={`#run/${encodeURIComponent(entry.run)}`}>{entry.run}</a><span class="mt-1 block text-xs text-faint">{relative(entry.run_finished) || 'Not finished'}</span><span class="mt-1 block text-xs text-muted tab:hidden">{triggerOf(entry)}{#if scheduleOf(entry)}{' · '}{scheduleOf(entry)}{/if}{#if showFrom}{' · '}{from(entry, sources)}{/if}</span></td>
+                <td class="whitespace-nowrap"><a class="font-mono text-fg hover:text-link" href={`#run/${encodeURIComponent(entry.run)}`}>{entry.run}</a><span class="mt-1 block text-xs text-faint">{relative(entry.run_finished) || 'Not finished'}</span><span class="mt-1 block text-xs text-muted tab:hidden">{triggerOf(entry)}{#if scheduleOf(entry)}{' · '}{scheduleOf(entry)}{/if}{#if showFrom}{' · '}{from(entry, sources)}{/if}</span><span class="mt-1 block text-xs text-faint tab:hidden">{removesIn(entry.removes_at)}</span></td>
                 <td><HistoryState state={entry.status} /></td>
                 <td class="hidden tab:table-cell"><span class="block whitespace-nowrap">{triggerOf(entry)}</span>{#if triggerDetail(entry)}<span class="mt-1 block max-w-28 truncate text-xs text-faint" title={triggerDetail(entry)}>{triggerDetail(entry)}</span>{/if}</td>
                 {#if showFrom}<td class="hidden tab:table-cell"><span class="block max-w-28 truncate" title={from(entry, sources)}>{from(entry, sources)}</span></td>{/if}
@@ -361,7 +377,7 @@
         </table>
       </div>
     {/if}
-    {#if items.length}<div class="mt-3 flex items-center justify-between gap-3"><p class="text-xs text-faint">Showing {shown.length}{shown.length < items.length ? ` of the ${items.length} loaded` : ''} {items.length === 1 ? 'prompt' : 'prompts'}</p>{#if cursor}<Button label={loadingMore ? 'Loading…' : 'Show 50 more'} variant="quiet" disabled={loadingMore} onclick={() => load(false)}><Icon name="chevron" /></Button>{/if}</div>{/if}
+    {#if items.length}<div class="mt-3 flex items-center justify-between gap-3"><p class="text-xs text-faint">Showing {shown.length}{shown.length < items.length ? ` of the ${items.length} loaded` : ''} {items.length === 1 ? 'prompt' : 'prompts'}</p>{#if cursor && shown.length}{@render showMore()}{/if}</div>{/if}
   {/if}
 </section>
 
