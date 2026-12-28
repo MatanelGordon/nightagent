@@ -50,7 +50,7 @@ describe('ChainTab', () => {
     expect(screen.getByRole('heading', { name: 'The queue is empty' })).toBeVisible();
     expect(screen.getByText('Add a prompt. In working hours it starts by itself.')).toBeVisible();
     expect(screen.getByText('Queued prompts start Sun 27 Dec 00:00 UTC.')).toBeVisible();
-    expect(screen.getByRole('link', { name: 'Open settings' })).toHaveAttribute('href', '#settings');
+    expect(screen.getByRole('link', { name: 'Open settings' })).toHaveAttribute('href', '#settings/schedule');
     await userEvent.setup().click(screen.getByRole('button', { name: 'Add a prompt' }));
     expect(onadd).toHaveBeenCalledOnce();
   });

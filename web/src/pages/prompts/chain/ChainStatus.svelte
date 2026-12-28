@@ -76,6 +76,6 @@
       </Dialog>
     {/if}
   {:else}
-    <p class="min-w-0 flex-1 text-sm text-muted" role="status">{hoursText(next)} {#if week}<span data-week-words>{week}.</span>{' '}{/if}{#if takes}Run now starts {takes}.{' '}{/if}<a class="link" href="#settings">Open settings</a>{#if last}<span class="block text-xs">Last run <a class="font-mono link" href={`#run/${encodeURIComponent(last.id)}`}>{last.id}</a> finished {near(last.finished, { timeZone: next.timezone })}.</span>{/if}</p>
+    <p class="min-w-0 flex-1 text-sm text-muted" role="status">{hoursText(next)} {#if week}<span data-week-words>{week}.</span>{' '}{/if}{#if takes}Run now starts {takes}.{' '}{/if}<a class="link" href="#settings/schedule">Open settings</a>{#if last}<span class="block text-xs">Last run <a class="font-mono link" href={`#run/${encodeURIComponent(last.id)}`}>{last.id}</a> finished {near(last.finished, { timeZone: next.timezone })}.</span>{/if}</p>
   {/if}
 </div>

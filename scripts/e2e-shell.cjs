@@ -567,7 +567,9 @@ async function checkBase(browser, temp, port, basePath) {
       );
       if (width < 620) await checkWidth(page, `${basePath || '/'} Settings switch at ${width}px`);
       if (width < 620) {
-        // More of the bottom bar opens a sheet and stays on the page. Its link closes it.
+        // More of the bottom bar opens a sheet and stays on the page. Its link goes to its page and closes it.
+        await page.goto(address + '#runs');
+        await page.locator('[data-route="runs"]').waitFor({state: 'attached'});
         const before = new URL(page.url()).hash;
         await page
           .getByRole('navigation', {name: 'Main'})
@@ -582,6 +584,11 @@ async function checkBase(browser, temp, port, basePath) {
         );
         await sheet.getByRole('link', {name: 'Settings', exact: true}).click();
         await page.locator('[data-route="settings"]').waitFor({state: 'attached'});
+        assert.equal(
+          new URL(page.url()).hash,
+          '#settings',
+          `${basePath || '/'} Settings of More did not open Settings at ${width}px`,
+        );
         await sheet.waitFor({state: 'hidden'});
       }
     }

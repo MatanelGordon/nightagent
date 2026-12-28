@@ -649,6 +649,14 @@ async function main() {
         await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
         name + ' overflows at 390 px',
       );
+      if (name === 'run') {
+        // A phone keeps the list of steps alone: the switch between Flow and List is off the screen.
+        assert.equal(
+          await page.locator('[data-view-toggle]').first().isVisible(),
+          false,
+          'the Flow and List switch shows at 390 px',
+        );
+      }
       if (name === 'viewer') {
         // The header is a stack: the whole title, then the links in one row that scrolls.
         const header = await page.locator('[data-viewer-header]').evaluate((element) => {

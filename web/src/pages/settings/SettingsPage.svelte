@@ -307,21 +307,32 @@
     }
   }
   const onPhone = () => typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 619px)').matches;
-  function openSection(id: SectionID) {
-    show(id);
-    if (onPhone()) window.scrollTo?.({ top: 0 });
+  // On a phone a tapped section is a page of its own: it gets an entry in the history, so the phone's Back
+  // returns to the list, and the focus goes to its way back because the tapped row is gone.
+  let entered = false;
+  async function openSection(id: SectionID) {
+    if (!onPhone()) { show(id); return; }
+    show(id, true);
+    window.scrollTo?.({ top: 0 });
+    await tick();
+    document.querySelector<HTMLElement>('[data-section-back]')?.focus();
   }
   async function backToList() {
     listed = true;
-    if (window.location.hash !== '#settings') window.history.replaceState(window.history.state, '', '#settings');
+    if (entered) window.history.back();
+    else if (window.location.hash !== '#settings') window.history.replaceState(window.history.state, '', '#settings');
+    entered = false;
     await tick();
     document.getElementById(`tab-${section}`)?.focus();
   }
-  function show(id: SectionID) {
+  function show(id: SectionID, enter = false) {
     section = id;
     listed = false;
-    const address = settingsAddress(id, modelsView);
-    if (window.location.hash !== address) window.history.replaceState(window.history.state, '', address);
+    // On a phone plain #settings is the list, so Working hours takes its long address there.
+    const address = id === 'schedule' && onPhone() ? '#settings/schedule' : settingsAddress(id, modelsView);
+    if (window.location.hash === address) return;
+    if (enter) { window.history.pushState(window.history.state, '', address); entered = true; }
+    else window.history.replaceState(window.history.state, '', address);
   }
   function showModelsView(view: ModelsView) {
     modelsView = view;
@@ -335,6 +346,7 @@
     section = next.section;
     modelsView = next.modelsView;
     listed = bare();
+    entered = false;
   }
   // On a phone the sections stand above the panel, so a directly addressed list goes down to it once its
   // content is present. Before that the page is too short to go so far.
@@ -368,7 +380,8 @@
     if (target === undefined) return;
     event.preventDefault();
     const next = sections[Math.max(0, Math.min(sections.length - 1, target))];
-    show(next.id);
+    // On a phone the list is a page of its own: the keys walk it, and only a tap or Enter opens a section.
+    if (!onPhone()) show(next.id);
     await tick();
     document.getElementById(`tab-${next.id}`)?.focus();
   }
@@ -384,7 +397,7 @@
   });
 </script>
 
-<svelte:window on:hashchange={followAddress} on:click|capture={interceptNavigation} />
+<svelte:window on:hashchange={followAddress} on:popstate={followAddress} on:click|capture={interceptNavigation} />
 
 <section data-route="settings" aria-label={title} class="min-w-0 overflow-x-clip pb-32">
   <h1 class="sr-only">{title}</h1>

@@ -231,7 +231,7 @@ async function main() {
       .filter({hasText: 'No weekday is chosen for the working hours.'});
     await noHours.waitFor();
     const settingsLink = noHours.getByRole('link', {name: 'Open settings', exact: true});
-    assert.equal(await settingsLink.getAttribute('href'), '#settings');
+    assert.equal(await settingsLink.getAttribute('href'), '#settings/schedule');
 
     await json('/settings', 'PUT', {schedule: dailySchedule(startedAt)});
     const normalRoute = `step/${original.id}/normal.md`;

@@ -350,7 +350,7 @@
 
   {#if queue && noRun}
     <div class="mt-4 rounded-panel border border-warn/40 bg-warn/10 px-4 py-3 text-warn" role="status">
-      <NothingRunsThem {queue} reason={noRun} {start} onstarted={showRun} onmoved={rereadAll}><a class="btn" href="#settings">Open settings</a></NothingRunsThem>
+      <NothingRunsThem {queue} reason={noRun} {start} onstarted={showRun} onmoved={rereadAll}><a class="btn" href="#settings/schedule">Open settings</a></NothingRunsThem>
       {#if missed}<p class="mt-3 text-xs">{missed}</p>{/if}
     </div>
   {:else if missed}<p class="mt-3 text-xs text-muted" role="status">{missed}</p>{/if}

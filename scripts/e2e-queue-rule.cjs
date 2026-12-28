@@ -271,7 +271,10 @@ async function exercise({context, host, app, api}) {
   const checkBanner = async () => {
     await banner.waitFor();
     await button(banner, 'Run now').waitFor();
-    assert.equal(await role(banner, 'link', 'Open settings').getAttribute('href'), '#settings');
+    assert.equal(
+      await role(banner, 'link', 'Open settings').getAttribute('href'),
+      '#settings/schedule',
+    );
     await fits(page);
   };
 
@@ -292,7 +295,7 @@ async function exercise({context, host, app, api}) {
     await whenItStarts.filter({hasText: 'Nothing starts it. ' + reason}).waitFor();
     assert.equal(
       await role(whenItStarts, 'link', 'Open settings').getAttribute('href'),
-      '#settings',
+      '#settings/schedule',
     );
     assert.ok(await addPrompt.isDisabled());
     await shot(page, 'when-no-run');

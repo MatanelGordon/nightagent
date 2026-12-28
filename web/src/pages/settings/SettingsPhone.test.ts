@@ -67,4 +67,48 @@ describe('Settings on a phone', () => {
     await vi.waitFor(() => expect(offPhone(list())).toBe(false));
     expect(offPhone(page())).toBe(true);
   });
+
+  const narrow = () => vi.stubGlobal('matchMedia', () => ({ matches: true }));
+
+  it('puts the focus on the way back when a section is tapped, and the phone\'s Back returns to the list', async () => {
+    service();
+    narrow();
+    window.location.hash = '#settings';
+    render(SettingsPage);
+    const entries = window.history.length;
+    await fireEvent.click(await screen.findByRole('tab', { name: 'Logs' }));
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'All settings' })).toHaveFocus());
+    expect(window.history.length).toBe(entries + 1);
+
+    window.history.back();
+
+    await vi.waitFor(() => expect(offPhone(list())).toBe(false));
+    expect(offPhone(page())).toBe(true);
+    expect(window.location.hash).toBe('#settings');
+  });
+
+  it('gives Working hours an address of its own, so that a reload or a link opens it and not the list', async () => {
+    service();
+    narrow();
+    window.location.hash = '#settings';
+    render(SettingsPage);
+    await fireEvent.click(await screen.findByRole('tab', { name: 'Working hours' }));
+    expect(window.location.hash).toBe('#settings/schedule');
+    expect(offPhone(page())).toBe(false);
+  });
+
+  it('walks the list with the arrow keys without opening a section', async () => {
+    service();
+    narrow();
+    window.location.hash = '#settings';
+    render(SettingsPage);
+    const first = await screen.findByRole('tab', { name: 'Working hours' });
+    first.focus();
+    await fireEvent.keyDown(first, { key: 'ArrowDown' });
+    await vi.waitFor(() => expect(first).not.toHaveFocus());
+    expect(document.activeElement).toHaveAttribute('role', 'tab');
+    expect(offPhone(list())).toBe(false);
+    expect(offPhone(page())).toBe(true);
+    expect(window.location.hash).toBe('#settings');
+  });
 });
