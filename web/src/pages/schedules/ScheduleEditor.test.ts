@@ -253,6 +253,9 @@ describe('schedule editor', () => {
     });
     fireEvent.input(first, { target: { value: '' } });
     expect(await screen.findByRole('alert')).toHaveTextContent('Pick the first run.');
+    await user.selectOptions(screen.getByLabelText('Unit'), 'd');
+    expect(screen.getByRole('alert')).toHaveTextContent('Pick the first run.');
+    expect(first).toHaveValue('');
     fireEvent.input(first, { target: { value: '2027-01-02T09:30' } });
     await waitFor(() => {
       const bodies = vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith('/api/schedules/preview')).map(([, init]) => JSON.parse(String(init?.body)));
