@@ -19,25 +19,40 @@ async function settingsPage(t, width) {
   await page.goto(t.url + '#settings');
   await page.getByRole('heading', {name:'Settings', exact:true}).waitFor();
   const section = name => page.getByRole('navigation', {name:'Settings sections'}).getByRole('tab', {name, exact:true});
+  // On a phone an open section is a page of its own, without the list: its way back shows the list again.
+  const back = page.locator('[data-section-back]');
+  const open = async name => {
+    if (await back.isVisible()) {
+      await back.click();
+      await section(name).waitFor();
+    }
+    await section(name).click();
+  };
+  // The list is hidden behind an open section on a phone, so the mark of the open one is read by its attribute.
+  const current = () => page.locator('[role="tab"][aria-current="true"]');
   const opened = async name => {
-    assert.equal(await section(name).getAttribute('aria-current'), 'true');
+    assert.deepEqual(await current().evaluateAll(tabs => tabs.map(tab => tab.getAttribute('aria-label'))), [name]);
     await page.getByRole('heading', {name, exact:true}).last().waitFor();
+    if (width < 620) {
+      await back.waitFor();
+      assert.equal(await section(name).isVisible(), false, 'the list of sections stays beside the open section on a phone');
+    }
   };
   const field = key => page.locator('[data-key="' + key + '"]');
   const save = async () => {
     await page.getByRole('region', {name:'Unsaved changes'}).getByRole('button', {name:'Save', exact:true}).click();
     await page.getByText('Settings saved.', {exact:true}).waitFor();
   };
-  return {page, section, opened, field, save};
+  return {page, section, open, opened, current, field, save};
 }
 
 async function sectionsAndLogs(t, width) {
-  const {page, section, opened, field} = await settingsPage(t, width);
+  const {page, open, opened, current, field} = await settingsPage(t, width);
   const nav = page.getByRole('navigation', {name:'Settings sections'});
   assert.deepEqual(await nav.getByRole('tab').allInnerTexts().then(items => items.map(item => item.split('\n')[0])), SECTIONS);
   assert.equal(await nav.getByRole('tab', {name:'Git', exact:true}).count(), 0);
   for (const name of SECTIONS) {
-    await section(name).click();
+    await open(name);
     await opened(name);
     const fields = page.locator('[data-key]:visible');
     const labels = await fields.evaluateAll((items) => items.map((item) => {
@@ -50,7 +65,7 @@ async function sectionsAndLogs(t, width) {
       [],
       name + ' has a setting without a name',
     );
-    const help = page.locator(`#panel-${(await section(name).getAttribute('id')).replace('tab-', '')}`).getByRole('button', {name:/^About /});
+    const help = page.locator(`#panel-${(await current().getAttribute('id')).replace('tab-', '')}`).getByRole('button', {name:/^About /});
     for (let index = 0, count = await help.count(); index < count; index += 1) {
       const button = help.nth(index);
       const title = (await button.getAttribute('aria-label')).replace(/^About /, '');
@@ -63,7 +78,7 @@ async function sectionsAndLogs(t, width) {
     }
     await t.sideways(page);
   }
-  await section('Working hours').click();
+  await open('Working hours');
   const helpButton = page.locator('#panel-schedule').getByRole('button', {name:/^About /}).first();
   const helpTitle = (await helpButton.getAttribute('aria-label')).replace(/^About /, '');
   await helpButton.click();
@@ -74,12 +89,12 @@ async function sectionsAndLogs(t, width) {
   assert.ok(metadata.includes(helpText), 'the shown help text is not in settings metadata');
   await page.keyboard.press('Escape');
   await helpDialog.waitFor({state:'detached'});
-  await section('Logs').click();
+  await open('Logs');
   // The settings of the chat are behind Advanced, which is closed at first.
   assert.deepEqual(await page.locator('[data-key]:visible').evaluateAll(inputs => inputs.map(input => input.dataset.key)), LOG_KEYS.slice(0, 6));
   await page.locator('[data-advanced] > summary').click();
   assert.deepEqual(await page.locator('[data-key]:visible').evaluateAll(inputs => inputs.map(input => input.dataset.key)), LOG_KEYS);
-  await section('Folders & history').click();
+  await open('Folders & history');
   await field('folders.logs').waitFor();
   const shown = await values(t);
   assert.deepEqual(LOG_KEYS.map(key => shown.logs[key.split('.')[1]]), ['info', 10, 30, 200, 200, 7, 16000, 8, t.settings().logs.chat_template]);
@@ -88,10 +103,10 @@ async function sectionsAndLogs(t, width) {
 }
 
 async function saves(t, width) {
-  const {page, section, opened, field, save} = await settingsPage(t, width);
-  await section('Logs').click();
+  const {page, open, opened, field, save} = await settingsPage(t, width);
+  await open('Logs');
   await field('logs.file_mb').fill('0');
-  await section('Server').click();
+  await open('Server');
   await page.getByRole('region', {name:'Unsaved changes'}).getByRole('button', {name:'Save', exact:true}).click();
   await page.getByRole('alert').getByText(/^logs\.file_mb must be/).waitFor();
   await opened('Logs');
@@ -102,7 +117,7 @@ async function saves(t, width) {
   assert.equal(await page.getByText(/Restart NightAgent/).count(), 0, 'the level asks for a restart');
   assert.equal((await values(t)).logs.level, 'debug');
   assert.match(await readFile(t.config, 'utf8'), /level: debug/);
-  await section('Folders & history').click();
+  await open('Folders & history');
   await field('folders.logs').getByRole('button', {name:/^Change/}).click();
   await field('folders.logs').getByLabel('Folder name', {exact:true}).fill('other-logs');
   await save();
