@@ -397,7 +397,7 @@
   });
 </script>
 
-<svelte:window on:hashchange={followAddress} on:popstate={followAddress} on:click|capture={interceptNavigation} />
+<svelte:window on:hashchange={followAddress} on:click|capture={interceptNavigation} />
 
 <section data-route="settings" aria-label={title} class="min-w-0 overflow-x-clip pb-32">
   <h1 class="sr-only">{title}</h1>
