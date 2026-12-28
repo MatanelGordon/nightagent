@@ -58,7 +58,7 @@ describe('Add a prompt while nothing would start it', () => {
     await user.upload(await screen.findByLabelText('Choose a Markdown file'), markdown('plan.md'));
 
     await waitFor(() => expect(whenItStarts()).toHaveTextContent('Nothing starts it. No weekday is chosen for the working hours.'));
-    expect(screen.getByRole('link', { name: 'Open settings' })).toHaveAttribute('href', '#settings');
+    expect(screen.getByRole('link', { name: 'Open settings' })).toHaveAttribute('href', '#settings/schedule');
     expect(whenItStarts()).not.toHaveTextContent('raw refusal');
     expect(button('Add to queue')).toBeDisabled();
     expect(screen.getByRole('radio', { name: 'Run now' })).toBeEnabled();

@@ -28,7 +28,7 @@
     {/if}
     <div>
       <label class="flex min-h-11 items-center gap-2 tab:min-h-0"><input type="radio" name="prompt-timing" value="" bind:group={timing} disabled={!ready || !valid} aria-describedby="add-start-hint" />{addLabel}</label>
-      <p id="add-start-hint" class="ml-6 text-sm" class:text-muted={!ready} class:text-warn={noHours} role="status" aria-label="When it starts">{sentence}{#if noHours}{' '}<a class="link" href="#settings">Open settings</a>{/if}</p>
+      <p id="add-start-hint" class="ml-6 text-sm" class:text-muted={!ready} class:text-warn={noHours} role="status" aria-label="When it starts">{sentence}{#if noHours}{' '}<a class="link" href="#settings/schedule">Open settings</a>{/if}</p>
     </div>
     <div>
       <label class="flex min-h-11 items-center gap-2 tab:min-h-0"><input type="radio" name="prompt-timing" value="draft" bind:group={timing} disabled={!ready || !!draftReason} aria-describedby="draft-hint" />Save draft</label>

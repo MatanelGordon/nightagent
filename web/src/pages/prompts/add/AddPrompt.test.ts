@@ -332,7 +332,7 @@ describe('AddPrompt', () => {
     }) });
 
     await waitFor(() => expect(whenItStarts()).toHaveTextContent('Nothing starts it. No weekday is chosen for the working hours.'));
-    expect(within(whenItStarts()).getByRole('link', { name: 'Open settings' })).toHaveAttribute('href', '#settings');
+    expect(within(whenItStarts()).getByRole('link', { name: 'Open settings' })).toHaveAttribute('href', '#settings/schedule');
     expect(button('Add to queue')).toBeDisabled();
     expect(screen.getByRole('radio', { name: 'Run now' })).toHaveAccessibleDescription('Starts as soon as run 2026-12-24_1000 finishes.');
 
