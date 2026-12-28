@@ -1,12 +1,14 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Where the folders really are: the mounts of this machine, and whether
@@ -155,6 +157,34 @@ func (m mountPoint) folder() bool {
 // onVolume says whether path outlives the container.
 func (c *containerView) onVolume(path string) bool {
 	return slices.ContainsFunc(c.Volumes, func(volume containerVolume) bool { return contains(volume.Path, path) })
+}
+
+// riskKeep is how long an answer of dataAtRisk is used again.
+const riskKeep = 30 * time.Second
+
+// dataAtRisk says whether the Data folder is lost with the container, as its
+// row in Settings does. The answer is kept for riskKeep, and a folder that
+// does not answer keeps the last one.
+func (e *engine) dataAtRisk(ctx context.Context, s *settings) bool {
+	c := containerOf(s)
+	if c == nil {
+		return false
+	}
+	path := folderPath(s, "share")
+	e.risk.Lock()
+	defer e.risk.Unlock()
+	if e.risk.path == path && time.Since(e.risk.at) < riskKeep {
+		return e.risk.value
+	}
+	if e.risk.path != path {
+		e.risk.value = false
+	}
+	found := lookAtFolders(ctx, []string{path})[path]
+	if found.state != folderNoAnswer {
+		e.risk.value = !c.onVolume(found.real)
+	}
+	e.risk.at, e.risk.path = time.Now(), path
+	return e.risk.value
 }
 
 // volumeHint names the volumes that a folder can be on.

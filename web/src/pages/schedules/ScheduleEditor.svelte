@@ -7,12 +7,14 @@
   import { notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
   import { optionsProblem } from '../../lib/queue/options';
   import Icon from '../../lib/ui/Icon.svelte';
+  import { guardLeave } from '../../lib/ui/leave-guard';
+  import WeekdayPicker from '../settings/WeekdayPicker.svelte';
+  import { weekdays, type Weekday } from '../settings/schedule-window';
   import Segmented from '../../lib/ui/Segmented.svelte';
   import Switch from '../../lib/ui/Switch.svelte';
   import TimeZone from '../../lib/ui/TimeZone.svelte';
-  import { readSchedule, saveDefinition, zones, type Capabilities, type Rule, type ScheduleDefinition, type ScheduleList } from './api';
+  import { instantOf, readSchedule, saveDefinition, wallTime, zones, type Capabilities, type Rule, type ScheduleDefinition, type ScheduleList } from './api';
 
-  const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const exampleScript = `const after = Date.parse(process.env.AFTER)\nconsole.log(new Date(after + 6 * 3600000).toISOString())\n`;
   export let mode: 'new' | 'edit';
   export let scheduleID = '';
@@ -30,11 +32,11 @@
   let timezone = 'UTC';
   let ruleType = 'daily';
   let at = '09:00';
-  let days = ['Monday'];
+  let days: Weekday[] = ['Monday'];
   let expression = '0 9 * * MON-FRI';
   let everyCount = '6';
   let everyUnit = 'h';
-  let anchor = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
+  let anchor = `${new Date().toISOString().slice(0, 16)}:00Z`;
   let script = exampleScript;
   let prompt = '';
   let promptError = '';
@@ -50,7 +52,11 @@
   let saving = false;
   let dirty = false;
   let leaveOpen = false;
-  let pendingHash = '';
+  let pendingLeave: (() => void) | null = null;
+  // Opens by itself when the name gives no valid ID, and is never closed by the form.
+  let advancedOpen = false;
+  $: if (name.trim() && idInvalid) advancedOpen = true;
+  $: back = mode === 'edit' ? `#schedules/${encodeURIComponent(scheduleID)}` : '#schedules';
   let loadedHadScript = false;
   let scriptRemovalConfirmed = false;
   let removeScriptOpen = false;
@@ -101,7 +107,7 @@
   function applyRule(schedule: Rule) {
     ruleType = ['daily', 'weekly', 'cron', 'interval', 'script'].includes(schedule.type) ? schedule.type : 'daily';
     at = typeof schedule.at === 'string' ? schedule.at : at;
-    days = Array.isArray(schedule.days) ? schedule.days.filter((day): day is string => typeof day === 'string') : days;
+    days = Array.isArray(schedule.days) ? weekdays.filter((day) => (schedule.days as unknown[]).includes(day)) : days;
     expression = typeof schedule.expression === 'string' ? schedule.expression : expression;
     const interval = /^(\d+)([smhdw])?$/.exec(typeof schedule.every === 'string' ? schedule.every : '');
     everyCount = interval?.[1] ?? everyCount;
@@ -128,7 +134,7 @@
     name = value;
     if (!idEdited) id = slug(value);
   }
-  function toggleDay(day: string) { days = days.includes(day) ? days.filter((item) => item !== day) : [...days, day]; requestPreview(); }
+  function pickDays(changed: Weekday[], on: boolean) { days = on ? [...days, ...changed] : days.filter((day) => !changed.includes(day)); requestPreview(); }
 
   async function load() {
     loading = true;
@@ -157,6 +163,8 @@
   function previewSoon() {
     previewRequest += 1;
     previewPending = true;
+    preview = [];
+    warnings = [];
     window.clearTimeout(previewTimer);
     previewTimer = window.setTimeout(requestPreview, 300);
   }
@@ -169,6 +177,7 @@
     previewHint = '';
     previewPending = ruleType !== 'script' || forceScript;
     if (!previewPending) { previewError = ''; previewHint = 'Select Preview next five to run the script.'; return; }
+    if (ruleType === 'interval' && !anchor) { previewPending = false; previewError = 'Pick the first run.'; return; }
     try {
       const result = await requestJSON<{ occurrences: Array<{ at: string }>; warnings: Array<{ message: string }> }>('schedules/preview', {
         method: 'POST', body: { timezone, schedule: buildRule(), ...(ruleType === 'script' ? { script } : {}), count: 5 }
@@ -275,70 +284,67 @@
   }
 
   function beforeUnload(event: BeforeUnloadEvent) { if (dirty) event.preventDefault(); }
-  function interceptNavigation(event: MouseEvent) {
-    if (!dirty || event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    const anchor = (event.target as Element | null)?.closest<HTMLAnchorElement>('a[href^="#"]');
-    if (!anchor || anchor.hash === window.location.hash) return;
-    event.preventDefault();
-    event.stopPropagation();
-    pendingHash = anchor.hash;
-    leaveOpen = true;
+  // Esc that closes a dialog, a menu or the list of zones does not close the page as well: asked first, in capture.
+  function escape(event: KeyboardEvent) {
+    if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('[role="dialog"],[role="alertdialog"],[role="menu"],[data-tz][open]')) return;
+    window.location.hash = back;
   }
   function leave() {
     original = snapshot();
     leaveOpen = false;
-    window.location.hash = pendingHash;
+    pendingLeave?.();
+    pendingLeave = null;
   }
   onMount(() => {
     window.addEventListener('beforeunload', beforeUnload);
+    const unguard = guardLeave({ blocks: () => !loading && snapshot() !== original, ask: (go) => { pendingLeave = go; leaveOpen = true; } });
     load();
-    return () => { window.clearTimeout(previewTimer); window.removeEventListener('beforeunload', beforeUnload); };
+    return () => { unguard(); window.clearTimeout(previewTimer); window.removeEventListener('beforeunload', beforeUnload); };
   });
 </script>
 
-<svelte:window on:click|capture={interceptNavigation} />
+<svelte:window on:keydown|capture={escape} />
 
 <section class="min-w-0" aria-label={mode === 'new' ? 'New schedule' : 'Edit schedule'}>
   <form class="flex w-full max-w-[800px] flex-col" on:submit|preventDefault={submit}>
     <header class="flex min-h-9 items-center gap-2">
-      <a href={mode === 'edit' ? `#schedules/${encodeURIComponent(scheduleID)}` : '#schedules'} class="btn-icon" aria-label="Close"><Icon name="back" /></a>
-      <div class="min-w-0 flex-1"><h1 class="truncate text-base font-semibold">{mode === 'new' ? 'New schedule' : `Edit ${name || scheduleID}`}</h1><p class="truncate font-mono text-xs text-faint">scheduled/{id || 'new'}</p></div>
+      <a href={back} class="btn-icon" aria-label="Back"><Icon name="back" /></a>
+      <h1 class="min-w-0 flex-1 truncate text-base font-semibold">{mode === 'new' ? 'New schedule' : `Edit ${name || scheduleID}`}</h1>
     </header>
     <div class="min-w-0 py-5">
       {#if loading}<p class="py-12 text-center text-muted" role="status">Loading schedule…</p>
       {:else}
         {#if error}<p class="mb-4 rounded-panel border border-bad/40 bg-bad/10 px-3 py-2 text-bad" role="alert">{error}</p>{/if}
         {#if rawSettings}<section class="panel mb-5 p-4"><label class="label" for="schedule-raw">settings.json as stored</label><textarea id="schedule-raw" class="input mt-1 min-h-32 font-mono" bind:value={rawSettings}></textarea><button class="btn mt-3" type="button" on:click={readRaw}>Read into form</button></section>{/if}
-        <div class="grid gap-4 tab:grid-cols-[minmax(0,1fr)_auto]">
-          <Field id="schedule-name" label="Name" value={name} onchange={nameInput} maxlength={120} required error={nameTouched && nameInvalid ? 'Enter a name of 1 to 120 characters.' : ''} on:blur={() => nameTouched = true} />
-          <Field id="schedule-id" label="Folder ID" mono value={id} readonly={mode === 'edit'} onchange={(next) => { id = next; idEdited = true; }} required error={id && idInvalid ? 'Use 1 to 63 lowercase letters, digits and dashes. Some names are reserved.' : ''} />
-        </div>
+        <Field id="schedule-name" label="Name" value={name} onchange={nameInput} maxlength={120} required error={nameTouched && nameInvalid ? 'Enter a name of 1 to 120 characters.' : ''} on:blur={() => nameTouched = true} />
         <label class="mt-4 flex min-h-11 items-center gap-2"><Switch label="Enabled" checked={enabled} onchange={(next) => enabled = next} /><span>Enabled</span></label>
 
         <div class="mt-6 border-t border-line pt-5">
           <span class="label">Repeats</span>
           <div class="mt-1 overflow-x-auto pb-1"><Segmented label="Repeats" value={ruleType} options={[{value:'daily',label:'Daily'},{value:'weekly',label:'Weekly'},{value:'cron',label:'Cron'},{value:'interval',label:'Interval'},{value:'script',label:'Script'}]} onchange={(next) => { ruleType = next; requestPreview(); }} /></div>
           {#if ruleType === 'daily' || ruleType === 'weekly'}
-            {#if ruleType === 'weekly'}<fieldset class="mt-5" aria-describedby={previewError && noDays ? 'schedule-timing-error' : undefined}><legend class="label">On</legend><div class="mt-1 grid grid-cols-7 gap-1">{#each weekdays as day}<button type="button" class="h-control rounded-ctl border border-line text-xs max-[800px]:h-11 aria-pressed:border-accent aria-pressed:bg-accent/10" class:border-bad={previewError && noDays} aria-pressed={days.includes(day)} aria-label={day.slice(0, 3)} on:click={() => toggleDay(day)}>{day.slice(0, 2)}</button>{/each}</div></fieldset>{/if}
+            {#if ruleType === 'weekly'}<fieldset class="mt-5"><legend class="label">On</legend><div class="mt-1 @container"><WeekdayPicker key="schedule-rule.days" value={days} invalid={!!previewError && noDays} note="schedule-timing-error" onpick={pickDays} /></div></fieldset>{/if}
             <label class="label mt-5 block" for="schedule-at">At</label><div class="relative mt-1 flex min-w-0 items-center gap-1 [&_[data-tz]]:static [&_[data-tz]>div]:left-0 [&_[data-tz]>div]:right-auto [&_[data-tz]>div]:top-full [&_[data-tz]>div]:mt-1"><input id="schedule-at" class="input w-auto flex-none font-mono" type="time" value={at} on:input={(event) => { at = event.currentTarget.value; requestPreview(); }} on:change={(event) => { if (at !== event.currentTarget.value) { at = event.currentTarget.value; requestPreview(); } }} aria-invalid={previewError && !noDays ? 'true' : undefined} aria-describedby={previewError && !noDays ? 'schedule-timing-error' : undefined}><TimeZone id="schedule-timezone" mode="rule" time={at} value={timezone} zones={zones()} onchange={(next) => { timezone = next; requestPreview(); }} /></div>
           {:else if ruleType === 'cron'}
             <label class="label mt-5 block" for="schedule-cron">Cron expression</label><input id="schedule-cron" class="input mt-1 font-mono" value={expression} on:input={(event) => { expression = event.currentTarget.value; previewSoon(); }} aria-invalid={previewError ? 'true' : undefined} aria-describedby={previewError ? 'schedule-timing-error' : undefined}>
           {:else if ruleType === 'interval'}
-            <div class="mt-5 grid grid-cols-[1fr_1fr] gap-3"><label><span class="label">Every</span><input class="input mt-1 font-mono" type="number" min="1" value={everyCount} on:input={(event) => { everyCount = event.currentTarget.value; previewSoon(); }} aria-invalid={previewError ? 'true' : undefined} aria-describedby={previewError ? 'schedule-timing-error' : undefined}></label><label><span class="label">Unit</span><select class="input mt-1" value={everyUnit} on:change={(event) => { everyUnit = event.currentTarget.value; requestPreview(); }}><option value="m">minutes</option><option value="h">hours</option><option value="d">days</option><option value="w">weeks</option></select></label></div><label class="label mt-4 block" for="schedule-anchor">First run</label><input id="schedule-anchor" class="input mt-1 font-mono" value={anchor} on:input={(event) => { anchor = event.currentTarget.value; previewSoon(); }} aria-invalid={previewError ? 'true' : undefined} aria-describedby={previewError ? 'schedule-timing-error' : undefined}>
+            <div class="mt-5 grid grid-cols-[1fr_1fr] gap-3"><label><span class="label">Every</span><input class="input mt-1 font-mono" type="number" min="1" value={everyCount} on:input={(event) => { everyCount = event.currentTarget.value; previewSoon(); }} aria-invalid={previewError ? 'true' : undefined} aria-describedby={previewError ? 'schedule-timing-error' : undefined}></label><label><span class="label">Unit</span><select class="input mt-1" value={everyUnit} on:change={(event) => { everyUnit = event.currentTarget.value; requestPreview(); }}><option value="m">minutes</option><option value="h">hours</option><option value="d">days</option><option value="w">weeks</option></select></label></div><label class="label mt-4 block" for="schedule-anchor">First run</label><div class="relative mt-1 flex min-w-0 items-center gap-1 [&_[data-tz]]:static [&_[data-tz]>div]:left-0 [&_[data-tz]>div]:right-auto [&_[data-tz]>div]:top-full [&_[data-tz]>div]:mt-1"><input id="schedule-anchor" class="input w-auto flex-none font-mono" type="datetime-local" value={wallTime(anchor, timezone)} on:input={(event) => { anchor = instantOf(event.currentTarget.value, timezone); if (anchor) previewSoon(); else requestPreview(); }} aria-invalid={previewError ? 'true' : undefined} aria-describedby={previewError ? 'schedule-timing-error' : undefined}><TimeZone id="schedule-timezone" mode="rule" time={wallTime(anchor, timezone).slice(11)} value={timezone} zones={zones()} onchange={(next) => { timezone = next; requestPreview(); }} /></div>
           {:else}
-            <label class="label mt-5 block" for="schedule-script">next.js</label><textarea id="schedule-script" class="input mt-1 min-h-36 font-mono" value={script} on:input={(event) => { script = event.currentTarget.value; requestPreview(); }} aria-invalid={previewError ? 'true' : undefined} aria-describedby={previewError ? 'schedule-timing-error' : undefined}></textarea><div class="mt-2 flex gap-2"><button type="button" class="btn" on:click={() => { script = exampleScript; requestPreview(); }}>Insert example</button><button type="button" class="btn" on:click={() => requestPreview(true)}>Preview next five</button></div>
+            <label class="label mt-5 block" for="schedule-script">Script (JavaScript)</label><p class="help">Prints the next run time.</p><textarea id="schedule-script" class="input mt-1 min-h-36 font-mono" value={script} on:input={(event) => { script = event.currentTarget.value; requestPreview(); }} aria-invalid={previewError ? 'true' : undefined} aria-describedby={previewError ? 'schedule-timing-error' : undefined}></textarea><div class="mt-2 flex gap-2"><button type="button" class="btn" on:click={() => { script = exampleScript; requestPreview(); }}>Insert example</button><button type="button" class="btn" on:click={() => requestPreview(true)}>Preview next five</button></div>
           {/if}
           {#if previewError}<p id="schedule-timing-error" class="mt-2 text-xs text-bad" role="alert">{previewError}</p>{/if}
         </div>
 
-        <section class="mt-6" aria-labelledby="next-dates"><h2 id="next-dates" class="label">Next 5 dates</h2>{#if previewHint}<p class="mt-2 text-xs text-muted" role="status">{previewHint}</p>{:else if !previewError}<ol class="mt-2 space-y-1">{#each preview as item}<li class="grid min-h-8 grid-cols-[10px_1fr] items-center gap-3"><i class="dot bg-faint"></i><span>{nightly(item.at, { timeZone: timezone })}</span></li>{/each}</ol>{/if}{#each warnings as warning}<p class="mt-1 text-warn">{warning.message}</p>{/each}</section>
+        <section class="mt-6" aria-labelledby="next-dates"><h2 id="next-dates" class="label">Next 5 dates</h2>{#if previewPending}<p class="mt-2 text-xs text-muted" role="status">Working out the dates…</p>{:else if previewHint}<p class="mt-2 text-xs text-muted" role="status">{previewHint}</p>{:else if !previewError}<ol class="mt-2 space-y-1">{#each preview as item}<li class="grid min-h-8 grid-cols-[10px_1fr] items-center gap-3"><i class="dot bg-faint"></i><span>{nightly(item.at, { timeZone: timezone })}</span></li>{/each}</ol>{/if}{#each warnings as warning}<p class="mt-1 text-warn">{warning.message}</p>{/each}</section>
         <div class="mt-6 border-t border-line pt-5"><label class="label" for="schedule-prompt">Prompt</label><textarea id="schedule-prompt" class="input mt-1 min-h-64 resize-y font-mono text-xs leading-relaxed" bind:value={prompt} required on:input={() => promptError = ''} aria-invalid={promptProblem ? 'true' : undefined} aria-describedby={promptProblem ? 'schedule-prompt-error' : undefined}></textarea>{#if promptProblem}<p class="mt-1 text-xs text-bad" id="schedule-prompt-error" role="alert">{promptProblem}</p>{/if}<p class="help mt-1">Markdown with optional model, max_retries, timeout and workdir front matter.</p></div>
+
+        <details class="mt-6 border-t border-line pt-4" open={advancedOpen}><summary class="label cursor-pointer max-tab:py-3.5">Advanced</summary><div class="mt-3"><Field id="schedule-id" label="Folder ID" mono value={id} readonly={mode === 'edit'} onchange={(next) => { id = next; idEdited = true; }} required help="The name of the schedule's folder. It is made from the name and cannot change later." error={id && idInvalid ? 'Use 1 to 63 lowercase letters, digits and dashes. Some names are reserved.' : ''} /></div></details>
 
         {#if conflict}<section class="panel mt-5 p-4" aria-labelledby="conflict-title"><h2 id="conflict-title" class="font-semibold">This schedule changed while you were editing</h2><p class="mt-1 text-muted">Choose which version to keep for each difference.</p>{#each conflict.fields as field}<fieldset class="mt-3 border-t border-line pt-3"><legend>{field}</legend><label class="choice mr-4 inline-flex"><input type="radio" name={`conflict-${field}`} value="mine" checked>Your draft</label><label class="choice inline-flex"><input type="radio" name={`conflict-${field}`} value="saved">Saved version</label></fieldset>{/each}<button type="button" class="btn mt-4" on:click={applyConflict}>Apply selected changes</button></section>{/if}
       {/if}
     </div>
-    <footer class="flex shrink-0 items-center justify-end gap-2 border-t border-line pt-3">{#if missing}<p id="schedule-missing" class="mr-auto text-xs text-muted" role="status">{missing}</p>{/if}<a class="btn" href={mode === 'edit' ? `#schedules/${encodeURIComponent(scheduleID)}` : '#schedules'}>Cancel</a><button class="btn-primary" type="submit" disabled={submitDisabled} aria-describedby={missing ? 'schedule-missing' : undefined}>{mode === 'new' ? 'Create schedule' : 'Save'}</button></footer>
+    <footer class="flex shrink-0 items-center justify-end gap-2 border-t border-line pt-3">{#if missing}<p id="schedule-missing" class="mr-auto text-xs text-muted" role="status">{missing}</p>{/if}<a class="btn" href={back}>Cancel</a><button class="btn-primary" type="submit" disabled={submitDisabled} aria-describedby={missing ? 'schedule-missing' : undefined}>{mode === 'new' ? 'Create schedule' : 'Save'}</button></footer>
   </form>
   {#if leaveOpen}<Dialog title="Discard unsaved schedule changes?" cancel="Keep editing" confirm="Discard and leave" danger onclose={() => leaveOpen = false} onconfirm={leave}><p class="mt-2 text-muted">The schedule draft has not been saved.</p></Dialog>{/if}
-  {#if removeScriptOpen}<Dialog title="Remove next.js?" cancel="Keep editing" confirm="Remove script and save" danger onclose={() => removeScriptOpen = false} onconfirm={() => { removeScriptOpen = false; scriptRemovalConfirmed = true; void save(); }}><p class="mt-2 text-muted">Changing this script schedule to {ruleType} deletes its saved next.js file.</p></Dialog>{/if}
+  {#if removeScriptOpen}<Dialog title="Remove the script?" cancel="Keep editing" confirm="Remove script and save" danger onclose={() => removeScriptOpen = false} onconfirm={() => { removeScriptOpen = false; scriptRemovalConfirmed = true; void save(); }}><p class="mt-2 text-muted">Changing this script schedule to {ruleType} deletes its saved script.</p></Dialog>{/if}
 </section>

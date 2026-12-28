@@ -284,7 +284,7 @@ async function outsideHours(now, service) {
       },
     });
     await page.reload();
-    await card(page, 'Weekly check').filter({hasText: 'Recurring'}).filter({hasText: at}).waitFor();
+    await card(page, 'Weekly check').filter({hasText: 'Schedule'}).filter({hasText: at}).waitFor();
     await shots(page, 'chain-ahead', () => stands(page, 'Weekly check', at));
 
     // Run now starts one prompt at once, and the chain keeps waiting.

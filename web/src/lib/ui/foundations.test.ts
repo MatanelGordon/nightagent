@@ -38,12 +38,16 @@ describe('design foundations', () => {
   });
 
   it('dims a disabled control, so that it differs from one that works', () => {
-    for (const selector of ['.btn-primary', '.btn', '.btn-danger', '.btn-quiet', '.btn-icon', '.input']) {
+    for (const selector of ['.btn', '.btn-danger', '.btn-quiet', '.btn-icon', '.input']) {
       expect(css.slice(css.indexOf(`${selector} {`)).split('}')[0], selector).toContain('disabled:opacity-50');
     }
+    // A primary button that cannot be used is a neutral surface with faint text, not a dimmed accent.
+    const primary = css.slice(css.indexOf('.btn-primary {')).split('}')[0];
+    expect(primary).toContain('disabled:bg-ink-700 disabled:text-faint');
+    expect(primary).not.toContain('disabled:opacity-50');
     expect(readFileSync('src/lib/ui/Menu.svelte', 'utf8')).toContain('disabled:opacity-50');
     expect(readFileSync('src/lib/ui/Pick.svelte', 'utf8')).toContain('has-[:disabled]:opacity-50');
-    for (const path of ['src/app.css', ...sources('src')]) expect(readFileSync(path, 'utf8'), path).not.toMatch(/disabled:text-faint/);
+    for (const path of ['src/app.css', ...sources('src')]) expect(readFileSync(path, 'utf8').replace(primary, ''), path).not.toMatch(/disabled:text-faint/);
   });
 
   it('uses shared sizes for standard controls', () => {

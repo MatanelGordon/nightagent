@@ -31,7 +31,7 @@ describe('the queue as one graph', () => {
     ]);
     expect(view.lanes.map(({ label, summary }) => [label, summary])).toEqual([
       ['Finished', '2026-12-25_0000 · 1 of 1 step finished'], ['Running', '2026-12-26_0000 · 1 of 3 steps finished'],
-      ['Ahead', '2 prompts'], ['Recurring', '2 prompts']
+      ['Ahead', '2 prompts'], ['Schedules', '2 prompts']
     ]);
     expect(view.edges.filter((edge) => edge.target === first.id)).toEqual([]);
     expect(view.edges.filter((edge) => edge.target === `${working.id}/1a-plan.md`)).toEqual([]);

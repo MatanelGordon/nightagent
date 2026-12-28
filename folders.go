@@ -27,7 +27,7 @@ var checkedFolders = []string{"share", "inbox", "scheduled", "context", "results
 
 // folderNames are the names on the Settings page.
 var folderNames = map[string]string{
-	"share": "Data folder", "inbox": "Inbox", "scheduled": "Recurring prompts", "context": "Shared context",
+	"share": "Data folder", "inbox": "Inbox", "scheduled": "Schedules", "context": "Shared context",
 	"results": "Results", "responses": "Reports", "logs": "NightAgent’s logs", "archive": "History",
 }
 

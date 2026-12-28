@@ -108,3 +108,25 @@ func TestStatusOmitsMissingNext(t *testing.T) {
 		}
 	})
 }
+
+// The status tells every page that the Data folder is lost with the container.
+func TestStatusDataAtRisk(t *testing.T) {
+	s := quietSettings(t, nil)
+	e := idleEngine(t, s)
+	if _, said := readStatus(t, e)["data_at_risk"]; said {
+		t.Error("an ordinary machine has a risk")
+	}
+	inContainer(t, mountPoint{Path: t.TempDir(), Root: "/", Type: "ext4"})
+	volumesInTemp(t)
+	if readStatus(t, e)["data_at_risk"] != true {
+		t.Error("a Data folder outside the volume has no risk")
+	}
+	inContainer(t, mountPoint{Path: s.path("share"), Root: "/", Type: "ext4"})
+	if readStatus(t, e)["data_at_risk"] != true {
+		t.Error("the answer was not kept: the folders were read again")
+	}
+	e.risk.at = time.Time{}
+	if _, said := readStatus(t, e)["data_at_risk"]; said {
+		t.Error("a Data folder on a volume has a risk")
+	}
+}

@@ -92,10 +92,10 @@ function recurringPart(schedules: ScheduleSummary[], next: NextRun): Part {
   const coming = schedules.filter((schedule) => schedule.enabled && isTime(schedule.next_at))
     .sort((a, b) => Date.parse(a.next_at!) - Date.parse(b.next_at!));
   return {
-    lane: { id: 'recurring', label: 'Recurring', summary: plural(coming.length, 'prompt') },
+    lane: { id: 'recurring', label: 'Schedules', summary: plural(coming.length, 'prompt') },
     nodes: coming.map((schedule, order): ChainNode => ({
       id: `schedule:${schedule.id}`, lane: 'recurring', row: 0, order, label: schedule.name || schedule.id, state: 'queued',
-      summary: schedule.summary || undefined, standing: nightly(schedule.next_at, { timeZone: next.timezone }), chip: 'Recurring',
+      summary: schedule.summary || undefined, standing: nightly(schedule.next_at, { timeZone: next.timezone }), chip: 'Schedule',
       href: `#schedules/${encodeURIComponent(schedule.id)}`
     })),
     edges: []

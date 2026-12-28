@@ -47,3 +47,15 @@ describe('schedule API', () => {
     unsubscribe();
   });
 });
+
+describe('the first run of an interval', () => {
+  it('is shown and read in the zone of the schedule', async () => {
+    const { instantOf, wallTime } = await import('./api');
+    expect(wallTime('2026-12-26T15:57:17Z', 'Asia/Jerusalem')).toBe('2026-12-26T17:57');
+    expect(instantOf('2026-12-26T17:57', 'Asia/Jerusalem')).toBe('2026-12-26T15:57:00Z');
+    expect(instantOf('2026-07-01T09:00', 'America/New_York')).toBe('2026-07-01T13:00:00Z');
+    expect(instantOf('2026-07-01T09:00', 'UTC')).toBe('2026-07-01T09:00:00Z');
+    expect(instantOf('', 'UTC')).toBe('');
+    expect(wallTime('2026-12-26T15:57:17Z', 'No/Zone')).toBe('');
+  });
+});

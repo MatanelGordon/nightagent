@@ -7,8 +7,6 @@
   import { readStatus } from '../../lib/page-reads';
   import { parseHash, settingsAddress, settingsLocation, type ModelsView } from '../../lib/router';
   import type { StartState } from '../../lib/runs';
-  import { openRun } from '../../lib/runs/open';
-  import RunNow from '../../lib/runs/RunNow.svelte';
   import NoWeekdayLeft from './NoWeekdayLeft.svelte';
   import SettingsConflict from './SettingsConflict.svelte';
   import { clone, hoursKeys, same, saveSettings, valueIn, withValues, type SaveQuestion } from './settings-save';
@@ -17,7 +15,8 @@
   import { guardLeave } from '../../lib/ui/leave-guard';
   import FoldersSettings from './folders/FoldersSettings.svelte';
   import type { FoldersState } from './folders/types';
-  import { helpFor, keysFor, labelFor, plainKeysFor, sectionFor, sections, type SectionID, type SettingsValues } from './metadata';
+  import { listText, parseList } from './list-field';
+  import { formFor, isAdvanced, helpFor, keysFor, labelFor, unitFor, plainKeysFor, sectionFor, sections, type SectionID, type SettingsValues } from './metadata';
   import ConnectSettings from './ConnectSettings.svelte';
   import ModelsSettings from './ModelsSettings.svelte';
   import SourcesSettings from './SourcesSettings.svelte';
@@ -125,8 +124,14 @@
   // The same for a function, which may run before the line above did.
   const unsaved = () => pendingOf(changed, draft);
   $: shownKeys = plainKeysFor(draft, section).filter((key) => key === hoursKeys[0] || !hoursFormKeys.includes(key));
+  $: fieldGroups = [{ advanced: false, keys: shownKeys.filter((key) => !isAdvanced(key)) }, { advanced: true, keys: shownKeys.filter(isAdvanced) }];
+  let advancedOpen = false;
+  // A value that Save refused is shown, also behind the disclosure.
+  $: if (fieldError && isAdvanced(fieldError.key)) advancedOpen = true;
+  const byLine = (key: string) => formFor(key) === 'lines' || formFor(key) === 'numbers';
   function isList(key: string, value: unknown) { return Array.isArray(value) || key === 'budget.exit_codes'; }
   function shown(value: unknown, key: string) {
+    if (byLine(key)) return listText(value);
     if (isList(key, value)) {
       const items = Array.isArray(value) ? value : [];
       return key.startsWith('harness.') ? items.map((item) => /[\s"'\\]/.test(String(item)) ? JSON.stringify(item) : item).join(' ') : JSON.stringify(items);
@@ -161,7 +166,7 @@
       if (typeof valueType === 'boolean') setValue(key, checked);
       else if (typeof valueType === 'number') setValue(key, text === '' ? '' : Number(text));
       else if (isList(key, valueType)) {
-        const parsed = key.startsWith('harness.') ? parseWords(text) : JSON.parse(text);
+        const parsed = byLine(key) ? parseList(text, formFor(key) === 'numbers') : key.startsWith('harness.') ? parseWords(text) : JSON.parse(text);
         if (!Array.isArray(parsed)) throw new Error('requires a JSON array.');
         setValue(key, parsed);
       }
@@ -190,7 +195,7 @@
     finally { if (pageActive()) loading = false; }
   }
 
-  // Only Working hours shows Run now. An answer is dropped when a later request was answered first.
+  // The dialog about no weekday left shows whether a run can start. An answer is dropped when a later request was answered first.
   async function loadStart() {
     if (section !== 'schedule' || !pageActive()) return;
     const read = ++startReads;
@@ -386,7 +391,10 @@
             {#if section === 'assistant'}<p class="mt-4 text-sm text-muted" data-assist-status>{#if assist?.ready}The assistant asks {assist.model}{assist.host ? ` at ${assist.host}` : ''}. Choose another model with the use Settings assistant in Settings › LLM models.{:else if assist}{assist.reason}{:else if assistError}{assistError}{:else}Looking for its model…{/if}</p>{/if}
             {#if section === 'folders'}<h3 class="mt-8 border-t border-line pt-6 font-semibold">Names and limits</h3>{/if}
             {#if section === 'harness' && data.harness_presets.length}<div class="mt-5"><span class="label">Fill in a harness</span><div class="mt-1 flex flex-wrap gap-2">{#each data.harness_presets as preset}<button type="button" class="btn" on:click={() => applyPreset(preset)}>{preset.name}</button>{/each}</div></div>{/if}
-            <div class="mt-6 grid gap-5 desk:grid-cols-2">{#each shownKeys as key}
+            {#each fieldGroups as group}{#if group.keys.length}{@const waiting = group.advanced ? pending.filter((key) => group.keys.includes(key)).length : 0}
+            <svelte:element this={group.advanced ? 'details' : 'div'} data-advanced={group.advanced || undefined} open={group.advanced ? advancedOpen : undefined} class={group.advanced ? 'mt-6 border-t border-line pt-4' : ''} on:toggle={(event: Event) => { if (group.advanced) advancedOpen = (event.currentTarget as HTMLDetailsElement).open; }}>
+            {#if group.advanced}<summary class="cursor-pointer text-sm font-medium text-muted hover:text-fg">Advanced{#if waiting}<span data-advanced-changed class="ml-2 font-normal">{waiting} {waiting === 1 ? 'change' : 'changes'}</span>{/if}</summary>{/if}
+            <div class="mt-6 grid gap-5 desk:grid-cols-2">{#each group.keys as key}
               {@const value = valueIn(draft, key)}{@const savedValue = valueIn(saved, key)}{@const locked = !!data.environment[key] || key === 'recurring.scripts_enabled'}{@const help = helpFor(key)}
               <div class:desk:col-span-2={isList(key, savedValue) || String(key).includes('pattern') || key === 'assistant.prompt'} class="min-w-0">{#if key === hoursKeys[0]}<HoursForm schedule={draft.schedule} environment={data.environment} error={fieldError && hoursFormKeys.includes(fieldError.key) ? fieldError : null} onset={(name, next) => name === 'schedule.days' ? setDays(name, next as unknown[]) : setValue(name, next)} />
                 {:else}<SettingFieldLabel id={`setting-${key.replace('.', '-')}`} label={labelFor(key)} {help}>{#if locked}<span class="ml-auto text-xs text-faint">Locked</span>{/if}</SettingFieldLabel>
@@ -394,12 +402,12 @@
                 {:else if key === 'assistant.prompt' && typeof savedValue === 'string'}<AssistantPrompt invalid={fieldError?.key === key} id={`setting-${key.replace('.', '-')}`} value={String(value ?? '')} shipped={assist ? assist.default_prompt : null} max={assist?.prompt_chars ?? 20000} {locked} oninput={(text) => inputValue(key, text)} />
                 {:else if key === 'budget.cutoff' && typeof savedValue === 'string'}<ClockField optional invalid={fieldError?.key === key} id={`setting-${key.replace('.', '-')}`} {key} value={shown(value, key)} {locked} oninput={(text) => inputValue(key, text)} />
                 {:else if typeof savedValue === 'boolean'}<input id={`setting-${key.replace('.', '-')}`} data-key={key} type="checkbox" checked={value === true} aria-invalid={fieldError?.key === key ? 'true' : undefined} disabled={locked} class="mt-2 size-5" on:change={(event) => inputValue(key, '', event.currentTarget.checked)}>
-                {:else}<input id={`setting-${key.replace('.', '-')}`} data-key={key} class="input mt-1 font-mono" type={key === 'report.token' || key === 'server.password' ? 'password' : typeof savedValue === 'number' ? 'number' : 'text'} value={shown(value, key)} readonly={locked} aria-readonly={locked} aria-invalid={fieldError?.key === key ? 'true' : undefined} on:input={(event) => inputValue(key, event.currentTarget.value)}>{/if}
+                {:else if byLine(key)}<textarea id={`setting-${key.replace('.', '-')}`} data-key={key} class="input mt-1 min-h-20 font-mono" rows={Math.max(3, shown(value, key).split('\n').length + 1)} spellcheck="false" value={shown(value, key)} readonly={locked} aria-readonly={locked} aria-invalid={fieldError?.key === key ? 'true' : undefined} on:input={(event) => inputValue(key, event.currentTarget.value)}></textarea>
+                {:else}{@const unit = unitFor(key)}<div class="mt-1 flex items-center gap-2"><input id={`setting-${key.replace('.', '-')}`} data-key={key} class="input min-w-0 flex-1 font-mono" aria-describedby={unit ? `setting-${key.replace('.', '-')}-unit` : undefined} type={key === 'report.token' || key === 'server.password' ? 'password' : typeof savedValue === 'number' ? 'number' : 'text'} value={shown(value, key)} readonly={locked} aria-readonly={locked} aria-invalid={fieldError?.key === key ? 'true' : undefined} on:input={(event) => inputValue(key, event.currentTarget.value)}>{#if unit}<span id={`setting-${key.replace('.', '-')}-unit`} data-unit class="flex-none text-sm text-muted">{unit}</span>{/if}</div>{/if}
                 {#if fieldError?.key === key}<p id={`setting-${key.replace('.', '-')}-error`} class="mt-1 break-words text-xs text-bad" role="alert">{fieldError.text}</p>{/if}
                 {#if data.environment[key]}<p class="help mt-1">Set by <span class="font-mono">{data.environment[key]}</span></p>{/if}{/if}
               </div>
-            {/each}</div>
-            {#if section === 'schedule'}<div class="mt-7 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-5"><p class="text-sm text-muted">Starts every prompt of the queue now instead of waiting for working hours. Unsaved changes here don’t apply.</p><div class="flex flex-wrap items-center justify-end gap-x-3 gap-y-1"><RunNow state={start} onstarted={openRun} /></div></div>{/if}
+            {/each}</div></svelte:element>{/if}{/each}
             {#if section === 'harness'}<div class="mt-6 flex flex-wrap items-center gap-3"><button type="button" class="btn" on:click={() => testConnection('harness')}>Test harness</button>{#if testMessage}<p role="status">{testMessage}</p>{/if}</div>{/if}
             </div>
           {/if}
@@ -408,7 +416,7 @@
         {#if message}<p class="mt-4 text-muted" role="status">{message}</p>{/if}
       </div>
     </div>
-    {#if pending.length}<div use:actionBar class="float fixed inset-x-4 max-tab:[&_button]:min-h-11 bottom-[calc(72px+env(safe-area-inset-bottom))] z-20 flex items-center gap-2 px-2 py-2 pl-4 tab:bottom-6 tab:left-[304px] tab:right-6 tab:max-w-[600px] desk:left-[520px]" role="region" aria-label="Unsaved changes"><p class="min-w-0 flex-1 truncate"><span class="inline-flex items-center gap-2 font-medium"><i class="dot bg-muted"></i>{pending.length} {pending.length === 1 ? 'change' : 'changes'}</span></p>{#if folderState.paths}<button type="button" class="btn-quiet" on:click={showSavePlan}>What Save does</button>{/if}<button type="button" class="btn-quiet" on:click={discard}>Discard</button><button type="button" class="btn-primary" disabled={saving || folderState.blocked} on:click={save}>Save</button></div>{/if}
+    <div use:actionBar class="float fixed inset-x-4 max-tab:[&_button]:min-h-11 bottom-[calc(72px+env(safe-area-inset-bottom))] z-20 flex items-center gap-2 px-2 py-2 pl-4 tab:bottom-6 tab:left-[304px] tab:right-6 tab:max-w-[600px] desk:left-[520px]" role="region" aria-label={pending.length ? 'Unsaved changes' : 'Save settings'}><p class="min-w-0 flex-1 truncate">{#if pending.length}<span class="inline-flex items-center gap-2 font-medium"><i class="dot bg-muted"></i>{pending.length} {pending.length === 1 ? 'change' : 'changes'}</span>{:else}<span class="text-muted">No changes</span>{/if}</p>{#if folderState.paths}<button type="button" class="btn-quiet" on:click={showSavePlan}>What Save does</button>{/if}<button type="button" class="btn-quiet" disabled={!pending.length} on:click={discard}>Discard</button><button type="button" class="btn-primary" disabled={!pending.length || saving || folderState.blocked} on:click={save}>Save</button></div>
     {#if leaveOpen}<Dialog title="Discard unsaved settings?" cancel="Keep editing" confirm="Discard and leave" danger onclose={() => leaveOpen = false} onconfirm={leave}><p class="mt-2 text-muted">Changes across the settings sections have not been saved.</p></Dialog>{/if}
     {#if question && 'waiting' in question}<NoWeekdayLeft queue={question.waiting.queue} {start} keep={windowsOf(saved.schedule).length ? 'Keep the saved hours' : undefined} onclose={() => question = null} onkeep={keepSchedule} onsave={save} />
     {:else if question}{@const { latest, mine, changes } = question.conflict}{@const asked = changes.flatMap((change) => change.keys)}<SettingsConflict {changes} latest={latest.values} {mine} onclose={() => question = null} onlatest={() => settle(latest, [...changed].filter((key) => !asked.includes(key)))} onmine={() => settle(latest, [...new Set([...changed, ...asked])])} />{/if}

@@ -712,7 +712,7 @@
 </script>
 
 <svelte:window on:hashchange={hashChanged} on:keydown={windowKey} on:resize={() => compact = window.innerWidth < 620} />
-<section bind:this={frame} data-route={route} data-log-page data-scope-loaded={scopeLoaded} aria-label={title} aria-busy={loading || waitingForFirstRange} class={`min-w-0 desk:flex desk:min-h-[calc(100dvh-100px)] desk:flex-col ${askOpen ? 'tab:max-desk:flex tab:max-desk:flex-col desk:pr-[456px]' : ''}`}>
+<section bind:this={frame} data-route={route} data-log-page data-scope-loaded={scopeLoaded} aria-label={title} aria-busy={loading || waitingForFirstRange} class={`min-w-0 desk:flex desk:min-h-[calc(100dvh-100px-var(--banner,0px))] desk:flex-col ${askOpen ? 'tab:max-desk:flex tab:max-desk:flex-col desk:pr-[456px]' : ''}`}>
   <!-- On a wide screen Ask is docked at the right and the page leaves it its width; between a phone and that it stands between the bar and the list. It covers no row. -->
   <!-- On a wide screen the page fills the window below the top bar (52px) and inside the padding of main (48px); list and details take what the bars leave. -->
   <div class="min-w-0 tab:max-desk:-order-2">
