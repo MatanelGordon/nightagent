@@ -61,7 +61,7 @@
   <Rail {route} {online} />
   <div class="min-w-0 pb-16 tab:pb-0" style:--banner={`${atRisk ? riskHeight : 0}px`}>
     <TopBar {route} run={activeRun} />
-    {#if atRisk}<p role="status" data-risk bind:offsetHeight={riskHeight} class="border-b border-bad/40 bg-bad/10 px-4 py-2 text-sm text-bad">The Data folder is outside the volume. Its files are lost when the container is made again. <a class="underline" href={settingsAddress('folders')}>Folders &amp; history</a></p>{/if}
+    {#if atRisk}<p role="status" data-risk bind:offsetHeight={riskHeight} class="border-b border-bad/40 bg-bad/10 px-4 py-2 text-sm text-bad">The Data folder is outside the volume. Its files are lost when the container is made again. <a class="link underline" href={settingsAddress('folders')}>Folders &amp; history</a></p>{/if}
     <main id="main" class="page-container" tabindex="-1" aria-busy="false">
       <slot />
     </main>
