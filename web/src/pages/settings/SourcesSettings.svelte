@@ -177,7 +177,7 @@
 </script>
 
 <div bind:this={root} class="min-w-0">
-  {#if loading}<p class="py-12 text-center text-muted" role="status">Loading sources…</p>
+  {#if loading}<Empty title="Loading sources…" state="loading" />
   {:else if error}<div class="mt-5 rounded-panel border border-bad/40 bg-bad/10 p-4" role="alert"><p class="font-semibold">The sources could not be read.</p><p class="mt-1 break-words text-muted">{error}. Nothing was changed.</p><div class="mt-3"><Button label="Try again" onclick={load} /></div></div>
   {:else if list}
     <div class="mt-5 flex flex-wrap items-start gap-3"><p class="min-w-[220px] flex-1 text-muted">You add a file from any of them to the queue, and its answer goes back to where it came from.</p>{#if items.length > 1}<button type="button" class="btn-primary" data-add-source on:click={() => open(null)}><Icon name="plus" />Add source</button>{/if}</div>

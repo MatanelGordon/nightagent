@@ -196,7 +196,7 @@
     <div role="rowgroup" class="sr-only desk:not-sr-only">
       <div role="row" aria-rowindex="1" class={`grid h-8 items-center gap-x-3 border-b border-line px-3 text-xs font-semibold uppercase tracking-wider text-faint ${deskColumns}`}><span role="columnheader">Time</span><span role="columnheader">Level</span><span role="columnheader">Event</span>{#if wide}{#if showStep}<span role="columnheader">Step</span>{/if}{#if showSource}<span role="columnheader">Source</span>{/if}{#if showSession}<span role="columnheader">Session</span>{/if}{/if}<span role="columnheader">Message</span></div>
     </div>
-    {#if error}<div class="grid flex-1 place-items-center p-6 text-center" role="alert"><div><h2 class="text-base font-semibold text-bad">Activity could not be loaded</h2><p class="mt-1 text-muted">{error}</p><button type="button" class="btn mt-3" on:click={onretry}>Try again</button></div></div>
+    {#if error}<div class="grid flex-1 place-items-center p-6 text-center" role="alert"><div><h2 class="heading text-bad">Activity could not be loaded</h2><p class="mt-1 text-muted">{error}</p><button type="button" class="btn mt-3" on:click={onretry}>Try again</button></div></div>
     {:else if (loading || awaitingFirst) && !count}
       <div class="flex flex-1 flex-col gap-3 p-4 text-muted" role="status">
         <p>Loading log rows</p>
@@ -206,7 +206,7 @@
       </div>
     {:else}
       <div bind:this={viewport} role="rowgroup" class={`logs-viewport [overflow-anchor:none] relative max-h-[60vh] min-h-0 flex-1 overflow-y-auto ${selected ? 'desk:max-h-[360px]' : 'desk:max-h-none'}`} on:scroll={scroll}>
-        {#if !count && emptyTitle}<div class="grid min-h-[320px] place-items-center p-6 text-center" role="status"><div><h2 class="text-base font-semibold text-fg">{emptyTitle}</h2>{#if emptyDescription}<p class="mt-1 text-muted">{emptyDescription}</p>{/if}{#if emptyAction}<button type="button" class="btn mt-3" on:click={onemptyaction}>{emptyAction}</button>{/if}</div></div>
+        {#if !count && emptyTitle}<div class="grid min-h-[320px] place-items-center p-6 text-center" role="status"><div><h2 class="heading">{emptyTitle}</h2>{#if emptyDescription}<p class="mt-1 text-muted">{emptyDescription}</p>{/if}{#if emptyAction}<button type="button" class="btn mt-3" on:click={onemptyaction}>{emptyAction}</button>{/if}</div></div>
         {:else if count}<div class="logs-space relative" style={`height:${height}px`}>
           <div class="logs-rows absolute inset-x-0" style={`transform:translateY(${offset}px)`}>
             {#each rows as row, index (row.id)}

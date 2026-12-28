@@ -13,7 +13,7 @@
     : '';
 </script>
 
-<h3 id="folders-history" class="mt-8 scroll-mt-20 text-base font-semibold">History</h3>
+<h3 id="folders-history" class="subheading mt-8 scroll-mt-20">History</h3>
 <p class="mt-0.5 text-sm text-muted">An exact copy of every prompt that ran, so you can run it again or put it back in the inbox.</p>
 <section class="panel mt-3" aria-labelledby="folders-history">
   <div class="px-4 py-3" role="radiogroup" aria-labelledby="history-target"><p id="history-target" class="label mb-1">Where past prompts are kept</p>

@@ -40,8 +40,8 @@
         {#if notice.detail}<p class="mt-0.5 text-xs text-muted">{notice.detail}</p>{/if}
         {#if notice.link || notice.action}
           <div class="mt-1.5 flex flex-wrap gap-3 text-xs">
-            {#if notice.link}<a class="text-link hover:underline" href={notice.link.href}>{notice.link.label}</a>{/if}
-            {#if notice.action}<button class="text-link hover:underline" type="button" on:click={notice.action.run}>{notice.action.label}</button>{/if}
+            {#if notice.link}<a class="link" href={notice.link.href}>{notice.link.label}</a>{/if}
+            {#if notice.action}<button class="link" type="button" on:click={notice.action.run}>{notice.action.label}</button>{/if}
           </div>
         {/if}
       </div>

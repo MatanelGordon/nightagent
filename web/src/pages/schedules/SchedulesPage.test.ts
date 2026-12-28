@@ -59,17 +59,21 @@ describe('schedule pages', () => {
     expect(screen.getByRole('alertdialog', { name: 'Disable schedule' })).toBeVisible();
   });
 
-  it('filters with the shared search field and two selects that ask the server again', async () => {
+  it('filters with the shared search field, state chips and a select that ask the server again', async () => {
     render(SchedulesPage);
     const filters = await screen.findByRole('search', { name: 'Filter schedules' });
     const search = within(filters).getByRole('searchbox', { name: 'Search by name or ID' });
     expect(search.parentElement?.querySelector('use')).toHaveAttribute('href', '#i-search');
-    const state = within(filters).getByRole('combobox', { name: 'State' });
     const type = within(filters).getByRole('combobox', { name: 'Rule type' });
-    for (const select of [state, type]) expect(select).toHaveClass('input', 'tab:w-auto');
+    expect(type).toHaveClass('input', 'tab:w-auto');
+    const state = within(filters).getByRole('group', { name: 'State' });
+    expect(within(state).getAllByRole('button').map(chip => chip.textContent)).toEqual(['All', 'Problems', 'Waiting', 'Scheduled', 'Disabled']);
+    expect(within(state).getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
+    for (const chip of within(state).getAllByRole('button')) expect(chip).toHaveClass('chip');
     const user = userEvent.setup();
     await user.type(search, 'build');
-    await user.selectOptions(state, 'problem');
+    await user.click(within(state).getByRole('button', { name: 'Problems' }));
+    expect(within(state).getByRole('button', { name: 'Problems' })).toHaveAttribute('aria-pressed', 'true');
     await user.selectOptions(type, 'weekly');
     await waitFor(() => expect(vi.mocked(fetch).mock.calls.map(([url]) => String(url)).at(-1)).toContain('schedules?q=build&state=problem&type=weekly'));
   });

@@ -87,6 +87,41 @@ describe('design foundations', () => {
     }
   });
 
+  it('keeps Space Grotesk for the wordmark and gives each level of heading one shared style', () => {
+    for (const name of ['page-title', 'heading', 'subheading', 'eyebrow']) expect(css, name).toMatch(new RegExp(`\\.${name} \\{ @apply font-sans `));
+    const views = sources('src').filter(path => path.endsWith('.svelte'));
+    for (const path of views) {
+      const content = readFileSync(path, 'utf8');
+      if (!path.endsWith('Rail.svelte')) expect(content, path).not.toMatch(/font-display|Space Grotesk/);
+      if (!/src[\\/](pages|shell|logs)[\\/]/.test(path)) continue;
+      for (const [tag, level] of content.matchAll(/<h([1-6])\b[^>]*>/g)) {
+        const classes = tag.match(/class=(?:"([^"]*)"|\{`([^`]*)`\})/)?.slice(1).find(Boolean) ?? '';
+        if (/\bsr-only\b/.test(classes)) continue;
+        expect(classes, `${path} ${tag}`).toMatch(level === '1' ? /\bpage-title\b/ : /(^| )(page-title|heading|subheading|eyebrow)( |$)/);
+        // The shared class sets size, weight and family; only a file name or an ID below the page title is mono.
+        expect(classes, `${path} ${tag}`).not.toMatch(/\btext-(xs|sm|base|lg|xl|2xl)\b|\bfont-(bold|semibold|medium|display)\b|\buppercase\b/);
+        if (level === '1') expect(classes, `${path} ${tag}`).not.toContain('font-mono');
+      }
+    }
+  });
+
+  it('colours every link with the one link class', () => {
+    expect(css).toContain('.link { @apply text-link ');
+    for (const path of sources('src')) {
+      const content = readFileSync(path, 'utf8');
+      expect(content, path).not.toMatch(/(?<![\w-])text-link\b|decoration-link\b|decoration-dashed\b/);
+      for (const [tag] of content.matchAll(/<a\b[^>]*>/g)) expect(tag, path).not.toMatch(/\btext-(accent|info)(?![\w-])/);
+    }
+  });
+
+  it('shows a page that is loading with the shared Empty state', () => {
+    // These belong to other work in progress and move over later.
+    const later = /(RunPage|StepPage|ViewerPage|ByPrompt|HistoryDetails|SettingsPage|SourceNotice)\.svelte$/;
+    for (const path of sources('src/pages').filter(path => !later.test(path))) {
+      expect(readFileSync(path, 'utf8'), path).not.toMatch(/<p class="py-\d+(?: text-center)? text-muted" role="status">/);
+    }
+  });
+
   it('sets the page gutter once on the shell', () => {
     expect(readFileSync('src/shell/Shell.svelte', 'utf8')).toContain('class="page-container"');
     for (const path of sources('src/pages')) {

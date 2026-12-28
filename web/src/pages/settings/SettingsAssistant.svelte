@@ -89,7 +89,7 @@
       <div class="mt-4" data-result>
         {#if result.note}<p class="rounded-panel border border-line bg-ink-850 px-3 py-2 text-muted" data-assist-note>{result.note}</p>{/if}
         {#if result.changes.length}
-          <h3 class="mt-4 text-sm font-semibold">Proposed changes</h3>
+          <h3 class="subheading mt-4">Proposed changes</h3>
           <ul class="mt-2 divide-y divide-line overflow-hidden rounded-panel border border-line" aria-label="Proposed changes">
             {#each result.changes as change (change.key)}
               {@const locked = !!environment[change.key]}
@@ -106,7 +106,7 @@
           </div>
         {:else if !result.note}<p class="mt-3 text-muted" data-nothing>The assistant found nothing to change for “{asked}”.</p>{/if}
         {#if result.rejected.length}
-          <h3 class="mt-4 text-sm font-semibold">Not changed</h3>
+          <h3 class="subheading mt-4">Not changed</h3>
           <ul class="mt-2 space-y-1.5" aria-label="Not changed">
             {#each result.rejected as item}<li class="text-xs text-muted"><span class="font-mono text-faint">{item.key || '(no setting)'}</span> {item.reason}</li>{/each}
           </ul>

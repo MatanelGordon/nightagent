@@ -52,7 +52,7 @@
 </script>
 
 <section id="setting-mcp-hooks" data-key="mcp.hooks" aria-labelledby="mcp-hooks-name" tabindex="-1" class="mt-8">
-<h3 id="mcp-hooks-name" class="font-semibold">Hooks</h3>
+<h3 id="mcp-hooks-name" class="subheading">Hooks</h3>
 <p class="mt-1 text-xs text-muted">NightAgent itself calls an address or runs a command when something happened, also when no session is connected. There is no second try; Logs shows each delivery.</p>
 <p id="setting-mcp-hook-commands" data-key="mcp.hook_commands" role="group" aria-labelledby="mcp-hook-commands-name" class="help mt-1"><span id="mcp-hook-commands-name">Hooks that run a command</span>{info.hook_commands ? ' are allowed.' : ' are not allowed.'} Only the configuration file or the environment can change this, with <span class="font-mono">mcp.hook_commands</span>.</p>
 {#if locked}<p class="help mt-1">Set by <span class="font-mono">{locked}</span></p>{/if}

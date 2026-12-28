@@ -71,7 +71,7 @@
     <ol class="mt-3 overflow-hidden rounded-panel border border-line bg-ink-950/50 tab:hidden" aria-label={`${label} as a vertical flow`}>
       {#each orderedLanes as lane}
         <li class="border-b border-line/60 p-3 last:border-0">
-          <h3 class="text-xs font-semibold uppercase tracking-wider text-faint">{lane.label}{#if lane.summary}<span class="ml-2 font-normal normal-case tracking-normal">· {lane.summary}</span>{/if}</h3>
+          <h3 class="eyebrow">{lane.label}{#if lane.summary}<span class="ml-2 font-normal normal-case tracking-normal">· {lane.summary}</span>{/if}</h3>
           <ol class="mt-2 space-y-2" aria-label={`${lane.label} steps, in order`}>
             {#each nodes.filter((node) => node.lane === lane.id).sort((a, b) => a.order - b.order) as node (node.id)}
               <li class="relative rounded-panel border border-line bg-ink-800 p-3" class:border-dashed={selectable && node.selectable === false} aria-label={spoken(node)}>
@@ -95,7 +95,7 @@
     <ol class="mt-3 flex flex-col gap-5" aria-label={`${label} as a list`}>
       {#each orderedLanes as lane}
         <li>
-          <div class="mb-2 flex items-baseline gap-2.5"><h3 class="font-semibold">{lane.label}</h3>{#if lane.summary}<p class="text-xs text-faint">{lane.summary}</p>{/if}</div>
+          <div class="mb-2 flex items-baseline gap-2.5"><h3 class="subheading">{lane.label}</h3>{#if lane.summary}<p class="text-xs text-faint">{lane.summary}</p>{/if}</div>
           <ol class="grid gap-0.5 overflow-hidden rounded-panel tab:grid-cols-2" aria-label={`${lane.label} steps, in order`}>
             {#each nodes.filter((node) => node.lane === lane.id).sort((a, b) => a.order - b.order) as node (node.id)}
               <li class="relative min-w-0 bg-ink-800 px-3 py-3 hover:bg-ink-700" class:bg-ink-850={selectable && node.selectable === false} aria-label={spoken(node)}>

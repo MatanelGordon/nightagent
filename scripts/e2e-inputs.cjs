@@ -52,7 +52,7 @@ async function inputsSchedules({page, goto}) {
     await goto('schedules');
     const filters = page.getByRole('search', {name: 'Filter schedules', exact: true});
     await filters.getByRole('searchbox', {name: 'Search by name or ID', exact: true}).waitFor();
-    const state = filters.getByRole('combobox', {name: 'State', exact: true});
+    const state = filters.getByRole('group', {name: 'State', exact: true});
     const type = filters.getByRole('combobox', {name: 'Rule type', exact: true});
     await page
       .getByRole('link', {name: /Release watch/})
@@ -76,7 +76,7 @@ async function inputsSchedules({page, goto}) {
         name + ' filters are off the control scale: ' + heights,
       );
     // Another option, and the list it loads, moves and resizes nothing.
-    await state.selectOption('disabled');
+    await state.getByRole('button', {name: 'Disabled', exact: true}).click();
     await type.selectOption('weekly');
     await page
       .getByRole('link', {name: /Release watch/})
@@ -85,7 +85,7 @@ async function inputsSchedules({page, goto}) {
     assert.deepEqual(await boxes(), before, name + ' filters moved when an option was chosen');
     await fitsWidth(page, name);
     await capture(page, name);
-    await state.selectOption('');
+    await state.getByRole('button', {name: 'All', exact: true}).click();
     await type.selectOption('');
   }
 }

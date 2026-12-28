@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Empty from '../../lib/ui/Empty.svelte';
   import Dialog from '../../lib/ui/Dialog.svelte';
   import Field from '../../lib/ui/Field.svelte';
   import { onMount } from 'svelte';
@@ -309,10 +310,10 @@
   <form class="flex w-full max-w-[800px] flex-col" on:submit|preventDefault={submit}>
     <header class="flex min-h-9 items-center gap-2">
       <a href={back} class="btn-icon" aria-label="Back"><Icon name="back" /></a>
-      <h1 class="min-w-0 flex-1 truncate text-base font-semibold">{mode === 'new' ? 'New schedule' : `Edit ${name || scheduleID}`}</h1>
+      <h1 class="page-title min-w-0 flex-1 truncate">{mode === 'new' ? 'New schedule' : `Edit ${name || scheduleID}`}</h1>
     </header>
     <div class="min-w-0 py-5">
-      {#if loading}<p class="py-12 text-center text-muted" role="status">Loading schedule…</p>
+      {#if loading}<Empty title="Loading schedule…" state="loading" />
       {:else}
         {#if error}<p class="mb-4 rounded-panel border border-bad/40 bg-bad/10 px-3 py-2 text-bad" role="alert">{error}</p>{/if}
         {#if rawSettings}<section class="panel mb-5 p-4"><label class="label" for="schedule-raw">settings.json as stored</label><textarea id="schedule-raw" class="input mt-1 min-h-32 font-mono" bind:value={rawSettings}></textarea><button class="btn mt-3" type="button" on:click={readRaw}>Read into form</button></section>{/if}
@@ -335,12 +336,12 @@
           {#if previewError}<p id="schedule-timing-error" class="mt-2 text-xs text-bad" role="alert">{previewError}</p>{/if}
         </div>
 
-        <section class="mt-6" aria-labelledby="next-dates"><h2 id="next-dates" class="label">Next 5 dates</h2>{#if previewPending}<p class="mt-2 text-xs text-muted" role="status">Working out the dates…</p>{:else if previewHint}<p class="mt-2 text-xs text-muted" role="status">{previewHint}</p>{:else if !previewError}<ol class="mt-2 space-y-1">{#each preview as item}<li class="grid min-h-8 grid-cols-[10px_1fr] items-center gap-3"><i class="dot bg-faint"></i><span>{nightly(item.at, { timeZone: timezone })}</span></li>{/each}</ol>{/if}{#each warnings as warning}<p class="mt-1 text-warn">{warning.message}</p>{/each}</section>
+        <section class="mt-6" aria-labelledby="next-dates"><h2 id="next-dates" class="subheading">Next 5 dates</h2>{#if previewPending}<p class="mt-2 text-xs text-muted" role="status">Working out the dates…</p>{:else if previewHint}<p class="mt-2 text-xs text-muted" role="status">{previewHint}</p>{:else if !previewError}<ol class="mt-2 space-y-1">{#each preview as item}<li class="grid min-h-8 grid-cols-[10px_1fr] items-center gap-3"><i class="dot bg-faint"></i><span>{nightly(item.at, { timeZone: timezone })}</span></li>{/each}</ol>{/if}{#each warnings as warning}<p class="mt-1 text-warn">{warning.message}</p>{/each}</section>
         <div class="mt-6 border-t border-line pt-5"><label class="label" for="schedule-prompt">Prompt</label><textarea id="schedule-prompt" class="input mt-1 min-h-64 resize-y font-mono text-xs leading-relaxed" bind:value={prompt} required on:input={() => promptError = ''} aria-invalid={promptProblem ? 'true' : undefined} aria-describedby={promptProblem ? 'schedule-prompt-error' : undefined}></textarea>{#if promptProblem}<p class="mt-1 text-xs text-bad" id="schedule-prompt-error" role="alert">{promptProblem}</p>{/if}<p class="help mt-1">Markdown with optional model, max_retries, timeout and workdir front matter.</p></div>
 
         <details class="mt-6 border-t border-line pt-4" open={advancedOpen}><summary class="label cursor-pointer max-tab:py-3.5">Advanced</summary><div class="mt-3"><Field id="schedule-id" label="Folder ID" mono value={id} readonly={mode === 'edit'} onchange={(next) => { id = next; idEdited = true; }} required help="The name of the schedule's folder. It is made from the name and cannot change later." error={id && idInvalid ? 'Use 1 to 63 lowercase letters, digits and dashes. Some names are reserved.' : ''} /></div></details>
 
-        {#if conflict}<section class="panel mt-5 p-4" aria-labelledby="conflict-title"><h2 id="conflict-title" class="font-semibold">This schedule changed while you were editing</h2><p class="mt-1 text-muted">Choose which version to keep for each difference.</p>{#each conflict.fields as field}<fieldset class="mt-3 border-t border-line pt-3"><legend>{field}</legend><label class="choice mr-4 inline-flex"><input type="radio" name={`conflict-${field}`} value="mine" checked>Your draft</label><label class="choice inline-flex"><input type="radio" name={`conflict-${field}`} value="saved">Saved version</label></fieldset>{/each}<button type="button" class="btn mt-4" on:click={applyConflict}>Apply selected changes</button></section>{/if}
+        {#if conflict}<section class="panel mt-5 p-4" aria-labelledby="conflict-title"><h2 id="conflict-title" class="heading">This schedule changed while you were editing</h2><p class="mt-1 text-muted">Choose which version to keep for each difference.</p>{#each conflict.fields as field}<fieldset class="mt-3 border-t border-line pt-3"><legend>{field}</legend><label class="choice mr-4 inline-flex"><input type="radio" name={`conflict-${field}`} value="mine" checked>Your draft</label><label class="choice inline-flex"><input type="radio" name={`conflict-${field}`} value="saved">Saved version</label></fieldset>{/each}<button type="button" class="btn mt-4" on:click={applyConflict}>Apply selected changes</button></section>{/if}
       {/if}
     </div>
     <footer class="flex shrink-0 items-center justify-end gap-2 border-t border-line pt-3">{#if missing}<p id="schedule-missing" class="mr-auto text-xs text-muted" role="status">{missing}</p>{/if}<a class="btn" href={back}>Cancel</a><button class="btn-primary" type="submit" disabled={submitDisabled} aria-describedby={missing ? 'schedule-missing' : undefined}>{mode === 'new' ? 'Create schedule' : 'Save'}</button></footer>

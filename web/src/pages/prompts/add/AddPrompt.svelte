@@ -524,7 +524,7 @@
 <section class="mt-5 min-w-0" aria-labelledby="add-heading">
   <div class="flex flex-wrap items-start gap-3">
     <div class="min-w-0 flex-1">
-      <h2 id="add-heading" class="font-display text-xl font-bold tracking-tight">{rerun ? 'Run again' : 'Add a prompt'}</h2>
+      <h2 id="add-heading" class="page-title">{rerun ? 'Run again' : 'Add a prompt'}</h2>
       {#if rerun}<p class="mt-1 max-w-[70ch] text-sm text-muted">The prompt goes back into the queue.</p>{/if}
     </div>
     <button type="button" class="btn-quiet" on:click={cancel} disabled={busy}>Close</button>

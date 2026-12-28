@@ -246,7 +246,7 @@
 <div bind:this={sheet} use:modal={{ onescape: requestClose }} class="fixed inset-y-0 right-0 z-50 flex w-full min-w-0 flex-col overflow-hidden border-l border-line bg-ink-850 shadow-float outline-none tab:w-[520px]" role="dialog" aria-modal="true" aria-label={isNew ? 'Add source' : `Edit ${baseline.name}`} tabindex="-1">
   <header class="flex min-h-14 flex-none items-center gap-2 border-b border-line px-4">
     {#if isNew && !choosing && list.kinds.length > 1}<button type="button" class="btn-icon -ml-2" aria-label="Back to the kinds" disabled={saving} on:click={chooseAgain}><Icon name="back" /></button>{/if}
-    <div class="min-w-0 flex-1"><h2 class="truncate text-base font-semibold">{isNew ? 'Add source' : `Edit ${baseline.name}`}</h2>{#if !choosing}<p class="truncate text-xs text-faint">{#if source}<span class="font-mono">{source.id}</span>{' · '}{/if}{kind.label}</p>{/if}</div>
+    <div class="min-w-0 flex-1"><h2 class="heading truncate">{isNew ? 'Add source' : `Edit ${baseline.name}`}</h2>{#if !choosing}<p class="truncate text-xs text-faint">{#if source}<span class="font-mono">{source.id}</span>{' · '}{/if}{kind.label}</p>{/if}</div>
     <IconButton label="Close source editor" icon="x" onclick={requestClose} />
   </header>
   <div bind:this={content} class="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-5 tab:px-5">
@@ -280,14 +280,14 @@
     </details>{/if}
 
     {#if !builtin}
-      <section class="mt-7 border-t border-line pt-5" aria-labelledby="source-test-title"><h3 id="source-test-title" class="font-semibold">Test connection</h3><p class="mt-1 text-xs text-muted">A new or changed connection must pass before you can save it.</p>
+      <section class="mt-7 border-t border-line pt-5" aria-labelledby="source-test-title"><h3 id="source-test-title" class="subheading">Test connection</h3><p class="mt-1 text-xs text-muted">A new or changed connection must pass before you can save it.</p>
         <div class="mt-3"><button type="button" class="btn" aria-disabled={testing} on:click={runTest}>{testing ? 'Testing…' : 'Test connection'}</button></div>
         {#if testError}<p class="mt-3 break-words rounded-panel border border-bad/40 bg-bad/10 p-3 text-bad" role="alert">{testError}</p>{/if}
         {#if testNote}<p class="mt-3 text-warn" role="status">{testNote}</p>{/if}
         {#if result}<ConnectionTestResult {result} />{/if}
       </section>
 
-      <section class="mt-7 border-t border-line pt-5" aria-labelledby="source-use-title"><h3 id="source-use-title" class="font-semibold">How it is used</h3><div class="mt-3 space-y-4">
+      <section class="mt-7 border-t border-line pt-5" aria-labelledby="source-use-title"><h3 id="source-use-title" class="subheading">How it is used</h3><div class="mt-3 space-y-4">
         <div class="flex items-center justify-between gap-3"><div><p>Run its files by their names at each start</p><p class="help">Off: a file waits until you add it to the queue. On: every start takes all files named like 1a-plan.md.</p></div><Switch label="Run by name" checked={draft.schedule_by_name} disabled={!!locks.schedule_by_name} title={locks.schedule_by_name && `Set by ${locks.schedule_by_name}`} onchange={(on) => change({ ...draft, schedule_by_name: on })} /></div>
         {#if draft.schedule_by_name}<fieldset disabled={draft.read_only || !!locks.snapshot}><legend class="label">After a start takes a file by name</legend>
           <label class="choice mt-2"><input type="radio" name="source-snapshot" checked={draft.snapshot === 'move'} on:change={() => change({ ...draft, snapshot: 'move' })}><span>Remove it from the source <span class="block text-xs text-muted">It runs once.</span></span></label>

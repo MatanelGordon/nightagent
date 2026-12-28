@@ -36,7 +36,7 @@
 <div class="mt-3 max-h-[430px] overflow-y-auto rounded-panel border border-line" data-prompt-source-list>
   {#each groups as group (group.id)}
     <section role="group" aria-label={group.name} class:border-t={showHeaders} class="first:border-t-0 border-line">
-      {#if showHeaders}<header class="sticky top-0 z-[1] bg-ink-800 px-3 py-2"><h4 class="text-sm font-semibold">{group.name}</h4></header>{/if}
+      {#if showHeaders}<header class="sticky top-0 z-[1] bg-ink-800 px-3 py-2"><h4 class="subheading">{group.name}</h4></header>{/if}
       {#if showHeaders && group.id}<div class="px-3"><SourceNotice {sources} id={group.id} listed={group.listed} loading={group.loading} error={group.error} errorCode={group.errorCode} onrefresh={() => onrefresh(group.id)} /></div>{/if}
       {#if group.items.length}
         <div role="listbox" aria-label={group.name}>

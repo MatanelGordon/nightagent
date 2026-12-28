@@ -325,11 +325,11 @@
   <ChainStatus {runs} {next} takes={runNow && queue ? taken(queue) : ''} onchanged={onrefresh} />
 
   <label class="mt-4 flex min-h-16 cursor-pointer items-center justify-center gap-3 rounded-panel border border-dashed border-line-strong bg-ink-950/40 px-4 py-3 text-center text-sm text-muted hover:border-accent/60 hover:text-fg" on:dragover|preventDefault on:drop|preventDefault={dropped}>
-    <span aria-hidden="true" class="pointer-coarse:hidden">↑</span><span class="pointer-coarse:hidden" data-drop-copy>Drop a Markdown file to add it, or <span class="text-link">choose one</span></span><span class="hidden text-link pointer-coarse:inline">Add a Markdown file</span>
+    <span aria-hidden="true" class="pointer-coarse:hidden">↑</span><span class="pointer-coarse:hidden" data-drop-copy>Drop a Markdown file to add it, or <span class="link">choose one</span></span><span class="hidden link pointer-coarse:inline">Add a Markdown file</span>
     <input class="sr-only" type="file" accept=".md,text/markdown" aria-label="Add a Markdown file to the queue" on:change={(event) => { const file = event.currentTarget.files?.[0]; if (file) onadd(file); }}>
   </label>
 
-  {#if loading && !queue}<p class="py-12 text-center text-muted" role="status">Loading the queue…</p>
+  {#if loading && !queue}<Empty title="Loading the queue…" state="loading" />
   {:else if error && !queue}<div class="mt-4 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3" role="alert"><p class="text-bad">{error}</p><button type="button" class="btn mt-3" on:click={onrefresh}>Try again</button></div>
   {:else if graph.nodes.length === 0}
     <Empty title="The queue is empty" description="Add a prompt. In working hours it starts by itself."><button type="button" class="btn mt-4" on:click={() => onadd()}>Add a prompt</button></Empty>
@@ -356,7 +356,7 @@
       {@const broken = detail.when.step}
       <div class="mb-4 rounded-ctl border border-warn/40 bg-warn/10 p-3" role="group" aria-label="The step it waits for">
         <p>{detail.when.issue}, and this prompt waits for it. {detail.when.retry ? `Retry ${stepTitle(broken.step)} in its run, and this prompt starts when it is done. Or run this prompt anyway, without waiting for it.` : 'Run this prompt anyway to start it without waiting for it.'}</p>
-        <p class="mt-1 text-xs text-muted">Run <a class="font-mono text-fg underline decoration-line-strong underline-offset-4 hover:decoration-link" href={`#run/${encodeURIComponent(broken.run)}`}>{broken.run}</a></p>
+        <p class="mt-1 text-xs text-muted">Run <a class="font-mono link" href={`#run/${encodeURIComponent(broken.run)}`}>{broken.run}</a></p>
         <div class="mt-3 flex flex-wrap gap-2 max-tab:[&_.btn]:min-h-11">{#if detail.when.retry}<button type="button" class="btn" disabled={saving || conflict !== null} on:click={() => retryStep(broken)}>Retry {stepTitle(broken.step)}</button>{/if}<button type="button" class="btn" disabled={saving || conflict !== null} on:click={() => runAnyway(broken)}>Run anyway</button></div>
       </div>
     {/if}
@@ -366,7 +366,7 @@
     {:else}<p class="mt-3 text-muted">This prompt is not UTF-8 or is over 8 MiB, so it can be downloaded but not edited here.</p>{/if}
     {#if conflict}
       <section class="panel mt-4 p-4" aria-labelledby="queue-conflict-title">
-        <h3 id="queue-conflict-title" class="font-semibold">This prompt changed while you were editing</h3>
+        <h3 id="queue-conflict-title" class="subheading">This prompt changed while you were editing</h3>
         <p class="mt-1 text-muted">Another tab saved this version. Choose which version to keep.</p>
         <dl class="kv mt-3"><dt>File name</dt><dd class="break-all font-mono">{conflict.current.name}</dd><dt>Prompt text</dt><dd><pre class="max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono text-xs">{conflict.current.content ?? 'Not editable'}</pre></dd></dl>
         <div class="mt-4 flex flex-wrap gap-2"><button type="button" class="btn" on:click={useLatestConflict}>Use latest version</button><button type="button" class="btn" on:click={keepConflictDraft}>Keep mine</button></div>

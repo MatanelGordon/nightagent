@@ -55,7 +55,7 @@
 <section class="panel mt-5" aria-labelledby="add-file">
   <header class="flex items-center gap-2 border-b border-line px-4 py-3">
     <span class="grid size-5 place-items-center rounded-full bg-ink-700 font-mono text-xs">1</span>
-    <h3 id="add-file" class="text-sm font-semibold">The prompt</h3>
+    <h3 id="add-file" class="subheading">The prompt</h3>
   </header>
   <ul class="divide-y divide-line/60">
     {#each steps as step}
