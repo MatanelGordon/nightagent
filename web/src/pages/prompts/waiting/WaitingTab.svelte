@@ -357,7 +357,7 @@
   {:else if selected === '' && loading && !waiting}<p class="py-12 text-center text-muted" role="status">Loading drafts…</p>
   {:else if selected === '' && error && !sources.length && !waiting}<div class="mt-4 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3" role="alert"><p class="text-bad">{error}</p><button type="button" class="btn mt-3" on:click={onrefresh}>Try again</button></div>
   {:else if sources.length && visible.length === 0 && selected === ''}<Empty title={filter.trim() ? 'No prompt matches' : `No drafts in ${label}`} description={filter.trim() ? 'Try another word.' : place ? `Put a Markdown prompt into ${place}.` : 'Put a Markdown prompt into it, or use Add a prompt.'} />
-  {:else if selected === '' && visible.length === 0}<Empty title="No drafts" description="Drop a Markdown file here or use Add a prompt." />
+  {:else if selected === '' && visible.length === 0}<Empty title="No drafts"><p class="mt-1 text-muted"><span class="pointer-coarse:hidden" data-drop-copy>Drop a Markdown file here or use Add a prompt.</span><span class="hidden pointer-coarse:inline">Use Add a prompt.</span></p></Empty>
   {:else}
     <div class="mt-4">
       <ul bind:this={listElement} class="min-w-0" aria-label="Drafts">

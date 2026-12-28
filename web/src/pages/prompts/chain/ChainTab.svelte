@@ -325,7 +325,7 @@
   <ChainStatus {runs} {next} takes={runNow && queue ? taken(queue) : ''} onchanged={onrefresh} />
 
   <label class="mt-4 flex min-h-16 cursor-pointer items-center justify-center gap-3 rounded-panel border border-dashed border-line-strong bg-ink-950/40 px-4 py-3 text-center text-sm text-muted hover:border-accent/60 hover:text-fg" on:dragover|preventDefault on:drop|preventDefault={dropped}>
-    <span aria-hidden="true">↑</span><span>Drop a Markdown file to add it, or <span class="text-link">choose one</span></span>
+    <span aria-hidden="true" class="pointer-coarse:hidden">↑</span><span class="pointer-coarse:hidden" data-drop-copy>Drop a Markdown file to add it, or <span class="text-link">choose one</span></span><span class="hidden text-link pointer-coarse:inline">Add a Markdown file</span>
     <input class="sr-only" type="file" accept=".md,text/markdown" aria-label="Add a Markdown file to the queue" on:change={(event) => { const file = event.currentTarget.files?.[0]; if (file) onadd(file); }}>
   </label>
 

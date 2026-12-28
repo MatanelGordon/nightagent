@@ -149,8 +149,8 @@
   {:else if mode === 'device'}
     <div class="p-4">
       <div class="flex min-h-[170px] flex-col items-center justify-center gap-2 rounded-panel border border-dashed border-line-strong bg-ink-950/40 px-4 py-6 text-center">
-        <span class="text-2xl text-muted">↑</span>
-        <span class="text-sm font-medium">Drop a Markdown file here</span>
+        <span class="text-2xl text-muted pointer-coarse:hidden">↑</span>
+        <span class="text-sm font-medium pointer-coarse:hidden" data-drop-copy>Drop a Markdown file here</span>
         <span class="help">NightAgent copies it to its own machine, never to a share or bucket.</span>
         <label class="btn mt-1 cursor-pointer" for="prompt-device-file">Choose a file…</label>
 
