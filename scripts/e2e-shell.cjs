@@ -17,7 +17,7 @@ const appPolicy =
   "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
 const routes = [
   ['', 'prompts', 'Prompts'],
-  // Tonight is gone: its old address and any unknown one lead to Prompts.
+  // Tonight is gone: its old address leads to Prompts. An unknown one says that no page is there.
   ['#tonight', 'prompts', 'Prompts'],
   ['#runs', 'runs', 'Runs'],
   ['#runs?filter=failed', 'runs', 'Runs'],
@@ -50,7 +50,7 @@ const routes = [
   ['#activity', 'logs', 'Activity'],
   ['#activity/run/2026-12-21_2239', 'logs-run', 'Activity'],
   ['#activity/step/2026-12-21_2239/1a-budget.md', 'logs-step', 'Activity'],
-  ['#unknown/address', 'prompts', 'Prompts'],
+  ['#unknown/address', 'not-found', 'Page not found'],
 ];
 // An old address and what stands in the address bar once its page is shown.
 // The addresses that name a run are checked with a real one in e2e-history.cjs.

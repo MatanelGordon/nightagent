@@ -18,7 +18,8 @@
     settings: () => import('./pages/settings/SettingsPage.svelte'),
     logs: () => import('./pages/logs/LogsPage.svelte'),
     'logs-run': () => import('./pages/logs/LogsRunPage.svelte'),
-    'logs-step': () => import('./pages/logs/LogsStepPage.svelte')
+    'logs-step': () => import('./pages/logs/LogsStepPage.svelte'),
+    'not-found': () => import('./pages/notfound/NotFoundPage.svelte')
   };
 </script>
 

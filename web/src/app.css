@@ -179,3 +179,6 @@ input[type="checkbox"]:disabled, input[type="radio"]:disabled { cursor: not-allo
   .card-table td { height: auto; border: 0; padding: 4px; overflow-wrap: anywhere; }
   .card-table td[data-column]::before { content: attr(data-column); display: block; font-size: var(--text-xs); color: var(--color-faint); }
 }
+
+/* A file input that only a screen reader sees shows its focus on the drop zone around it. */
+label:has(> input[type="file"].sr-only:focus-visible) { outline: 2px solid var(--color-focus); outline-offset: 2px; }

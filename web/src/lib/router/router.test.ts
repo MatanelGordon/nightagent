@@ -123,7 +123,7 @@ describe('parseHash', () => {
     expect(parseHash('#settings/sources')).toMatchObject({ section: 'settings', params: { section: 'sources' } });
     expect(parseHash('#settings/models')).toMatchObject({ section: 'settings', params: { section: 'models' } });
     expect(parseHash('#settings/models/canvas')).toMatchObject({ section: 'settings', params: { section: 'models', view: 'canvas' } });
-    expect(parseHash('#settings/nope')).toMatchObject({ id: 'prompts', hash: '#prompts', unknown: true });
+    expect(parseHash('#settings/nope')).toMatchObject({ id: 'not-found', section: 'none', unknown: true });
   });
 
   it('builds and reads the Settings section and model view in one place', () => {
@@ -151,10 +151,10 @@ describe('parseHash', () => {
         to: '2026-12-21T22:00:00.000Z'
       }
     });
-    expect(parseHash('#activity/run/r1?range=hour')).toMatchObject({ id: 'prompts', hash: '#prompts', unknown: true });
-    expect(parseHash('#activity/step/r1/a.md?range=hour')).toMatchObject({ id: 'prompts', hash: '#prompts', unknown: true });
-    expect(parseHash('#run/r1?filter=failed')).toMatchObject({ id: 'prompts', hash: '#prompts', unknown: true });
-    expect(parseHash('#settings?q=a')).toMatchObject({ id: 'prompts', hash: '#prompts', unknown: true });
+    expect(parseHash('#activity/run/r1?range=hour')).toMatchObject({ id: 'not-found', section: 'none', unknown: true });
+    expect(parseHash('#activity/step/r1/a.md?range=hour')).toMatchObject({ id: 'not-found', section: 'none', unknown: true });
+    expect(parseHash('#run/r1?filter=failed')).toMatchObject({ id: 'not-found', section: 'none', unknown: true });
+    expect(parseHash('#settings?q=a')).toMatchObject({ id: 'not-found', section: 'none', unknown: true });
   });
 
   it('leads every address of the Logs page of earlier versions to Activity, with its filters', () => {
@@ -162,18 +162,18 @@ describe('parseHash', () => {
     expect(parseHash('#logs?range=hour&sources=system,ui')).toMatchObject({ id: 'logs', hash: '#activity?range=hour&sources=system,ui', params: { range: 'hour', sources: 'system,ui' } });
     expect(parseHash('#logs/run/r1')).toMatchObject({ id: 'logs-run', hash: '#activity/run/r1', params: { run: 'r1' } });
     expect(parseHash('#logs/step/r1/a.md')).toMatchObject({ id: 'logs-step', hash: '#activity/step/r1/a.md', params: { run: 'r1', step: 'a.md' } });
-    expect(parseHash('#logsx')).toMatchObject({ id: 'prompts', unknown: true });
+    expect(parseHash('#logsx')).toMatchObject({ id: 'not-found', hash: '#logsx', unknown: true });
   });
 
-  it('sends an unknown Prompts tab to the queue', () => {
-    expect(parseHash('#prompts/nope')).toMatchObject({ id: 'prompts', hash: '#prompts', unknown: true });
+  it('finds no page for an unknown Prompts tab', () => {
+    expect(parseHash('#prompts/nope')).toMatchObject({ id: 'not-found', section: 'none', unknown: true });
   });
 
-  it('falls back to Prompts for malformed encodings, unknown routes and the Tonight page of earlier versions', () => {
-    expect(parseHash('#nope')).toMatchObject({ id: 'prompts', hash: '#prompts', unknown: true });
-    expect(parseHash('#tonight')).toMatchObject({ id: 'prompts', hash: '#prompts', unknown: true });
-    expect(parseHash('#run/%E0%A4%A')).toMatchObject({ id: 'prompts', hash: '#prompts', unknown: true });
-    expect(parseHash('#prompts/history/%E0%A4%A')).toMatchObject({ id: 'prompts', hash: '#prompts', unknown: true });
+  it('finds no page for malformed encodings and unknown routes, and sends the Tonight page of earlier versions to Prompts', () => {
+    expect(parseHash('#nope')).toMatchObject({ id: 'not-found', section: 'none', unknown: true });
+    expect(parseHash('#tonight')).toMatchObject({ id: 'prompts', hash: '#prompts', unknown: false });
+    expect(parseHash('#run/%E0%A4%A')).toMatchObject({ id: 'not-found', section: 'none', unknown: true });
+    expect(parseHash('#prompts/history/%E0%A4%A')).toMatchObject({ id: 'not-found', section: 'none', unknown: true });
   });
 });
 
@@ -218,14 +218,15 @@ describe('createHashRouter', () => {
     scrollTo.mockRestore();
   });
 
-  it('normalizes an unknown address and publishes hash changes', async () => {
+  it('leaves an unknown address as it was typed and publishes hash changes', async () => {
     const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
     window.history.replaceState(null, '', '/night/#unknown');
     const router = createHashRouter(window);
     const seen: string[] = [];
     const stop = router.subscribe(route => seen.push(route.id));
     router.start();
-    expect(window.location.hash).toBe('#prompts');
+    expect(window.location.hash).toBe('#unknown');
+    expect(seen.at(-1)).toBe('not-found');
     window.history.replaceState(null, '', '/night/#runs');
     window.dispatchEvent(new HashChangeEvent('hashchange'));
     expect(seen.at(-1)).toBe('runs');

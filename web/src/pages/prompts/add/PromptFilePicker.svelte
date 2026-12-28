@@ -152,7 +152,7 @@
         <span class="text-2xl text-muted pointer-coarse:hidden">↑</span>
         <span class="text-sm font-medium pointer-coarse:hidden" data-drop-copy>Drop a Markdown file here</span>
         <span class="help">NightAgent copies it to its own machine, never to a share or bucket.</span>
-        <label class="btn mt-1 cursor-pointer" for="prompt-device-file">Choose a file…</label>
+        <button type="button" class="btn mt-1" on:click={() => fileInput.click()}>Choose a file…</button>
 
       </div>
     </div>
@@ -168,5 +168,5 @@
       {:else}<p class="text-sm text-muted">No drafts or shares available. <a class="text-link hover:underline" href="#settings/sources">Open Settings › Sources</a></p>{/if}
     </div>
   {/if}
-  {#if mode === 'device'}<input id="prompt-device-file" bind:this={fileInput} class="sr-only" type="file" accept=".md,text/markdown" aria-label="Choose a Markdown file" on:change={(event) => { chooseDevice(event.currentTarget.files?.[0]); event.currentTarget.value = ''; }}>{/if}
+  {#if mode === 'device'}<input id="prompt-device-file" bind:this={fileInput} class="sr-only" type="file" tabindex="-1" accept=".md,text/markdown" aria-label="Choose a Markdown file" on:change={(event) => { chooseDevice(event.currentTarget.files?.[0]); event.currentTarget.value = ''; }}>{/if}
 </section>

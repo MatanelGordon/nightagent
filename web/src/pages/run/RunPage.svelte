@@ -12,6 +12,7 @@
     maxAttempts, runState, stepState, type Fetcher, type Run
   } from '../../lib/timeline/run-data';
   import { parseHash, reportHash } from '../../lib/router';
+  import { isMissing } from '../../lib/api';
   import { createSerialLoader } from '../../lib/serial-loader';
   import Button from '../../lib/ui/Button.svelte';
   import Empty from '../../lib/ui/Empty.svelte';
@@ -78,7 +79,8 @@
       } catch (caught) {
         if (!active || request <= appliedVersion || id !== runID) return;
         appliedVersion = request; loading = false;
-        if (run) notify({ tone: 'error', text: 'The run could not be updated. Try again or check the Activity page.', key: 'load:run' });
+        if (isMissing(caught)) { run = null; error = ''; resolve('load:run'); }
+        else if (run) notify({ tone: 'error', text: 'The run could not be updated. Try again or check the Activity page.', key: 'load:run' });
         else error = caught instanceof Error ? caught.message : String(caught);
       }
     });
@@ -95,7 +97,9 @@
       } catch (caught) {
         if (!active || request <= appliedVersion || id !== runID) return;
         appliedVersion = request; loading = false;
-        notify({ tone: 'error', text: 'The run could not be updated. Try again or check the Activity page.', key: 'load:run' });
+        // A run that is gone is said once on the page, not in a notice on every poll.
+        if (isMissing(caught)) { run = null; error = ''; resolve('load:run'); }
+        else if (run || !polling) notify({ tone: 'error', text: 'The run could not be updated. Try again or check the Activity page.', key: 'load:run' });
       }
     }, polling);
   }
@@ -168,7 +172,7 @@
     <h1 class="sr-only">{title}</h1><p class="py-12 text-center text-muted" role="status">Loading run</p>
   {:else if !run}
     <h1 class="sr-only">{title}</h1>
-    {#if error}<div class="panel p-5" role="alert"><p class="text-bad">{error}</p><Button label="Try again" onclick={load} /></div>{:else}<Empty title="Run unavailable" description="This run could not be found."><a class="btn-quiet" href="#runs">View runs</a></Empty>{/if}
+    {#if error}<div class="panel p-5" role="alert"><p class="text-bad">{error}</p><Button label="Try again" onclick={load} /></div>{:else}<Empty title="This run does not exist or was deleted."><a class="btn-quiet" href="#runs">Back to Runs</a></Empty>{/if}
   {:else}
     <header class="flex flex-wrap items-start gap-x-8 gap-y-4 border-b border-line pb-5">
       <div data-run-summary class="w-full min-w-0 [overflow-wrap:anywhere] desk:w-auto desk:flex-1">
