@@ -295,6 +295,8 @@ async function main() {
         await page.locator('[data-key="folders.archive"]').waitFor();
       if (name === 'Connect an AI')
         await page.getByRole('list', {name: 'Access tokens', exact: true}).waitFor();
+      const advanced = page.locator('[data-advanced]:not([open]) > summary');
+      if (await advanced.count()) await advanced.click();
       shown.push(
         ...(await page
           .locator('[data-key]:visible')
@@ -360,7 +362,6 @@ async function main() {
       true,
     );
     await section('Working hours').click();
-    await page.getByRole('button', {name: 'Run now', exact: true}).waitFor();
     const byName = page.getByRole('switch', {name: 'Run new inbox files by their names'});
     assert.equal(await byName.getAttribute('aria-checked'), 'true');
     await page.getByRole('button', {name: 'About Run new inbox files by their names'}).click();
@@ -514,13 +515,8 @@ async function main() {
     assert.deepEqual(latestStatus.start, {ok: false, code: 'nothing_scheduled'});
     await goto('settings');
     await heading('Settings').waitFor();
-    const unavailableStart = page.getByRole('button', {name: 'Run now', exact: true});
-    await unavailableStart.waitFor();
-    await page.waitForFunction((button) => button.disabled, await unavailableStart.elementHandle());
-    await page
-      .locator('p')
-      .filter({hasText: /^The queue is empty · Add a prompt$/})
-      .waitFor();
+    // Run now is on Prompts: Settings has no button for it.
+    await expectCount(page.getByRole('button', {name: 'Run now', exact: true}), 0);
     const refused = await fetch(url + '/night/api/runs', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},

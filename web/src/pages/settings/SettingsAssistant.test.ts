@@ -27,7 +27,7 @@ function mount(props: Record<string, unknown> = {}) {
   const view = render(SettingsAssistant, { info, values, environment: {}, section: 'schedule', onapply, onopen, ...props });
   return { onapply, onopen, ...view };
 }
-const open = async (user: ReturnType<typeof userEvent.setup>) => { await user.click(screen.getByText('Settings assistant')); };
+const open = async (user: ReturnType<typeof userEvent.setup>) => { await user.click(screen.getByText('Ask the assistant')); };
 const respond = (status: number, body: unknown) => vi.mocked(fetch).mockResolvedValue(new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }));
 
 describe('SettingsAssistant', () => {

@@ -1,11 +1,11 @@
-import { fireEvent, render, screen, within } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import SettingsPage from './SettingsPage.svelte';
 
 const values = {
   schedule: { windows: [], days: [], start: '17:00', stop_after: '', timezone: 'UTC' },
   logs: { level: 'info', file_mb: 10, keep_days: 30, total_mb: 200, step_max_mb: 200, step_keep_days: 7 },
-  budget: { retry_minutes: 5, backoff: '15s' }
+  budget: { retry_minutes: 5, backoff: '15s', exit_codes: [], patterns: ['(?i)usage limit', 'a, b'] }
 };
 function service() {
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
@@ -41,6 +41,22 @@ describe('Settings', () => {
     await fireEvent.click(screen.getByRole('tab', { name: 'Budget & retries' }));
     expect(unit('budget.retry_minutes')).toBe('minutes');
     expect(unit('budget.backoff')).toBeUndefined();
+  });
+
+  it('keeps lists and expressions in a closed Advanced, one entry per line, and opens it for a value that cannot be read', async () => {
+    service();
+    window.location.hash = '#settings/budget';
+    render(SettingsPage);
+    const more = (await screen.findByText('Advanced')).closest('details')!;
+    expect(more.open).toBe(false);
+    expect(more.querySelector('[data-key="budget.patterns"]')).toHaveValue('(?i)usage limit\na, b');
+    expect(more.contains(document.querySelector('[data-key="budget.retry_minutes"]'))).toBe(false);
+    const codes = more.querySelector('[data-key="budget.exit_codes"]')!;
+    await fireEvent.input(codes, { target: { value: '2\n75\n' } });
+    expect(more.querySelector('summary')).toHaveTextContent('Advanced1 change');
+    await fireEvent.input(codes, { target: { value: '2\nfour' } });
+    await waitFor(() => expect(more.open).toBe(true));
+    expect(screen.getByRole('alert')).toHaveTextContent('line 2 is not a whole number: four');
   });
 
   it('opens the section of the address and gives each section its own', async () => {

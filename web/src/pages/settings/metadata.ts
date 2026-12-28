@@ -8,7 +8,7 @@ export const sections: Section[] = [
   { id: 'schedule', title: 'Working hours', description: 'When prompts start by themselves.' },
   { id: 'appearance', title: 'Appearance', description: '' },
   { id: 'budget', title: 'Budget & retries', description: 'Usage-limit waits and ordinary failure retries.' },
-  { id: 'harness', title: 'Harness', description: 'The coding agent, resuming and Claude Code setup.' },
+  { id: 'harness', title: 'Harness', description: 'The coding agent, how many prompts it runs at once, resuming and Claude Code setup.' },
   { id: 'models', title: 'LLM models', description: 'Connections used for reports, questions about logs, the Settings assistant and the MCP assistant.' },
   { id: 'logs', title: 'Logs', description: 'Retention, output limits and Ask.' },
   { id: 'recurring', title: 'Recurring prompts', description: 'Automatic schedule scanning and script capability.' },
@@ -21,6 +21,7 @@ export const sections: Section[] = [
 
 const labels: Record<string, string> = {
   'schedule.windows': 'Hours by day', 'schedule.days': 'Weekdays', 'schedule.start': 'Start', 'schedule.stop_after': 'End', 'schedule.timezone': 'Time zone',
+  'budget.patterns': 'Usage-limit messages', 'budget.exit_codes': 'Usage-limit exit codes', 'harness.dir_args': 'Folder args', 'harness.files_note': 'Files note', 'report.temperature': 'Temperature',
   'budget.retry_minutes': 'Try again after', 'budget.cutoff': 'Cutoff', 'budget.max_retries': 'Max retries', 'budget.backoff': 'First retry after', 'budget.lost_session_pattern': 'Lost session message',
   'chains.max_parallel_chains': 'Prompts at once', 'chains.branch_pattern': 'Branch name', 'chains.pattern': 'Prompt file names',
   'harness.command': 'Command', 'harness.extra_args': 'Extra args', 'harness.resume_command': 'Resume command', 'harness.resume_args': 'Resume args', 'harness.model': 'Model', 'harness.timeout': 'Time per attempt', 'harness.workdir': 'Working folder', 'harness.night_note': 'Night note', 'harness.continue_prompt': 'Continue message',
@@ -47,7 +48,7 @@ const help: Record<string, string> = {
   'chains.branch_pattern': 'NightAgent fills {branch} in prompts and notes but never creates, checks out or pushes a branch.',
   'chains.pattern': 'The legacy inbox pattern that reads step and chain from existing filenames.',
   'harness.command': 'Starts the coding agent directly, without a shell; placeholders are filled first.',
-  'harness.extra_args': 'Flags added to every session. Quote words with spaces or use a JSON array.',
+  'harness.extra_args': 'Flags added to every session, with spaces between them. Quote a flag that has a space.',
   'recurring.scripts_enabled': 'Only the host configuration may allow JavaScript schedules; this page shows its current value.',
   'folders.schedule_by_name': "On: every start runs the inbox's files, ordered by their names, as before. Off: files only wait until you add them to the queue on the Prompts page or through the API.",
   'files.max_mb': 'The most MiB that the files attached to one prompt may have together, from 1 to 1024.',
@@ -56,8 +57,71 @@ const help: Record<string, string> = {
   'harness.join_note': 'The text put before a join step\'s prompt, with {count} and {answers}. An empty path adds no note.',
   'assistant.prompt': 'What the Settings assistant is told before every request. Leave empty to use the shipped text. Keep the JSON response format so the assistant can read the answer.',
   'assistant.template': 'The file with the shipped instructions. Reset to default brings its text back.',
-  'server.password': 'Leave the masked value unchanged to keep the saved secret.'
+  'server.password': 'Leave the masked value unchanged to keep the saved secret.',
+  'budget.retry_minutes': 'How long a prompt waits after a usage limit before it tries again. Fractions work.',
+  'budget.backoff': 'The wait before the first retry of an ordinary failure, such as 15s. It doubles with each retry, up to 64 times.',
+  'budget.patterns': 'Go regular expressions that recognise a usage limit in the reason the harness gives for a failure. One per line, such as (?i)usage limit|quota.',
+  'budget.exit_codes': 'More exit codes of the harness that mean a usage limit. One number per line, such as 75.',
+  'budget.lost_session_pattern': 'A Go regular expression for the error after which a prompt starts over in a new session. The messages of Claude Code, Codex, Copilot and Pi are always known.',
+  'chains.max_parallel_chains': 'How many prompts run at the same time. The steps of a chain run one after the other.',
+  'harness.resume_command': 'The whole command for a saved session, for a harness that resumes differently. When set, Command and Resume args are not used for saved sessions. One argument per line.',
+  'harness.resume_args': 'Arguments that continue a saved session, added after the extra args. One per line, such as --resume and {session_id}.',
+  'harness.dir_args': 'Arguments repeated once for each folder of files or shared context, one per line, such as --add-dir and {dir}. Empty passes none.',
+  'harness.model': 'Passed to the harness with its flag for this. Empty leaves the choice to the harness.',
+  'harness.timeout': 'The longest one attempt may take, such as 25m or 2h.',
+  'harness.workdir': 'The folder the harness works in. A prompt can name its own.',
+  'harness.night_note': 'The file with the text that {night_note} becomes.',
+  'harness.continue_prompt': 'The file with the prompt that a saved session gets when it resumes.',
+  'harness.files_note': 'The file with the note put before a prompt that has files or shared context and names neither. Empty adds none.',
+  'claude.settings_wanted': 'A JSON file with the Claude Code settings NightAgent wants. nightagent claude-setup merges it into the settings of Claude Code.',
+  'claude.settings_prompt': 'The file with the instructions for that merge session, with {target}, {current} and {wanted}.',
+  'report.url': 'The root of the server, with or without /v1.', 'report.model': 'The ID sent in requests.', 'report.token': 'The bearer secret. It stays masked.',
+  'report.context_window': 'All tokens one request may use.', 'report.reserved_output': 'The most tokens of an answer. Smaller than the context window.',
+  'report.reasoning_effort': 'Empty, none, minimal, low, medium, high or xhigh.', 'report.temperature': 'How random the sampling is, from 0 through 2.',
+  'report.request_timeout': 'The longest one request may take, such as 2m.', 'report.chars_per_token': 'The estimate used when the server cannot count tokens.',
+  'report.parallel': 'How many are written at once.', 'report.retry_interval': 'The wait before a failed report is tried again, such as 5m.',
+  'report.map_template': 'The file with the prompt that summarises one part of an answer. It fills {input}.',
+  'report.reduce_template': 'The file with the prompt that shortens summaries. It fills {input}.',
+  'report.final_template': 'The file with the prompt that writes the last, whole text. It fills {input}.',
+  'report.html_template': 'The Go html/template file that a report is shown with.',
+  'logs.level': 'How much is logged: error, warn, info or debug. info is right for normal use.',
+  'logs.file_mb': 'A new log file starts at this size, from 1 to 100, and every midnight.',
+  'logs.keep_days': 'Log files older than this are removed. 0 removes them only by total size.',
+  'logs.total_mb': 'When all log files together are larger, the oldest are removed.',
+  'logs.step_keep_days': 'The output of steps is removed this long after their run. Answers and reports stay. 0 keeps it.',
+  'logs.step_max_mb': 'The most that is kept of the output of one attempt. The step goes on after that. 0 means no limit.',
+  'logs.chat_context': 'The most tokens one call of the chat may use, reply included, from 8000 to 32000.',
+  'logs.chat_rounds': 'How many lookups the model may do for one question before it must answer, from 1 to 12.',
+  'logs.chat_template': 'The file that tells the chat what to do. Keep the words in braces.',
+  'recurring.enabled': 'Nothing repeats until this is on. Schedules can be written and previewed before.',
+  'recurring.scan_interval': 'How often NightAgent looks for changed schedule folders, from 1s to 5m.',
+  'folders.share': 'All folders below, unless one has a full path.', 'folders.inbox': 'Prompt files that wait.', 'folders.scheduled': 'One folder for each prompt that repeats.',
+  'folders.results': 'Answers, step logs and the state of every run.', 'folders.responses': 'The generated summaries of steps and runs.', 'folders.archive': 'The copies of the prompts that ran.',
+  'folders.context': 'Files that every prompt can read. Empty turns it off.', 'folders.logs': 'The log of the service.',
+  'folders.snapshot': 'What happens to the prompt files at the start: move, keep or copy.',
+  'folders.run_id_format': 'The Go time layout that names a run, such as 2006-01-02_1504.',
+  'ui.theme': 'The look of the pages.',
+  'mcp.enabled': 'Lets AI sessions such as Claude Code connect at /mcp. Needs a token.', 'mcp.read_token_sha256': 'The SHA-256 of the token that may read.',
+  'mcp.write_token_sha256': 'The SHA-256 of the token that may read and change.', 'mcp.assistant': 'Offers night_ask, which answers plain words with the MCP assistant model.',
+  'mcp.hooks': 'Calls an address or runs a command when something happened.', 'mcp.hook_commands': 'Lets hooks run commands as the service account. Only the configuration file or the environment can set it.',
+  'server.bind': 'The address the server listens on. 0.0.0.0 lets a browser on another machine connect.', 'server.port': 'The number the server listens at.',
+  'server.username': 'Set this and a password to ask for a login.', 'server.base_path': 'A path before every address, such as /nightagent, for a reverse proxy.'
 };
+
+// How a setting is typed when it is not one plain value: a list with one entry per line, or a regular expression.
+const forms: Record<string, 'lines' | 'numbers' | 'regex'> = {
+  'budget.patterns': 'lines', 'budget.exit_codes': 'numbers', 'harness.resume_command': 'lines', 'harness.resume_args': 'lines', 'harness.dir_args': 'lines', 'budget.lost_session_pattern': 'regex', 'chains.pattern': 'regex'
+};
+// The settings behind the closed Advanced disclosure of their section.
+const advanced = new Set([
+  ...Object.keys(forms), 'budget.backoff', 'chains.branch_pattern', 'harness.resume_command', 'harness.resume_args', 'harness.dir_args',
+  'harness.night_note', 'harness.continue_prompt', 'harness.join_note', 'harness.files_note', 'claude.settings_wanted', 'claude.settings_prompt',
+  'report.retry_interval', 'report.map_template', 'report.reduce_template', 'report.final_template', 'report.html_template',
+  'logs.chat_context', 'logs.chat_rounds', 'logs.chat_template', 'folders.run_id_format', 'assistant.template', 'server.base_path'
+]);
+export const fieldKeys = Object.keys(labels);
+export const formFor = (key: string) => forms[key];
+export const isAdvanced = (key: string) => advanced.has(key);
 
 // What a number counts. It is only shown beside the field: the value keeps its form in the config file.
 const units: Record<string, string> = {
@@ -81,7 +145,7 @@ export function describeFor(key: string) {
   return text ? `${labelFor(key)}. ${text}` : labelFor(key);
 }
 export function sectionFor(section: string, key: string): SectionID {
-  if (section === 'chains') return key === 'pattern' ? 'folders' : 'schedule';
+  if (section === 'chains') return key === 'pattern' ? 'folders' : 'harness';
   if (section === 'folders' && key === 'schedule_by_name') return 'schedule';
   if (section === 'claude') return 'harness';
   if (section === 'files' || section === 'history') return 'folders';
@@ -96,9 +160,9 @@ const modelKeys = new Set([
 ]);
 
 const order: Partial<Record<SectionID, string[]>> = {
-  schedule: ['schedule.windows', 'schedule.days', 'schedule.start', 'schedule.stop_after', 'schedule.timezone', 'folders.schedule_by_name', 'chains.max_parallel_chains', 'chains.branch_pattern'],
+  schedule: ['schedule.windows', 'schedule.days', 'schedule.start', 'schedule.stop_after', 'schedule.timezone', 'folders.schedule_by_name'],
   budget: ['budget.max_retries', 'budget.backoff', 'budget.retry_minutes', 'budget.cutoff', 'budget.exit_codes', 'budget.lost_session_pattern'],
-  harness: ['harness.command', 'harness.extra_args', 'harness.resume_command', 'harness.resume_args', 'harness.model', 'harness.timeout', 'harness.workdir', 'harness.night_note', 'harness.continue_prompt', 'harness.join_note', 'claude.settings_wanted', 'claude.settings_prompt'],
+  harness: ['harness.command', 'harness.extra_args', 'harness.model', 'harness.timeout', 'harness.workdir', 'chains.max_parallel_chains', 'chains.branch_pattern', 'harness.resume_command', 'harness.resume_args', 'harness.dir_args', 'harness.night_note', 'harness.continue_prompt', 'harness.join_note', 'harness.files_note', 'claude.settings_wanted', 'claude.settings_prompt'],
   models: ['report.parallel', 'report.retry_interval', 'report.map_template', 'report.reduce_template', 'report.final_template', 'report.html_template'],
   logs: ['logs.level', 'logs.file_mb', 'logs.keep_days', 'logs.total_mb', 'logs.step_max_mb', 'logs.step_keep_days', 'logs.chat_context', 'logs.chat_rounds', 'logs.chat_template'],
   recurring: ['recurring.enabled', 'recurring.scripts_enabled', 'recurring.scan_interval'],

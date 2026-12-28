@@ -366,7 +366,7 @@ describe('Settings without a weekday', () => {
     state.respond['POST settings/assist'] = () => json({ changes: [{ key: 'schedule.days', value: [] }] });
     const user = userEvent.setup();
     render(SettingsPage);
-    await user.click(await screen.findByText('Settings assistant', { selector: 'summary span span' }));
+    await user.click(await screen.findByText('Ask the assistant', { selector: 'summary' }));
     await user.type(screen.getByLabelText('What should the settings do?'), 'Clear all weekdays');
     await user.click(screen.getByRole('button', { name: 'Generate' }));
     await user.click(await screen.findByRole('button', { name: 'Apply to form (1)' }));

@@ -27,7 +27,7 @@ On the Settings page, **Working hours** is one form without a mode. At the top a
 
 To enter "Sunday to Thursday 18:30 to 07:30, Friday and Saturday 00:00 to 23:00" from the default hours: set the start to 18:30, press **Other days, other hours**, set the times of the new line to 00:00 and 23:00, then **Save**.
 
-Settings › Working hours also has **Run now**, which starts every prompt of the chain at once instead of waiting for working hours. Such a run stops at the next `schedule.stop_after` that lies ahead, or with rows when the working hours close, and uses the next occurrence of the cutoff time. A prompt that **Run now** starts by itself, from Add a prompt, Run again or the Drafts tab, has no stop time and no cutoff. Running processes keep the configuration they started with.
+**Run now** on **Prompts** starts every prompt of the chain at once instead of waiting for working hours. Such a run stops at the next `schedule.stop_after` that lies ahead, or with rows when the working hours close, and uses the next occurrence of the cutoff time. A prompt that **Run now** starts by itself, from Add a prompt, Run again or the Drafts tab, has no stop time and no cutoff. Running processes keep the configuration they started with.
 
 ## Sources
 
@@ -98,7 +98,7 @@ Settings tests a connection before it saves it. What you write into the file by 
 
 ## LLM models
 
-The optional top-level `models` list adds OpenAI-compatible endpoints. Manage them in **Settings › LLM models**, whose app address is `#settings/models`. Every section of Settings has its own address, such as `#settings/logs`; `#settings` is Working hours. Each model can be used for any combination of **Report generation**, **Logs inquiry**, **Settings assistant** and **MCP assistant**, or for none. One use belongs to at most one model. Assigning it to another model moves only that use, names the model it moved from and leaves every other use where it was.
+The optional top-level `models` list adds OpenAI-compatible endpoints. Manage them in **Settings › LLM models**, whose app address is `#settings/models`. A section shows its everyday settings first and the others under a closed **Advanced**; a list, such as `budget.patterns` or `budget.exit_codes`, is typed there with one entry per line. Every section of Settings has its own address, such as `#settings/logs`; `#settings` is Working hours. Each model can be used for any combination of **Report generation**, **Logs inquiry**, **Settings assistant** and **MCP assistant**, or for none. One use belongs to at most one model. Assigning it to another model moves only that use, names the model it moved from and leaves every other use where it was.
 
 Press **Show as a canvas** to see models and their uses together. Drawing or removing an arrow saves that assignment at once.
 
@@ -289,7 +289,7 @@ Each start takes everything in the chain that can run at that moment into one ru
 | **Run now** | Starts only this prompt, in a run of its own, and leaves the chain as it is. It is offered while working hours are closed. While another run is unfinished, this one waits and starts when that run ends. |
 | **Save draft** | Keeps the prompt as a waiting file. |
 
-**Run now** on **Prompts** and under **Settings › Working hours** starts the whole chain outside the working hours. Inside them there is nothing to start by hand.
+**Run now** on **Prompts** starts the whole chain outside the working hours. Inside them there is nothing to start by hand.
 
 Open a draft from its list. Its address includes the folder and prompt name, so reloading returns to that draft. In the draft editor, expand **Options** to choose a configured model, set a timeout with its unit, set the maximum number of retries or change the working folder. Deleting a draft requires confirmation, with **Keep draft** selected first.
 
@@ -430,9 +430,9 @@ A prompt of the chain waits only for the steps named in its `after`. A new line 
 
 | Setting | Default | Effect |
 | --- | --- | --- |
-| `chains.max_parallel_chains` | `2` | How many prompts run at the same time. The steps of a chain run one after the other. A chain that waits for a usage limit or a retry still counts. Called "Prompts at once" in Settings. |
+| `chains.max_parallel_chains` | `2` | How many prompts run at the same time. The steps of a chain run one after the other. A chain that waits for a usage limit or a retry still counts. Called "Prompts at once" in Settings › Harness. |
 | `chains.pattern` | `^(\d+)([a-z]?)(?:[-_ ](.+))?\.md$` | Reads the step number, the chain letter and the slug from a file name. It needs three capture groups. |
-| `chains.branch_pattern` | `night/{date}/chain-{chain}` | The name that `{branch}` becomes. `{date}` and `{run_id}` are the run ID and `{chain}` is the chain. Called "Branch name" in Settings. |
+| `chains.branch_pattern` | `night/{date}/chain-{chain}` | The name that `{branch}` becomes. `{date}` and `{run_id}` are the run ID and `{chain}` is the chain. Called "Branch name" in Settings › Harness, under Advanced. |
 
 `{branch}` is filled in the prompt, in the night note and in the continue prompt of every step, with the `chains.branch_pattern` of its chain, for example `night/2026-12-22_1700/chain-a`. A chain that grows over several runs keeps that name: a prompt that waits for a step of an earlier run, one that stayed in the chain behind a prompt of its chain that a run took, and a step that went back to the chain when the hours closed all get the `{branch}` of the run and chain where their line began. A prompt that waits for steps of two lines goes on in the first, as a join inside a run goes on in one parent chain. A prompt that waits for nothing starts a new name with its own run. Nothing else passes from one step of a chain to the next, inside a run or over several: the working folder, the prompt files, the session and the `NIGHTAGENT_*` variables belong to each step alone, and a join reads its parents' answers from the results of their own runs. A text outside a run, such as the harness test, keeps `{branch}` as it is. The default night note asks the agent to use that branch if it commits, and not to push it.
 
@@ -520,7 +520,7 @@ NightAgent uses the `node` on the `PATH` of the service. If none works there, th
 
 ## Settings assistant
 
-The Settings page has a **Settings assistant** panel. The owner writes in plain words what the settings should do, for example "Run every weekday from 10pm to 6am and retry 3 times", and the assistant proposes values. **Apply to form** puts the chosen ones into the form as unsaved edits, and **Save** is still the owner's. The assistant never saves anything. Its API is described in [API](API.md#settings-assistant).
+The Settings page has the button **Ask the assistant**, which opens the panel of the Settings assistant. The owner writes in plain words what the settings should do, for example "Run every weekday from 10pm to 6am and retry 3 times", and the assistant proposes values. **Apply to form** puts the chosen ones into the form as unsaved edits, and **Save** is still the owner's. The assistant never saves anything. Its API is described in [API](API.md#settings-assistant).
 
 It calls the model that **Settings assistant** names in [LLM models](#llm-models). That use belongs to the built-in model when no other model takes it, so it works with the model of the reports and the Logs inquiry and needs no more setup. It uses that model's address, token, timeout, reasoning effort and context window, and asks for at most `min(reserved_output, 4096)` tokens. The assistant is off, and says so, while no model has the use.
 
