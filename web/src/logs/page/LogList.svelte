@@ -196,7 +196,7 @@
     <div role="rowgroup" class="sr-only desk:not-sr-only">
       <div role="row" aria-rowindex="1" class={`grid h-8 items-center gap-x-3 border-b border-line px-3 text-xs font-semibold uppercase tracking-wider text-faint ${deskColumns}`}><span role="columnheader">Time</span><span role="columnheader">Level</span><span role="columnheader">Event</span>{#if wide}{#if showStep}<span role="columnheader">Step</span>{/if}{#if showSource}<span role="columnheader">Source</span>{/if}{#if showSession}<span role="columnheader">Session</span>{/if}{/if}<span role="columnheader">Message</span></div>
     </div>
-    {#if error}<div class="grid flex-1 place-items-center p-6 text-center" role="alert"><div><h2 class="text-base font-semibold text-bad">The log could not be loaded</h2><p class="mt-1 text-muted">{error}</p><button type="button" class="btn mt-3" on:click={onretry}>Try again</button></div></div>
+    {#if error}<div class="grid flex-1 place-items-center p-6 text-center" role="alert"><div><h2 class="text-base font-semibold text-bad">Activity could not be loaded</h2><p class="mt-1 text-muted">{error}</p><button type="button" class="btn mt-3" on:click={onretry}>Try again</button></div></div>
     {:else if (loading || awaitingFirst) && !count}
       <div class="flex flex-1 flex-col gap-3 p-4 text-muted" role="status">
         <p>Loading log rows</p>
@@ -215,10 +215,10 @@
                 <span role="gridcell" class="logs-time text-faint" title={row.exact === 0 ? 'The time is estimated' : undefined}>{row.exact === 0 ? '≈ ' : ''}{clockTime(row.ts, zone)}{#if row.exact !== 0}<span class="hidden text-faint desk:inline">.{String(new Date(row.ts).getMilliseconds()).padStart(3, '0')}</span>{/if}</span>
                 <span role="gridcell" class={`logs-level inline-flex items-center gap-1.5 uppercase ${levelClass(row.level)}`}><i class={`dot ${dotClass(row.level)}`} aria-hidden="true"></i>{row.level}</span>
                 <span role="gridcell" class="logs-event truncate text-fg">{row.event}</span>
-                <span role="gridcell" class={`logs-step col-span-2 truncate text-muted desk:col-span-1 ${wide && showStep ? '' : 'desk:hidden'}`}>{String(row.step || row.schedule || '').replace(/\.md$/, '') || '—'}</span>
+                {#if showStep}<span role="gridcell" class={`logs-step col-span-2 truncate text-muted desk:col-span-1 ${wide ? '' : 'desk:hidden'}`}>{String(row.step || row.schedule || '').replace(/\.md$/, '') || '—'}</span>{/if}
                 {#if showSource}<span role="gridcell" data-col="source" class={`max-w-[110px] truncate text-muted max-desk:col-start-4 max-desk:row-start-1 ${wide ? '' : 'desk:hidden'}`}>{row.source || '—'}</span>{/if}
                 <span role="gridcell" data-col="session" class={`hidden truncate text-muted ${wide && showSession ? 'desk:block' : ''}`}>{row.session ? String(row.session).slice(0, 8) : '—'}</span>
-                <span role="gridcell" class={`logs-message min-w-0 truncate text-muted ${showSource ? 'max-desk:col-span-2' : ''}`}>{row.message}{#if fields(row, showSource)}{' '}<span class="logs-fields hidden text-faint tab:inline"> {fields(row, showSource)}</span>{/if}</span>
+                <span role="gridcell" class={`logs-message min-w-0 truncate text-muted ${showStep ? showSource ? 'max-desk:col-span-2' : '' : 'max-desk:col-span-full'}`}>{row.message}{#if fields(row, showSource && wide)}{' '}<span class="logs-fields hidden text-faint tab:inline"> {fields(row, showSource && wide)}</span>{/if}</span>
               </div>
             {/each}
           </div>

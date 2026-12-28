@@ -324,7 +324,7 @@ export class LogsDatabase implements LogsDB {
   }
 
   private async loadRange(range: LogRange, onProgress?: (progress: LoadProgress) => void): Promise<LoadResult> {
-    if (!this.supported) return { rows: 0, damaged: 0, complete: false, moreFrom: null, note: '', reason: 'unsupported', message: 'This browser cannot show the log.' };
+    if (!this.supported) return { rows: 0, damaged: 0, complete: false, moreFrom: null, note: '', reason: 'unsupported', message: 'This browser cannot show Activity.' };
     const sources = chosen(range);
     const load = await this.begin(range, sources, false);
     if (load !== this.state.load) return { rows: 0, damaged: 0, reason: 'replaced' };

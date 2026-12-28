@@ -238,7 +238,7 @@ export function createWorkerEngine(sqlite: SQLModule, options: { wasmMemory?: We
     counts(input) {
       const current = database();
       const clause = clauseOf(input);
-      const [step, session] = current.exec(`select max(step is not null or schedule is not null), max(session is not null) from logs where ${clause}`)[0].values[0];
+      const [step, session] = current.exec(`select max(step is not null or schedule is not null), max(session is not null) from logs`)[0].values[0];
       const tally = (sql: string) => Object.fromEntries((current.exec(sql)[0]?.values || []).map(([key, n]) => [String(key), Number(n)]));
       return {
         levels: tally(`select level, count(*) from logs where ${clause} group by level`),

@@ -181,7 +181,7 @@ describe('Logs range requests', () => {
     expect(first.db.state.range).toEqual(chosen);
   });
 
-  it('keeps a step range and its rows on menu, Back, and Forward at the plain Logs address', async () => {
+  it('keeps a step range and its rows on menu, Back, and Forward at the plain Activity address', async () => {
     const first = frame(undefined, 'step');
     const chosen = await first.loaded(1);
     first.db.state.rows = 40;

@@ -138,7 +138,7 @@ describe('the source column', () => {
     const act = await filled(lines.join('\n') + '\n');
     expect(await act('counts', { where: '1', sql: '' })).toMatchObject({ sources: { team: 2, lab: 1, default: 1 } });
     expect(await act('counts', { where: '1', sql: '' })).toMatchObject({ filled: { step: expect.any(Boolean), session: expect.any(Boolean) } });
-    expect(await act('counts', { where: '0', sql: '' })).toMatchObject({ filled: { step: false, session: false } });
+    expect(await act('counts', { where: '0', sql: '' })).toMatchObject({ filled: (await act('counts', { where: '1', sql: '' }) as { filled: object }).filled });
     await act('insert', { blob: new Blob([line('source.published', { source: 'bucket' }, 11) + '\n']) });
     expect(await act('counts', { where: '1', sql: '' })).toMatchObject({ sources: { team: 2, lab: 1, default: 1, bucket: 1 } });
   });

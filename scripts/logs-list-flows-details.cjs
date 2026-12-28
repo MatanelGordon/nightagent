@@ -78,7 +78,7 @@ async function detailsFlow(t, width, real) {
   }
   if (phone) {
     assert.equal(await page.evaluate(() => {
-      const toggle = document.querySelector('[aria-label="Views of the log"]');
+      const toggle = document.querySelector('[aria-label="Views of Activity"]');
       const panel = document.querySelector('.logs-details');
       const box = toggle.getBoundingClientRect();
       return panel.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
