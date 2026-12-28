@@ -18,6 +18,14 @@ function json(body: unknown, status = 200, headers: Record<string, string> = {})
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...headers } });
 }
 
+// openAt sets the address and waits for its event, which the leave guard would otherwise take for a way out.
+async function openAt(hash: string) {
+  if (location.hash === hash) return;
+  const arrived = new Promise((done) => window.addEventListener('hashchange', done, { once: true }));
+  location.hash = hash;
+  await arrived;
+}
+
 describe('schedule pages', () => {
   beforeEach(() => {
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -64,6 +72,19 @@ describe('schedule pages', () => {
     await user.selectOptions(state, 'problem');
     await user.selectOptions(type, 'weekly');
     await waitFor(() => expect(vi.mocked(fetch).mock.calls.map(([url]) => String(url)).at(-1)).toContain('schedules?q=build&state=problem&type=weekly'));
+  });
+
+  it('keeps the filters while a search that found nothing is emptied', async () => {
+    render(SchedulesPage);
+    const search = await screen.findByRole('searchbox', { name: 'Search by name or ID' });
+    vi.mocked(fetch).mockResolvedValue(json({ capabilities, items: [], next_cursor: '' }));
+    const user = userEvent.setup();
+    await user.type(search, 'zzz');
+    fireEvent.change(search);
+    expect(await screen.findByText('No schedule matches')).toBeVisible();
+    await user.clear(search);
+    expect(screen.getByRole('search', { name: 'Filter schedules' })).toBeVisible();
+    expect(screen.queryByText('No schedules yet')).toBeNull();
   });
 
   it('renders an empty state and an error state', async () => {
@@ -238,7 +259,8 @@ describe('schedule pages', () => {
       }
       return normal(input, init);
     });
-    location.hash = '#schedules/build-check/edit';
+    // The address is there before the page, as in a browser: its event must not reach the draft.
+    await openAt('#schedules/build-check/edit');
     render(EditSchedulePage);
     const name = await screen.findByRole('textbox', { name: 'Name' });
     await user.clear(name);
@@ -254,7 +276,8 @@ describe('schedule pages', () => {
     expect(name).toHaveValue('Submitted name later');
     expect(location.hash).toBe('#schedules/build-check/edit');
     await user.click(screen.getByRole('link', { name: 'Cancel' }));
-    expect(screen.getByRole('alertdialog', { name: 'Discard unsaved schedule changes?' })).toBeVisible();
+    expect(await screen.findByRole('alertdialog', { name: 'Discard unsaved schedule changes?' })).toBeVisible();
+    expect(location.hash).toBe('#schedules/build-check/edit');
   });
 
   it('keeps a refused schedule save as a notice after leaving the editor', async () => {
@@ -358,7 +381,7 @@ describe('schedule pages', () => {
       if (url.endsWith('/api/schedules/preview')) return json({ occurrences: [], warnings: [] });
       return json({});
     });
-    location.hash = '#schedules/build-check/edit';
+    await openAt('#schedules/build-check/edit');
     render(EditSchedulePage);
     const name = await screen.findByRole('textbox', { name: 'Name' });
     await user.type(name, ' changed');

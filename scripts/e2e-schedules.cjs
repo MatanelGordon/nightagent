@@ -83,6 +83,15 @@ async function desktopSchedules({page, goto, heading, shot, scheduled}) {
   await leave.waitFor();
   await leave.getByRole('button', {name:'Keep editing'}).click();
   await waitForValue(page.getByLabel('Name', {exact:true}), 'Team review');
+  // Esc and the browser's Back ask the same question, and Esc in the question closes only the question.
+  await page.keyboard.press('Escape');
+  await leave.waitFor();
+  await page.keyboard.press('Escape');
+  await leave.waitFor({state:'hidden'});
+  await page.goBack();
+  await leave.waitFor();
+  await leave.getByRole('button', {name:'Keep editing'}).click();
+  await waitForValue(page.getByLabel('Name', {exact:true}), 'Team review');
 
   // If-Match protects a second editor's update and offers a field-by-field merge.
   const current = JSON.parse(await readFile(settingsFile('monday-review'), 'utf8'));

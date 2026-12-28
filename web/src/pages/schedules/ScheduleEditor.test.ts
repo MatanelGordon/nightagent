@@ -182,6 +182,8 @@ describe('schedule editor', () => {
     await user.click(screen.getByRole('button', { name: 'Monday' }));
     const error = await screen.findByText('Choose at least one weekday.');
     const days = screen.getByRole('group', { name: 'Days' });
+    expect(days).toHaveAttribute('data-key', 'schedule-rule.days');
+    expect(days.closest('fieldset')!.querySelector('legend')).toHaveTextContent('On');
     expect(days).toHaveAttribute('aria-invalid', 'true');
     expect(days).toHaveAccessibleDescription(error.textContent!);
     expect(screen.getByLabelText('At')).not.toHaveAttribute('aria-invalid');
@@ -216,6 +218,25 @@ describe('schedule editor', () => {
     await user.clear(name);
     await user.type(name, '!!!');
     expect(advanced).toHaveAttribute('open');
+    // A valid ID typed into the open section does not close it around the field.
+    await user.type(screen.getByLabelText('Folder ID'), 'ok');
+    expect(screen.getByLabelText('Folder ID')).toHaveValue('ok');
+    expect(advanced).toHaveAttribute('open');
+  });
+
+  it('goes back on Esc, and its first control is called Back', async () => {
+    location.hash = '#schedules/new';
+    render(NewSchedulePage);
+    await screen.findByLabelText('Name');
+    expect(screen.getByRole('link', { name: 'Back' })).toHaveAttribute('href', '#schedules');
+    const zones = document.querySelector<HTMLDetailsElement>('[data-tz]')!;
+    zones.open = true;
+    await fireEvent(zones, new Event('toggle'));
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(location.hash).toBe('#schedules/new');
+    await waitFor(() => expect(zones.open).toBe(false));
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(location.hash).toBe('#schedules');
   });
 
   it('asks for the first run of an interval as a date and time in the zone, and names the script field', async () => {
@@ -224,7 +245,14 @@ describe('schedule editor', () => {
     await user.click(await screen.findByRole('button', { name: 'Interval' }));
     const first = screen.getByLabelText('First run');
     expect(first).toHaveAttribute('type', 'datetime-local');
-    expect(first).toHaveAccessibleDescription('UTC');
+    expect((first as HTMLInputElement).value).toMatch(/T\d\d:\d\d$/);
+    expect(first.parentElement!.querySelector('[data-tz]')).not.toBeNull();
+    await waitFor(() => {
+      const bodies = vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith('/api/schedules/preview')).map(([, init]) => JSON.parse(String(init?.body)));
+      expect(bodies.at(-1).schedule.anchor).toMatch(/:00Z$/);
+    });
+    fireEvent.input(first, { target: { value: '' } });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Pick the first run.');
     fireEvent.input(first, { target: { value: '2027-01-02T09:30' } });
     await waitFor(() => {
       const bodies = vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith('/api/schedules/preview')).map(([, init]) => JSON.parse(String(init?.body)));

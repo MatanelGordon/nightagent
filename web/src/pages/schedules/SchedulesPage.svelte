@@ -26,14 +26,18 @@
   let poll: ReturnType<typeof setInterval> | undefined;
   $: filtered = !!(q || state || type);
   // No schedule at all: the page is then one invitation, without a count or filters.
-  $: first = !filtered && !!data && data.items.length === 0;
+  // It follows the filters that gave data, not what is being typed.
+  let applied = false;
+  $: first = !applied && !!data && data.items.length === 0;
 
   async function load(background = false) {
     if (!background) loading = true;
     try {
+      const asked = filtered;
       const next = await listSchedules({ q, state, type });
       if (!pageActive()) return;
       data = next;
+      applied = asked;
       error = '';
       resolve('load:schedules');
     } catch (reason) {

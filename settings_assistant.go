@@ -63,7 +63,7 @@ var assistNotes = map[string]string{
 	"logs.step_keep_days":        `days the output of steps is kept, from 0 to 3650`,
 	"logs.chat_context":          `most tokens one call of Ask on the Activity page may use, from 8000 to 32000`,
 	"logs.chat_rounds":           `lookups Ask may make for one question, from 1 to 12`,
-	"recurring.enabled":          `whether recurring prompts run`,
+	"recurring.enabled":          `whether schedules run`,
 	"recurring.scan_interval":    `how often the schedules folder is read, a duration from 1s to 5m`,
 	"folders.snapshot":           `what a start does with the inbox prompts: keep, move or copy`,
 	"folders.run_id_format":      `Go time layout that names a run; it must make one file name`,

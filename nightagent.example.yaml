@@ -247,7 +247,7 @@ folders:
   share: share
   # A name is a folder inside the Data folder. A full path is used as it is.
   inbox: inbox
-  # One folder per recurring prompt. Keep it apart from the other folders.
+  # One folder per schedule. Keep it apart from the other folders.
   scheduled: scheduled
   results: results
   responses: responses

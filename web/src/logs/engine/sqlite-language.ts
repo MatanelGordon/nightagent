@@ -21,14 +21,14 @@ const TABLES: Record<string, { meaning: string; columns: Record<string, string> 
     event: 'What the row says, such as step.failed. The table events explains each one', area: 'The part of the event before the dot, such as step',
     run: 'The run, such as 2026-12-18_1700', step: 'The step, such as 02a-refactor.md',
     session: "The agent session of the attempt that wrote the row, as its harness names it. Empty on NightAgent's own records. A resumed attempt has the session it resumed. Not the same as steps.session",
-    schedule: 'The recurring schedule', message: 'One sentence that says what happened', src: 'File and line of NightAgent that wrote the record',
+    schedule: 'The schedule', message: 'One sentence that says what happened', src: 'File and line of NightAgent that wrote the record',
     repeats: 'How often a folded record happened again', data: "The fields of the event as JSON, such as data ->> 'exit_code'", exact: '0 when the time is estimated, because the session has no times',
     bytes: 'Size of the original line', ref: 'Where the original line is. The same in every load',
     origin: 'ui for records reported by the page. Empty for other NightAgent records and agent sessions',
     source: 'The ID of the prompt source that the row is about. Only on source, step, prompt and queue events. Empty for the built-in inbox on step events and on older rows'
   } },
   runs: { meaning: 'The runs that overlap the range, as they are now', columns: {
-    run: 'The run, such as 2026-12-18_1700', schedule: 'The recurring schedule that started it', started: 'Start, Unix milliseconds', finished: 'End, Unix milliseconds',
+    run: 'The run, such as 2026-12-18_1700', schedule: 'The schedule that started it', started: 'Start, Unix milliseconds', finished: 'End, Unix milliseconds',
     paused: '1 while the run is paused', steps: 'Steps of the run', done: 'Steps that are done', failed: 'Steps that failed', other: 'Steps that are neither done nor failed'
   } },
   steps: { meaning: 'The steps of those runs, as they are now', columns: {
