@@ -1,6 +1,6 @@
 'use strict';
 
-// Recurring-prompt workflows for the Svelte schedule list, detail and editor.
+// Schedule workflows for the Svelte schedule list, detail and editor.
 
 const assert = require('node:assert/strict');
 const {readFile, writeFile} = require('node:fs/promises');
@@ -20,7 +20,7 @@ async function desktopSchedules({page, goto, heading, shot, scheduled}) {
   };
 
   await goto('schedules');
-  await page.getByText('No scheduled prompts yet').waitFor();
+  await page.getByText('No schedules yet').waitFor();
   await page.getByRole('link', {name:'New schedule'}).first().click();
   await page.getByLabel('Name', {exact:true}).waitFor();
   assert.equal(await page.getByRole('button', {name:'Create schedule'}).isDisabled(), true);
@@ -38,7 +38,7 @@ async function desktopSchedules({page, goto, heading, shot, scheduled}) {
   assert.equal(await cron.getAttribute('aria-invalid'), 'true');
   assert.equal(await page.getByRole('button', {name:'Create schedule'}).isDisabled(), true);
   await repeats('Weekly').click();
-  await page.getByRole('button', {name:'Thu'}).click();
+  await page.getByRole('button', {name:'Thursday', exact:true}).click();
   await page.locator('#schedule-at').fill('08:30');
   await page.locator('#schedule-at').dispatchEvent('change');
   await page.locator('summary[aria-label="Time zone"]').click();
@@ -83,6 +83,15 @@ async function desktopSchedules({page, goto, heading, shot, scheduled}) {
   await leave.waitFor();
   await leave.getByRole('button', {name:'Keep editing'}).click();
   await waitForValue(page.getByLabel('Name', {exact:true}), 'Team review');
+  // Esc and the browser's Back ask the same question, and Esc in the question closes only the question.
+  await page.keyboard.press('Escape');
+  await leave.waitFor();
+  await page.keyboard.press('Escape');
+  await leave.waitFor({state:'hidden'});
+  await page.goBack();
+  await leave.waitFor();
+  await leave.getByRole('button', {name:'Keep editing'}).click();
+  await waitForValue(page.getByLabel('Name', {exact:true}), 'Team review');
 
   // If-Match protects a second editor's update and offers a field-by-field merge.
   const current = JSON.parse(await readFile(settingsFile('monday-review'), 'utf8'));
@@ -107,7 +116,7 @@ async function desktopSchedules({page, goto, heading, shot, scheduled}) {
   await page.getByText('Select Preview next five to run the script.').waitFor();
   await page.getByRole('button', {name:'Preview next five'}).click();
   await preview().first().waitFor();
-  await page.getByLabel('next.js').fill('const a =');
+  await page.getByLabel('Script (JavaScript)').fill('const a =');
   await page.getByRole('button', {name:'Preview next five'}).click();
   await page.getByRole('alert').filter({hasText:/SyntaxError|Unexpected/}).waitFor();
   await page.getByRole('button', {name:'Insert example'}).click();

@@ -39,7 +39,7 @@ func serve(ctx context.Context, s *settings, listen func(network, address string
 	e.started(listener.Addr().String(), fmt.Sprintf("NightAgent %s listening on %s%s", version, listener.Addr(), s.str("server", "base_path")))
 	e.startLoop()
 	if err = e.startRecurring(); err != nil { // The inbox must keep working.
-		events.emit(scheduleUnavailable, where{}, "Recurring prompts are off until NightAgent is restarted: "+err.Error(), fields{"err": err})
+		events.emit(scheduleUnavailable, where{}, "Schedules are off until NightAgent is restarted: "+err.Error(), fields{"err": err})
 	}
 	serving, stopServing := context.WithCancel(ctx)
 	srv := &http.Server{ErrorLog: serverLog, Handler: e.handler(), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second, BaseContext: func(net.Listener) context.Context { return serving }}

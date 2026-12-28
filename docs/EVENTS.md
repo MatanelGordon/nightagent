@@ -913,18 +913,18 @@ What to do: Test the Logs inquiry connection in Settings › LLM models.
 
 ### `schedule.triggered`
 
-**info**. A start comes due: of the chain, inside the working hours, or of a recurring prompt. Written before the run is made, so it has no run. One of run.started, run.nothing_to_start or run.not_started follows. A start of the chain that failed is tried again without this record.
+**info**. A start comes due: of the chain, inside the working hours, or of a schedule. Written before the run is made, so it has no run. One of run.started, run.nothing_to_start or run.not_started follows. A start of the chain that failed is tried again without this record.
 
 | Field | Meaning |
 |---|---|
 | `kind` | nightly for the chain, or recurring. |
 | `due_at` | When it was due: for the first start of the working hours, their opening. |
 | `late_s` | Seconds between the due time and the start. |
-| `revision` (optional) | The version of the recurring prompt. |
+| `revision` (optional) | The version of the schedule. |
 
 ### `schedule.waiting`
 
-**info**. A recurring prompt came due, but another run is working. It starts after that. One record per date.
+**info**. A schedule came due, but another run is working. It starts after that. One record per date.
 
 | Field | Meaning |
 |---|---|
@@ -1069,7 +1069,7 @@ What to do: Check the free space and permissions of the results folder. Starts a
 
 ### `schedule.suspended`
 
-**error**. No recurring prompt starts until the folder or its state works again.
+**error**. No schedule starts until the folder or its state works again.
 
 What to do: Check that the scheduled folder can be read and written. It goes on by itself.
 
@@ -1080,7 +1080,7 @@ What to do: Check that the scheduled folder can be read and written. It goes on 
 
 ### `schedule.resumed`
 
-**info**. Recurring prompts start again.
+**info**. Schedules start again.
 
 | Field | Meaning |
 |---|---|
@@ -1088,7 +1088,7 @@ What to do: Check that the scheduled folder can be read and written. It goes on 
 
 ### `schedule.unavailable`
 
-**error**. Recurring prompts are off for this start of the service. The inbox works.
+**error**. Schedules are off for this start of the service. The inbox works.
 
 What to do: Read the error, then restart NightAgent.
 

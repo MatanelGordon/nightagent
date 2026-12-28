@@ -561,15 +561,15 @@ var (
 
 var (
 	scheduleTriggered = define(eventDef{Name: "schedule.triggered", Level: "info",
-		Meaning: "A start comes due: of the chain, inside the working hours, or of a recurring prompt. Written before the run is made, so it has no run. One of run.started, run.nothing_to_start or run.not_started follows. A start of the chain that failed is tried again without this record",
+		Meaning: "A start comes due: of the chain, inside the working hours, or of a schedule. Written before the run is made, so it has no run. One of run.started, run.nothing_to_start or run.not_started follows. A start of the chain that failed is tried again without this record",
 		Fields: []fieldDef{
 			field("kind", "nightly for the chain, or recurring"),
 			field("due_at", "When it was due: for the first start of the working hours, their opening"),
 			field("late_s", "Seconds between the due time and the start"),
-			field("revision?", "The version of the recurring prompt"),
+			field("revision?", "The version of the schedule"),
 		}})
 	scheduleWaiting = define(eventDef{Name: "schedule.waiting", Level: "info",
-		Meaning: "A recurring prompt came due, but another run is working. It starts after that. One record per date",
+		Meaning: "A schedule came due, but another run is working. It starts after that. One record per date",
 		Fields: []fieldDef{
 			field("due_at", "When it was due"),
 			field("active_run", "The run it waits for"),
@@ -650,14 +650,14 @@ var (
 		Hint:    "Check the free space and permissions of the results folder. Starts are not affected while NightAgent keeps running.",
 		Fields:  []fieldDef{field("file", "The file that remembers the first start of the working hours")}})
 	scheduleSuspended = define(eventDef{Name: "schedule.suspended", Level: "error",
-		Meaning: "No recurring prompt starts until the folder or its state works again",
+		Meaning: "No schedule starts until the folder or its state works again",
 		Hint:    "Check that the scheduled folder can be read and written. It goes on by itself.",
 		Fields:  []fieldDef{field("reason", "folder: it cannot be read; state: a state cannot be saved; run: a run could not be made")}})
 	scheduleResumed = define(eventDef{Name: "schedule.resumed", Level: "info",
-		Meaning: "Recurring prompts start again",
+		Meaning: "Schedules start again",
 		Fields:  []fieldDef{field("suspended_s", "Seconds they were suspended")}})
 	scheduleUnavailable = define(eventDef{Name: "schedule.unavailable", Level: "error",
-		Meaning: "Recurring prompts are off for this start of the service. The inbox works",
+		Meaning: "Schedules are off for this start of the service. The inbox works",
 		Hint:    "Read the error, then restart NightAgent."})
 )
 

@@ -93,7 +93,7 @@ describe('ChainTab', () => {
       'Every day, Sun 27 Dec 06:00 UTC'
     ]);
     expect(within(flow()).getAllByRole('heading').map((heading) => heading.textContent)).toEqual([
-      'Finished· 2026-12-25_0000 · 1 of 1 step finished', 'Running· 2026-12-26_0000 · 1 of 3 steps finished', 'Ahead· 2 prompts', 'Recurring· 1 prompt'
+      'Finished· 2026-12-25_0000 · 1 of 1 step finished', 'Running· 2026-12-26_0000 · 1 of 3 steps finished', 'Ahead· 2 prompts', 'Schedules· 1 prompt'
     ]);
     expect(within(flow()).getByRole('link', { name: '2a-build.md' })).toHaveAttribute('href', '#step/2026-12-26_0000/2a-build.md');
     expect(within(flow()).getByRole('link', { name: 'Every day' })).toHaveAttribute('href', '#schedules/day');

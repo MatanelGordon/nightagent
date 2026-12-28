@@ -475,7 +475,7 @@ These endpoints serve the [Activity page](LOGS.md#the-logs-page). Every answer h
 
 ## Schedules
 
-These endpoints read and write the [recurring prompt](CONFIG.md#recurring-prompts) folders.
+These endpoints read and write the [schedule](CONFIG.md#schedules) folders.
 
 | Method and path | Request and response |
 | --- | --- |
@@ -503,7 +503,7 @@ curl -i http://VM_HOST:8080/api/schedules -H 'Content-Type: application/json' -d
 
 Preview takes `timezone`, `schedule`, an optional `script`, an optional `after` date and an optional `count` from 1 to 5.
 
-A `state` is one of `invalid`, `disabled`, `suspended` (recurring prompts are off or their storage is unavailable), `blocked` (the date calculation failed, scripts are switched off, or the saved state is damaged), `calculating`, `waiting` (due, not started yet) or `scheduled`. `next_at` is the due time, not a promised start time.
+A `state` is one of `invalid`, `disabled`, `suspended` (schedules are off or their storage is unavailable), `blocked` (the date calculation failed, scripts are switched off, or the saved state is damaged), `calculating`, `waiting` (due, not started yet) or `scheduled`. `next_at` is the due time, not a promised start time.
 
 Errors add a stable `code`, a `retryable` flag, and `fields` with a message for each rejected property. Requests refused before they reach these endpoints (wrong credentials, another site, or a content type other than JSON) only have `error`.
 

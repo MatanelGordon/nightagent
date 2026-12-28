@@ -18,6 +18,14 @@ function json(body: unknown, status = 200, headers: Record<string, string> = {})
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...headers } });
 }
 
+// openAt sets the address and waits for its event, which the leave guard would otherwise take for a way out.
+async function openAt(hash: string) {
+  if (location.hash === hash) return;
+  const arrived = new Promise((done) => window.addEventListener('hashchange', done, { once: true }));
+  location.hash = hash;
+  await arrived;
+}
+
 describe('schedule pages', () => {
   beforeEach(() => {
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -53,7 +61,7 @@ describe('schedule pages', () => {
 
   it('filters with the shared search field and two selects that ask the server again', async () => {
     render(SchedulesPage);
-    const filters = screen.getByRole('search', { name: 'Filter schedules' });
+    const filters = await screen.findByRole('search', { name: 'Filter schedules' });
     const search = within(filters).getByRole('searchbox', { name: 'Search by name or ID' });
     expect(search.parentElement?.querySelector('use')).toHaveAttribute('href', '#i-search');
     const state = within(filters).getByRole('combobox', { name: 'State' });
@@ -66,10 +74,26 @@ describe('schedule pages', () => {
     await waitFor(() => expect(vi.mocked(fetch).mock.calls.map(([url]) => String(url)).at(-1)).toContain('schedules?q=build&state=problem&type=weekly'));
   });
 
+  it('keeps the filters while a search that found nothing is emptied', async () => {
+    render(SchedulesPage);
+    const search = await screen.findByRole('searchbox', { name: 'Search by name or ID' });
+    vi.mocked(fetch).mockResolvedValue(json({ capabilities, items: [], next_cursor: '' }));
+    const user = userEvent.setup();
+    await user.type(search, 'zzz');
+    fireEvent.change(search);
+    expect(await screen.findByText('No schedule matches')).toBeVisible();
+    await user.clear(search);
+    expect(screen.getByRole('search', { name: 'Filter schedules' })).toBeVisible();
+    expect(screen.queryByText('No schedules yet')).toBeNull();
+  });
+
   it('renders an empty state and an error state', async () => {
     vi.mocked(fetch).mockResolvedValueOnce(json({ capabilities, items: [], next_cursor: '' }));
     const view = render(SchedulesPage);
-    expect(await screen.findByText('No scheduled prompts yet')).toBeVisible();
+    expect(await screen.findByText('No schedules yet')).toBeVisible();
+    expect(screen.getAllByRole('link', { name: 'New schedule' })).toHaveLength(1);
+    expect(screen.queryByRole('search')).toBeNull();
+    expect(screen.queryByText(/of 0/)).toBeNull();
     view.unmount();
     vi.mocked(fetch).mockRejectedValueOnce(new Error('offline'));
     render(SchedulesPage);
@@ -235,7 +259,8 @@ describe('schedule pages', () => {
       }
       return normal(input, init);
     });
-    location.hash = '#schedules/build-check/edit';
+    // The address is there before the page, as in a browser: its event must not reach the draft.
+    await openAt('#schedules/build-check/edit');
     render(EditSchedulePage);
     const name = await screen.findByRole('textbox', { name: 'Name' });
     await user.clear(name);
@@ -251,7 +276,8 @@ describe('schedule pages', () => {
     expect(name).toHaveValue('Submitted name later');
     expect(location.hash).toBe('#schedules/build-check/edit');
     await user.click(screen.getByRole('link', { name: 'Cancel' }));
-    expect(screen.getByRole('alertdialog', { name: 'Discard unsaved schedule changes?' })).toBeVisible();
+    expect(await screen.findByRole('alertdialog', { name: 'Discard unsaved schedule changes?' })).toBeVisible();
+    expect(location.hash).toBe('#schedules/build-check/edit');
   });
 
   it('keeps a refused schedule save as a notice after leaving the editor', async () => {
@@ -322,7 +348,7 @@ describe('schedule pages', () => {
     await user.click(within(scriptConflict).getByRole('radio', { name: 'Saved version' }));
     await user.click(screen.getByRole('button', { name: 'Apply selected changes' }));
     expect(screen.getByRole('switch', { name: 'Enabled' })).toHaveAttribute('aria-checked', 'false');
-    expect(screen.getByRole('textbox', { name: 'next.js' })).toHaveValue('console.log("concurrent")');
+    expect(screen.getByRole('textbox', { name: 'Script (JavaScript)' })).toHaveValue('console.log("concurrent")');
 
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(writes).toBe(2));
@@ -355,7 +381,7 @@ describe('schedule pages', () => {
       if (url.endsWith('/api/schedules/preview')) return json({ occurrences: [], warnings: [] });
       return json({});
     });
-    location.hash = '#schedules/build-check/edit';
+    await openAt('#schedules/build-check/edit');
     render(EditSchedulePage);
     const name = await screen.findByRole('textbox', { name: 'Name' });
     await user.type(name, ' changed');
@@ -363,11 +389,11 @@ describe('schedule pages', () => {
     await user.click(within(await screen.findByRole('group', { name: 'Timing' })).getByRole('radio', { name: 'Saved version' }));
     await user.click(within(screen.getByRole('group', { name: 'Script' })).getByRole('radio', { name: 'Saved version' }));
     await user.click(screen.getByRole('button', { name: 'Apply selected changes' }));
-    expect(screen.getByRole('textbox', { name: 'next.js' })).toHaveValue('console.log("concurrent")');
+    expect(screen.getByRole('textbox', { name: 'Script (JavaScript)' })).toHaveValue('console.log("concurrent")');
 
     await user.click(screen.getByRole('button', { name: 'Daily' }));
     await user.click(screen.getByRole('button', { name: 'Save' }));
-    expect(screen.getByRole('alertdialog', { name: 'Remove next.js?' })).toBeVisible();
+    expect(screen.getByRole('alertdialog', { name: 'Remove the script?' })).toBeVisible();
     expect(writes).toBe(1);
   });
 
@@ -386,11 +412,11 @@ describe('schedule pages', () => {
     });
     location.hash = '#schedules/build-check/edit';
     render(EditSchedulePage);
-    await screen.findByRole('textbox', { name: 'next.js' });
+    await screen.findByRole('textbox', { name: 'Script (JavaScript)' });
     await user.click(screen.getByRole('button', { name: 'Daily' }));
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    expect(screen.getByRole('alertdialog', { name: 'Remove next.js?' })).toBeVisible();
+    expect(screen.getByRole('alertdialog', { name: 'Remove the script?' })).toBeVisible();
     expect(vi.mocked(fetch).mock.calls.some(([url, init]) => String(url).endsWith('/api/schedules/build-check') && init?.method === 'PUT')).toBe(false);
     await user.click(screen.getByRole('button', { name: 'Remove script and save' }));
     await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/schedules/build-check'), expect.objectContaining({ method: 'PUT' })));
@@ -418,7 +444,7 @@ describe('schedule pages', () => {
     await fireEvent.input(raw, { target: { value: JSON.stringify({ version: 1, name: 'Build check', enabled: true, timezone: 'UTC', schedule: { type: 'script' } }) } });
     await user.click(screen.getByRole('button', { name: 'Read into form' }));
 
-    expect(screen.getByRole('textbox', { name: 'next.js' })).toHaveValue('console.log("custom next")');
+    expect(screen.getByRole('textbox', { name: 'Script (JavaScript)' })).toHaveValue('console.log("custom next")');
   });
 
   it('shows schedule details and empty history', async () => {

@@ -75,7 +75,7 @@ describe('SettingsPage', () => {
     render(SettingsPage);
     expect(await screen.findByRole('heading', { name: 'Working hours' })).toBeVisible();
     const nav = screen.getByRole('navigation', { name: 'Settings sections' });
-    for (const section of ['Working hours', 'Budget & retries', 'Harness', 'LLM models', 'Logs', 'Recurring prompts', 'Folders & history', 'Server', 'Sources', 'Assistant instructions', 'Connect an AI']) {
+    for (const section of ['Working hours', 'Budget & retries', 'Harness', 'LLM models', 'Logs', 'Schedules', 'Folders & history', 'Server', 'Sources', 'Assistant instructions', 'Connect an AI']) {
       expect(nav).toHaveTextContent(section);
     }
     expect(nav).not.toHaveTextContent('Git');

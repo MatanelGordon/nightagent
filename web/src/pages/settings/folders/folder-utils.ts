@@ -6,7 +6,7 @@ export type FolderText = { key: FolderKey; name: string; job: string; example: s
 // What each folder is for, in the order of the page.
 export const folders: FolderText[] = [
   { key: 'inbox', name: 'Inbox', job: 'Drop prompt files here. They wait until you schedule them, or until a run picks them up.', example: 'fix-login.md', who: 'You and NightAgent write here.', does: 'What happens to a file that ran is set under “When a run starts”.' },
-  { key: 'scheduled', name: 'Recurring prompts', job: 'One folder for each prompt that repeats, with its timetable.', example: 'weekly-audit/prompt.md', who: 'You and NightAgent write here.', does: 'Files are read at every run and stay.' },
+  { key: 'scheduled', name: 'Schedules', job: 'One folder for each prompt that repeats, with its timetable.', example: 'weekly-audit/prompt.md', who: 'You and NightAgent write here.', does: 'Files are read at every run and stay.' },
   { key: 'context', name: 'Shared context', job: 'Reference files that every prompt may read while it runs.', example: 'style-guide.md', who: 'You write here.', does: 'NightAgent only reads. Leave secrets out.', optional: true },
   { key: 'results', name: 'Results', job: 'The answer of every prompt, and the state of every run.', example: '2026-12-24_1700/fix-login.md', who: 'Only NightAgent writes here.', does: 'Files stay until you delete them.' },
   { key: 'responses', name: 'Reports', job: 'The morning report pages.', example: '2026-12-24_1700/fix-login.html', who: 'Only NightAgent writes here.', does: 'Files stay until you delete them.' },

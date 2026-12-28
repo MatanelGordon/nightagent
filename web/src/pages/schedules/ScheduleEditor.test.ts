@@ -179,10 +179,12 @@ describe('schedule editor', () => {
     });
     render(NewSchedulePage);
     await user.click(await screen.findByRole('button', { name: 'Weekly' }));
-    await user.click(screen.getByRole('button', { name: 'Mon' }));
+    await user.click(screen.getByRole('button', { name: 'Monday' }));
     const error = await screen.findByText('Choose at least one weekday.');
-    const days = screen.getByRole('group', { name: 'On' });
-    expect(screen.getByRole('button', { name: 'Mon' })).toHaveClass('border-bad');
+    const days = screen.getByRole('group', { name: 'Days' });
+    expect(days).toHaveAttribute('data-key', 'schedule-rule.days');
+    expect(days.closest('fieldset')!.querySelector('legend')).toHaveTextContent('On');
+    expect(days).toHaveAttribute('aria-invalid', 'true');
     expect(days).toHaveAccessibleDescription(error.textContent!);
     expect(screen.getByLabelText('At')).not.toHaveAttribute('aria-invalid');
   });
@@ -201,5 +203,81 @@ describe('schedule editor', () => {
     await user.type(screen.getByLabelText('Prompt'), 'Work');
     await waitFor(() => expect(submit).toBeEnabled());
     expect(submit).not.toHaveAccessibleDescription();
+  });
+
+  it('keeps the folder ID under Advanced and opens it only when the name gives none', async () => {
+    const user = userEvent.setup();
+    const view = render(NewSchedulePage);
+    const name = await screen.findByLabelText('Name');
+    const advanced = screen.getByLabelText('Folder ID').closest('details')!;
+    expect(advanced).not.toHaveAttribute('open');
+    expect(view.container).not.toHaveTextContent('scheduled/');
+    await user.type(name, 'Monday review');
+    expect(screen.getByLabelText('Folder ID')).toHaveValue('monday-review');
+    expect(advanced).not.toHaveAttribute('open');
+    await user.clear(name);
+    await user.type(name, '!!!');
+    expect(advanced).toHaveAttribute('open');
+    // A valid ID typed into the open section does not close it around the field.
+    await user.type(screen.getByLabelText('Folder ID'), 'ok');
+    expect(screen.getByLabelText('Folder ID')).toHaveValue('ok');
+    expect(advanced).toHaveAttribute('open');
+  });
+
+  it('goes back on Esc, and its first control is called Back', async () => {
+    location.hash = '#schedules/new';
+    render(NewSchedulePage);
+    await screen.findByLabelText('Name');
+    expect(screen.getByRole('link', { name: 'Back' })).toHaveAttribute('href', '#schedules');
+    const zones = document.querySelector<HTMLDetailsElement>('[data-tz]')!;
+    zones.open = true;
+    await fireEvent(zones, new Event('toggle'));
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(location.hash).toBe('#schedules/new');
+    await waitFor(() => expect(zones.open).toBe(false));
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(location.hash).toBe('#schedules');
+  });
+
+  it('asks for the first run of an interval as a date and time in the zone, and names the script field', async () => {
+    const user = userEvent.setup();
+    render(NewSchedulePage);
+    await user.click(await screen.findByRole('button', { name: 'Interval' }));
+    const first = screen.getByLabelText('First run');
+    expect(first).toHaveAttribute('type', 'datetime-local');
+    expect((first as HTMLInputElement).value).toMatch(/T\d\d:\d\d$/);
+    expect(first.parentElement!.querySelector('[data-tz]')).not.toBeNull();
+    await waitFor(() => {
+      const bodies = vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith('/api/schedules/preview')).map(([, init]) => JSON.parse(String(init?.body)));
+      expect(bodies.at(-1).schedule.anchor).toMatch(/:00Z$/);
+    });
+    fireEvent.input(first, { target: { value: '' } });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Pick the first run.');
+    await user.selectOptions(screen.getByLabelText('Unit'), 'd');
+    expect(screen.getByRole('alert')).toHaveTextContent('Pick the first run.');
+    expect(first).toHaveValue('');
+    fireEvent.input(first, { target: { value: '2027-01-02T09:30' } });
+    await waitFor(() => {
+      const bodies = vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith('/api/schedules/preview')).map(([, init]) => JSON.parse(String(init?.body)));
+      expect(bodies.at(-1).schedule).toMatchObject({ type: 'interval', anchor: '2027-01-02T09:30:00Z' });
+    });
+    await user.click(screen.getByRole('button', { name: 'Script' }));
+    expect(screen.getByRole('textbox', { name: 'Script (JavaScript)' })).toBeVisible();
+    expect(screen.queryByText('next.js')).toBeNull();
+  });
+
+  it('takes the old dates away as soon as the rule is typed over', async () => {
+    const user = userEvent.setup();
+    const normal = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (input, init) => String(input).endsWith('/api/schedules/preview')
+      ? json({ occurrences: [{ at: '2027-01-04T09:00:00Z' }], warnings: [] }) : normal(input, init));
+    const view = render(NewSchedulePage);
+    await user.click(await screen.findByRole('button', { name: 'Cron' }));
+    const dates = () => view.container.querySelectorAll('[aria-labelledby="next-dates"] li');
+    await waitFor(() => expect(dates()).toHaveLength(1));
+    await fireEvent.input(screen.getByLabelText('Cron expression'), { target: { value: '0 10 * * *' } });
+    expect(dates()).toHaveLength(0);
+    expect(screen.getByText('Working out the dates…')).toBeVisible();
+    await waitFor(() => expect(dates()).toHaveLength(1));
   });
 });

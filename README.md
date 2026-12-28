@@ -55,12 +55,12 @@ waits out usage limits, resumes the same session, and has a report ready by morn
   </tr>
   <tr>
     <td valign="top">
-      <h3>🔁 Recurring prompts</h3>
+      <h3>🔁 Schedules</h3>
       Give a prompt its own timetable: daily, weekly, cron, a fixed interval or a few lines of JavaScript. Edit it in the browser or as plain files, and preview the next five dates before you turn it on.
     </td>
     <td valign="top">
       <h3>📅 One run at a time</h3>
-      If a prompt is still running when its next date arrives, that date is skipped. Dates missed during downtime combine into one run, and a restart never repeats a date. Of the chain and the recurring prompts, the one that has waited longest goes first. Every run links back to the schedule that started it.
+      If a prompt is still running when its next date arrives, that date is skipped. Dates missed during downtime combine into one run, and a restart never repeats a date. Of the chain and the schedules, the one that has waited longest goes first. Every run links back to the schedule that started it.
     </td>
   </tr>
   <tr>
@@ -129,7 +129,7 @@ Everything a run produces lands in the shared folder, so you can read it from Wi
 share/
 ├── inbox/                 you drop prompts here
 ├── context/               shared reference files, read live by every step
-├── scheduled/<name>/      recurring prompts, one folder each
+├── scheduled/<name>/      schedules, one folder each
 ├── history/<run-id>/      the exact prompts that ran, kept 7 days after the run (history.keep_days)
 ├── results/<run-id>/      the final answers, plus .state/ with logs and run.json
 ├── responses/<run-id>/    one HTML report per prompt and an index for the night
@@ -226,7 +226,7 @@ NightAgent keeps an exact copy of every prompt a run took for `history.keep_days
 
 <p align="center"><sub><b>Runs › By prompt</b> · inspect exact prompt copies and put selected prompts back in the inbox</sub></p>
 
-### Recurring prompts
+### Schedules
 
 To run a prompt again and again, give it a folder in `share/scheduled/` with a `prompt.md` and a `settings.json`, or create it on the **Schedules** page or with `nightagent schedule add`:
 
@@ -242,7 +242,7 @@ To run a prompt again and again, give it a folder in `share/scheduled/` with a `
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/schedules-desktop.png" alt="The Schedules page: recurring prompts with their timetable, enabled state and next run"></td>
+    <td width="50%"><img src="docs/screenshots/schedules-desktop.png" alt="The Schedules page: schedules with their timetable, enabled state and next run"></td>
     <td width="50%"><img src="docs/screenshots/schedule-edit-desktop.png" alt="The schedule editor drawer: schedule name, weekly controls, the next five dates and the prompt text"></td>
   </tr>
   <tr>
@@ -251,7 +251,7 @@ To run a prompt again and again, give it a folder in `share/scheduled/` with a `
   </tr>
 </table>
 
-Recurring prompts are off until you set `recurring.enabled: true`. [Recurring prompts](docs/CONFIG.md#recurring-prompts) covers the five kinds of timetable, clock changes and missed dates.
+Schedules are off until you set `recurring.enabled: true`. [Schedules](docs/CONFIG.md#schedules) covers the five kinds of timetable, clock changes and missed dates.
 
 ## Choosing a harness
 
@@ -310,9 +310,9 @@ It has five tools, and every change is shown as a plan before it is done. NightA
 | `serve` | Runs the scheduler, web UI and HTTP API. |
 | `run-now` | Starts a run now, through the running service if there is one. |
 | `validate` | Checks the configuration, every prompt in the inbox and every schedule. |
-| `doctor` | Tests executables, folders and the log folder, templates, timezone, recurring prompts and the Report generation model connection. |
+| `doctor` | Tests executables, folders and the log folder, templates, timezone, schedules and the Report generation model connection. |
 | `diagnostics` | Prints a JSON health summary with no secrets or prompt text. |
-| `schedule` | Lists, adds, enables and disables [recurring prompts](docs/CONFIG.md#the-schedule-command). |
+| `schedule` | Lists, adds, enables and disables [schedules](docs/CONFIG.md#the-schedule-command). |
 | `claude-setup` | Merges NightAgent's Claude settings into yours. Try `-dry-run` first. |
 | `claude-import` | Copies missing Claude settings and variables from another account. The installer runs it. |
 | `mcp` | Connects an MCP client that starts local commands to a NightAgent elsewhere, see [Connect an AI session](docs/MCP.md#a-client-that-starts-a-command). |
@@ -365,7 +365,7 @@ Every pull request to `main` runs `make test`, the log tests with the race detec
 | `harness.go`, `harnessoutput.go` | The harness command, presets and reading its output |
 | `prompts.go` | Prompt names and front matter |
 | `source*.go`, `s3*.go`, `server_sources*.go` | Prompt sources: settings, shared folders and S3 storage, collecting at a start, claims, copies of answers, and the API |
-| `recurring*.go` | Recurring prompts: definitions, dates, scripts, files, state, dispatch and API |
+| `recurring*.go` | Schedules: definitions, dates, scripts, files, state, dispatch and API |
 | `report.go`, `report_*.go` | Summaries and HTML reports; making a report (`report_make.go`), calls to the vLLM server (`report_model.go`) |
 | `events.go`, `eventslogs.go` | Every log event: name, level, meaning, fields and hints; and the `session.*` rows that the Activity page makes from sessions |
 | `eventlog_*.go`, `scrub.go` | The log: records, files, rotation, removal, repeats, the journal, and hiding secrets |
