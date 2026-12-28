@@ -201,7 +201,7 @@
   $: copies = !!sourceStep && showsCopies([sourceStep], runSources);
   $: sources = runSources?.items ?? null;
   $: rerunOf = (step as HistoryStep | null)?.rerun_of;
-  $: logsHref = run && step ? `#logs/step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}` : '';
+  $: logsHref = run && step ? `#activity/step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}` : '';
   $: blocked = !!busy || !!removedReason;
   // The first one is the visible button, or the second at the address …/rerun; the others are in the menu.
   $: inPlace = [

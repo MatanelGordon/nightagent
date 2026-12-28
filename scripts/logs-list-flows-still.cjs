@@ -120,7 +120,7 @@ async function still(t, width) {
 
   // 1. The first load: the bars are whole before the rows and counts arrive, and do not move when they do.
   answers.shut();
-  await page.goto(t.url + '#logs');
+  await page.goto(t.url + '#activity');
   await page.locator('[data-filters]').waitFor();
   await page.waitForFunction(() => window.logsDB?.state.loading);
   for (

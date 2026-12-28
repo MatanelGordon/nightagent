@@ -105,7 +105,7 @@ module.exports = {
       .filter({hasText: 'Logs model was added. Moved Logs inquiry from Default model.'})
       .waitFor();
 
-    await page.goto(t.url + '#logs');
+    await page.goto(t.url + '#activity');
     const ask = await openAsk(page);
     await ask.locator('header').getByText('logs-model', {exact: true}).waitFor();
     await page.waitForFunction(() =>
@@ -168,7 +168,7 @@ module.exports = {
     );
     await t.sideways(page);
 
-    await page.goto(t.url + '#logs');
+    await page.goto(t.url + '#activity');
     const settings = await noModel(page);
     await t.sideways(page);
     await page.setViewportSize({width: 390, height: 844});
@@ -179,7 +179,7 @@ module.exports = {
     await modelsTab.waitFor();
     assert.equal(await modelsTab.getAttribute('aria-selected'), 'true');
     await t.sideways(page);
-    await page.goto(t.url + '#logs');
+    await page.goto(t.url + '#activity');
     await noModel(page);
     await t.sideways(page);
     await page.close();

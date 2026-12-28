@@ -523,7 +523,7 @@ async function main() {
 
   // The log shows which source a row belongs to, and leads to its settings.
   const logs = async () => {
-    await page.goto(origin + '/#logs');
+    await page.goto(origin + '/#activity');
     await page.getByRole('columnheader', {name: 'Source', exact: true}).waitFor();
     await listFillsWindow('every row');
     // The newest row is not hidden above the edge of a list that is only a little longer than its box.

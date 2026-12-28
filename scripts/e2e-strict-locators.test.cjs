@@ -15,15 +15,15 @@ test('browser runners do not wait for the replaceable bare Logs address', () => 
   );
   for (const name of runners) {
     const source = script(name);
-    if (/waitForFunction\([\s\S]{0,160}?location\.hash\s*===\s*['"]#logs['"]/.test(source))
-      failures.push(`${name} waits directly for #logs`);
+    if (/waitForFunction\([\s\S]{0,160}?location\.hash\s*===\s*['"]#activity['"]/.test(source))
+      failures.push(`${name} waits directly for #activity`);
 
     const helpers = source.matchAll(
       /const\s+(\w+)\s*=\s*\((\w+)\)\s*=>\s*[^;]*waitForFunction\(\s*\((\w+)\)\s*=>\s*location\.hash\s*===\s*\3\s*,\s*\2\s*\)/g,
     );
     for (const match of helpers) {
-      const call = new RegExp(`\\b${match[1]}\\(\\s*['"]#logs['"]\\s*\\)`);
-      if (call.test(source)) failures.push(`${name} waits for #logs through ${match[1]}()`);
+      const call = new RegExp(`\\b${match[1]}\\(\\s*['"]#activity['"]\\s*\\)`);
+      if (call.test(source)) failures.push(`${name} waits for #activity through ${match[1]}()`);
     }
   }
   assert.deepEqual(failures, []);

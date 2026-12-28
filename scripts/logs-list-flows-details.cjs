@@ -56,7 +56,7 @@ async function detailsFlow(t, width, real) {
     return body(data.state, data.lines);
   });
   page.serve('raw', url => ({text: url.searchParams.get('offset') === '0' ? '<b>full</b> ' + url.searchParams.get('view') + ' of the line ' : 'and its end', next: url.searchParams.get('offset') === '0' ? 6000 : 0, total: 6011}));
-  await page.goto(t.url + '#logs');
+  await page.goto(t.url + '#activity');
   await settled(page);
   await page.evaluate(() => {
     logsPage.register('sql', {show: input => { window.shownSql = input; }});
@@ -71,6 +71,11 @@ async function detailsFlow(t, width, real) {
   const idA = await (await reveal(page, stepOf(A) + ' failed after')).getAttribute('data-id');
   await failedA.click();
   await details.waitFor();
+  // Beside open details the message keeps at least 300 px.
+  if (width >= 1100) {
+    const message = await page.locator('[role=row][aria-selected=true] .logs-message').evaluate(cell => cell.getBoundingClientRect().width);
+    assert.ok(message >= 300, 'the message is ' + message + ' px wide beside the details');
+  }
   if (phone) {
     assert.equal(await page.evaluate(() => {
       const toggle = document.querySelector('[aria-label="Views of the log"]');

@@ -81,6 +81,8 @@ export type CountsResult = {
   runs: Record<string, number>;
   steps: Record<string, number>;
   sources: Record<string, number>;
+  // Whether any counted row names a step or schedule, and a session: a column without one is left out.
+  filled?: { step: boolean; session: boolean };
   total: number;
 };
 export type ExportResult = { blob: Blob; rows: number; complete: boolean };

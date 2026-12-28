@@ -44,7 +44,7 @@ async function run(t) {
   }, UI_PRIVATE);
   await uiSent;
 
-  await page.goto(t.url + '#logs');
+  await page.goto(t.url + '#activity');
   await settled(page);
   const uiRow = page.locator('.logs-row', {
     has: page.locator('.logs-event', {hasText: 'ui.error'}),

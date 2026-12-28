@@ -343,7 +343,7 @@ describe('shared UI', () => {
       label: 'More actions', dots: true,
       items: [
         { value: 'retry', label: 'Retry', icon: 'retry' },
-        { href: '#logs', label: 'Open in Activity', icon: 'logs' },
+        { href: '#activity', label: 'Open in Activity', icon: 'logs' },
         { href: '#prompts/add', label: 'Run again', disabled: true, reason: 'Prompts removed after 7 days.' }
       ]
     });
@@ -358,7 +358,7 @@ describe('shared UI', () => {
     const [retry, logs, again] = screen.getAllByRole('menuitem');
     expect(retry.querySelector('use')).toHaveAttribute('href', '#i-retry');
     expect(logs.tagName).toBe('A');
-    expect(logs).toHaveAttribute('href', '#logs');
+    expect(logs).toHaveAttribute('href', '#activity');
     expect(again.tagName).toBe('BUTTON');
     expect(again).toBeDisabled();
     expect(again).toHaveAttribute('title', 'Prompts removed after 7 days.');

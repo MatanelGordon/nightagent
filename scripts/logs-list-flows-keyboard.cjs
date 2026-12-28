@@ -13,7 +13,7 @@ async function keyboard(t, width, run) {
   const page = await logsPage(t, width);
   const lines = mixed([RUN, run.id], Date.now() - 50 * MINUTE);
   page.serve('range', () => body(stateLine(RUN, {started: 0, finished: 0}), lines));
-  await page.goto(t.url + '#logs');
+  await page.goto(t.url + '#activity');
   await settled(page);
   await listed(page, 300);
   const at = () => page.evaluate(() => {
@@ -107,7 +107,7 @@ async function night(t, width) {
       {level: 'warn', event: 'session.tool_failed', message: 'Bash failed (exit 1): npm test', data: {attempt: 4, tool: 'Bash', input: 'npm test', exit_code: 1}} : {})));
   }
   page.serve('range', url => url.searchParams.getAll('step').includes(failed.run + '/' + A) ? body(fixture.split('\n')[0], session) : fixture);
-  await page.goto(t.url + '#logs');
+  await page.goto(t.url + '#activity');
   await settled(page);
   let before = await loads(page);
   await page.getByLabel('Range', {exact: true}).selectOption('custom');

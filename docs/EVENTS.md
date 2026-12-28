@@ -1285,7 +1285,7 @@ What to do: Reload the page. If it happens again, download this range and report
 
 ### `ui.request_failed`
 
-**warn**, folds. A call made by the page failed; a call with form values records only a fixed refusal, its code and field names, never the server reason.
+**warn**, folds. The page asked the server for something and was refused.
 
 Repeats fold when `run`, `step`, `schedule`, `err`, `method`, `path`, `status` and `page` are the same.
 

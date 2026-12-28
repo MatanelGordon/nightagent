@@ -168,7 +168,7 @@
 
 <svelte:window on:keydown={keydown} />
 {#if open}
-  <div id="logs-panel-ask" role="dialog" aria-modal="false" aria-labelledby="ask-title" aria-busy={current !== null} class="chat fixed inset-x-3 bottom-5 top-5 z-50 flex min-w-0 flex-col rounded-float border border-line-strong bg-ink-800 pb-[env(safe-area-inset-bottom)] shadow-float tab:inset-auto tab:bottom-6 tab:right-6 tab:max-h-[min(700px,calc(100dvh-96px))] tab:w-[440px] tab:pb-0">
+  <div id="logs-panel-ask" role="dialog" aria-modal="false" aria-labelledby="ask-title" aria-busy={current !== null} class="chat fixed inset-x-3 bottom-5 top-5 z-50 flex min-w-0 flex-col rounded-float border border-line-strong bg-ink-800 pb-[env(safe-area-inset-bottom)] shadow-float tab:inset-auto tab:bottom-6 tab:right-6 tab:max-h-[min(700px,calc(100dvh-96px))] tab:w-[440px] tab:pb-0 desk:top-[76px] desk:max-h-none">
     <header class="flex h-12 flex-none items-center gap-2 border-b border-line pl-4 pr-2">
       <span class="text-muted" aria-hidden="true">✦</span><h2 id="ask-title" class="text-sm font-semibold">Ask</h2>
       {#if info.model}<span class="truncate font-mono text-xs text-faint">{info.model}</span>{/if}
@@ -189,7 +189,7 @@
       <form class="chat-form flex-none border-t border-line p-3" on:submit={(event) => { event.preventDefault(); void ask(); }}>
         <label for="chat-question" class="sr-only">Your question</label>
         <div class="rounded-ctl border border-line-strong bg-ink-950 focus-within:border-focus">
-          <textarea bind:this={field} bind:value={question} id="chat-question" data-chat-field rows="2" maxlength={QUESTION_CHARS} class="block w-full resize-none bg-transparent px-3 pt-2 text-sm text-fg placeholder:text-faint focus-visible:outline-none" placeholder="Ask a follow-up about these rows" on:keydown={keydown}></textarea>
+          <textarea bind:this={field} bind:value={question} id="chat-question" data-chat-field rows="2" maxlength={QUESTION_CHARS} class="block w-full resize-none bg-transparent px-3 pt-2 text-sm text-fg placeholder:text-faint focus-visible:outline-none" placeholder="Ask about these rows" on:keydown={keydown}></textarea>
           <div class="flex items-center gap-2 px-2 pb-2"><span class="hidden pl-1 text-xs text-faint tab:inline">↵ to ask · ⇧↵ new line</span><button type="button" class="btn ml-auto h-7" data-chat="stop" hidden={!current} on:click={stop}>Stop</button><button type="submit" class="btn-primary ml-auto h-7" data-chat="ask" disabled={current !== null}>Ask</button></div>
         </div>
       </form>

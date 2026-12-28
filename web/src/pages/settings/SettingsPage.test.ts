@@ -223,7 +223,7 @@ describe('SettingsPage', () => {
 
   it('asks before the Back button drops unsaved settings', async () => {
     const user = userEvent.setup();
-    await visit('#logs', '#runs', '#settings');
+    await visit('#activity', '#runs', '#settings');
     render(SettingsPage);
     setTime(await screen.findByLabelText('Start'), '22:45');
     await goBack();
@@ -234,7 +234,7 @@ describe('SettingsPage', () => {
     await waitFor(() => expect(window.location.hash).toBe('#runs'));
     expect(screen.queryByRole('alertdialog')).toBeNull();
     await goBack();
-    expect(window.location.hash).toBe('#logs');
+    expect(window.location.hash).toBe('#activity');
   });
 
   it('opens Connect an AI by its address, with every setting of the section on the page', async () => {

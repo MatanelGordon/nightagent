@@ -71,7 +71,7 @@ function bigData(count) {
 
 // ---- The page ------------------------------------------------------------------
 
-// A page on #logs whose range is body, with what it asked for. blockMonaco makes
+// A page on #activity whose range is body, with what it asked for. blockMonaco makes
 // every file of Monaco fail.
 async function sqlPage(t, width, body, {blockMonaco = false} = {}) {
   const page = await t.page({width});
@@ -85,7 +85,7 @@ async function sqlPage(t, width, body, {blockMonaco = false} = {}) {
     } catch { /* the page went on without it */ }
   });
   if (blockMonaco) await page.route(url => MONACO.test(url.pathname), route => route.abort());
-  await page.goto(t.url + '#logs');
+  await page.goto(t.url + '#activity');
   await loaded(page);
   return page;
 }

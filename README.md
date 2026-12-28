@@ -35,7 +35,7 @@ waits out usage limits, resumes the same session, and has a report ready by morn
     <td><img src="docs/screenshots/logs-chat-desktop.png" alt="The chat of the Activity page: why a step failed, with its lookups and a link to the row it used"></td>
   </tr>
   <tr>
-    <td align="center"><sub><b>Logs</b> · from Problems to the failed command in three clicks</sub></td>
+    <td align="center"><sub><b>Activity</b> · from Problems to the failed command in three clicks</sub></td>
     <td align="center"><sub><b>Ask</b> · the Logs inquiry model looks through the log and links what it found</sub></td>
   </tr>
 </table>
@@ -100,7 +100,7 @@ waits out usage limits, resumes the same session, and has a report ready by morn
     </td>
     <td valign="top">
       <h3>🔎 A log you can query and ask</h3>
-      The <b>Logs</b> page puts NightAgent's records and the agents' sessions in one time line, with filters, Follow and downloads. Query it with SQL in the browser, or use Ask with the Logs inquiry model, which looks things up itself and links the rows it found.
+      The <b>Activity</b> page puts NightAgent's records and the agents' sessions in one time line, with filters, Follow and downloads. Query it with SQL in the browser, or use Ask with the Logs inquiry model, which looks things up itself and links the rows it found.
     </td>
   </tr>
 </table>

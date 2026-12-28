@@ -38,7 +38,7 @@ async function followFlow(t, width, run) {
   source.add(40);
   let cut = null;
   page.serve('range', url => source.serve(url, cut && url.searchParams.getAll('after').length ? cut : {}));
-  await page.goto(t.url + '#logs');
+  await page.goto(t.url + '#activity');
   await settled(page);
   await listed(page, 40);
   assert.equal(await followButton(page).isEnabled(), true, 'Follow is not offered for the last 24 hours');
@@ -141,7 +141,7 @@ async function yellowFlow(t, width, run) {
   page.serve('info', real => ({...real, log: {...real.log, writable: false, error: 'no space left on device', since: new Date(since).toISOString()}}));
   const lines = many(run.id, 10, Date.now() - 10 * MINUTE);
   page.serve('range', () => body(stateLine(run.id, {started: 0, finished: 0}), lines, endLine(lines, {damaged: 1, note: 'Log files were removed while this was loaded'})));
-  await page.goto(t.url + '#logs');
+  await page.goto(t.url + '#activity');
   await settled(page);
   const banner = page.locator('[data-area=banner]');
   await banner.getByText('NightAgent cannot write its log since ' + short(since) + ': no space left on device').waitFor();
@@ -159,7 +159,7 @@ async function downloads(t, width, run) {
   const lines = mixed([RUN, run.id], start);
   const items = lines.map(line => JSON.parse(line));
   page.serve('range', () => JSON.stringify({state: {runs: [{run: RUN, started: start, finished: start + HOUR}, {run: run.id, started: start + 1, finished: start + HOUR}], steps: []}}) + '\n' + lines.join('\n') + '\n' + endLine(lines) + '\n');
-  await page.goto(t.url + '#logs');
+  await page.goto(t.url + '#activity');
   await settled(page);
   await listed(page, 300);
   await page.locator('[data-area=list]').getByLabel('Search the rows').fill('HYPERLINK');

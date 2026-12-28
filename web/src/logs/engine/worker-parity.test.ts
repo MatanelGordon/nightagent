@@ -43,11 +43,11 @@ async function legacyHarness(initSqlJs: InitSqlJs, wasm: Uint8Array) {
   });
 }
 
-// The legacy worker knows no sources. Its rows and counts must stay the same but for that one addition.
+// The legacy worker knows no sources and does not say which columns are filled. Its rows and counts must stay the same but for these additions.
 function withoutSource(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(withoutSource);
   if (!value || typeof value !== 'object') return value;
-  const { source, sources, ...rest } = value as Record<string, unknown>;
+  const { source, sources, filled: _filled, ...rest } = value as Record<string, unknown>;
   expect(source ?? null).toBeNull();
   expect(sources ?? {}).toEqual({});
   return rest;
@@ -137,6 +137,8 @@ describe('the source column', () => {
   it('counts the sources and goes on counting when rows arrive', async () => {
     const act = await filled(lines.join('\n') + '\n');
     expect(await act('counts', { where: '1', sql: '' })).toMatchObject({ sources: { team: 2, lab: 1, default: 1 } });
+    expect(await act('counts', { where: '1', sql: '' })).toMatchObject({ filled: { step: expect.any(Boolean), session: expect.any(Boolean) } });
+    expect(await act('counts', { where: '0', sql: '' })).toMatchObject({ filled: { step: false, session: false } });
     await act('insert', { blob: new Blob([line('source.published', { source: 'bucket' }, 11) + '\n']) });
     expect(await act('counts', { where: '1', sql: '' })).toMatchObject({ sources: { team: 2, lab: 1, default: 1, bucket: 1 } });
   });

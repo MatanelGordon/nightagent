@@ -350,8 +350,8 @@ describe('run-flow pages', () => {
 
   it('does not reinterpret a Logs route as a run or step while leaving the page', async () => {
     for (const [kind, route, logsRoute] of [
-      ['run', `#run/${run.id}`, `#logs/run/${run.id}`],
-      ['step', `#step/${run.id}/${step.name}`, `#logs/step/${run.id}/${step.name}`]
+      ['run', `#run/${run.id}`, `#activity/run/${run.id}`],
+      ['step', `#step/${run.id}/${step.name}`, `#activity/step/${run.id}/${step.name}`]
     ] as const) {
       window.location.hash = route;
       const load = fetcher(run);

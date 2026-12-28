@@ -14,6 +14,9 @@
   export let loading = false;
   export let awaitingFirst = false;
   export let showSource = false;
+  // A column that no loaded row fills is left out.
+  export let showStep = true;
+  export let showSession = true;
   export let error = '';
   export let selected: LogRow | null = null;
   export let onselect: (row: LogRow) => void = () => undefined;
@@ -166,7 +169,22 @@
   const fields = (row: LogRow, inColumn: boolean) => Object.entries(row.data && typeof row.data === 'object' ? row.data as Record<string, unknown> : {}).filter(([key, value]) => !['last_lines', 'err', 'message'].includes(key) && !(key === 'source' && inColumn && row.source) && value !== null && typeof value !== 'object').slice(0, 4).map(([key, value]) => `${key}=${String(value).slice(0, 80)}`).join(' ');
 
   // On a phone the source stands after the event, so a row keeps its two lines and its height.
-  $: deskColumns = showSource ? 'desk:grid-cols-[92px_56px_150px_112px_96px_62px_minmax(0,1fr)]' : 'desk:grid-cols-[92px_56px_160px_120px_76px_minmax(0,1fr)]';
+  // Beside open details only the message and what names the row stay, so the message keeps 300 px.
+  $: wide = !selected;
+  // Tailwind makes only the classes written out in full, so every set of columns stands here whole.
+  const columnSets: Record<string, string> = {
+    step_source_session: 'desk:grid-cols-[92px_56px_150px_112px_96px_62px_minmax(0,1fr)]',
+    step_source: 'desk:grid-cols-[92px_56px_150px_112px_96px_minmax(0,1fr)]',
+    step_session: 'desk:grid-cols-[92px_56px_160px_120px_76px_minmax(0,1fr)]',
+    source_session: 'desk:grid-cols-[92px_56px_150px_96px_62px_minmax(0,1fr)]',
+    step: 'desk:grid-cols-[92px_56px_160px_120px_minmax(0,1fr)]',
+    source: 'desk:grid-cols-[92px_56px_150px_96px_minmax(0,1fr)]',
+    session: 'desk:grid-cols-[92px_56px_160px_76px_minmax(0,1fr)]',
+    '': 'desk:grid-cols-[92px_56px_160px_minmax(0,1fr)]'
+  };
+  $: deskColumns = wide
+    ? columnSets[[showStep && 'step', showSource && 'source', showSession && 'session'].filter(Boolean).join('_')]
+    : 'desk:grid-cols-[92px_56px_minmax(0,150px)_minmax(300px,1fr)]';
   $: phoneColumns = showSource ? 'grid-cols-[60px_48px_minmax(0,1fr)_auto]' : 'grid-cols-[60px_48px_minmax(0,1fr)]';
 
   onMount(() => { ready = true; void loadAt(0); });
@@ -176,7 +194,7 @@
 <div class="-mx-4 flex min-h-[360px] flex-col overflow-hidden border-y border-line bg-ink-950 tab:mx-0 tab:rounded-panel tab:border desk:min-h-0">
   <div role="grid" aria-readonly="true" aria-label="Log rows" aria-rowcount={count + 1} class="flex min-h-0 flex-1 flex-col">
     <div role="rowgroup" class="sr-only desk:not-sr-only">
-      <div role="row" aria-rowindex="1" class={`grid h-8 items-center gap-x-3 border-b border-line px-3 text-xs font-semibold uppercase tracking-wider text-faint ${deskColumns}`}><span role="columnheader">Time</span><span role="columnheader">Level</span><span role="columnheader">Event</span><span role="columnheader">Step</span>{#if showSource}<span role="columnheader">Source</span>{/if}<span role="columnheader">Session</span><span role="columnheader">Message</span></div>
+      <div role="row" aria-rowindex="1" class={`grid h-8 items-center gap-x-3 border-b border-line px-3 text-xs font-semibold uppercase tracking-wider text-faint ${deskColumns}`}><span role="columnheader">Time</span><span role="columnheader">Level</span><span role="columnheader">Event</span>{#if wide}{#if showStep}<span role="columnheader">Step</span>{/if}{#if showSource}<span role="columnheader">Source</span>{/if}{#if showSession}<span role="columnheader">Session</span>{/if}{/if}<span role="columnheader">Message</span></div>
     </div>
     {#if error}<div class="grid flex-1 place-items-center p-6 text-center" role="alert"><div><h2 class="text-base font-semibold text-bad">The log could not be loaded</h2><p class="mt-1 text-muted">{error}</p><button type="button" class="btn mt-3" on:click={onretry}>Try again</button></div></div>
     {:else if (loading || awaitingFirst) && !count}
@@ -197,9 +215,9 @@
                 <span role="gridcell" class="logs-time text-faint" title={row.exact === 0 ? 'The time is estimated' : undefined}>{row.exact === 0 ? '≈ ' : ''}{clockTime(row.ts, zone)}{#if row.exact !== 0}<span class="hidden text-faint desk:inline">.{String(new Date(row.ts).getMilliseconds()).padStart(3, '0')}</span>{/if}</span>
                 <span role="gridcell" class={`logs-level inline-flex items-center gap-1.5 uppercase ${levelClass(row.level)}`}><i class={`dot ${dotClass(row.level)}`} aria-hidden="true"></i>{row.level}</span>
                 <span role="gridcell" class="logs-event truncate text-fg">{row.event}</span>
-                <span role="gridcell" class="logs-step col-span-2 truncate text-muted desk:col-span-1">{String(row.step || row.schedule || '').replace(/\.md$/, '') || '—'}</span>
-                {#if showSource}<span role="gridcell" data-col="source" class="max-w-[110px] truncate text-muted max-desk:col-start-4 max-desk:row-start-1">{row.source || '—'}</span>{/if}
-                <span role="gridcell" data-col="session" class="hidden truncate text-muted desk:block">{row.session ? String(row.session).slice(0, 8) : '—'}</span>
+                <span role="gridcell" class={`logs-step col-span-2 truncate text-muted desk:col-span-1 ${wide && showStep ? '' : 'desk:hidden'}`}>{String(row.step || row.schedule || '').replace(/\.md$/, '') || '—'}</span>
+                {#if showSource}<span role="gridcell" data-col="source" class={`max-w-[110px] truncate text-muted max-desk:col-start-4 max-desk:row-start-1 ${wide ? '' : 'desk:hidden'}`}>{row.source || '—'}</span>{/if}
+                <span role="gridcell" data-col="session" class={`hidden truncate text-muted ${wide && showSession ? 'desk:block' : ''}`}>{row.session ? String(row.session).slice(0, 8) : '—'}</span>
                 <span role="gridcell" class={`logs-message min-w-0 truncate text-muted ${showSource ? 'max-desk:col-span-2' : ''}`}>{row.message}{#if fields(row, showSource)}{' '}<span class="logs-fields hidden text-faint tab:inline"> {fields(row, showSource)}</span>{/if}</span>
               </div>
             {/each}

@@ -94,7 +94,7 @@ async function logsPage(t, width) {
   page.on('request', request => {
     if (/\/api\/logs\/range\?/.test(request.url())) page.ranges.push(new URL(request.url()).searchParams);
   });
-  await page.goto(t.url + '#logs');
+  await page.goto(t.url + '#activity');
   await settled(page);
   await page.waitForFunction(() => window.logsPage?.info?.events?.length > 0);
   return page;
@@ -117,7 +117,7 @@ async function revisit(page) {
     location.hash = '#runs';
   });
   await page.locator('main h1').first().waitFor();
-  await page.evaluate(() => { location.hash = '#logs'; });
+  await page.evaluate(() => { location.hash = '#activity'; });
   await page.waitForFunction(() => window.infoReads > 0);
 }
 
@@ -275,7 +275,7 @@ async function fromStepAndRun(t, width, run) {
   await page.goto(t.url + '#step/' + run.id + '/' + FAILED);
   await page.getByRole('heading', {name: FAILED, exact: true}).waitFor();
   await (await moreAction(page, 'Open in Activity')).click();
-  await page.waitForFunction(address => location.hash === address, '#logs/step/' + run.id + '/' + FAILED);
+  await page.waitForFunction(address => location.hash === address, '#activity/step/' + run.id + '/' + FAILED);
   await settled(page);
   await scopeLoaded(page, 'logs-step');
   let asked = page.ranges.at(-1);
@@ -294,7 +294,7 @@ async function fromStepAndRun(t, width, run) {
   await page.getByRole('tab', {name: /^Events/}).click();
   const before = await loads(page);
   await page.locator('main').getByRole('link', {name: 'Open in Activity', exact: true}).click();
-  await page.waitForFunction(address => location.hash === address, '#logs/run/' + run.id);
+  await page.waitForFunction(address => location.hash === address, '#activity/run/' + run.id);
   await settled(page, before);
   await scopeLoaded(page, 'logs-run');
   await page.waitForFunction(value => document.querySelector('[data-area=list] [data-log=run]')?.value === value && !document.querySelector('[data-area=list] [data-log=step]').value, run.id);
@@ -379,7 +379,7 @@ async function settingsLevel(page, level) {
   await page.getByRole('region', {name: 'Unsaved changes'}).getByRole('button', {name: 'Save', exact: true}).click();
   await page.getByText('Settings saved.', {exact: true}).waitFor();
   assert.equal(await page.locator('#restart-note').count(), 0, 'the level asks for a restart');
-  await page.evaluate(() => { location.hash = '#logs'; });
+  await page.evaluate(() => { location.hash = '#activity'; });
   await page.locator('[data-area=list]').waitFor();
 }
 

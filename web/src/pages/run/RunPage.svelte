@@ -240,7 +240,7 @@
           {/each}
         </div>
       {:else}
-        <div role="tabpanel" aria-label="Events" tabindex="0" class="pt-4"><div class="mb-2 flex justify-end"><a class="btn-quiet" href={`#logs/run/${encodeURIComponent(run.id)}`}>Open in Activity<Icon name="arrow" /></a></div><Timeline label={`Events of run ${run.id}`} {events} /></div>
+        <div role="tabpanel" aria-label="Events" tabindex="0" class="pt-4"><div class="mb-2 flex justify-end"><a class="btn-quiet" href={`#activity/run/${encodeURIComponent(run.id)}`}>Open in Activity<Icon name="arrow" /></a></div><Timeline label={`Events of run ${run.id}`} {events} /></div>
       {/if}
     </div>
   {/if}

@@ -173,4 +173,4 @@ All apply without a restart when they are saved from the page. Each can come fro
 | No `night_plan` or `night_confirm` | The token is a **Read** token.                                                                     |
 | No `night_ask`                     | No model has the use **MCP assistant**, or the helper model is off. The page says which.           |
 | A long wait ends early             | The proxy cuts idle connections. Raise its read timeout above 20 seconds and switch off buffering. |
-| A hook does nothing                | Press **Test** on the page and look for `hook.failed` in Logs.                                     |
+| A hook does nothing                | Press **Test** on the page and look for `hook.failed` in Activity.                                 |

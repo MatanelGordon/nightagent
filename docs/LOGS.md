@@ -64,9 +64,9 @@ Open **Activity** in the navigation. The page loads NightAgent's records, errors
 - **A step**: from a minute before it started to a minute after it ended, or until now, with NightAgent's records and the step's session in one time line, filtered to that step.
 - **A run**: NightAgent's records of that run, filtered to it. Sessions are large, so you add them when you need them.
 
-The addresses are `#logs`, `#logs/run/<run>` and `#logs/step/<run>/<step>`, and the browser's Back button returns to where you were. The address keeps the range and sources when it can describe everything that is loaded. A Custom range without an end keeps `range=custom` and `from` but leaves out `to`, so Follow remains available after reload or Back. A range that includes particular step sessions stays at plain `#logs`, because the address cannot name those sessions. Returning to that plain address in the same tab keeps its loaded moments, rows, filters, query and chat without loading them again. A preset range is relative to its first load. A custom range reloads when its exact moments differ. **Last run** also reloads when the run's end changes. Closing or reloading the tab forgets the rows, filters and chat, except the recent queries of the SQL tab.
+The addresses are `#activity`, `#activity/run/<run>` and `#activity/step/<run>/<step>`, and the browser's Back button returns to where you were. The address keeps the range and sources when it can describe everything that is loaded. A Custom range without an end keeps `range=custom` and `from` but leaves out `to`, so Follow remains available after reload or Back. A range that includes particular step sessions stays at plain `#activity`, because the address cannot name those sessions. Returning to that plain address in the same tab keeps its loaded moments, rows, filters, query and chat without loading them again. A preset range is relative to its first load. A custom range reloads when its exact moments differ. **Last run** also reloads when the run's end changes. Closing or reloading the tab forgets the rows, filters and chat, except the recent queries of the SQL tab.
 
-From 1,100 pixels wide **Ask** floats at the bottom right: a button until you open it, then a panel over the page that grows with the conversation up to a height that keeps the page's header clear. **Escape** or its **×** closes it. Below that width, **List**, **SQL** and **Ask** are three tabs. On a phone the details of a row cover the screen and have a **Back** button. Everything can be reached with the keyboard.
+From 1,100 pixels wide **Ask** opens as a panel at the right edge and the list makes room for it, so it covers no row. **Escape** or its **×** closes it. The list leaves out the **Step** and **Session** columns when no loaded row fills them, and beside the open details of a row it shows the time, level, event and message only. Below that width, **List**, **SQL** and **Ask** are three tabs. On a phone the details of a row cover the screen and have a **Back** button. Everything can be reached with the keyboard.
 
 <table>
   <tr>
@@ -74,7 +74,7 @@ From 1,100 pixels wide **Ask** floats at the bottom right: a button until you op
     <td width="30%"><img src="screenshots/logs-list-phone.png" alt="The details of a failed step on a phone"></td>
   </tr>
   <tr>
-    <td align="center"><sub><b>Logs</b> · filter a timeline, inspect a problem and jump to the failed command</sub></td>
+    <td align="center"><sub><b>Activity</b> · filter a timeline, inspect a problem and jump to the failed command</sub></td>
     <td align="center"><sub><b>Phone</b> · the same event details in a focused full-screen view</sub></td>
   </tr>
 </table>

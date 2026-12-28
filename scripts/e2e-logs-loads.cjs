@@ -64,7 +64,7 @@ async function addAfterCut(t) {
     const part = d.lines.slice(0, 6);
     page.serve('range', url => asksStep(url) ? body(d.head, d.session) :
       kind === 'cut' ? [d.head, ...part, d.lines[6].slice(0, 30)].join('\n') : body(d.head, part, endLine(part, {more_from: iso(tsOf(d.lines[6]))})));
-    await page.goto(t.url + '#logs');
+    await page.goto(t.url + '#activity');
     await settled(page);
     const before = await state(page);
     const line = kind === 'cut' ? 'Loaded up to ' + short(tsOf(d.lines[5])) + '.' : 'Loaded ' + short(Number(before.range.from)) + ' to ' + short(tsOf(d.lines[6])) + '. The rest of the range is not loaded.';
@@ -95,7 +95,7 @@ async function failedAdd(t) {
     return route.fulfill({status: 429, contentType: 'application/json', body: JSON.stringify({error: BUSY})});
   });
   t.allow(/status of 429/);
-  await page.goto(t.url + '#logs');
+  await page.goto(t.url + '#activity');
   await settled(page);
   await listed(page, d.lines.length);
   await failedCommands(page);
@@ -131,7 +131,7 @@ async function partAdded(t) {
       if (after.length) return body(d.head, d.session.slice(d.session.findIndex(line => JSON.parse(line).ref === after[0]) + 1)); // the rest
       return kind === 'cut' ? [d.head, ...part].join('\n') + '\n' : body(d.head, part, endLine(part, {more_from: iso(tsOf(d.session[2]))})); // as at max_bytes
     });
-    await page.goto(t.url + '#logs');
+    await page.goto(t.url + '#activity');
     await settled(page);
     await listed(page, d.lines.length);
     const why = kind === 'cut' ? 'the connection broke off.' : 'the page holds the most rows it can.';
@@ -166,7 +166,7 @@ async function limitLine(t) {
   const lines = [JSON.stringify(record(RUN, 1, start, {level: 'error', event: 'step.failed', step: STEP, message: FAILED, bytes: 100 * MB}))];
   const head = stateLine(RUN, {started: start, finished: start + HOUR}, [{step: STEP, status: 'failed', session: 'kept'}]);
   page.serve('range', url => body(head, url.searchParams.getAll('after').length || asksStep(url) ? [] : lines));
-  await page.goto(t.url + '#logs');
+  await page.goto(t.url + '#activity');
   await settled(page);
   const loaded = await state(page);
   assert.deepEqual([loaded.rows, loaded.bytes, loaded.complete], [1, 100 * MB, true]);
@@ -207,7 +207,7 @@ async function continueStop(t) {
     else response.write(rest); // the rest comes slowly
   });
   try {
-    await page.goto(t.url + '#logs');
+    await page.goto(t.url + '#activity');
     await settled(page);
     await banner(page).getByText('Loaded up to ' + short(tsOf(d.lines[5])) + '.').waitFor();
     const stop = page.locator('[data-area=list]').getByRole('button', {name: 'Stop', exact: true}); // under the list, once a load takes longer than a second
@@ -252,7 +252,7 @@ async function registryRace(t) {
       return real.call(this, input, init);
     };
   });
-  await page.goto(t.url + '#logs');
+  await page.goto(t.url + '#activity');
   await settled(page);
   await followButton(page).click();
   await page.waitForFunction(() => window.rangeReads.urls.some(url => url.includes('max_rows')));
@@ -284,7 +284,7 @@ async function showSql(t) {
   });
   const d = night(Date.now() - 30 * MINUTE);
   page.serve('range', () => body(d.head, d.lines));
-  await page.goto(t.url + '#logs');
+  await page.goto(t.url + '#activity');
   await settled(page);
   await listed(page, d.lines.length);
   const list = page.locator('[data-area=list]');
@@ -311,7 +311,7 @@ async function comeBack(t) {
   const start = Date.now() - 30 * MINUTE;
   const week = Array.from({length: 12}, (_, i) => JSON.stringify(record(run.id, i, start + i * 1000, {message: 'Week record number ' + i})));
   page.serve('range', () => body(stateLine(run.id, {started: start, finished: start + HOUR}), week));
-  await page.goto(t.url + '#logs/run/' + encodeURIComponent(run.id));
+  await page.goto(t.url + '#activity/run/' + encodeURIComponent(run.id));
   await settled(page);
   let before = await loads(page);
   await page.getByLabel('Range', {exact: true}).selectOption('week');
@@ -321,7 +321,7 @@ async function comeBack(t) {
   await listed(page, 3); // 1, 10 and 11
   assert.equal(
     await page.evaluate(() => location.hash),
-    '#logs?range=week&sources=system,ui',
+    '#activity?range=week&sources=system,ui',
     'the address did not keep the new range and sources',
   );
   const kept = {load: await loads(page), ranges: page.seen.ranges.length, sizes: page.seen.sizes.length};
@@ -338,7 +338,7 @@ async function comeBack(t) {
   assert.equal(await list.getByLabel('Search the rows').inputValue(), 'number 1');
   // The run's address still loads the run.
   before = await loads(page);
-  await page.evaluate(id => { location.hash = '#logs/run/' + encodeURIComponent(id); }, run.id);
+  await page.evaluate(id => { location.hash = '#activity/run/' + encodeURIComponent(id); }, run.id);
   await settled(page, before);
   assert.equal(Date.parse(page.seen.ranges.at(-1).searchParams.get('from')), Date.parse(run.started) - MINUTE);
   await page.close();

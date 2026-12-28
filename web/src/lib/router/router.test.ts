@@ -43,9 +43,9 @@ describe('parseHash', () => {
     ['#settings/models', 'settings', 'Settings'],
     ['#settings/mcp', 'settings', 'Settings'],
     ['#settings/models/canvas', 'settings', 'Settings'],
-    ['#logs', 'logs', 'Activity'],
-    ['#logs/run/2026-12-21_2239', 'logs-run', 'Activity'],
-    ['#logs/step/run/1a-budget.md', 'logs-step', 'Activity']
+    ['#activity', 'logs', 'Activity'],
+    ['#activity/run/2026-12-21_2239', 'logs-run', 'Activity'],
+    ['#activity/step/run/1a-budget.md', 'logs-step', 'Activity']
   ])('maps %s to %s', (hash, id, title) => {
     expect(parseHash(hash)).toMatchObject({ id, title, unknown: false });
   });
@@ -135,7 +135,7 @@ describe('parseHash', () => {
   });
 
   it('accepts a query on the Activity page and on the views of Runs only', () => {
-    expect(parseHash('#logs?range=six-hours&sources=system,ui&from=2026-12-21T20%3A00%3A00.000Z&to=2026-12-21T22%3A00%3A00.000Z')).toMatchObject({
+    expect(parseHash('#activity?range=six-hours&sources=system,ui&from=2026-12-21T20%3A00%3A00.000Z&to=2026-12-21T22%3A00%3A00.000Z')).toMatchObject({
       id: 'logs',
       section: 'logs',
       unknown: false,
@@ -146,10 +146,18 @@ describe('parseHash', () => {
         to: '2026-12-21T22:00:00.000Z'
       }
     });
-    expect(parseHash('#logs/run/r1?range=hour')).toMatchObject({ id: 'prompts', hash: '#prompts', unknown: true });
-    expect(parseHash('#logs/step/r1/a.md?range=hour')).toMatchObject({ id: 'prompts', hash: '#prompts', unknown: true });
+    expect(parseHash('#activity/run/r1?range=hour')).toMatchObject({ id: 'prompts', hash: '#prompts', unknown: true });
+    expect(parseHash('#activity/step/r1/a.md?range=hour')).toMatchObject({ id: 'prompts', hash: '#prompts', unknown: true });
     expect(parseHash('#run/r1?filter=failed')).toMatchObject({ id: 'prompts', hash: '#prompts', unknown: true });
     expect(parseHash('#settings?q=a')).toMatchObject({ id: 'prompts', hash: '#prompts', unknown: true });
+  });
+
+  it('leads every address of the Logs page of earlier versions to Activity, with its filters', () => {
+    expect(parseHash('#logs')).toMatchObject({ id: 'logs', hash: '#activity', unknown: false });
+    expect(parseHash('#logs?range=hour&sources=system,ui')).toMatchObject({ id: 'logs', hash: '#activity?range=hour&sources=system,ui', params: { range: 'hour', sources: 'system,ui' } });
+    expect(parseHash('#logs/run/r1')).toMatchObject({ id: 'logs-run', hash: '#activity/run/r1', params: { run: 'r1' } });
+    expect(parseHash('#logs/step/r1/a.md')).toMatchObject({ id: 'logs-step', hash: '#activity/step/r1/a.md', params: { run: 'r1', step: 'a.md' } });
+    expect(parseHash('#logsx')).toMatchObject({ id: 'prompts', unknown: true });
   });
 
   it('sends an unknown Prompts tab to the queue', () => {

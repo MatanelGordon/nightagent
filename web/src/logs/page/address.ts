@@ -62,23 +62,23 @@ export function rangeFromAddress(params: Record<string, string>, zone: string, l
 }
 
 export function logsHash(range: LogRange): string {
-  if ((range.steps || []).length) return '#logs';
+  if ((range.steps || []).length) return '#activity';
   const query = new URLSearchParams();
   const preset = range.preset || 'custom';
   if (preset !== 'day') query.set('range', preset);
   if (preset === 'custom') {
     const from = Number(range.from);
-    if (!Number.isFinite(from)) return '#logs';
+    if (!Number.isFinite(from)) return '#activity';
     query.set('from', new Date(from).toISOString());
     if (range.to !== null && range.to !== undefined && range.to !== '') {
       const to = Number(range.to);
-      if (!Number.isFinite(to) || from >= to) return '#logs';
+      if (!Number.isFinite(to) || from >= to) return '#activity';
       query.set('to', new Date(to).toISOString());
     }
   }
   const selected = [range.app && 'system', range.ui && 'ui', range.allSteps && 'agent'].filter(Boolean) as string[];
-  if (!selected.length) return '#logs';
+  if (!selected.length) return '#activity';
   if (selected.length !== sourceNames.length) query.set('sources', selected.join(','));
   const text = query.toString().replaceAll('%2C', ',');
-  return text ? `#logs?${text}` : '#logs';
+  return text ? `#activity?${text}` : '#activity';
 }

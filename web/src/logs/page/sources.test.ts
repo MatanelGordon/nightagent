@@ -44,6 +44,29 @@ describe('The Source filter of Logs', () => {
 });
 
 describe('The Source column of Logs', () => {
+  it('leaves out the Step and Session columns that no loaded row fills', async () => {
+    const db = database([row(1), row(2)]);
+    render(LogList, { db, count: 2, showStep: false, showSession: false });
+    await waitFor(() => expect(screen.getByText('message 2')).toBeInTheDocument());
+    expect(screen.getAllByRole('columnheader').map(cell => cell.textContent)).toEqual(['Time', 'Level', 'Event', 'Message']);
+    const line = document.querySelector<HTMLElement>('[role=row][data-id]')!;
+    expect(line.className).toContain('desk:grid-cols-[92px_56px_160px_minmax(0,1fr)]');
+    expect(line.querySelector('.logs-step')).toHaveClass('desk:hidden');
+    expect(line.querySelector('[data-col=session]')).not.toHaveClass('desk:block');
+  });
+
+  it('leaves Step, Source and Session out beside open details, so the message keeps its width', async () => {
+    const db = database([row(1), row(2, { source: 'team' })]);
+    const view = render(LogList, { db, count: 2, showSource: true });
+    await waitFor(() => expect(screen.getByText('message 2')).toBeInTheDocument());
+    await view.rerender({ selected: row(1) });
+    expect(screen.getAllByRole('columnheader').map(cell => cell.textContent)).toEqual(['Time', 'Level', 'Event', 'Message']);
+    const line = document.querySelector<HTMLElement>('[role=row][data-id]')!;
+    expect(line.className).toContain('minmax(300px,1fr)');
+    for (const name of ['.logs-step', '[data-col=source]']) expect(line.querySelector(name)).toHaveClass('desk:hidden');
+    expect(line.querySelector('[data-col=session]')).not.toHaveClass('desk:block');
+  });
+
   it('shows the source of each row only when a loaded row has one', async () => {
     const db = database([row(1), row(2, { source: 'team', data: { source: 'team', tries: 2 } })]);
     const view = render(LogList, { db, count: 2 });
@@ -80,7 +103,7 @@ describe('The source in the log details', () => {
 
 describe('Sources on the Activity page', () => {
   it('adds the Source column and switches its filter on when following brings the first row of a source', async () => {
-    window.history.replaceState(null, '', '#logs');
+    window.history.replaceState(null, '', '#activity');
     const rows = [row(1)];
     const none: CountsResult = { levels: { info: 1 }, events: { 'step.started': 1 }, runs: {}, steps: {}, sources: {}, total: 1 };
     const db = database(rows, { counts: vi.fn(async () => rows.length > 1 ? { ...none, sources: { team: 1 }, total: 2 } : none) });
@@ -105,7 +128,7 @@ describe('Sources on the Activity page', () => {
   });
 
   it('asks which sources there are only for a row that has one', async () => {
-    window.history.replaceState(null, '', '#logs');
+    window.history.replaceState(null, '', '#activity');
     const db = database([row(1), row(3, { source: 'gone' }), row(4, { source: 'team' })], { query: vi.fn(async () => ({ columns: [], rows: [], more: false, ms: 0 })) });
     const page = hooks(db);
     const fetcher = vi.fn(async (input: RequestInfo | URL) => String(input).endsWith('/api/sources')

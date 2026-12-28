@@ -35,14 +35,14 @@ describe('Activity page lifecycle', () => {
       }
       return Response.json(String(input).includes('/events') ? { events: info.events } : { runs: [], timezone: 'UTC' });
     });
-    window.history.replaceState(null, '', '#logs');
+    window.history.replaceState(null, '', '#activity');
     const first = render(LogsPage, { engineFactory: () => engine, fetcher, poll: false });
     await waitFor(() => expect(page.setInfo).toHaveBeenCalledOnce());
     first.unmount();
 
     failing = true;
     window.history.replaceState(null, '', '#runs');
-    window.history.replaceState(null, '', '#logs');
+    window.history.replaceState(null, '', '#activity');
     render(LogsPage, { engineFactory: () => engine, fetcher, poll: false });
 
     await waitFor(() => expect(get(notices).map(item => item.text)).toContain(
@@ -65,7 +65,7 @@ describe('Activity page lifecycle', () => {
     vi.mocked(page.more)
       .mockReturnValueOnce(firstPoll)
       .mockResolvedValue({ rows: 0, damaged: 0, reason: null });
-    window.history.replaceState(null, '', '#logs');
+    window.history.replaceState(null, '', '#activity');
     const view = render(LogsPage, {
       engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async input => metadata(input)), poll: false
     });
@@ -99,7 +99,7 @@ describe('Activity page lifecycle', () => {
     vi.mocked(page.more)
       .mockReturnValueOnce(firstPoll)
       .mockResolvedValue({ rows: 0, damaged: 0, reason: null });
-    window.history.replaceState(null, '', '#logs');
+    window.history.replaceState(null, '', '#activity');
     const view = render(LogsPage, {
       engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async input => metadata(input)), poll: false
     });
@@ -128,7 +128,7 @@ describe('Activity page lifecycle', () => {
     let finish!: (result: { rows: number; damaged: number; reason: null }) => void;
     const firstPoll = new Promise<{ rows: number; damaged: number; reason: null }>((resolve) => { finish = resolve; });
     vi.mocked(page.more).mockReturnValueOnce(firstPoll);
-    window.history.replaceState(null, '', '#logs');
+    window.history.replaceState(null, '', '#activity');
     const view = render(LogsPage, {
       engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async input => metadata(input)), poll: false
     });
@@ -154,7 +154,7 @@ describe('Activity page lifecycle', () => {
     });
     const page = hooks(db);
     vi.mocked(page.more).mockResolvedValue({ rows: 0, damaged: 0, reason: null });
-    window.history.replaceState(null, '', '#logs');
+    window.history.replaceState(null, '', '#activity');
     const view = render(LogsPage, {
       engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async input => metadata(input)), poll: false
     });
@@ -182,7 +182,7 @@ describe('Activity page lifecycle', () => {
     let finish!: (result: { rows: number; damaged: number; reason: null }) => void;
     const firstPoll = new Promise<{ rows: number; damaged: number; reason: null }>((resolve) => { finish = resolve; });
     vi.mocked(page.more).mockReturnValueOnce(firstPoll);
-    window.history.replaceState(null, '', '#logs');
+    window.history.replaceState(null, '', '#activity');
     const view = render(LogsPage, {
       engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async input => metadata(input)), poll: false
     });
@@ -210,7 +210,7 @@ describe('Activity page lifecycle', () => {
     let finish!: (result: { rows: number; damaged: number; reason: null }) => void;
     const firstPoll = new Promise<{ rows: number; damaged: number; reason: null }>((resolve) => { finish = resolve; });
     vi.mocked(page.more).mockReturnValueOnce(firstPoll);
-    window.history.replaceState(null, '', '#logs');
+    window.history.replaceState(null, '', '#activity');
     const view = render(LogsPage, {
       engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async input => metadata(input)), poll: false
     });

@@ -80,7 +80,7 @@ async function checkStepActions(page, header, width) {
     );
   assert.equal(
     await entry.getAttribute('href'),
-    new URL(page.url()).hash.replace('#step/', '#logs/step/'),
+    new URL(page.url()).hash.replace('#step/', '#activity/step/'),
   );
   await page.keyboard.press('Escape');
   await menu.waitFor({state: 'detached'});

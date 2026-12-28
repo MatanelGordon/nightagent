@@ -6,7 +6,7 @@ import { chat, database, hooks, row } from './page-test-data';
 afterEach(() => { window.location.hash = ''; localStorage.clear(); });
 
 it.each([[1, '1 day'], [7, '7 days']])('says after how many days the output of a step was removed: %i', async (keep_days, text) => {
-  window.history.replaceState(null, '', '#logs');
+  window.history.replaceState(null, '', '#activity');
   const db = database([row(2)], { query: vi.fn(async () => ({ columns: [], rows: [], more: false, ms: 0 })) });
   const output = { state: 'removed', at: '2026-12-22T15:30:00Z', keep_days };
   const steps = [{ name: '1a-check.md', output }];

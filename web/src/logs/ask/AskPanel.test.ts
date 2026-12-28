@@ -83,6 +83,7 @@ describe('AskPanel', () => {
     const { db, page, chat } = harness();
     render(AskPanel, { db, page, chat, open: true });
     const field = screen.getByRole('textbox', { name: 'Your question' });
+    expect(field).toHaveAttribute('placeholder', 'Ask about these rows');
     await userEvent.setup().type(field, 'Why did it fail?');
     await fireEvent.keyDown(field, { key: 'Enter', shiftKey: true });
     expect(chat.start).not.toHaveBeenCalled();

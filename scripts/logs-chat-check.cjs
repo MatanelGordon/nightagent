@@ -74,7 +74,7 @@ async function nightPage(browser, port) {
     const night = fixture.fixtureNight();
     await page.route(url => url.pathname.endsWith('/api/logs/range'), route => route.fulfill({status: 200, contentType: 'application/x-ndjson', body: fixture.rangeAnswer(night, new URL(route.request().url()))}));
   }
-  await page.goto('http://127.0.0.1:' + port + '/#logs');
+  await page.goto('http://127.0.0.1:' + port + '/#activity');
   await page.waitForFunction(() => window.logsPage?.info?.chat && !logsDB.state.loading, undefined, {timeout: READY_MS});
   const chat = await page.evaluate(() => logsPage.info.chat);
   if (!chat.ready) throw new Error('The chat is not ready: ' + chat.reason);

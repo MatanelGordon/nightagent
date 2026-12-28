@@ -83,7 +83,7 @@ describe('StepPage', () => {
     expect(entries.map((entry) => entry.textContent?.trim())).toEqual(hidden);
     expect(entries.map((entry) => entry.querySelector('use')?.getAttribute('href'))).toEqual(['#i-retry', '#i-play', '#i-logs']);
     expect(entries.at(-2)).toHaveAttribute('href', '#prompts/add/history/2026-12-21_2239/1a-work.md');
-    expect(entries.at(-1)).toHaveAttribute('href', '#logs/step/2026-12-21_2239/1a-work.md');
+    expect(entries.at(-1)).toHaveAttribute('href', '#activity/step/2026-12-21_2239/1a-work.md');
     await userEvent.setup().keyboard('{Escape}');
     await userEvent.setup().click(screen.getByRole('tab', { name: 'Report' }));
     expect(screen.getByRole('button', { name: 'Regenerate report' })).toBeEnabled();
@@ -93,7 +93,7 @@ describe('StepPage', () => {
     const header = await showStep({ status: 'running', finished: zero });
 
     expect(header.getByRole('button', { name: 'Cancel' })).toBeEnabled();
-    expect(header.getByRole('link', { name: 'Open in Activity' })).toHaveAttribute('href', '#logs/step/2026-12-21_2239/1a-work.md');
+    expect(header.getByRole('link', { name: 'Open in Activity' })).toHaveAttribute('href', '#activity/step/2026-12-21_2239/1a-work.md');
     expect(header.queryByRole('button', { name: 'More actions' })).toBeNull();
   });
 

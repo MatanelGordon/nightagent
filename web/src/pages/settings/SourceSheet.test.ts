@@ -246,7 +246,7 @@ describe('while a save is under way', () => {
 
 describe('the Back button of the browser', () => {
   it('asks before it drops what was typed, and then goes on', async () => {
-    await visit('#logs', '#runs', '#settings/sources');
+    await visit('#activity', '#runs', '#settings/sources');
     const page = vi.fn();
     window.addEventListener('hashchange', page);
     await edit('Team');
@@ -263,7 +263,7 @@ describe('the Back button of the browser', () => {
     window.removeEventListener('hashchange', page);
     expect(screen.queryByRole('dialog')).toBeNull();
     await goBack();
-    expect(window.location.hash).toBe('#logs');
+    expect(window.location.hash).toBe('#activity');
   });
 
   it('leaves without a question when nothing was typed', async () => {

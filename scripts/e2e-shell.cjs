@@ -47,9 +47,9 @@ const routes = [
   ['#settings/models', 'settings', 'Settings'],
   ['#settings/models/canvas', 'settings', 'Settings'],
   ['#settings/mcp', 'settings', 'Settings'],
-  ['#logs', 'logs', 'Activity'],
-  ['#logs/run/2026-12-21_2239', 'logs-run', 'Activity'],
-  ['#logs/step/2026-12-21_2239/1a-budget.md', 'logs-step', 'Activity'],
+  ['#activity', 'logs', 'Activity'],
+  ['#activity/run/2026-12-21_2239', 'logs-run', 'Activity'],
+  ['#activity/step/2026-12-21_2239/1a-budget.md', 'logs-step', 'Activity'],
   ['#unknown/address', 'prompts', 'Prompts'],
 ];
 // An old address and what stands in the address bar once its page is shown.
@@ -57,6 +57,7 @@ const routes = [
 const moved = [
   ['#responses', '#runs'],
   ['#prompts/history', '#runs/prompts'],
+  ['#logs?range=hour', '#activity?range=hour'],
 ];
 const sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
@@ -85,7 +86,7 @@ async function healthy(child, endpoint, output) {
 
 const navigation = [
   ['#runs', 'runs', 'Runs'],
-  ['#logs', 'logs', 'Activity'],
+  ['#activity', 'logs', 'Activity'],
   ['#schedules', 'schedules', 'Schedules'],
   ['#settings', 'settings', 'Settings'],
   ['#prompts', 'prompts', 'Prompts'],
@@ -450,7 +451,7 @@ async function checkBase(browser, temp, port, basePath) {
           ['#prompts', 'prompts'],
           [`#report/${runID}/1a-shell.md`, 'report'],
           [`#night/${runID}`, 'night'],
-          [`#logs/run/${runID}`, 'logs-run'],
+          [`#activity/run/${runID}`, 'logs-run'],
         ]) {
           await page.goto(address + hash, {waitUntil: 'networkidle'});
           await page

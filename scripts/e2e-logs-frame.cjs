@@ -118,7 +118,7 @@ async function addresses(t, width, run) {
   await page.getByRole('heading', {name: run.id}).waitFor();
   await page.getByRole('tab', {name: /^Events/}).click();
   await page.locator('main').getByRole('link', {name: 'Open in Activity', exact: true}).click();
-  await page.waitForFunction(id => location.hash === '#logs/run/' + id, run.id);
+  await page.waitForFunction(id => location.hash === '#activity/run/' + id, run.id);
   await page.getByRole('heading', {name: 'Activity', exact: true}).waitFor();
   await settled(page);
   assert.ok(page.seen.ranges.length, 'the run address made no range request; requests: ' + page.seen.all.join(', ') + '; failed: ' + page.seen.failed.join(', ') + '; banner: ' + await page.locator('[data-area=banner]').innerText());
@@ -139,7 +139,7 @@ async function addresses(t, width, run) {
   await page.evaluate(() => window.scrollTo(0, 0));
   const before = await loads(page);
   await (await moreAction(page, 'Open in Activity')).click();
-  await page.waitForFunction(address => location.hash === address, '#logs/step/' + run.id + '/' + STEP);
+  await page.waitForFunction(address => location.hash === address, '#activity/step/' + run.id + '/' + STEP);
   await settled(page, before);
   asked = page.seen.ranges.at(-1).searchParams;
   assert.deepEqual([asked.get('app'), asked.getAll('step')], ['1', [run.id + '/' + STEP]]);
@@ -152,18 +152,18 @@ async function addresses(t, width, run) {
   await page.waitForFunction(() => document.querySelector('[data-log-page][data-route="logs-step"]')?.dataset.scopeLoaded === 'true');
   await page.getByRole('link', {name: 'Activity', exact: true}).click();
   await page.waitForFunction(() => document.querySelector('[data-log-page][data-route="logs"]')?.dataset.scopeLoaded === 'true');
-  assert.equal(await page.evaluate(() => location.hash), '#logs', 'the step range published an incomplete address');
+  assert.equal(await page.evaluate(() => location.hash), '#activity', 'the step range published an incomplete address');
   await page.getByRole('link', {name: 'Runs', exact: true}).click();
   await page.getByRole('heading', {name: 'Runs', exact: true}).first().waitFor();
   await page.goBack();
   await page.waitForFunction(() => document.querySelector('[data-log-page][data-route="logs"]')?.dataset.scopeLoaded === 'true');
-  assert.equal(await page.evaluate(() => location.hash), '#logs', 'Back did not restore the plain Logs address');
+  assert.equal(await page.evaluate(() => location.hash), '#activity', 'Back did not restore the plain Logs address');
   assert.equal(page.seen.ranges.length, requests, 'coming back loaded the range again');
   assert.equal((await state(page)).rows, 40);
-  // A bare #logs in a new tab loads the last 24 hours from both D13 sources.
+  // A bare #activity in a new tab loads the last 24 hours from both D13 sources.
   const fresh = await logsPage(t, width);
   fresh.setServe(() => body(run.id, times, []));
-  await fresh.goto(t.url + '#logs');
+  await fresh.goto(t.url + '#activity');
   await settled(fresh);
   assert.ok(fresh.seen.ranges.length, 'the bare address made no range request; requests: ' + fresh.seen.all.join(', ') + '; failed: ' + fresh.seen.failed.join(', ') + '; banner: ' + await fresh.locator('[data-area=banner]').innerText());
   const day = fresh.seen.ranges.at(-1).searchParams;
@@ -182,7 +182,7 @@ async function addresses(t, width, run) {
 async function many(t, width, run, big) {
   const page = await logsPage(t, width);
   page.setServe(() => big.text);
-  await page.goto(t.url + '#logs');
+  await page.goto(t.url + '#activity');
   await settled(page);
   const loaded = await state(page);
   assert.equal(loaded.rows, BIG);
@@ -407,7 +407,7 @@ async function keyboard(t, width, run) {
   assert.ok((await focused()).text.trim().startsWith('Events'), 'the run tabs did not move to Events');
   await press('Tab', async () => (await focused()).text.trim() === 'Open in Activity' && await page.evaluate(() => !!document.activeElement.closest('main')));
   await page.keyboard.press('Enter');
-  await page.waitForFunction(id => location.hash === '#logs/run/' + id, run.id);
+  await page.waitForFunction(id => location.hash === '#activity/run/' + id, run.id);
   await settled(page);
   await press('Tab', async () => (await focused()).tab === 'list');
   const selected = () => page.locator('[data-log-tab][aria-selected=true]').innerText();
@@ -443,7 +443,7 @@ async function based(t, width, run) {
   const page = await t.page({width, httpCredentials: {username: 'operator', password: 'a long password'}});
   const requests = [];
   page.on('request', request => requests.push(request.url()));
-  await page.goto(t.url + '#logs/run/' + run.id);
+  await page.goto(t.url + '#activity/run/' + run.id);
   await page.getByRole('heading', {name: 'Activity', exact: true}).waitFor();
   await settled(page);
   await page.getByText(/^[\d,]+ rows? · loaded [\d.]+ (?:B|KB|MB|GB)$/).waitFor();
@@ -462,7 +462,7 @@ async function based(t, width, run) {
 async function oldBrowser(t, width, run) {
   const page = await t.page({width});
   await page.addInitScript(() => { delete window.WebAssembly; });
-  await page.goto(t.url + '#logs');
+  await page.goto(t.url + '#activity');
   await page.getByRole('heading', {name: 'This browser cannot show the log'}).waitFor();
   const links = page.locator('[data-log-downloads] a');
   await page.waitForFunction(() => document.querySelectorAll('[data-log-downloads] a').length === 3);

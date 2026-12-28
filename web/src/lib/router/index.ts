@@ -54,9 +54,9 @@ const definitions: RouteDefinition[] = [
   { id: 'settings', title: words.settings, section: 'settings', pattern: /^settings$/ },
   { id: 'settings', title: words.settings, section: 'settings', pattern: /^settings\/(models)(?:\/(canvas))?$/, params: ['section', 'view'] },
   { id: 'settings', title: words.settings, section: 'settings', pattern: /^settings\/(sources|mcp)$/, params: ['section'] },
-  { id: 'logs', title: words.activity, section: 'logs', pattern: /^logs$/ },
-  { id: 'logs-run', title: words.activity, section: 'logs', pattern: /^logs\/run\/([^/]+)$/, params: ['run'] },
-  { id: 'logs-step', title: words.activity, section: 'logs', pattern: /^logs\/step\/([^/]+)\/([^/]+)$/, params: ['run', 'step'] }
+  { id: 'logs', title: words.activity, section: 'logs', pattern: /^activity$/ },
+  { id: 'logs-run', title: words.activity, section: 'logs', pattern: /^activity\/run\/([^/]+)$/, params: ['run'] },
+  { id: 'logs-step', title: words.activity, section: 'logs', pattern: /^activity\/step\/([^/]+)\/([^/]+)$/, params: ['run', 'step'] }
 ];
 
 // The Prompts page is the first page: an empty address shows it, and so does one that leads nowhere, such as the
@@ -81,8 +81,10 @@ export function runsHash(to: RunsAddress = {}): string {
 }
 
 // History was a tab of Prompts and Reports a page of its own before both became views of Runs.
+// Activity was named Logs: its old addresses keep their path and filters.
 function moved(raw: string): string {
   if (raw === 'responses') return 'runs';
+  if (/^logs(?=$|[/?])/.test(raw)) return `activity${raw.slice(4)}`;
   const history = /^prompts\/history(?:\/([^/]+)(?:\/([^/]+))?)?$/.exec(raw);
   if (!history) return raw;
   const [run, step] = history.slice(1).map((part) => part && decodeURIComponent(part));
@@ -96,7 +98,7 @@ export function parseHash(hash: string): Route {
   if (raw === '') return prompts(false);
   const queryAt = raw.indexOf('?');
   const path = queryAt < 0 ? raw : raw.slice(0, queryAt);
-  if (queryAt >= 0 && path !== 'logs' && path !== 'runs' && !path.startsWith('runs/')) return prompts(true);
+  if (queryAt >= 0 && path !== 'activity' && path !== 'runs' && !path.startsWith('runs/')) return prompts(true);
   for (const definition of definitions) {
     const match = definition.pattern.exec(path);
     if (!match) continue;
@@ -105,7 +107,7 @@ export function parseHash(hash: string): Route {
       // Runs takes only its own names from the query, so a query never changes what the path names.
       if (queryAt >= 0) {
         new URLSearchParams(raw.slice(queryAt + 1)).forEach((value, name) => {
-          if (path === 'logs' || (runsQuery as readonly string[]).includes(name)) params[name] = value;
+          if (path === 'activity' || (runsQuery as readonly string[]).includes(name)) params[name] = value;
         });
       }
       definition.params?.forEach((name, index) => {

@@ -300,8 +300,8 @@
     const address = origin.hash;
     try {
       const loaded = loadedTargets.get(engine);
-      if (preserveLoaded && db.state.load && address === '#logs') {
-        replaceLogsAddress(db.state.range ? logsHash(db.state.range) : '#logs');
+      if (preserveLoaded && db.state.load && address === '#activity') {
+        replaceLogsAddress(db.state.range ? logsHash(db.state.range) : '#activity');
         origin = logRoute;
         if (await refreshCounts(origin)) scopeLoaded = true;
         return;
@@ -310,7 +310,7 @@
       if (origin.id === 'logs' && address.includes('?')) {
         const addressed = rangeFromAddress(origin.params, zone, lastRun);
         target = addressed ? { range: addressed, filter: {} } : await routedRange({});
-        const canonical = addressed ? logsHash(addressed) : '#logs';
+        const canonical = addressed ? logsHash(addressed) : '#activity';
         if (canonical !== address) {
           replaceLogsAddress(canonical);
           origin = logRoute;
@@ -711,7 +711,8 @@
 </script>
 
 <svelte:window on:hashchange={hashChanged} on:keydown={windowKey} on:resize={() => compact = window.innerWidth < 620} />
-<section bind:this={frame} data-route={route} data-log-page data-scope-loaded={scopeLoaded} aria-label={title} aria-busy={loading || waitingForFirstRange} class="min-w-0 desk:flex desk:min-h-[calc(100dvh-100px)] desk:flex-col">
+<section bind:this={frame} data-route={route} data-log-page data-scope-loaded={scopeLoaded} aria-label={title} aria-busy={loading || waitingForFirstRange} class={`min-w-0 desk:flex desk:min-h-[calc(100dvh-100px)] desk:flex-col ${askOpen ? 'desk:pr-[456px]' : ''}`}>
+  <!-- On a wide screen Ask is docked at the right and the page leaves it its width, so it covers no row. -->
   <!-- On a wide screen the page fills the window below the top bar (52px) and inside the padding of main (48px); list and details take what the bars leave. -->
   <div class="min-w-0">
   <h1 class="sr-only">{title}</h1>
@@ -730,7 +731,7 @@
     {#if actionNote}<p data-log="said" class="text-xs text-muted" role="status" aria-live="polite">{actionNote}</p>{/if}
     <Filters {counts} counted={counts !== EMPTY_COUNTS} value={shownFilter} {zone} onchange={applyFilter} onshowSql={showSQL} />
     <div class={`desk:grid desk:min-h-[440px] desk:grow desk:basis-0 desk:grid-rows-[minmax(0,1fr)] desk:gap-4 ${selected ? 'desk:grid-cols-[minmax(0,1fr)_408px]' : 'desk:grid-cols-1'}`}>
-      <LogList {db} {zone} showSource={Object.keys(counts.sources).length > 0} count={dbState.shown} total={dbState.rows} rangeLoaded={dbState.range ? dbState.complete : null} revision={listRevision} {loading} awaitingFirst={waitingForFirstRange} onstop={() => db.stopLoad()} error="" {selected} {emptyTitle} {emptyDescription} {emptyAction} onemptyaction={emptyAct} onselect={(row) => void selectRow(row)} />
+      <LogList {db} {zone} showSource={Object.keys(counts.sources).length > 0} showStep={counts.filled?.step ?? true} showSession={counts.filled?.session ?? true} count={dbState.shown} total={dbState.rows} rangeLoaded={dbState.range ? dbState.complete : null} revision={listRevision} {loading} awaitingFirst={waitingForFirstRange} onstop={() => db.stopLoad()} error="" {selected} {emptyTitle} {emptyDescription} {emptyAction} onemptyaction={emptyAct} onselect={(row) => void selectRow(row)} />
       <Details {zone} {rawError} row={selected} {info} filter={shownFilter} outputNote={selectedOutputNote} stepStart={selectedStepStart} rangeFrom={Number(range.from)} hidden={hiddenSelected} open={Boolean(selected)} sourceGone={!!selected?.source && sourceIDs !== null && !sourceIDs.includes(String(selected.source))} onclose={closeDetails} onnarrow={narrow} onask={(text) => { selected = null; askOpen = true; page.ask(text); }} onfailed={failedCommands} onraw={raw} onloadstep={loadWholeStep} onclear={clearHidden} />
     </div>
   </div>

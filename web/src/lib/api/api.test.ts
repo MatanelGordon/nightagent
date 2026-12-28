@@ -13,7 +13,7 @@ afterEach(() => vi.useRealTimers());
 
 describe('API client', () => {
   it('keeps API requests relative to the current base path', () => {
-    expect(apiURL('status', 'https://example.com/night/#logs')).toBe('https://example.com/night/api/status');
+    expect(apiURL('status', 'https://example.com/night/#activity')).toBe('https://example.com/night/api/status');
     expect(apiURL('/api/runs', 'https://example.com/#tonight')).toBe('https://example.com/api/runs');
   });
 

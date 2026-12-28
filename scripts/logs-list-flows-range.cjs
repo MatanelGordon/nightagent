@@ -18,7 +18,7 @@ async function rangeFlow(t, width, run) {
   const times = {started: Date.parse(run.started), finished: Date.parse(run.finished)};
   const state0 = stateLine(run.id, times);
   page.serve('range', () => body(state0, many(run.id, 30, Date.now() - 20 * MINUTE)));
-  await page.goto(t.url + '#logs');
+  await page.goto(t.url + '#activity');
   await settled(page);
   const preset = page.getByLabel('Range', {exact: true});
   const from = page.getByLabel('Start', {exact: true});
@@ -137,7 +137,7 @@ async function rangeFlow(t, width, run) {
   await settled(page, before);
   // Last run: a minute before it began to a minute after it ended.
   before = await loads(page);
-  await page.evaluate(id => { location.hash = '#logs/run/' + encodeURIComponent(id); }, run.id);
+  await page.evaluate(id => { location.hash = '#activity/run/' + encodeURIComponent(id); }, run.id);
   await settled(page, before);
   asked = lastRange(page);
   assert.deepEqual([Date.parse(asked.get('from')), Date.parse(asked.get('to'))], [times.started - MINUTE, times.finished + MINUTE]);
@@ -192,7 +192,7 @@ function offsetOf(ms) {
 async function scrolling(t, width, big) {
   const page = await logsPage(t, width);
   page.serve('range', () => big.text);
-  await page.goto(t.url + '#logs');
+  await page.goto(t.url + '#activity');
   await settled(page);
   await listed(page, BIG);
   const grid = page.getByRole('grid', {name: 'Log rows'});

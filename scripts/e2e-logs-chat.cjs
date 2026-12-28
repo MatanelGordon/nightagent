@@ -108,7 +108,7 @@ async function chatPage(t, width, night, {keys = false, systemOnly = false} = {}
     const length = Number(url.searchParams.get('length') || 6000);
     return route.fulfill({json: {text: text.slice(offset, offset + length), next: offset + length < text.length ? offset + length : 0, total: text.length}});
   });
-  await page.goto(t.url + '#logs');
+  await page.goto(t.url + '#activity');
   await page.waitForFunction(() => window.logsPage && logsDB.state.load > 0 && !logsDB.state.loading && logsDB.state.rows > 0 && logsPage.info?.chat, undefined, {timeout: ANSWER_MS});
   if (systemOnly) {
     const before = await page.evaluate(() => logsDB.state.load);
@@ -118,6 +118,12 @@ async function chatPage(t, width, night, {keys = false, systemOnly = false} = {}
   if (keys) return page;
   await openAsk(page, width);
   await page.locator('#chat-question').waitFor();
+  // From 1,100 pixels the panel is docked beside the list and covers no row.
+  if (width >= 1100) {
+    const gap = await page.evaluate(() => document.querySelector('#logs-panel-ask').getBoundingClientRect().left
+      - document.querySelector('[data-area=list]').getBoundingClientRect().right);
+    assert.ok(gap >= 0, 'Ask covers ' + -gap + ' px of the list');
+  }
   if (width < 621) {
     assert.equal(await page.evaluate(() => {
       const toggle = document.querySelector('[aria-label="Views of the log"]');

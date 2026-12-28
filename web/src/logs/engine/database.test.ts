@@ -58,7 +58,7 @@ describe('LogsDatabase', () => {
       throw new Error(`unexpected fetch ${url}`);
     });
     const made: FakeWorker[] = [];
-    const db = new LogsDatabase({ fetcher, baseURI: 'https://example.com/night/#logs', supported: true,
+    const db = new LogsDatabase({ fetcher, baseURI: 'https://example.com/night/#activity', supported: true,
       workerFactory: () => { const worker = new FakeWorker(workerAction); made.push(worker); return worker; } });
     const progress = vi.fn();
     await expect(db.load({ from: 0, to: 3000, app: true, steps: ['r/a.md'], allSteps: false, zone: 'UTC' }, progress)).resolves.toMatchObject({ rows: 2, complete: true, reason: null });
@@ -87,7 +87,7 @@ describe('LogsDatabase', () => {
       if (url.includes('/api/logs/range?')) { ranges.push(url); return response(ranges.length === 1 ? first : second); }
       throw new Error(`unexpected fetch ${url}`);
     });
-    const db = new LogsDatabase({ fetcher, baseURI: 'https://example.com/night/#logs', supported: true,
+    const db = new LogsDatabase({ fetcher, baseURI: 'https://example.com/night/#activity', supported: true,
       workerFactory: () => new FakeWorker(workerAction) });
     await db.load({ from: 0, to: 3000, ui: true });
     expect(db.state.sources).toEqual(['ui']);
@@ -107,7 +107,7 @@ describe('LogsDatabase', () => {
     const fetcher = vi.fn(async (input: RequestInfo | URL) => String(input).endsWith('/api/logs/events')
       ? Response.json({ events: [] })
       : new Response(body));
-    const db = new LogsDatabase({ fetcher, baseURI: 'https://example.com/night/#logs', supported: true,
+    const db = new LogsDatabase({ fetcher, baseURI: 'https://example.com/night/#activity', supported: true,
       workerFactory: () => new FakeWorker(workerAction) });
     await expect(db.load({ from: 0, to: 3000, app: true })).resolves.toMatchObject({ reason: 'cut' });
     expect(failed).toHaveBeenCalledOnce();

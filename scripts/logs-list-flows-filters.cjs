@@ -37,7 +37,7 @@ async function filters(t, width) {
   const items = lines.map(line => JSON.parse(line));
   const times = {started: start, finished: start + HOUR};
   page.serve('range', () => body(stateLine(runs[0], times, STEPS.map(step => ({step, status: 'done', session: 'kept'}))), lines));
-  await page.goto(t.url + '#logs');
+  await page.goto(t.url + '#activity');
   await settled(page);
   await page.evaluate(() => logsPage.register('sql', {show: input => { window.shownSql = input; }}));
   await listed(page, 300);

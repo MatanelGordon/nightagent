@@ -32,7 +32,7 @@ async function opened(t, serve) {
   const page = await logsPage(t, 1440);
   await page.addInitScript(countReads);
   page.serve('range', serve);
-  await page.goto(t.url + '#logs');
+  await page.goto(t.url + '#activity');
   await settled(page);
   return page;
 }

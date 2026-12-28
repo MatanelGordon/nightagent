@@ -9,7 +9,7 @@ var (
 			field("detail?", "More information supplied by the page, cut"),
 		}})
 	uiRequestFailed = define(eventDef{Name: "ui.request_failed", Level: "warn", Folds: true,
-		Meaning: "A call made by the page failed; a call with form values records only a fixed refusal, its code and field names, never the server reason",
+		Meaning: "The page asked the server for something and was refused",
 		Hint:    "Try the action again. If it keeps failing, check nearby records for the cause.",
 		Fields: []fieldDef{
 			field("method", "The HTTP method"),

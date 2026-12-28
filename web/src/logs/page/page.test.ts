@@ -345,7 +345,7 @@ describe('Log details', () => {
 
 describe('Activity page frame', () => {
   it('restores every visible filter after leaving and coming back', async () => {
-    window.history.replaceState(null, '', '#logs');
+    window.history.replaceState(null, '', '#activity');
     const db = database([]);
     const page = hooks(db);
     const engine = { db, page, chat: chat as never };
@@ -365,7 +365,7 @@ describe('Activity page frame', () => {
     first.unmount();
 
     window.history.replaceState(null, '', '#runs');
-    window.history.replaceState(null, '', '#logs');
+    window.history.replaceState(null, '', '#activity');
     render(LogsPage, { engineFactory: () => engine, fetcher, poll: false });
 
     await screen.findByRole('button', { name: 'error 1' });
@@ -392,7 +392,7 @@ describe('Activity page frame', () => {
   });
 
   it('updates the list footer when rows and range completeness change after mount', async () => {
-    window.history.replaceState(null, '', '#logs');
+    window.history.replaceState(null, '', '#activity');
     const db = database([]);
     Object.assign(db.state, { load: 0, range: null, rows: 0, shown: 0 });
     let loads = 0;
@@ -428,7 +428,7 @@ describe('Activity page frame', () => {
   });
 
   it('loads through the end of a step that extends beyond the current range', async () => {
-    window.history.replaceState(null, '', '#logs');
+    window.history.replaceState(null, '', '#activity');
     const started = Date.parse('2026-12-21T21:00:00Z');
     const finished = Date.parse('2026-12-21T23:30:00Z');
     const db = database([row(2)], { query: vi.fn(async () => ({ columns: ['started', 'finished'], rows: [[started, finished]], more: false, ms: 0 })) });
@@ -481,7 +481,7 @@ describe('Activity page frame', () => {
   });
 
   it('loads real API metadata and wires SQL and Ask to the page engine', async () => {
-    window.history.replaceState(null, '', '#logs');
+    window.history.replaceState(null, '', '#activity');
     const db = database([]);
     Object.assign(db.state, { load: 0, range: null });
     const page = hooks(db);
@@ -513,7 +513,7 @@ describe('Activity page frame', () => {
       if (url.pathname.endsWith('/api/logs/events')) return Response.json({ events: info.events });
       return Response.json({ runs: [] });
     });
-    window.history.replaceState(null, '', '#logs');
+    window.history.replaceState(null, '', '#activity');
     const old = render(LogsPage, { engineFactory: () => engine, fetcher, poll: false });
     await waitFor(() => expect(infoCalls).toBe(1));
     old.unmount();
@@ -532,7 +532,7 @@ describe('Activity page frame', () => {
 
   it('updates open details when a status poll reports cut step output', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    window.history.replaceState(null, '', '#logs');
+    window.history.replaceState(null, '', '#activity');
     const db = database([row(2)], { query: vi.fn(async () => ({ columns: ['started', 'finished', 'session'], rows: [[1, 2, 'kept']], more: false, ms: 0 })) });
     const page = hooks(db);
     let statusCalls = 0;
@@ -556,7 +556,7 @@ describe('Activity page frame', () => {
   });
 
   async function cutFallback(when: 'before' | 'after') {
-    window.history.replaceState(null, '', '#logs');
+    window.history.replaceState(null, '', '#activity');
     let answerStep!: (answer: { columns: string[]; rows: (string | number)[][]; more: boolean; ms: number }) => void;
     const step = new Promise<{ columns: string[]; rows: (string | number)[][]; more: boolean; ms: number }>((resolve) => { answerStep = resolve; });
     const db = database([row(2)], {
@@ -589,7 +589,7 @@ describe('Activity page frame', () => {
   });
 
   it('uses the removed fallback in failed commands when pressed before the step query answers', async () => {
-    window.history.replaceState(null, '', '#logs');
+    window.history.replaceState(null, '', '#activity');
     let answerStep!: (answer: { columns: string[]; rows: (string | number)[][]; more: boolean; ms: number }) => void;
     const step = new Promise<{ columns: string[]; rows: (string | number)[][]; more: boolean; ms: number }>((resolve) => { answerStep = resolve; });
     const db = database([row(2)], { query: vi.fn(async () => step) });
@@ -604,7 +604,7 @@ describe('Activity page frame', () => {
   });
 
   it('uses the no-output fallback in failed commands when pressed before the step query answers', async () => {
-    window.history.replaceState(null, '', '#logs');
+    window.history.replaceState(null, '', '#activity');
     let answerStep!: (answer: { columns: string[]; rows: (string | number)[][]; more: boolean; ms: number }) => void;
     const step = new Promise<{ columns: string[]; rows: (string | number)[][]; more: boolean; ms: number }>((resolve) => { answerStep = resolve; });
     const db = database([row(2)], { query: vi.fn(async () => step) });
@@ -619,7 +619,7 @@ describe('Activity page frame', () => {
   });
 
   it('uses the loaded step metadata when no saved session exists', async () => {
-    window.history.replaceState(null, '', '#logs');
+    window.history.replaceState(null, '', '#activity');
     const db = database([row(2)], { query: vi.fn(async () => ({ columns: ['started', 'finished', 'session'], rows: [[1, 2, 'none']], more: false, ms: 0 })) });
     const page = hooks(db);
     const fetcher = vi.fn(async () => Response.json({ events: [], runs: [] }));
@@ -629,7 +629,7 @@ describe('Activity page frame', () => {
   });
 
   it('offers the newest run ZIP when the browser cannot open Logs', async () => {
-    window.history.replaceState(null, '', '#logs');
+    window.history.replaceState(null, '', '#activity');
     const db = database([], { supported: false });
     const page = hooks(db);
     const runs = [
@@ -674,7 +674,7 @@ describe('Activity page frame', () => {
       return { id, started, finished, steps: [{ name: `${id}.md`, started, finished }] };
     });
     const fetcher = vi.fn(async () => Response.json({ rows: 0, bytes: 0, events: [], runs }));
-    const hash = (run: string) => scope === 'step' ? `#logs/step/${run}/${run}.md` : `#logs/run/${run}`;
+    const hash = (run: string) => scope === 'step' ? `#activity/step/${run}/${run}.md` : `#activity/run/${run}`;
     const filter = (run: string) => scope === 'step' ? { run, step: `${run}.md` } : { run };
     window.history.replaceState(null, '', hash('r1'));
     render(LogsPage, { scope, engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
@@ -691,7 +691,7 @@ describe('Activity page frame', () => {
     expect(screen.getByRole('combobox', { name: 'Step' })).toHaveValue(scope === 'step' ? 'r2/r2.md' : '');
     await userEvent.setup().selectOptions(screen.getByRole('combobox', { name: 'Range' }), 'day');
     await waitFor(() => expect(page.setFilter).toHaveBeenLastCalledWith({}));
-    expect(window.location.hash).toBe(scope === 'step' ? '#logs' : '#logs?sources=system,ui');
+    expect(window.location.hash).toBe(scope === 'step' ? '#activity' : '#activity?sources=system,ui');
     expect(run).toHaveValue('');
     expect(screen.getByRole('combobox', { name: 'Step' })).toHaveValue('');
   });
@@ -703,7 +703,7 @@ describe('Activity page frame', () => {
     const run = { id: 'r1', started: '2026-12-21T22:00:00Z', finished: '2026-12-21T23:00:00Z', steps: [
       { name: 'check.md', started: '2026-12-21T22:10:00Z', finished: '2026-12-21T22:20:00Z' }
     ] };
-    const address = scope === 'step' ? '#logs/step/r1/check.md' : '#logs/run/r1';
+    const address = scope === 'step' ? '#activity/step/r1/check.md' : '#activity/run/r1';
     const expected = scope === 'step' ? { run: 'r1', step: 'check.md' } : { run: 'r1' };
     const fetcher = vi.fn(async () => Response.json({ rows: 0, bytes: 0, events: [], runs: [run] }));
     window.history.replaceState(null, '', address);
@@ -737,18 +737,18 @@ describe('Activity page frame', () => {
       if (holdRunInfo) await runInfo;
       return Response.json({ rows: 0, bytes: 0, events: [], runs: [run] });
     });
-    window.history.replaceState(null, '', '#logs');
+    window.history.replaceState(null, '', '#activity');
     const left = render(LogsPage, { engineFactory: () => engine, fetcher, poll: false });
     await waitFor(() => expect(page.load).toHaveBeenCalledOnce());
     left.unmount();
     holdRunInfo = true;
 
-    window.history.replaceState(null, '', '#logs/run/r1');
+    window.history.replaceState(null, '', '#activity/run/r1');
     render(LogsPage, { scope: 'run', engineFactory: () => engine, fetcher, poll: false });
     finishLeft({ rows: 0, damaged: 0, reason: null });
     await leftLoad;
     await Promise.resolve();
-    expect(window.location.hash).toBe('#logs/run/r1');
+    expect(window.location.hash).toBe('#activity/run/r1');
 
     releaseRunInfo();
     await waitFor(() => expect(page.load).toHaveBeenCalledTimes(2));
@@ -756,9 +756,9 @@ describe('Activity page frame', () => {
       from: Date.parse(run.started) - 60_000,
       to: Date.parse(run.finished) + 60_000
     }));
-    expect(window.location.hash).toBe('#logs/run/r1');
+    expect(window.location.hash).toBe('#activity/run/r1');
     await page.setFilter({});
-    expect(window.location.hash).toBe('#logs?range=custom&from=2026-12-21T21%3A59%3A00.000Z&to=2026-12-21T23%3A01%3A00.000Z&sources=system,ui');
+    expect(window.location.hash).toBe('#activity?range=custom&from=2026-12-21T21%3A59%3A00.000Z&to=2026-12-21T23%3A01%3A00.000Z&sources=system,ui');
   });
 
   it('ignores a late load failure from the previous run', async () => {
@@ -769,10 +769,10 @@ describe('Activity page frame', () => {
     vi.mocked(page.load).mockReturnValueOnce(first);
     const runs = ['r1', 'r2'].map(id => ({ id, started: '2026-12-21T22:00:00Z', steps: [] }));
     const fetcher = vi.fn(async () => Response.json({ rows: 0, bytes: 0, events: [], runs }));
-    window.history.replaceState(null, '', '#logs/run/r1');
+    window.history.replaceState(null, '', '#activity/run/r1');
     render(LogsPage, { scope: 'run', engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
     await waitFor(() => expect(page.load).toHaveBeenCalledOnce());
-    window.location.hash = '#logs/run/r2';
+    window.location.hash = '#activity/run/r2';
     await waitFor(() => expect(page.setFilter).toHaveBeenLastCalledWith({ run: 'r2' }));
     fail(new Error('The first range failed.'));
     await expect(first).rejects.toThrow('The first range failed.');
