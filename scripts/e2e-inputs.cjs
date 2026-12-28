@@ -66,7 +66,26 @@ async function inputsSchedules({page, goto}) {
           return [box.left, box.width, box.height].map(Math.round);
         }),
       );
+    // The chips of State: where the row stands, and how high each chip is.
+    const chips = () =>
+      state.evaluate((row) => {
+        const box = row.getBoundingClientRect();
+        return {
+          row: [box.left, box.top, box.width, box.height].map(Math.round),
+          heights: [...row.querySelectorAll('.chip')].map((chip) =>
+            Math.round(chip.getBoundingClientRect().height),
+          ),
+        };
+      });
     const before = await boxes();
+    const chipsBefore = await chips();
+    assert.ok(chipsBefore.heights.length > 0, name + ' State shows no chip');
+    if (width === 390)
+      assert.deepEqual(
+        chipsBefore.heights.filter((height) => height < 44),
+        [],
+        name + ' State has chips under 44 px',
+      );
     const heights = before.map((box) => box[2]);
     assert.equal(new Set(heights).size, 1, name + ' filters differ in height: ' + heights);
     if (width === 390) assert.ok(heights[0] >= 44, name + ' filters are under 44 px: ' + heights);
@@ -83,6 +102,11 @@ async function inputsSchedules({page, goto}) {
       .first()
       .waitFor({state: 'detached'});
     assert.deepEqual(await boxes(), before, name + ' filters moved when an option was chosen');
+    assert.deepEqual(
+      await chips(),
+      chipsBefore,
+      name + ' State chips moved when an option was chosen',
+    );
     await fitsWidth(page, name);
     await capture(page, name);
     await state.getByRole('button', {name: 'All', exact: true}).click();
