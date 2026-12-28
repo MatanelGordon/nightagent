@@ -429,7 +429,7 @@ describe('A waiting file that a start takes by its name', () => {
 
   it('cannot be kept as a draft', async () => {
     render(AddPrompt, { props: props({ params: nextFile }) });
-    await waitFor(() => expect(screen.getByRole('radio', { name: 'Save draft' })).toHaveAccessibleDescription('Files here run by their names, so a start takes it anyway.'));
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'Save draft' })).toHaveAccessibleDescription('Prompts here run by their names, so a start takes it anyway.'));
     expect(screen.getByRole('radio', { name: 'Save draft' })).toBeDisabled();
   });
 });

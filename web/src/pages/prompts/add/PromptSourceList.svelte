@@ -53,8 +53,8 @@
             </button>
           {/each}
         </div>
-      {:else if showHeaders && group.listed && !group.error}<p class="border-t border-line/60 px-3 py-3 text-xs text-muted">No waiting files.</p>{/if}
+      {:else if showHeaders && group.listed && !group.error}<p class="border-t border-line/60 px-3 py-3 text-xs text-muted">No prompts here.</p>{/if}
     </section>
   {/each}
-  {#if optionCount === 0 && !showHeaders}<p class="px-3 py-3 text-xs text-muted">No waiting files.</p>{/if}
+  {#if optionCount === 0 && !showHeaders}<p class="px-3 py-3 text-xs text-muted">No prompts here.</p>{/if}
 </div>

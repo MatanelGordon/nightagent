@@ -220,7 +220,7 @@ test('the prepare and Sources runners wait for sentences that their pages say', 
   assert.ok(onlyInbox, 'the Sources settings have no text for the Inbox alone');
   assert.ok(script('e2e-sources.cjs').includes(`getByText('${onlyInbox}')`), onlyInbox);
 
-  const files = 'waiting files that run by their names';
+  const files = 'prompts that run by their names';
   assert.ok(script('e2e-app-prepare.cjs').includes(`getByText(/Run now starts 4 ${files}\\./)`));
 });
 

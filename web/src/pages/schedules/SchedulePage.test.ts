@@ -83,6 +83,7 @@ describe.each([
     render(SchedulePage);
     const user = userEvent.setup();
 
+    expect(await screen.findByRole('heading', { name: 'Past runs', level: 2 })).toBeVisible();
     await user.click(await screen.findByRole('button', { name: action }));
     let dialog = screen.getByRole('alertdialog', { name: `${action} schedule` });
     await user.click(within(dialog).getByRole('button', { name: action }));

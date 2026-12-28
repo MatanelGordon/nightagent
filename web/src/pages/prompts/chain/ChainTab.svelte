@@ -107,7 +107,7 @@
 
   // What Run now starts; '' is nothing that the page knows of.
   function taken({ entries, by_name: { runs = 0 } }: QueueState) {
-    const waiting = runs ? plural(runs, 'waiting file that runs by its name', 'waiting files that run by their names') : '';
+    const waiting = runs ? plural(runs, 'prompt that runs by its name', 'prompts that run by their names') : '';
     return [entries.length ? 'every prompt of the queue' : '', waiting].filter(Boolean).join(' and ');
   }
 
