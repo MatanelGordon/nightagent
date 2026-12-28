@@ -255,7 +255,7 @@ func TestRecurringCommandList(t *testing.T) {
 			t.Errorf("%s: %q, want %q\n%s", id, rows[id], want, output)
 		}
 	}
-	if strings.Contains(output, "Recurring prompts are off") {
+	if strings.Contains(output, "Schedules are off") {
 		t.Error("recurring prompts are on")
 	}
 }

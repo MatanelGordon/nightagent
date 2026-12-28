@@ -275,7 +275,7 @@ async function main() {
       'Harness',
       'LLM models',
       'Logs',
-      'Recurring prompts',
+      'Schedules',
       'Folders & history',
       'Server',
       'Sources',
@@ -354,7 +354,7 @@ async function main() {
       [saved.budget.max_retries, saved.harness.model, saved.harness.extra_args],
       [1, 'two-sections', ['--note', 'two words']],
     );
-    await section('Recurring prompts').click();
+    await section('Schedules').click();
     assert.equal(
       await page.getByRole('checkbox', {name: 'Allow script schedules'}).isDisabled(),
       true,

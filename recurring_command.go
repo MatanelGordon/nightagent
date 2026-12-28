@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	recurringOffNote = "Recurring prompts are off. Set recurring.enabled to true to run them."
+	recurringOffNote = "Schedules are off. Set recurring.enabled to true to run them."
 	listedDateLayout = "Mon 2 Jan 2006 15:04 MST"
 )
 

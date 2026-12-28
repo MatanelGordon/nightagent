@@ -20,7 +20,7 @@ export type ScheduleDefinition = {
 };
 export type ScheduleHistory = RunRef & { revision: string; timezone: string; summary: string; finished?: string; attempts: number; report: string };
 
-// listSchedules reads the first page of the recurring prompts; query narrows it down.
+// listSchedules reads the first page of the schedules; query narrows it down.
 export const listSchedules = (query: Record<string, string> = {}) =>
   requestJSON<ScheduleList>(`schedules?${new URLSearchParams({ ...query, limit: '50' })}`);
 
@@ -56,3 +56,22 @@ export async function saveDefinition(definition: ScheduleDefinition, etag = '') 
 // Why Enable or Disable did not work, for the question that asked.
 export const toggleProblem = (reason: unknown) =>
   `The schedule could not be changed. ${actionErrorDetail(reason) ?? 'Try again or check the Activity page.'}`;
+
+// The wall clock of an instant in a zone, as a datetime-local input takes it. Empty when either is unknown.
+export function wallTime(iso: string, timeZone: string): string {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', { timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(new Date(iso));
+    const part = (type: string) => parts.find((item) => item.type === type)?.value ?? '';
+    return `${part('year')}-${part('month')}-${part('day')}T${part('hour')}:${part('minute')}`;
+  } catch { return ''; }
+}
+
+// The instant of a wall clock in a zone, in UTC. Empty when the clock is not a date.
+export function instantOf(wall: string, timeZone: string): string {
+  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(wall)) return '';
+  const asUTC = Date.parse(`${wall.slice(0, 16)}:00Z`);
+  const offset = (at: number) => Date.parse(`${wallTime(new Date(at).toISOString(), timeZone)}:00Z`) - at;
+  // The offset of the first guess is wrong only across a clock change: the second one is of the answer.
+  const at = asUTC - offset(asUTC - offset(asUTC));
+  return Number.isNaN(at) ? '' : new Date(at).toISOString().replace(/\.\d+Z$/, 'Z');
+}

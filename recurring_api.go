@@ -103,7 +103,7 @@ func respondError(w http.ResponseWriter, req *http.Request, err error) {
 }
 
 func errNotRunning() *scheduleError {
-	return newScheduleError(http.StatusServiceUnavailable, "runtime_unavailable", "Recurring prompts could not start. Check the service log, then restart NightAgent.")
+	return newScheduleError(http.StatusServiceUnavailable, "runtime_unavailable", "Schedules could not start. Check the service log, then restart NightAgent.")
 }
 
 func notFound() *scheduleError {

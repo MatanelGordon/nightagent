@@ -2,7 +2,7 @@
 
 This guide is for an AI model with shell access to a Linux VM that already runs NightAgent 0.1.1: the old release, the middle one that `main` shipped first, or the last one that `main` ships in `release/` now (step 3 tells them apart). It moves that VM to the new release, 0.2.0. Read all of it first, in parts if your tool cuts it off, then follow it from top to bottom. It assumes you know nothing about NightAgent.
 
-NightAgent is a systemd service that runs Markdown prompts overnight through a coding agent (the "harness"). The old release always ran Claude Code and kept its command under `claude:` in a YAML file. The middle and the last 0.1.1 can run any harness and keep the command under `harness:`, and the last one has the installer that copies Claude's connection (step 7). The new release keeps the command under `harness:` too, and adds NightAgent's own log, the Activity page and recurring prompts.
+NightAgent is a systemd service that runs Markdown prompts overnight through a coding agent (the "harness"). The old release always ran Claude Code and kept its command under `claude:` in a YAML file. The middle and the last 0.1.1 can run any harness and keep the command under `harness:`, and the last one has the installer that copies Claude's connection (step 7). The new release keeps the command under `harness:` too, and adds NightAgent's own log, the Activity page and schedules.
 
 **The goal:** the new binary is running, every setting, prompt, run and report is still there, and the harness answers a test prompt.
 
