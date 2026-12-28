@@ -70,7 +70,7 @@ describe('Activity page time control ownership', () => {
     const db = database([]);
     db.state.range = { ...week(), preset: 'day' };
     const page = hooks(db);
-    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
+    render(LogsPage, { controlsOpen: true, engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
     await waitFor(() => expect(page.setFilter).toHaveBeenCalled());
     vi.mocked(page.load).mockClear();
     let finish!: () => void;
@@ -93,7 +93,7 @@ describe('Activity page time control ownership', () => {
     const db = database([]);
     db.state.range = { ...week(), preset: 'day' };
     const page = hooks(db);
-    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
+    render(LogsPage, { controlsOpen: true, engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
     await waitFor(() => expect(page.setFilter).toHaveBeenCalled());
     vi.mocked(page.load).mockClear();
 
@@ -119,7 +119,7 @@ describe('Activity page time control ownership', () => {
       db.state.range = { ...db.state.range!, to: Date.now() };
       return answer;
     });
-    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
+    render(LogsPage, { controlsOpen: true, engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
 
     await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(screen.getByRole('button', { name: 'Follow' }));
     await waitFor(() => expect(page.more).toHaveBeenCalledOnce());

@@ -36,14 +36,14 @@ describe('Activity page lifecycle', () => {
       return Response.json(String(input).includes('/events') ? { events: info.events } : { runs: [], timezone: 'UTC' });
     });
     window.history.replaceState(null, '', '#activity');
-    const first = render(LogsPage, { engineFactory: () => engine, fetcher, poll: false });
+    const first = render(LogsPage, { controlsOpen: true, engineFactory: () => engine, fetcher, poll: false });
     await waitFor(() => expect(page.setInfo).toHaveBeenCalledOnce());
     first.unmount();
 
     failing = true;
     window.history.replaceState(null, '', '#runs');
     window.history.replaceState(null, '', '#activity');
-    render(LogsPage, { engineFactory: () => engine, fetcher, poll: false });
+    render(LogsPage, { controlsOpen: true, engineFactory: () => engine, fetcher, poll: false });
 
     await waitFor(() => expect(get(notices).map(item => item.text)).toContain(
       'Log information could not be updated. Try again or check the Activity page.'
@@ -66,7 +66,7 @@ describe('Activity page lifecycle', () => {
       .mockReturnValueOnce(firstPoll)
       .mockResolvedValue({ rows: 0, damaged: 0, reason: null });
     window.history.replaceState(null, '', '#activity');
-    const view = render(LogsPage, {
+    const view = render(LogsPage, { controlsOpen: true,
       engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async input => metadata(input)), poll: false
     });
     const follow = await screen.findByRole('button', { name: 'Follow' });
@@ -100,7 +100,7 @@ describe('Activity page lifecycle', () => {
       .mockReturnValueOnce(firstPoll)
       .mockResolvedValue({ rows: 0, damaged: 0, reason: null });
     window.history.replaceState(null, '', '#activity');
-    const view = render(LogsPage, {
+    const view = render(LogsPage, { controlsOpen: true,
       engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async input => metadata(input)), poll: false
     });
     const follow = await screen.findByRole('button', { name: 'Follow' });
@@ -129,7 +129,7 @@ describe('Activity page lifecycle', () => {
     const firstPoll = new Promise<{ rows: number; damaged: number; reason: null }>((resolve) => { finish = resolve; });
     vi.mocked(page.more).mockReturnValueOnce(firstPoll);
     window.history.replaceState(null, '', '#activity');
-    const view = render(LogsPage, {
+    const view = render(LogsPage, { controlsOpen: true,
       engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async input => metadata(input)), poll: false
     });
     const follow = await screen.findByRole('button', { name: 'Follow' });
@@ -155,7 +155,7 @@ describe('Activity page lifecycle', () => {
     const page = hooks(db);
     vi.mocked(page.more).mockResolvedValue({ rows: 0, damaged: 0, reason: null });
     window.history.replaceState(null, '', '#activity');
-    const view = render(LogsPage, {
+    const view = render(LogsPage, { controlsOpen: true,
       engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async input => metadata(input)), poll: false
     });
     const follow = await screen.findByRole('button', { name: 'Follow' });
@@ -183,7 +183,7 @@ describe('Activity page lifecycle', () => {
     const firstPoll = new Promise<{ rows: number; damaged: number; reason: null }>((resolve) => { finish = resolve; });
     vi.mocked(page.more).mockReturnValueOnce(firstPoll);
     window.history.replaceState(null, '', '#activity');
-    const view = render(LogsPage, {
+    const view = render(LogsPage, { controlsOpen: true,
       engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async input => metadata(input)), poll: false
     });
     const follow = await screen.findByRole('button', { name: 'Follow' });
@@ -211,7 +211,7 @@ describe('Activity page lifecycle', () => {
     const firstPoll = new Promise<{ rows: number; damaged: number; reason: null }>((resolve) => { finish = resolve; });
     vi.mocked(page.more).mockReturnValueOnce(firstPoll);
     window.history.replaceState(null, '', '#activity');
-    const view = render(LogsPage, {
+    const view = render(LogsPage, { controlsOpen: true,
       engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async input => metadata(input)), poll: false
     });
     await fireEvent.click(await screen.findByRole('button', { name: 'Follow' }));

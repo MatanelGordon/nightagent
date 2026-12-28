@@ -13,6 +13,9 @@
   export let onchange: (filter: LogFilter) => void = () => undefined;
   export let onshowSql: (filter: LogFilter) => void = () => undefined;
   export let zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  // False tucks the menus and Show as SQL away; they keep their state.
+  export let more = true;
+  export let levelOpen = true;
 
   const tidy = (input: LogFilter): LogFilter => Object.fromEntries(Object.entries(input).filter(([, item]) => Array.isArray(item) ? item.length : item !== '' && item !== null && item !== undefined));
   const filterKey = (filter: LogFilter) => JSON.stringify([
@@ -74,6 +77,8 @@
     searchText = value.text || '';
   });
   $: active = Object.keys(tidy(value)).length > 0;
+  $: levels = levelButtons(counts, value.levels);
+  $: chosenLevels = levels.filter((level) => level.pressed && level.label !== 'All').map((level) => level.label).join(', ');
   $: eventCounts = Object.entries(counts.events).sort(([a], [b]) => a.localeCompare(b));
   // What narrows the list without a control of its own; each can be taken away here.
   $: limits = [
@@ -85,13 +90,14 @@
   $: if (!searchFocused && searchText !== (value.text || '')) searchText = value.text || '';
 </script>
 
-<!-- Every control is here from the start and keeps its place: a count has room for four characters, and a list without choices is switched off, not left out. -->
-<div data-filters class="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 min-[800px]:grid-cols-[auto_minmax(0,1fr)_auto]">
-  <div class="seg col-span-2 grid grid-cols-3 border-line-strong min-[800px]:col-span-1 min-[800px]:col-start-1 min-[800px]:row-start-1 min-[800px]:flex" role="group" aria-label="Level">
-    {#each levelButtons(counts, value.levels) as level (level.label)}<button type="button" class="seg-item justify-start gap-1 pl-[7px] pr-1 max-tab:h-11 tab:h-7" aria-label={counted ? `${level.label} ${number(level.count)}` : level.label} title={level.count > 999 ? number(level.count) : undefined} aria-pressed={level.pressed} on:click={() => emit({ ...value, levels: level.levels })}>{#if level.dots.length}<span class="flex -space-x-0.5" aria-hidden="true">{#each level.dots as dot}<i class={`dot ${dot}`}></i>{/each}</span>{/if}{level.label}<span data-count={counted ? compact(level.count) : ''} class="w-[4ch] flex-none text-left font-mono text-xs text-faint after:content-[attr(data-count)]" aria-hidden="true"></span></button>{/each}
-  </div>
+<!-- Every control is here from the start: Level and Filters only show and hide theirs. A count has room for four characters, and a list without choices is switched off, not left out. -->
+<div data-filters class="flex min-w-0 flex-wrap items-center gap-2">
+  <button type="button" data-log="level" class={`${pickLook} flex-none`} data-set={chosenLevels ? '' : undefined} aria-expanded={levelOpen} aria-controls="logs-levels" on:click={() => levelOpen = !levelOpen}>Level{chosenLevels && !levelOpen ? `: ${chosenLevels}` : ''}<Icon name="chevron" size="text-muted" /></button>
+  <div id="logs-levels" hidden={!levelOpen} class="order-1 w-full"><div class="seg grid grid-cols-3 border-line-strong min-[800px]:inline-flex" role="group" aria-label="Level">
+    {#each levels as level (level.label)}<button type="button" class="seg-item justify-start gap-1 pl-[7px] pr-1 max-tab:h-11 tab:h-7" aria-label={counted ? `${level.label} ${number(level.count)}` : level.label} title={level.count > 999 ? number(level.count) : undefined} aria-pressed={level.pressed} on:click={() => emit({ ...value, levels: level.levels })}>{#if level.dots.length}<span class="flex -space-x-0.5" aria-hidden="true">{#each level.dots as dot}<i class={`dot ${dot}`}></i>{/each}</span>{/if}{level.label}<span data-count={counted ? compact(level.count) : ''} class="w-[4ch] flex-none text-left font-mono text-xs text-faint after:content-[attr(data-count)]" aria-hidden="true"></span></button>{/each}
+  </div></div>
   <!-- Below 800 px the four stand in two columns, so a chosen run or step is read in full. -->
-  <div class="col-span-2 grid min-w-0 grid-cols-2 items-center gap-2 min-[800px]:col-start-1 min-[800px]:row-start-2 min-[800px]:flex">
+  <div id="logs-more-filters" hidden={!more} class="order-2 grid w-full min-w-0 grid-cols-2 items-center gap-2 min-[800px]:flex">
     <Pick data-log="run" label="Run" all="All runs" value={value.run || ''} options={runChoices(counts, value)} onchange={(run) => emit({ ...value, run, step: '' })} />
     <Pick data-log="step" label="Step" all="All steps" value={stepKey(value)} options={stepChoices(counts, value)} onchange={(key) => { const [run, ...step] = key.split('/'); emit(key ? { ...value, run, step: step.join('/') } : { ...value, step: '' }); }} />
     <Pick data-log="source" label="Source" all="All sources" value={value.source || ''} options={sourceChoices(counts, value)} onchange={(source) => emit({ ...value, source })} />
@@ -102,13 +108,11 @@
       </div>
     </details>
     {#each limits as limit (limit.clear)}<span data-limit class="inline-flex h-11 min-w-[5rem] shrink-[20] items-center gap-0.5 max-[800px]:col-span-2 max-[800px]:justify-between rounded-ctl border border-accent/50 bg-accent/10 pl-2.5 pr-0.5 text-xs text-fg tab:h-9 tab:pr-1"><span class="min-w-0 truncate">{limit.text}</span><button type="button" class="btn-icon size-7 flex-none max-tab:size-11" aria-label={limit.clear} title={limit.clear} on:click={() => emit({ ...value, ...limit.without })}><Icon name="x" size="size-3.5" /></button></span>{/each}
+    <button type="button" class={`${ACTION} min-[800px]:ml-auto`} on:click={showSql}><Icon name="sql" /><span class="sr-only min-[800px]:not-sr-only">Show as SQL</span></button>
   </div>
-  <div class="relative min-w-0 min-[800px]:col-span-2 min-[800px]:col-start-2 min-[800px]:row-start-1">
+  <div class="relative min-w-0 flex-1 basis-40">
     <label for="log-search" class="sr-only">Search the rows</label><Icon name="search" size="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-faint" />
     <input id="log-search" data-log="search" type="search" class="input h-11 pl-8 tab:h-9" aria-label="Search the rows" placeholder="Search messages and fields" value={searchText} on:focus={() => searchFocused = true} on:blur={() => searchFocused = false} on:input={(event) => { searchText = event.currentTarget.value; scheduleSearch(searchText); }} on:keydown={(event) => { if (event.key === 'Enter') applySearch(searchText); }} />
   </div>
-  <div class="flex flex-none items-center gap-1 min-[800px]:col-start-3 min-[800px]:row-start-2">
-    <button type="button" class={ACTION} on:click={showSql}><Icon name="sql" /><span class="sr-only min-[800px]:not-sr-only">Show as SQL</span></button>
-    <button type="button" class={ACTION} disabled={!active} on:click={() => onchange(withPendingSearch({}, false))}><Icon name="x" /><span class="sr-only min-[800px]:not-sr-only">Clear filters</span></button>
-  </div>
+  <button type="button" class={ACTION} aria-label="Clear filters" style:visibility={active ? null : 'hidden'} on:click={() => onchange(withPendingSearch({}, false))}><Icon name="x" /><span class="sr-only min-[800px]:not-sr-only">Clear filters</span></button>
 </div>

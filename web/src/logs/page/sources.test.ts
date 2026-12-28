@@ -115,7 +115,7 @@ describe('Sources on the Activity page', () => {
       return { rows: 1, damaged: 0, reason: null };
     });
     const fetcher = vi.fn(async () => Response.json({ rows: 1, bytes: 100, events: [], runs: [] }));
-    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
+    render(LogsPage, { controlsOpen: true, engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
     await screen.findByText('message 1');
     const source = screen.getByRole('combobox', { name: 'Source' });
     expect(source).toBeDisabled();
@@ -135,7 +135,7 @@ describe('Sources on the Activity page', () => {
       ? Response.json({ etag: '"1"', saved_in: '', kinds: [], items: [{ id: 'team' }] })
       : Response.json({ rows: 1, bytes: 100, events: [], runs: [] }));
     const asked = () => fetcher.mock.calls.filter(([input]) => String(input).endsWith('/api/sources')).length;
-    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
+    render(LogsPage, { controlsOpen: true, engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
     await fireEvent.click(await screen.findByText('message 1'));
     expect(asked()).toBe(0);
     await fireEvent.click(screen.getByText('message 3', { selector: '.logs-viewport *' }));

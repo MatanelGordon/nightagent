@@ -350,7 +350,7 @@ describe('Activity page frame', () => {
     const page = hooks(db);
     const engine = { db, page, chat: chat as never };
     const fetcher = vi.fn(async () => Response.json({ rows: 0, bytes: 0, events: [], runs: [] }));
-    const first = render(LogsPage, { engineFactory: () => engine, fetcher, poll: false });
+    const first = render(LogsPage, { controlsOpen: true, engineFactory: () => engine, fetcher, poll: false });
     await screen.findByRole('option', { name: '2026-12-21_2239 (3)' });
     const user = userEvent.setup();
     await user.selectOptions(screen.getByRole('combobox', { name: 'Run' }), '2026-12-21_2239');
@@ -366,7 +366,7 @@ describe('Activity page frame', () => {
 
     window.history.replaceState(null, '', '#runs');
     window.history.replaceState(null, '', '#activity');
-    render(LogsPage, { engineFactory: () => engine, fetcher, poll: false });
+    render(LogsPage, { controlsOpen: true, engineFactory: () => engine, fetcher, poll: false });
 
     await screen.findByRole('button', { name: 'error 1' });
     expect(screen.getByRole('combobox', { name: 'Run' })).toHaveValue('2026-12-21_2239');
@@ -379,7 +379,7 @@ describe('Activity page frame', () => {
   it('wraps the desktop toolbar when Custom dates and actions do not fit', () => {
     const db = database([]);
     const page = hooks(db);
-    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async () => Response.json({ rows: 0, bytes: 0, events: [] })), poll: false });
+    render(LogsPage, { controlsOpen: true, engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async () => Response.json({ rows: 0, bytes: 0, events: [] })), poll: false });
 
     const listTab = screen.getByRole('tab', { name: 'List' });
     const toolbar = listTab.closest('[role="tablist"]')?.parentElement;
@@ -404,7 +404,7 @@ describe('Activity page frame', () => {
     vi.mocked(db.view).mockImplementation(async () => { db.state.shown = 1; return { count: 1 }; });
     const page = hooks(db);
     const fetcher = vi.fn(async () => Response.json({ rows: 1, bytes: 100, events: [], runs: [] }));
-    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
+    render(LogsPage, { controlsOpen: true, engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
     await waitFor(() => expect(page.load).toHaveBeenCalledOnce());
     const footer = document.querySelector('[data-area="list"] .logs-viewport')!.closest('[role="grid"]')!.nextElementSibling;
     expect(footer).toHaveTextContent('1 of 1 row');
@@ -420,7 +420,7 @@ describe('Activity page frame', () => {
     db.state.range = null;
     const page = hooks(db);
     const fetcher = async () => Response.json({ rows: 1, bytes: 100, timezone: 'UTC', events: [], runs: [] });
-    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
+    render(LogsPage, { controlsOpen: true, engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
     await waitFor(() => expect(page.setFilter).toHaveBeenCalled());
     await fireEvent.click(await screen.findByText('message 1'));
     expect.soft(document.querySelector('.logs-time')).toHaveTextContent('07:39:01');
@@ -434,7 +434,7 @@ describe('Activity page frame', () => {
     const db = database([row(2)], { query: vi.fn(async () => ({ columns: ['started', 'finished'], rows: [[started, finished]], more: false, ms: 0 })) });
     const page = hooks(db);
     const fetcher = vi.fn(async () => Response.json({ rows: 1, bytes: 100, events: [], runs: [] }));
-    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
+    render(LogsPage, { controlsOpen: true, engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
     await fireEvent.click(await screen.findByText('message 2'));
     await fireEvent.click(await screen.findByRole('button', { name: 'Load the whole step' }));
     await waitFor(() => expect(page.load).toHaveBeenCalledWith(expect.objectContaining({
@@ -452,7 +452,7 @@ describe('Activity page frame', () => {
   it('updates event checkboxes for engine filters without refreshing counts', async () => {
     const db = database();
     const page = hooks(db);
-    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async () => Response.json({ rows: 0, bytes: 0, events: [] })), poll: false });
+    render(LogsPage, { controlsOpen: true, engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async () => Response.json({ rows: 0, bytes: 0, events: [] })), poll: false });
     const started = await screen.findByLabelText('step.started 2');
     const failed = screen.getByLabelText('step.failed 1');
     const user = userEvent.setup();
@@ -469,7 +469,7 @@ describe('Activity page frame', () => {
   it('does not reset keyboard navigation when the download toggle arrives late', async () => {
     const db = database([]);
     const page = hooks(db);
-    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async () => Response.json({ rows: 0, bytes: 0, events: [] })), poll: false });
+    render(LogsPage, { controlsOpen: true, engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async () => Response.json({ rows: 0, bytes: 0, events: [] })), poll: false });
     const summary = screen.getByLabelText('Download this range');
     const disclosure = summary.closest('details')!;
     disclosure.open = true;
@@ -486,7 +486,7 @@ describe('Activity page frame', () => {
     Object.assign(db.state, { load: 0, range: null });
     const page = hooks(db);
     const fetcher = vi.fn(async (input: RequestInfo | URL) => new Response(JSON.stringify(String(input).includes('/events') ? { events: info.events } : String(input).includes('/size?') ? { rows: 0, bytes: 0 } : { timezone: 'UTC', log: { writable: true }, chat: { ready: true } }), { headers: { 'Content-Type': 'application/json' } }));
-    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
+    render(LogsPage, { controlsOpen: true, engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
     await waitFor(() => expect(page.setInfo).toHaveBeenCalledWith(expect.objectContaining({ timezone: 'UTC' })));
     expect(screen.getByRole('heading', { name: 'Activity' })).toBeVisible();
     expect(screen.getByTestId('logs-sql-slot')).toBeInTheDocument();
@@ -514,11 +514,11 @@ describe('Activity page frame', () => {
       return Response.json({ runs: [] });
     });
     window.history.replaceState(null, '', '#activity');
-    const old = render(LogsPage, { engineFactory: () => engine, fetcher, poll: false });
+    const old = render(LogsPage, { controlsOpen: true, engineFactory: () => engine, fetcher, poll: false });
     await waitFor(() => expect(infoCalls).toBe(1));
     old.unmount();
 
-    render(LogsPage, { engineFactory: () => engine, fetcher, poll: false });
+    render(LogsPage, { controlsOpen: true, engineFactory: () => engine, fetcher, poll: false });
     await waitFor(() => expect(page.info?.chat).toMatchObject({ ready: false, code: 'no_model' }));
     await fireEvent.click(screen.getByRole('button', { name: 'Ask about these rows' }));
     expect(await screen.findByText('Ask is off.')).toBeVisible();
@@ -545,7 +545,7 @@ describe('Activity page frame', () => {
       }
       return Response.json(url.includes('/events') ? { events: info.events } : { timezone: 'UTC' });
     });
-    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: true });
+    render(LogsPage, { controlsOpen: true, engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: true });
     await waitFor(() => expect(page.setInfo).toHaveBeenCalledOnce());
     await fireEvent.click(await screen.findByText('message 2'));
     expect(screen.queryByText(/Stored up to 20 MB/)).toBeNull();
@@ -565,7 +565,7 @@ describe('Activity page frame', () => {
     });
     const page = hooks(db);
     const fetcher = vi.fn(async () => Response.json({ events: [], runs: [] }));
-    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
+    render(LogsPage, { controlsOpen: true, engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
     await fireEvent.click(await screen.findByText('message 2'));
     const failed = await screen.findByRole('button', { name: 'Failed commands of this step' });
     if (when === 'after') {
@@ -595,7 +595,7 @@ describe('Activity page frame', () => {
     const db = database([row(2)], { query: vi.fn(async () => step) });
     const page = hooks(db);
     const fetcher = vi.fn(async () => Response.json({ events: [], runs: [] }));
-    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
+    render(LogsPage, { controlsOpen: true, engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
     await fireEvent.click(await screen.findByText('message 2'));
     await fireEvent.click(await screen.findByRole('button', { name: 'Failed commands of this step' }));
     answerStep({ columns: ['started', 'finished', 'session'], rows: [[1, 2, 'removed']], more: false, ms: 0 });
@@ -610,7 +610,7 @@ describe('Activity page frame', () => {
     const db = database([row(2)], { query: vi.fn(async () => step) });
     const page = hooks(db);
     const fetcher = vi.fn(async () => Response.json({ events: [], runs: [] }));
-    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
+    render(LogsPage, { controlsOpen: true, engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
     await fireEvent.click(await screen.findByText('message 2'));
     await fireEvent.click(await screen.findByRole('button', { name: 'Failed commands of this step' }));
     answerStep({ columns: ['started', 'finished', 'session'], rows: [[1, 2, 'none']], more: false, ms: 0 });
@@ -623,7 +623,7 @@ describe('Activity page frame', () => {
     const db = database([row(2)], { query: vi.fn(async () => ({ columns: ['started', 'finished', 'session'], rows: [[1, 2, 'none']], more: false, ms: 0 })) });
     const page = hooks(db);
     const fetcher = vi.fn(async () => Response.json({ events: [], runs: [] }));
-    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
+    render(LogsPage, { controlsOpen: true, engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
     await fireEvent.click(await screen.findByText('message 2'));
     await waitFor(() => expect(screen.getByRole('dialog')).toHaveTextContent('This step has no saved session output.'));
   });
@@ -641,7 +641,7 @@ describe('Activity page frame', () => {
       if (url.includes('/status?')) return Response.json({ runs });
       return Response.json(url.includes('/events') ? { events: [] } : { timezone: 'UTC' });
     });
-    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
+    render(LogsPage, { controlsOpen: true, engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
     const panel = (await screen.findByRole('heading', { name: 'This browser cannot show the log' })).closest('section')!;
     const zip = within(panel).getByRole('link', { name: 'Run newest as ZIP' });
     expect(zip).toHaveAttribute('href', expect.stringContaining('api/logs/download?run=newest'));
@@ -651,7 +651,7 @@ describe('Activity page frame', () => {
   it('announces metadata failures without hiding the usable frame', async () => {
     const db = database([]);
     const page = hooks(db);
-    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async () => new Response(JSON.stringify({ error: 'offline' }), { status: 503, headers: { 'Content-Type': 'application/json' } })), poll: false });
+    render(LogsPage, { controlsOpen: true, engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async () => new Response(JSON.stringify({ error: 'offline' }), { status: 503, headers: { 'Content-Type': 'application/json' } })), poll: false });
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('offline'));
     expect(screen.getByRole('grid', { name: 'Log rows' })).toBeInTheDocument();
   });
@@ -660,7 +660,7 @@ describe('Activity page frame', () => {
     const db = database([]);
     const page = hooks(db);
     const fetcher = vi.fn(async () => Response.json({ rows: 0, bytes: 0, events: [], log: { writable: false, error: 'disk full' } }));
-    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
+    render(LogsPage, { controlsOpen: true, engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
     await waitFor(() => expect(page.setFilter).toHaveBeenCalled());
     expect(screen.getByRole('alert')).toHaveTextContent('NightAgent cannot write its log: disk full');
   });
@@ -677,7 +677,7 @@ describe('Activity page frame', () => {
     const hash = (run: string) => scope === 'step' ? `#activity/step/${run}/${run}.md` : `#activity/run/${run}`;
     const filter = (run: string) => scope === 'step' ? { run, step: `${run}.md` } : { run };
     window.history.replaceState(null, '', hash('r1'));
-    render(LogsPage, { scope, engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
+    render(LogsPage, { controlsOpen: true, scope, engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
     await waitFor(() => expect(page.setFilter).toHaveBeenLastCalledWith(filter('r1')));
     const run = screen.getByRole('combobox', { name: 'Run' });
     expect(run).toHaveValue('r1');
@@ -707,14 +707,14 @@ describe('Activity page frame', () => {
     const expected = scope === 'step' ? { run: 'r1', step: 'check.md' } : { run: 'r1' };
     const fetcher = vi.fn(async () => Response.json({ rows: 0, bytes: 0, events: [], runs: [run] }));
     window.history.replaceState(null, '', address);
-    const first = render(LogsPage, { scope, engineFactory: () => engine, fetcher, poll: false });
+    const first = render(LogsPage, { controlsOpen: true, scope, engineFactory: () => engine, fetcher, poll: false });
     await waitFor(() => expect(page.setFilter).toHaveBeenLastCalledWith(expected));
     expect(page.load).toHaveBeenCalledOnce();
     first.unmount();
 
     window.history.replaceState(null, '', '#runs');
     window.history.replaceState(null, '', address);
-    render(LogsPage, { scope, engineFactory: () => engine, fetcher, poll: false });
+    render(LogsPage, { controlsOpen: true, scope, engineFactory: () => engine, fetcher, poll: false });
     await waitFor(() => expect(page.setInfo).toHaveBeenCalledTimes(2));
     await new Promise(resolve => window.setTimeout(resolve, 0));
     expect(page.load).toHaveBeenCalledOnce();
@@ -738,13 +738,13 @@ describe('Activity page frame', () => {
       return Response.json({ rows: 0, bytes: 0, events: [], runs: [run] });
     });
     window.history.replaceState(null, '', '#activity');
-    const left = render(LogsPage, { engineFactory: () => engine, fetcher, poll: false });
+    const left = render(LogsPage, { controlsOpen: true, engineFactory: () => engine, fetcher, poll: false });
     await waitFor(() => expect(page.load).toHaveBeenCalledOnce());
     left.unmount();
     holdRunInfo = true;
 
     window.history.replaceState(null, '', '#activity/run/r1');
-    render(LogsPage, { scope: 'run', engineFactory: () => engine, fetcher, poll: false });
+    render(LogsPage, { controlsOpen: true, scope: 'run', engineFactory: () => engine, fetcher, poll: false });
     finishLeft({ rows: 0, damaged: 0, reason: null });
     await leftLoad;
     await Promise.resolve();
@@ -770,7 +770,7 @@ describe('Activity page frame', () => {
     const runs = ['r1', 'r2'].map(id => ({ id, started: '2026-12-21T22:00:00Z', steps: [] }));
     const fetcher = vi.fn(async () => Response.json({ rows: 0, bytes: 0, events: [], runs }));
     window.history.replaceState(null, '', '#activity/run/r1');
-    render(LogsPage, { scope: 'run', engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
+    render(LogsPage, { controlsOpen: true, scope: 'run', engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
     await waitFor(() => expect(page.load).toHaveBeenCalledOnce());
     window.location.hash = '#activity/run/r2';
     await waitFor(() => expect(page.setFilter).toHaveBeenLastCalledWith({ run: 'r2' }));
@@ -782,7 +782,7 @@ describe('Activity page frame', () => {
   it('follows the same System and Agent range that opened the page', async () => {
     const db = database([]);
     const page = hooks(db);
-    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async () => Response.json({ rows: 0, bytes: 0, events: [] })), poll: false });
+    render(LogsPage, { controlsOpen: true, engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async () => Response.json({ rows: 0, bytes: 0, events: [] })), poll: false });
     await waitFor(() => expect(page.load).toHaveBeenCalled());
     expect(page.load).toHaveBeenCalledWith(expect.objectContaining({ app: true, allSteps: true, steps: [], to: expect.any(Number) }));
   });
@@ -790,7 +790,7 @@ describe('Activity page frame', () => {
   it('allows Ask to load an individual session after switching to System only', async () => {
     const db = database([]);
     const page = hooks(db);
-    render(LogsPage, { engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async () => Response.json({ rows: 0, bytes: 0, events: [] })), poll: false });
+    render(LogsPage, { controlsOpen: true, engineFactory: () => ({ db, page, chat: chat as never }), fetcher: vi.fn(async () => Response.json({ rows: 0, bytes: 0, events: [] })), poll: false });
     await waitFor(() => expect(page.load).toHaveBeenCalled());
     expect(screen.getByRole('button', { name: /Agent/ })).toHaveAttribute('aria-pressed', 'true');
     expect(page.load).toHaveBeenCalledWith(expect.objectContaining({ app: true, allSteps: true }));

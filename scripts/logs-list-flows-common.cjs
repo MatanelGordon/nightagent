@@ -9,6 +9,7 @@ const {writeFile} = require('node:fs/promises');
 const http = require('node:http');
 const path = require('node:path');
 const {limit} = require('./e2e-time.cjs');
+const {openLogControls} = require('./e2e-locator.cjs');
 
 const ZONE = 'Asia/Jerusalem';
 const STEP = '1a-check.md';
@@ -204,7 +205,10 @@ const bytesRead = (page, bytes) => page.waitForFunction(n => window.bytesRead >=
 const state = page => page.evaluate(() => JSON.parse(JSON.stringify(logsDB.state)));
 const loads = page => page.evaluate(() => logsDB.state.load);
 // Waits until a load after the given one has ended and its scope filter is ready.
-const settled = (page, after = 0) => page.waitForFunction(before => window.logsDB && logsDB.state.load > before && !logsDB.state.loading && document.querySelector('[data-log-page][data-scope-loaded="true"]'), after, {timeout: TIMEOUT_MS});
+const settled = async (page, after = 0) => {
+  await page.waitForFunction(before => window.logsDB && logsDB.state.load > before && !logsDB.state.loading && document.querySelector('[data-log-page][data-scope-loaded="true"]'), after, {timeout: TIMEOUT_MS});
+  await openLogControls(page);
+};
 const lastRange = page => page.seen.ranges.at(-1).searchParams;
 const viewport = page => page.locator('[data-area=list] .logs-viewport');
 // The ids of the drawn rows, from the top.

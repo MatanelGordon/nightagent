@@ -15,6 +15,7 @@ const {cp, mkdtemp, rm, writeFile} = require('node:fs/promises');
 const {tmpdir} = require('node:os');
 const path = require('node:path');
 const {launch} = require('./e2e-browser.cjs');
+const {openLogControls} = require('./e2e-locator.cjs');
 const {allocatePorts} = require('./e2e-port.cjs');
 const {fixture} = require('./e2e-logs-chat.cjs');
 
@@ -76,6 +77,7 @@ async function nightPage(browser, port) {
   }
   await page.goto('http://127.0.0.1:' + port + '/#activity');
   await page.waitForFunction(() => window.logsPage?.info?.chat && !logsDB.state.loading, undefined, {timeout: READY_MS});
+  await openLogControls(page);
   const chat = await page.evaluate(() => logsPage.info.chat);
   if (!chat.ready) throw new Error('The chat is not ready: ' + chat.reason);
   const loaded = await page.evaluate(range => logsPage.load({...range, app: true, steps: [], allSteps: false}), RANGE);

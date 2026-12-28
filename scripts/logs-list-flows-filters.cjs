@@ -38,6 +38,21 @@ async function filters(t, width) {
   const times = {started: start, finished: start + HOUR};
   page.serve('range', () => body(stateLine(runs[0], times, STEPS.map(step => ({step, status: 'done', session: 'kept'}))), lines));
   await page.goto(t.url + '#activity');
+  // Before Level or Filters is opened the page shows eight controls at most, wide and on a phone.
+  await page.waitForSelector('[data-log-page][data-scope-loaded="true"]');
+  const size = page.viewportSize();
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({width, height: 900});
+    const seen = await page.locator('[data-log-page]').evaluate(root => ({
+      controls: [...root.querySelectorAll('button, select, input, summary, a[href]')]
+        .filter(item => !item.closest('.logs-viewport') && item.checkVisibility({visibilityProperty: true}))
+        .map(item => item.getAttribute('aria-label') || item.textContent.trim()),
+      wide: document.documentElement.scrollWidth - window.innerWidth
+    }));
+    assert.ok(seen.controls.length <= 8, 'At ' + width + ' px the page shows ' + seen.controls.length + ' controls: ' + seen.controls.join(', '));
+    assert.ok(seen.wide <= 0, 'At ' + width + ' px the page is ' + seen.wide + ' px wider than the window');
+  }
+  await page.setViewportSize(size);
   await settled(page);
   await page.evaluate(() => logsPage.register('sql', {show: input => { window.shownSql = input; }}));
   await listed(page, 300);

@@ -41,6 +41,7 @@
   import { logsHash, rangeFromAddress, sameAddressRange } from './address';
   import Details from './Details.svelte';
   import Filters from './Filters.svelte';
+  import { tuckedCount } from './filter-view';
   import LogList from './LogList.svelte';
   import TimeBar from './TimeBar.svelte';
   import { shortTime } from './time';
@@ -54,6 +55,8 @@
   export let scope: 'all' | 'run' | 'step' = 'all';
   export let fetcher: Fetcher = window.fetch.bind(window);
   export let poll = true;
+  // Whether Level and Filters start open; a person opens them with their buttons.
+  export let controlsOpen = false;
   export let engineFactory: (options?: Parameters<typeof sharedEngineFactory>[0]) => Engine = sharedEngineFactory;
   resolveLoadsOnDestroy('logs', 'logs-info');
 
@@ -79,6 +82,8 @@
   let actionNote = '';
   let view: 'list' | 'sql' = controlState.view;
   let askOpen = false;
+  let filtersOpen = controlsOpen;
+  let levelOpen = controlsOpen;
   let following = false;
   let followReading = false;
   let followTimer: number | undefined;
@@ -127,6 +132,7 @@
   $: emptyDescription = !dbState.rows && Number.isFinite(newest) ? `The newest record is from ${shortTime(newest, zone, true)}.` : '';
   $: emptyAction = dbState.rows ? problemsOnly ? 'Show everything' : 'Clear filters' : Number.isFinite(newest) ? 'Load around it' : '';
   $: selectedOutputNote = outputStatus(selected, stepOutputs, selectedStepKey, selectedStepSession, zone).message;
+  $: tucked = tuckedCount(view === 'list' ? shownFilter : {}, controlRange);
   $: controlState.view = view;
   $: controlState.filter = filter;
 
@@ -718,8 +724,8 @@
   <h1 class="sr-only">{title}</h1>
   <div class="mb-3 flex flex-wrap items-center gap-2">
     <div class="seg relative border-line-strong tab:z-[60]" role="tablist" aria-label="Views of the log"><button type="button" role="tab" id="logs-tab-list" data-log-tab="list" class="seg-item max-tab:h-9 tab:h-7" aria-selected={view === 'list'} tabindex={view === 'list' ? 0 : -1} on:click={showList} on:keydown={(event) => tabKey(event, 'list')}><Icon name="list" />List</button><button type="button" role="tab" id="logs-tab-sql" data-log-tab="sql" class="seg-item max-tab:h-9 tab:h-7" aria-selected={view === 'sql'} tabindex={view === 'sql' ? 0 : -1} on:click={() => view = 'sql'} on:keydown={(event) => tabKey(event, 'sql')}><Icon name="sql" />SQL</button></div>
-    <div class="ml-auto flex items-center gap-1 desk:order-last desk:shrink-0"><button type="button" data-log="open-ask" class="btn-quiet max-tab:size-11 max-tab:justify-center max-tab:px-0" aria-label="Ask about these rows" aria-expanded={askOpen} on:click={() => { askOpen = !askOpen; if (askOpen) page.ask(''); }}><Icon name="ask" /><span class="sr-only tab:not-sr-only">Ask</span></button><button type="button" data-log="follow" class="btn-quiet max-tab:size-11 max-tab:justify-center max-tab:px-0" aria-pressed={following} disabled={!canFollow(controlRange)} on:click={follow}><Icon name="follow" /><span class="sr-only tab:not-sr-only">Follow</span></button><details class="relative" bind:open={downloadOpen} on:toggle={downloadToggled}><summary data-log="download" class="btn-icon max-tab:size-11 cursor-pointer list-none [&::-webkit-details-marker]:hidden" aria-label="Download this range"><Icon name="download" /></summary><div class="float absolute right-0 z-30 mt-1 w-64 p-1.5" role="menu" aria-label="Download" tabindex="-1" on:keydown={(event) => { event.stopPropagation(); downloadKey(event); }}><button type="button" role="menuitem" class="btn-quiet w-full" on:click={() => saveRows('csv')}>These rows as CSV</button><button type="button" role="menuitem" class="btn-quiet w-full" on:click={() => saveRows('jsonl')}>These rows as JSON lines</button><a role="menuitem" class="btn-quiet w-full" download href={apiURL(`logs/download?format=jsonl&${rangeQuery(range)}`)} on:click={() => downloadOpen = false}>The whole range as JSON lines</a><a role="menuitem" class="btn-quiet w-full" download href={apiURL(`logs/download?format=text&${rangeQuery(range)}`)} on:click={() => downloadOpen = false}>The whole range as plain text</a>{#each Object.keys(counts.runs) as run}<a role="menuitem" class="btn-quiet w-full" download href={apiURL(`logs/download?run=${encodeURIComponent(run)}`)} on:click={() => downloadOpen = false}>Run {run} as ZIP</a>{/each}</div></details></div>
-    <TimeBar value={displayedRange} {lastRun} onchange={changeRange} />
+    <div class="ml-auto flex items-center gap-1 desk:order-last desk:shrink-0"><button type="button" data-log="more" class="btn-quiet max-tab:h-11" aria-expanded={filtersOpen} aria-controls="logs-more-zone logs-more-sources logs-more-filters logs-more-download" on:click={() => filtersOpen = !filtersOpen}>Filters <span data-count class="w-[1ch] font-mono text-xs text-accent">{tucked || ''}</span></button><button type="button" data-log="open-ask" class="btn-quiet max-tab:size-11 max-tab:justify-center max-tab:px-0" aria-label="Ask about these rows" aria-expanded={askOpen} on:click={() => { askOpen = !askOpen; if (askOpen) page.ask(''); }}><Icon name="ask" /><span class="sr-only tab:not-sr-only">Ask</span></button><button type="button" data-log="follow" class="btn-quiet max-tab:size-11 max-tab:justify-center max-tab:px-0" aria-pressed={following} disabled={!canFollow(controlRange)} on:click={follow}><Icon name="follow" /><span class="sr-only tab:not-sr-only">Follow</span></button><details id="logs-more-download" hidden={!filtersOpen} class="relative" bind:open={downloadOpen} on:toggle={downloadToggled}><summary data-log="download" class="btn-icon max-tab:size-11 cursor-pointer list-none [&::-webkit-details-marker]:hidden" aria-label="Download this range"><Icon name="download" /></summary><div class="float absolute right-0 z-30 mt-1 w-64 p-1.5" role="menu" aria-label="Download" tabindex="-1" on:keydown={(event) => { event.stopPropagation(); downloadKey(event); }}><button type="button" role="menuitem" class="btn-quiet w-full" on:click={() => saveRows('csv')}>These rows as CSV</button><button type="button" role="menuitem" class="btn-quiet w-full" on:click={() => saveRows('jsonl')}>These rows as JSON lines</button><a role="menuitem" class="btn-quiet w-full" download href={apiURL(`logs/download?format=jsonl&${rangeQuery(range)}`)} on:click={() => downloadOpen = false}>The whole range as JSON lines</a><a role="menuitem" class="btn-quiet w-full" download href={apiURL(`logs/download?format=text&${rangeQuery(range)}`)} on:click={() => downloadOpen = false}>The whole range as plain text</a>{#each Object.keys(counts.runs) as run}<a role="menuitem" class="btn-quiet w-full" download href={apiURL(`logs/download?run=${encodeURIComponent(run)}`)} on:click={() => downloadOpen = false}>Run {run} as ZIP</a>{/each}</div></details></div>
+    <TimeBar more={filtersOpen} value={displayedRange} {lastRun} onchange={changeRange} />
   </div>
 
   {#if info && !db.supported}<section class="panel mb-3 p-5"><h2 class="text-base font-semibold">This browser cannot show the log</h2><p class="mt-1 text-muted">It has no WebAssembly or no web workers. NightAgent can still make files for you.</p><div class="mt-3 flex flex-wrap gap-2" data-log-downloads><a class="btn" download href={apiURL(`logs/download?format=jsonl&from=${encodeURIComponent(new Date(Date.now() - DAY).toISOString())}&app=1&ui=1`)}>The last 24 hours as JSON lines</a><a class="btn" download href={apiURL(`logs/download?format=text&from=${encodeURIComponent(new Date(Date.now() - DAY).toISOString())}&app=1&ui=1`)}>The last 24 hours as plain text</a>{#if lastRunID}<a class="btn" download href={apiURL(`logs/download?run=${encodeURIComponent(lastRunID)}`)}>Run {lastRunID} as ZIP</a>{/if}</div></section>{/if}
@@ -729,7 +735,7 @@
   </div>
   <div data-area="list" role="tabpanel" aria-labelledby="logs-tab-list" hidden={Boolean(info && !db.supported) || view !== 'list'} class="min-w-0 space-y-3 desk:flex desk:flex-1 desk:flex-col">
     {#if actionNote}<p data-log="said" class="text-xs text-muted" role="status" aria-live="polite">{actionNote}</p>{/if}
-    <Filters {counts} counted={counts !== EMPTY_COUNTS} value={shownFilter} {zone} onchange={applyFilter} onshowSql={showSQL} />
+    <Filters more={filtersOpen} bind:levelOpen {counts} counted={counts !== EMPTY_COUNTS} value={shownFilter} {zone} onchange={applyFilter} onshowSql={showSQL} />
     <div class={`desk:grid desk:min-h-[440px] desk:grow desk:basis-0 desk:grid-rows-[minmax(0,1fr)] desk:gap-4 ${selected ? 'desk:grid-cols-[minmax(0,1fr)_408px]' : 'desk:grid-cols-1'}`}>
       <LogList {db} {zone} showSource={Object.keys(counts.sources).length > 0} showStep={counts.filled?.step ?? true} showSession={counts.filled?.session ?? true} count={dbState.shown} total={dbState.rows} rangeLoaded={dbState.range ? dbState.complete : null} revision={listRevision} {loading} awaitingFirst={waitingForFirstRange} onstop={() => db.stopLoad()} error="" {selected} {emptyTitle} {emptyDescription} {emptyAction} onemptyaction={emptyAct} onselect={(row) => void selectRow(row)} />
       <Details {zone} {rawError} row={selected} {info} filter={shownFilter} outputNote={selectedOutputNote} stepStart={selectedStepStart} rangeFrom={Number(range.from)} hidden={hiddenSelected} open={Boolean(selected)} sourceGone={!!selected?.source && sourceIDs !== null && !sourceIDs.includes(String(selected.source))} onclose={closeDetails} onnarrow={narrow} onask={(text) => { selected = null; askOpen = true; page.ask(text); }} onfailed={failedCommands} onraw={raw} onloadstep={loadWholeStep} onclear={clearHidden} />

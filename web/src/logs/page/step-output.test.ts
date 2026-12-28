@@ -13,7 +13,7 @@ it.each([[1, '1 day'], [7, '7 days']])('says after how many days the output of a
   const fetcher = vi.fn(async (input: RequestInfo | URL) => Response.json(String(input).includes('/status?')
     ? { runs: [{ id: '2026-12-21_2239', started: '2026-12-21T22:00:00Z', steps }] }
     : { timezone: 'UTC', events: [], runs: [] }));
-  render(LogsPage, { engineFactory: () => ({ db, page: hooks(db), chat: chat as never }), fetcher, poll: false });
+  render(LogsPage, { controlsOpen: true, engineFactory: () => ({ db, page: hooks(db), chat: chat as never }), fetcher, poll: false });
   await fireEvent.click(await screen.findByText('message 2'));
   await waitFor(() => expect(screen.getByRole('dialog')).toHaveTextContent(`The session of this step is gone: Removed after ${text} (`));
 });

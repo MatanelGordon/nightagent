@@ -30,7 +30,7 @@ function frame(size: () => Promise<Response> = async () => small(), scope: 'all'
   vi.spyOn(db, 'view').mockResolvedValue({ count: 0 });
   const fetcher = async (input: RequestInfo | URL) => String(input).includes('/logs/size?') ? size() : Response.json({ events: [], runs });
   const engine = { db, page, chat: chat as never };
-  const view = render(LogsPage, { scope, engineFactory: () => engine, fetcher, poll: false });
+  const view = render(LogsPage, { controlsOpen: true, scope, engineFactory: () => engine, fetcher, poll: false });
   return { db, page, load, loaded, engine, chat, fetcher, view };
 }
 
@@ -175,7 +175,7 @@ describe('Logs range requests', () => {
     first.view.unmount();
     window.history.replaceState(null, '', '#runs');
     window.history.replaceState(null, '', '#activity');
-    render(LogsPage, { engineFactory: () => first.engine, fetcher: first.fetcher, poll: false });
+    render(LogsPage, { controlsOpen: true, engineFactory: () => first.engine, fetcher: first.fetcher, poll: false });
     await waitFor(() => expect(window.location.hash).toBe('#activity?range=six-hours'));
     expect(first.load).toHaveBeenCalledTimes(2);
     expect(first.db.state.range).toEqual(chosen);
@@ -191,7 +191,7 @@ describe('Logs range requests', () => {
     first.view.unmount();
 
     window.history.pushState(null, '', '#activity');
-    let returned = render(LogsPage, { engineFactory: () => first.engine, fetcher: first.fetcher, poll: false });
+    let returned = render(LogsPage, { controlsOpen: true, engineFactory: () => first.engine, fetcher: first.fetcher, poll: false });
     await waitFor(() => expect(document.querySelector('[data-log-page]')).toHaveAttribute('data-scope-loaded', 'true'));
     expect(window.location.hash).toBe('#activity');
     expect(first.load).toHaveBeenCalledOnce();
@@ -205,7 +205,7 @@ describe('Logs range requests', () => {
     window.history.pushState(null, '', '#runs');
     window.history.back();
     await waitFor(() => expect(window.location.hash).toBe('#activity'));
-    returned = render(LogsPage, { engineFactory: () => first.engine, fetcher: first.fetcher, poll: false });
+    returned = render(LogsPage, { controlsOpen: true, engineFactory: () => first.engine, fetcher: first.fetcher, poll: false });
     await waitFor(() => expect(document.querySelector('[data-log-page]')).toHaveAttribute('data-scope-loaded', 'true'));
     expect(window.location.hash).toBe('#activity');
     expect(first.load).toHaveBeenCalledOnce();
@@ -227,7 +227,7 @@ describe('Logs range requests', () => {
     first.view.unmount();
 
     window.history.pushState(null, '', '#activity');
-    let returned = render(LogsPage, { engineFactory: () => first.engine, fetcher: first.fetcher, poll: false });
+    let returned = render(LogsPage, { controlsOpen: true, engineFactory: () => first.engine, fetcher: first.fetcher, poll: false });
     await waitFor(() => expect(document.querySelector('[data-log-page]')).toHaveAttribute('data-scope-loaded', 'true'));
     const address = '#activity?range=custom&from=2026-12-21T21%3A59%3A00.000Z&to=2026-12-21T23%3A01%3A00.000Z&sources=system,ui';
     expect(window.location.hash).toBe(address);
@@ -239,7 +239,7 @@ describe('Logs range requests', () => {
     window.history.pushState(null, '', '#runs');
     window.history.back();
     await waitFor(() => expect(window.location.hash).toBe(address));
-    returned = render(LogsPage, { engineFactory: () => first.engine, fetcher: first.fetcher, poll: false });
+    returned = render(LogsPage, { controlsOpen: true, engineFactory: () => first.engine, fetcher: first.fetcher, poll: false });
     await waitFor(() => expect(document.querySelector('[data-log-page]')).toHaveAttribute('data-scope-loaded', 'true'));
     expect(first.load).toHaveBeenCalledOnce();
     expect(first.db.state.range).toEqual(chosen);
@@ -275,7 +275,7 @@ describe('Logs range requests', () => {
     vi.mocked(Date.now).mockReturnValue(now + 2 * 60_000);
     window.history.replaceState(null, '', '#runs');
     window.history.replaceState(null, '', '#activity?range=week&sources=system,ui');
-    render(LogsPage, { engineFactory: () => first.engine, fetcher: first.fetcher, poll: false });
+    render(LogsPage, { controlsOpen: true, engineFactory: () => first.engine, fetcher: first.fetcher, poll: false });
     await waitFor(() => expect(first.db.counts).toHaveBeenCalledTimes(2));
     expect(first.load).toHaveBeenCalledOnce();
     expect(first.db.state.range).toEqual(chosen);
@@ -289,7 +289,7 @@ describe('Logs range requests', () => {
     runs[0] = { ...run, finished: '2026-12-21T23:30:00Z' };
     window.history.replaceState(null, '', '#runs');
     window.history.replaceState(null, '', '#activity?range=run');
-    render(LogsPage, { engineFactory: () => first.engine, fetcher: first.fetcher, poll: false });
+    render(LogsPage, { controlsOpen: true, engineFactory: () => first.engine, fetcher: first.fetcher, poll: false });
     expect(await first.loaded(2)).toMatchObject({
       preset: 'run', to: Date.parse('2026-12-21T23:31:00Z')
     });
@@ -302,7 +302,7 @@ describe('Logs range requests', () => {
     await first.loaded(2);
     first.view.unmount();
     window.history.replaceState(null, '', '#activity?range=hour');
-    render(LogsPage, { engineFactory: () => first.engine, fetcher: first.fetcher, poll: false });
+    render(LogsPage, { controlsOpen: true, engineFactory: () => first.engine, fetcher: first.fetcher, poll: false });
     expect(await first.loaded(3)).toMatchObject({ preset: 'hour', app: true, ui: true, allSteps: true });
   });
 

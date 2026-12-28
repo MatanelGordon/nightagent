@@ -9,6 +9,7 @@ const {cp, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile} = require('
 const {tmpdir} = require('node:os');
 const path = require('node:path');
 const {launch} = require('./e2e-browser.cjs');
+const {openLogControls} = require('./e2e-locator.cjs');
 const {endsWithin, limit, limitSetting} = require('./e2e-time.cjs');
 
 const root = path.resolve(__dirname, '..');
@@ -525,6 +526,7 @@ async function main() {
   const logs = async () => {
     await page.goto(origin + '/#activity');
     await page.getByRole('columnheader', {name: 'Source', exact: true}).waitFor();
+    await openLogControls(page);
     await listFillsWindow('every row');
     // The newest row is not hidden above the edge of a list that is only a little longer than its box.
     const [box, newest] = await Promise.all([

@@ -57,4 +57,11 @@ async function atRest(label, look, timeoutMs) {
   );
 }
 
-module.exports = {expectCount, until, atRest};
+// Opens Level and Filters of Activity when they are closed, to click what stands under them.
+const openLogControls = (page) =>
+  page.evaluate(() => {
+    const closed = ':is([data-log=level], [data-log=more])[aria-expanded=false]';
+    for (const button of document.querySelectorAll(closed)) button.click();
+  });
+
+module.exports = {expectCount, until, atRest, openLogControls};

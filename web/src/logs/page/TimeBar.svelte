@@ -9,6 +9,8 @@
   export let lastRun: { from: number; to: number | null } | undefined = undefined;
   export let onchange: (range: LogRange) => void = () => undefined;
   export let zones = availableZones();
+  // False tucks the time zone and the sources away; they keep their state.
+  export let more = true;
 
   const DAY = 86_400_000;
   const LAST_SOURCE = 'At least one source stays on.';
@@ -102,11 +104,11 @@
   <label class="sr-only" for="logs-range">Range</label>
   <span class="relative col-span-3 min-w-44 tab:col-span-1">
     <Icon name="calendar" size="pointer-events-none absolute left-3 top-1/2 z-10 size-4 -translate-y-1/2 text-muted" />
-    <select id="logs-range" data-log="preset" aria-label="Range" value={preset} on:change={(event) => choosePreset(event.currentTarget.value)} class="h-control max-[800px]:h-11 w-full appearance-none rounded-t-in bg-ink-950 pl-9 pr-[4.25rem] font-medium text-fg hover:bg-ink-800 tab:rounded-l-in tab:rounded-r-none">
+    <select id="logs-range" data-log="preset" aria-label="Range" value={preset} on:change={(event) => choosePreset(event.currentTarget.value)} class="h-control max-[800px]:h-11 w-full appearance-none bg-ink-950 pl-9 pr-[4.25rem] font-medium text-fg hover:bg-ink-800 {more ? 'rounded-t-in tab:rounded-l-in tab:rounded-r-none' : 'rounded-in'}">
       <option value="quarter">Last 15 minutes</option><option value="hour">Last hour</option><option value="six-hours">Last 6 hours</option><option value="day">Last 24 hours</option><option value="week">Last 7 days</option>{#if lastRun}<option value="run">Last run</option>{/if}<option value="custom">Custom…</option>
     </select>
     <Icon name="chevron" size="pointer-events-none absolute right-10 max-[800px]:right-14 top-1/2 z-10 -translate-y-1/2 text-muted" />
-    <span class="absolute right-1 top-1/2 z-20 -translate-y-1/2"><TimeZone id="tz-logs" mode="display" value={zone} {zones} onchange={setZone} /></span>
+    <span id="logs-more-zone" hidden={!more} class="absolute right-1 top-1/2 z-20 -translate-y-1/2"><TimeZone id="tz-logs" mode="display" value={zone} {zones} onchange={setZone} /></span>
   </span>
   {#if preset === 'custom'}<div class="col-span-3 flex h-control min-w-0 items-center gap-1.5 bg-ink-950 px-2 max-[800px]:h-11 tab:col-span-2 desk:order-last">
     <label class="sr-only" for="logs-start">Start</label>
@@ -115,7 +117,7 @@
     <label class="sr-only" for="logs-end">End</label>
     <input id="logs-end" data-log="to" aria-label="End" aria-describedby="logs-range-said" aria-invalid={validation ? 'true' : undefined} type="datetime-local" bind:value={end} on:input={typed} placeholder="now" class="h-control-compact max-[800px]:h-11 min-w-0 flex-1 rounded-tight bg-transparent px-1 font-mono text-xs text-fg hover:bg-ink-800 focus:bg-ink-800 tab:w-[132px] tab:flex-none" />
   </div>{/if}
-  <div role="group" aria-label="Sources" class="col-span-3 grid grid-cols-3 gap-px tab:col-span-1 tab:col-start-2 tab:row-start-1 desk:flex">
+  <div id="logs-more-sources" hidden={!more} role="group" aria-label="Sources" class="col-span-3 grid grid-cols-3 gap-px tab:col-span-1 tab:col-start-2 tab:row-start-1 desk:flex">
     {#each sources as item (item.name)}<button type="button" data-source={item.name} aria-pressed={item.on} aria-disabled={item.on && last ? 'true' : undefined} aria-describedby={item.on && last ? 'logs-last-source' : undefined} on:click={() => source(item.name)} class="group flex h-control max-[800px]:h-11 min-w-0 items-center justify-center gap-1.5 bg-ink-950 px-3 text-faint hover:bg-ink-800 aria-pressed:bg-ink-700 aria-pressed:text-fg first:rounded-bl-in last:rounded-br-in desk:first:rounded-bl-none desk:last:rounded-r-in"><Icon name={item.icon} size="size-3.5 group-aria-pressed:text-accent" />{item.label}</button>{/each}
   </div>
 </div>

@@ -43,3 +43,8 @@ export const stepChoices = (counts: CountsResult, filter: LogFilter) =>
   choices(stepKey(filter), Object.fromEntries(Object.entries(counts.steps).filter(([key]) => !filter.run || key.startsWith(`${filter.run}/`))), stepName);
 export const sourceChoices = (counts: CountsResult, filter: LogFilter) =>
   choices(filter.source || '', counts.sources).sort((a, b) => a.value < b.value ? -1 : 1);
+
+// How many filters are set among the controls that Filters shows and hides.
+export function tuckedCount(filter: LogFilter, range: { app?: boolean; ui?: boolean; allSteps?: boolean; steps?: string[] } = { app: true, ui: true, allSteps: true }): number {
+  return [filter.run, filter.step, filter.source, filter.events?.length, filter.sql, filter.from || filter.to, range.app === false, range.ui === false, range.allSteps === false && !range.steps?.length].filter(Boolean).length;
+}

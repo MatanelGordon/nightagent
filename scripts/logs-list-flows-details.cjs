@@ -78,6 +78,7 @@ async function detailsFlow(t, width, real) {
   }
   if (phone) {
     assert.equal(await page.evaluate(() => {
+      scrollTo(0, 0); // The switch is above the screen when the row that was clicked is far down.
       const toggle = document.querySelector('[aria-label="Views of the log"]');
       const panel = document.querySelector('.logs-details');
       const box = toggle.getBoundingClientRect();
@@ -182,7 +183,7 @@ async function detailsFlow(t, width, real) {
   await listed(page, all - 1);
   await list.getByRole('button', {name: 'Clear filters'}).click();
   await listed(page, all);
-  assert.equal(await list.getByRole('button', {name: 'Clear filters'}).isDisabled(), true, 'an empty filter offers Clear filters');
+  assert.equal(await list.getByRole('button', {name: 'Clear filters'}).count(), 0, 'an empty filter offers Clear filters');
   // A row without its own time; its full text and raw line as text.
   const approx = await reveal(page, 'Bash: ls -la');
   assert.match(await approx.locator('.logs-time').innerText(), /^≈ \d\d:\d\d:\d\d$/);

@@ -46,7 +46,7 @@ describe('The bars above the list of Logs', () => {
     const before = names();
     expect(before).toEqual(['All', 'Problems', 'error', 'warn', 'info', 'debug']);
     for (const name of ['Run', 'Step', 'Source']) expect(screen.getByRole('combobox', { name })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Clear filters' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Show as SQL' })).toBeEnabled();
     expect(screen.getByText('No events in this range.')).toBeInTheDocument();
     await view.rerender({ counts: { ...EMPTY, levels: { info: 123_456 }, runs: { r1: 2 }, steps: { 'r1/a.md': 2 }, sources: { team: 2 }, total: 123_456 } });
