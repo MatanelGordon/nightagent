@@ -155,6 +155,7 @@ describe('shared UI', () => {
   it('Breadcrumb exposes a parent link and current page', () => {
     render(Breadcrumb, { items: [{ label: 'Runs', href: '#runs' }], current: 'Run' });
     expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toContainElement(screen.getByRole('link', { name: 'Back to Runs' }));
+    expect(screen.getByRole('link', { name: 'Back to Runs' })).toHaveClass('max-tab:min-h-11', 'max-tab:min-w-11');
     expect(screen.getByText('Run')).toHaveAttribute('aria-current', 'page');
   });
 

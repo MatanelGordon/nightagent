@@ -179,7 +179,7 @@
         <p class="chat-off text-bad">{info.code === 'no_model' ? 'Ask is off.' : info.reason || 'Ask is not available.'} <a class="link" href="#settings/models">Choose a model for Logs inquiry</a></p>
       {:else}
         <p class="chat-host text-xs leading-snug text-faint">{host}</p>
-        {#if suggestions.length}<div class="chat-suggest mt-3 flex flex-wrap gap-1.5" aria-label="Suggested questions">{#each suggestions as suggestion}<button type="button" class="chat-suggestion chip" data-chat="suggestion" on:click={() => ask(suggestion)}>{suggestion}</button>{/each}</div>{/if}
+        {#if suggestions.length}<div class="chat-suggest mt-3 flex flex-wrap gap-1.5" aria-label="Suggested questions">{#each suggestions as suggestion}<button type="button" class="chat-suggestion chip max-w-full" data-chat="suggestion" title={suggestion} on:click={() => ask(suggestion)}><span class="truncate">{suggestion}</span></button>{/each}</div>{/if}
       {/if}
       {#if entries.length}<ol class="chat-log m-0 list-none p-0" aria-label="Questions and answers">{#each entries as entry, index}{#if entry.earlier && (index === 0 || !entries[index - 1].earlier)}<li class="chat-earlier my-3 border-b border-line pb-1 text-xs uppercase tracking-wide text-faint" role="separator">Earlier range</li>{/if}<AskEntry {entry} onrow={openRow} onquery={(sql, action) => queryAction(entry, sql, action)} />{/each}</ol>{/if}
       <p class="sr-only" aria-live="polite">{entries.at(-1)?.text || ''}</p>
