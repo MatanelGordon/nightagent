@@ -27,6 +27,6 @@
     <a class="rail-link" href="#settings" aria-current={route.section === 'settings' ? 'page' : undefined} aria-label={words.settings} title={words.settings}>
       <Icon name="settings" /><span class="hidden desk:inline">{words.settings}</span>
     </a>
-    <p class="flex h-8 items-center gap-2 px-2.5 text-xs text-faint" title={service}><i class={`dot ${online === undefined ? 'bg-faint' : online ? 'bg-ok' : 'bg-bad'}`}></i><span class="hidden desk:inline">{service}</span></p>
+    <p class="flex h-8 items-center gap-2 px-2.5 text-xs text-faint" title={service}><i class={`dot ${online === undefined ? 'bg-faint' : online ? 'bg-ok' : 'bg-bad'}`}></i><span class="sr-only desk:not-sr-only">{service}</span></p>
   </div>
 </aside>
