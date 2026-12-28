@@ -120,7 +120,7 @@
       <table class="tbl min-w-[620px]" aria-label="Schedules">
         <thead><tr><th>Name</th><th>Rule</th><th>Next due</th><th>Last run</th><th class="text-center">On</th></tr></thead>
         <tbody>{#each data.items as item (item.id)}<tr>
-          <td class="relative py-2"><a class="font-medium after:absolute after:inset-0" href={`#schedules/${encodeURIComponent(item.id)}`}>{item.name}</a><span class="ml-2 font-mono text-xs text-faint">{item.id}</span></td>
+          <td class="relative py-2"><a class="link font-medium after:absolute after:inset-0" href={`#schedules/${encodeURIComponent(item.id)}`}>{item.name}</a><span class="ml-2 font-mono text-xs text-faint">{item.id}</span></td>
           <td class="py-2 text-muted">{item.summary || '—'}{#if item.issue}<span class="mt-1 block text-xs text-bad">{item.issue.error}</span>{/if}</td>
           <td class="py-2"><span class:item-state-bad={item.issue}>{item.next_at ? relative(item.next_at) : item.state}</span><span class="block font-mono text-xs text-faint">{nightly(item.next_at, { timeZone: item.timezone }) || '—'}</span></td>
           <td class="py-2">{#if item.last_run}<a class="relative z-10" href={`#step/${encodeURIComponent(item.last_run.id)}/${encodeURIComponent(item.last_run.step)}`}><Status state={uiState(item.last_run.status)} /></a>{:else}<span class="text-faint">No runs yet</span>{/if}</td>
