@@ -649,6 +649,20 @@ async function main() {
         await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
         name + ' overflows at 390 px',
       );
+      if (name === 'viewer') {
+        // The header is a stack: the whole title, then the links in one row that scrolls.
+        const header = await page.locator('[data-viewer-header]').evaluate((element) => {
+          const title = element.querySelector('h1');
+          const links = element.querySelector('[data-viewer-links]');
+          const tops = [...links.children].map((link) => link.getBoundingClientRect().top);
+          return {
+            cut: title.scrollWidth > title.clientWidth,
+            under: links.getBoundingClientRect().top >= title.getBoundingClientRect().bottom,
+            rows: new Set(tops.map(Math.round)).size,
+          };
+        });
+        assert.deepEqual(header, {cut: false, under: true, rows: 1}, 'report header at 390 px');
+      }
       await shot(name + '-phone');
     }
     await goto(stepRoute);

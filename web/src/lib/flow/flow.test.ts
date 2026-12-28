@@ -282,6 +282,13 @@ describe('chain flow components', () => {
     expect(within(join).getByText('After Parent one and Parent two')).toBeVisible();
   });
 
+  it('offers Flow and List only from the tablet width up, where the canvas is', () => {
+    render(ChainGraph, { label: 'Run graph', nodes, lanes: [{ id: 'a', label: 'Chain a' }], edges: [] });
+    const toggle = document.querySelector('[data-view-toggle]')!;
+    expect(toggle).toHaveClass('hidden', 'tab:flex');
+    expect(within(toggle as HTMLElement).getByText('Flow')).toBeInTheDocument();
+  });
+
   it('announces an empty graph and renders the lazy canvas when populated', async () => {
     const view = render(ChainGraph, { label: 'Empty run', nodes: [], lanes: [], edges: [] });
     expect(screen.getByRole('status')).toHaveTextContent('No steps in this run');

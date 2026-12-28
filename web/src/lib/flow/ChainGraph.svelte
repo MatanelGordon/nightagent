@@ -52,7 +52,8 @@
 {#if nodes.length === 0}
   <div class="py-8 text-center text-muted" role="status">No steps in this run</div>
 {:else}
-  <div class="flex justify-end">
+  <!-- Below the tablet width the steps are always a list, so there is nothing to choose. -->
+  <div class="hidden justify-end tab:flex" data-view-toggle>
     <Segmented label="Show chains as" value={view} options={[{ value: 'flow', label: 'Flow' }, { value: 'list', label: 'List' }]} onchange={(next) => view = next as 'flow' | 'list'} />
   </div>
   {#if view === 'flow'}

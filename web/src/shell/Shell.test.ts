@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/svelte';
+import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Route } from '../lib/router';
@@ -50,7 +50,7 @@ describe('Shell', () => {
     document.addEventListener('click', guard, { capture: true });
     render(Shell, { route });
 
-    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    await user.click(within(screen.getByRole('banner')).getByRole('button', { name: 'Settings' }));
 
     expect(guard).toHaveBeenCalled();
     expect(window.location.hash).toBe('#prompts');
