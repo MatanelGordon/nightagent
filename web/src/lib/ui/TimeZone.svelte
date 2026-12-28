@@ -17,14 +17,17 @@
     : `Runs at ${time} in ${value}${same ? ', the same as your device.' : '.'}`;
 
   let summary: HTMLElement;
+  let root: HTMLElement;
 
+  // Escape elsewhere on the page closes a list that was left open; the focus then stays where the person works.
   function close() {
     open = false;
-    summary.focus();
+    const active = document.activeElement;
+    if (!active || active === document.body || root.contains(active)) summary.focus();
   }
 </script>
 
-<details class="relative inline-block min-w-0 align-middle" data-tz bind:open>
+<details class="relative inline-block min-w-0 align-middle" data-tz bind:open bind:this={root}>
   <summary
     bind:this={summary}
     class={`cursor-pointer list-none rounded-ctl text-muted hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden ${mode === 'rule' ? 'flex h-control items-center gap-1.5 px-2 text-sm font-medium' : 'grid size-7 place-items-center'}`}

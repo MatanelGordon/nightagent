@@ -10,15 +10,19 @@ const layers: Layer[] = [];
 const reachable = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [tabindex="0"]';
 
 function keydown(event: KeyboardEvent) {
-  const top = layers.at(-1);
+  let top = layers.at(-1);
   if (!top) return;
   const target = event.target instanceof Element ? event.target : null;
   // A modal outside this stack handles its own keys.
   const other = target?.closest('[aria-modal="true"]');
   if (other && !layers.some((layer) => layer.node === other)) return;
   // So does a menu or a disclosure that is not in the stack and lies beside what is on top, with the focus in it.
+  // One that is in the stack, itself or by a mark inside it, closes before what is on top: the focus is in it.
   const beside = target?.closest('[role="menu"], details[open]');
-  if (event.key === 'Escape' && beside && !top.node.contains(beside) && !beside.contains(top.node) && !layers.some((layer) => layer.node === beside)) return;
+  if (event.key === 'Escape' && beside && !top.node.contains(beside) && !beside.contains(top.node)) {
+    top = layers.findLast((layer) => layer.node === beside || beside.contains(layer.node));
+    if (!top) return;
+  }
   if (event.key === 'Escape') {
     event.preventDefault();
     event.stopImmediatePropagation();
