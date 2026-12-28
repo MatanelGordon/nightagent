@@ -531,24 +531,6 @@ async function checkBase(browser, temp, port, basePath) {
         `${basePath || '/'} Runs page did not open Add`,
       );
 
-      if (width < 620) {
-        // More of the bottom bar opens a sheet and stays on the page.
-        const before = new URL(page.url()).hash;
-        await page
-          .getByRole('navigation', {name: 'Main'})
-          .getByRole('button', {name: 'More'})
-          .click();
-        const sheet = page.getByRole('dialog', {name: 'More'});
-        await sheet.getByRole('link', {name: 'Settings', exact: true}).waitFor();
-        assert.equal(
-          new URL(page.url()).hash,
-          before,
-          `${basePath || '/'} More left the page at ${width}px`,
-        );
-        await sheet.getByRole('link', {name: 'Settings', exact: true}).click();
-        await page.locator('[data-route="settings"]').waitFor({state: 'attached'});
-        await sheet.waitFor({state: 'hidden'});
-      }
       await page.goto(address + '#settings');
       const workingHours = page.getByRole('tab', {name: 'Working hours', exact: true});
       await workingHours.waitFor();
@@ -584,6 +566,24 @@ async function checkBase(browser, temp, port, basePath) {
         `${basePath || '/'} folder scheduling switch was not saved`,
       );
       if (width < 620) await checkWidth(page, `${basePath || '/'} Settings switch at ${width}px`);
+      if (width < 620) {
+        // More of the bottom bar opens a sheet and stays on the page. Its link closes it.
+        const before = new URL(page.url()).hash;
+        await page
+          .getByRole('navigation', {name: 'Main'})
+          .getByRole('button', {name: 'More'})
+          .click();
+        const sheet = page.getByRole('dialog', {name: 'More'});
+        await sheet.getByRole('link', {name: 'Settings', exact: true}).waitFor();
+        assert.equal(
+          new URL(page.url()).hash,
+          before,
+          `${basePath || '/'} More left the page at ${width}px`,
+        );
+        await sheet.getByRole('link', {name: 'Settings', exact: true}).click();
+        await page.locator('[data-route="settings"]').waitFor({state: 'attached'});
+        await sheet.waitFor({state: 'hidden'});
+      }
     }
     assert.ok(
       await page.evaluate(() => document.fonts.check('14px Inter')),
