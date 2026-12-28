@@ -56,6 +56,7 @@ describe('Settings › Folders & history', () => {
     expect(row('share')).toHaveTextContent(`${data} · 3 entries · 118 GB free`);
     expect(row('inbox')).toHaveTextContent(`${data}/inbox · 3 entries`);
     expect(row('inbox')).toHaveTextContent('Drop prompt files here.');
+    expect(row('responses')).toHaveTextContent('The report pages of the steps.');
     for (const key of ['share', 'inbox', 'scheduled', 'context', 'results', 'responses', 'logs', 'archive']) expect(row(key)).toHaveTextContent('Ready');
     expect(await screen.findByText('Now: 42 prompts from 12 runs, 1.3 MB.')).toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: 'History' })).toBeNull();

@@ -262,7 +262,7 @@ async function main() {
     );
     await page.getByRole('tab', {name: /Queue/}).click();
     // The chain is empty, and the four files of the Inbox run by their names.
-    await page.getByText(/Run now starts 4 waiting files that run by their names\./).waitFor();
+    await page.getByText(/Run now starts 4 prompts that run by their names\./).waitFor();
     await shot('prompts-desktop');
 
     // Settings retains drafts across sections, exposes every API field, and saves only on request.

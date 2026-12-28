@@ -175,7 +175,7 @@ describe('PromptsPage', () => {
     render(PromptsPage, { props: { poll: false } });
 
     expect(await screen.findByText(/^Queued prompts start Wed 23 Dec 22:30 UTC\./)).toBeVisible();
-    expect(screen.getByText(/Run now starts every prompt of the queue and 1 waiting file that runs by its name\./)).toBeVisible();
+    expect(screen.getByText(/Run now starts every prompt of the queue and 1 prompt that runs by its name\./)).toBeVisible();
     // Run now stands beside Add a prompt: on a phone both on one line under the tabs, each 44 px high.
     const actions = document.querySelector<HTMLElement>('[data-page-actions]')!;
     expect(within(actions).getAllByRole('button').map((button) => button.textContent?.trim())).toEqual(['Run now', 'Add a prompt']);

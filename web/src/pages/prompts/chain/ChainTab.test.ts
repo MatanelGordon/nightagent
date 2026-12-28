@@ -220,10 +220,10 @@ describe('ChainTab', () => {
     const byName = { ...queue, by_name: { source: '', waiting: 4, runs: 4 } };
     const view = render(ChainTab, { props: { queue: byName, next: closed, runNow: true } });
     const status = view.container.querySelector<HTMLElement>('[data-chain-status]')!;
-    expect(status).toHaveTextContent('Queued prompts start Sun 27 Dec 00:00 UTC. Run now starts every prompt of the queue and 4 waiting files that run by their names. Open settings');
+    expect(status).toHaveTextContent('Queued prompts start Sun 27 Dec 00:00 UTC. Run now starts every prompt of the queue and 4 prompts that run by their names. Open settings');
 
     await view.rerender({ queue: { ...empty, by_name: byName.by_name } });
-    expect(status).toHaveTextContent('Run now starts 4 waiting files that run by their names.');
+    expect(status).toHaveTextContent('Run now starts 4 prompts that run by their names.');
     await view.rerender({ runNow: false });
     expect(status).not.toHaveTextContent('Run now');
     // The button itself is on the page, beside Add a prompt.
