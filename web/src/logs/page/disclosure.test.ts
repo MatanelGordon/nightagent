@@ -31,10 +31,11 @@ describe('The controls of Activity', () => {
     expect(shown(bar).map((item) => item.getAttribute('aria-label') || item.textContent?.trim())).toEqual(['List', 'SQL', 'Filters', 'Ask about these rows', 'Follow', 'Range', 'Level', 'Search the rows']);
     const filters = screen.getByRole('button', { name: 'Filters' });
     expect(filters).toHaveAttribute('aria-expanded', 'false');
+    for (const id of filters.getAttribute('aria-controls')!.split(' ')) expect(document.getElementById(id)).toHaveAttribute('hidden');
     expect(screen.queryByRole('combobox', { name: 'Run' })).toBeNull();
     await userEvent.setup().click(filters);
     expect(filters).toHaveAttribute('aria-expanded', 'true');
-    for (const id of filters.getAttribute('aria-controls')!.split(' ')) expect(document.getElementById(id)).toBeVisible();
+    for (const id of filters.getAttribute('aria-controls')!.split(' ')) expect(document.getElementById(id)).not.toHaveAttribute('hidden');
     expect(screen.getByRole('combobox', { name: 'Run' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Show as SQL' })).toBeVisible();
   });
