@@ -353,6 +353,11 @@ async function checkBase(browser, temp, port, basePath) {
         await page.goto(address + old);
         await page.waitForFunction((want) => location.hash === want, now);
       }
+      // The plain old address opens Activity too. Its address then names the range that was loaded before,
+      // which a plain address keeps, so it is not always the bare one.
+      await page.goto(address + '#logs');
+      await page.locator('[data-log-page][data-scope-loaded="true"]').waitFor();
+      assert.match(await page.evaluate(() => location.hash), /^#activity(\?|$)/);
       // One entry for what ran: no Reports in the navigation, no History among the tabs of Prompts.
       await expectCount(page.locator('a[href="#responses"]'), 0);
       await page.goto(address + '#prompts');

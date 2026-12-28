@@ -113,7 +113,7 @@ describe('schedule pages', () => {
     render(SchedulePage);
 
     const report = await screen.findByRole('link', { name: 'Report' });
-    expect(report.closest('td')?.textContent).toBe('Run · Log · Report');
+    expect(report.closest('td')?.textContent).toBe('Run · Output log · Report');
   });
 
   it('creates a schedule with accessible rule controls and a five-date preview', async () => {

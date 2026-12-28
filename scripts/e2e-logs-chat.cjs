@@ -123,6 +123,12 @@ async function chatPage(t, width, night, {keys = false, systemOnly = false} = {}
     const gap = await page.evaluate(() => document.querySelector('#logs-panel-ask').getBoundingClientRect().left
       - document.querySelector('[data-area=list]').getBoundingClientRect().right);
     assert.ok(gap >= 0, 'Ask covers ' + -gap + ' px of the list');
+    // Narrower than that, and wider than a phone, it stands between the bar and the list.
+    await page.setViewportSize({width: 900, height: 1000});
+    const over = await page.evaluate(() => document.querySelector('#logs-panel-ask').getBoundingClientRect().bottom
+      - document.querySelector('[data-area=list]').getBoundingClientRect().top);
+    assert.ok(over <= 0, 'Ask covers ' + over + ' px of the list at 900 px');
+    await page.setViewportSize({width, height: 1000});
   }
   if (width < 621) {
     assert.equal(await page.evaluate(() => {

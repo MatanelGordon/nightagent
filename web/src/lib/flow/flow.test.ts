@@ -143,7 +143,7 @@ describe('chain flow components', () => {
     render(ChainNodeView, { id: 'one', data: { node: nodes[0], selectable: true, onselect: select }, selected: false, standalone: true });
     const controls = [
       screen.getByRole('link', { name: /1a-budget.md, chain a, done, attempt 1 of 3/i }),
-      screen.getByRole('link', { name: 'Log' }),
+      screen.getByRole('link', { name: 'Output log' }),
       screen.getByRole('link', { name: 'Report' }),
       screen.getByRole('button', { name: /select 1a-budget.md/i })
     ];

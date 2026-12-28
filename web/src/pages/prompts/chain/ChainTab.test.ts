@@ -251,7 +251,7 @@ describe('ChainTab', () => {
     expect(within(attention).getAllByRole('listitem')).toHaveLength(2);
     const [failed, waiting] = within(attention).getAllByRole('listitem');
     expect(failed).toHaveTextContent('exit 1');
-    expect(within(failed).getByRole('link', { name: 'Log' })).toHaveAttribute('href', '#step/2026-12-26_0000/1a-plan.md');
+    expect(within(failed).getByRole('link', { name: 'Output log' })).toHaveAttribute('href', '#step/2026-12-26_0000/1a-plan.md');
     expect(within(failed).getByRole('link', { name: 'Report' })).toHaveAttribute('href', '#run/2026-12-26_0000/1a-plan.md/report');
     expect(within(failed).getByText('Runs now, in this run')).toBeVisible();
     expect(waiting).toHaveTextContent(/retries in/);

@@ -711,10 +711,10 @@
 </script>
 
 <svelte:window on:hashchange={hashChanged} on:keydown={windowKey} on:resize={() => compact = window.innerWidth < 620} />
-<section bind:this={frame} data-route={route} data-log-page data-scope-loaded={scopeLoaded} aria-label={title} aria-busy={loading || waitingForFirstRange} class={`min-w-0 desk:flex desk:min-h-[calc(100dvh-100px)] desk:flex-col ${askOpen ? 'desk:pr-[456px]' : ''}`}>
-  <!-- On a wide screen Ask is docked at the right and the page leaves it its width, so it covers no row. -->
+<section bind:this={frame} data-route={route} data-log-page data-scope-loaded={scopeLoaded} aria-label={title} aria-busy={loading || waitingForFirstRange} class={`min-w-0 desk:flex desk:min-h-[calc(100dvh-100px)] desk:flex-col ${askOpen ? 'tab:max-desk:flex tab:max-desk:flex-col desk:pr-[456px]' : ''}`}>
+  <!-- On a wide screen Ask is docked at the right and the page leaves it its width; between a phone and that it stands between the bar and the list. It covers no row. -->
   <!-- On a wide screen the page fills the window below the top bar (52px) and inside the padding of main (48px); list and details take what the bars leave. -->
-  <div class="min-w-0">
+  <div class="min-w-0 tab:max-desk:-order-2">
   <h1 class="sr-only">{title}</h1>
   <div class="mb-3 flex flex-wrap items-center gap-2">
     <div class="seg relative border-line-strong tab:z-[60]" role="tablist" aria-label="Views of the log"><button type="button" role="tab" id="logs-tab-list" data-log-tab="list" class="seg-item max-tab:h-9 tab:h-7" aria-selected={view === 'list'} tabindex={view === 'list' ? 0 : -1} on:click={showList} on:keydown={(event) => tabKey(event, 'list')}><Icon name="list" />List</button><button type="button" role="tab" id="logs-tab-sql" data-log-tab="sql" class="seg-item max-tab:h-9 tab:h-7" aria-selected={view === 'sql'} tabindex={view === 'sql' ? 0 : -1} on:click={() => view = 'sql'} on:keydown={(event) => tabKey(event, 'sql')}><Icon name="sql" />SQL</button></div>
@@ -739,7 +739,7 @@
   <div bind:this={sqlSlot} data-testid="logs-sql-slot" data-slot="sql">
     <SqlTab {db} {page} {compact} loadedRows={dbState.rows} persist={sharesEngine} active={view === 'sql'} {loadMonaco} onactivate={() => view = 'sql'} onshowlist={() => view = 'list'} onopenrow={() => view = 'list'} />
   </div>
-  <div bind:this={askSlot} data-testid="logs-ask-slot" data-slot="ask" data-area="ask">
+  <div bind:this={askSlot} data-testid="logs-ask-slot" data-slot="ask" data-area="ask" class="tab:max-desk:-order-1">
     <AskPanel {db} {page} {chat} open={askOpen} onclose={closeAsk} onopenrow={() => view = 'list'} onshowlist={() => view = 'list'} onopensql={() => view = 'sql'} />
   </div>
   {#if rawTitle}<div class="logs-raw fixed inset-0 z-50 grid place-items-center bg-ink-950/70 p-4" role="dialog" aria-modal="true" aria-label={rawTitle}><section class="float flex max-h-[80dvh] w-full max-w-4xl flex-col"><header class="flex h-12 items-center border-b border-line px-4"><h2 class="font-semibold">{rawTitle}</h2><button type="button" class="btn-icon ml-auto" aria-label="Close raw text" on:click={() => rawTitle = ''}><Icon name="x" /></button></header><pre class="min-h-0 overflow-auto whitespace-pre-wrap p-4 font-mono text-xs text-muted">{rawText}</pre>{#if rawNext}<footer class="border-t border-line p-3"><button type="button" class="btn" on:click={moreRaw}>More</button></footer>{/if}</section></div>{/if}
