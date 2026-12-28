@@ -9,7 +9,7 @@
     controlStep, documentURL, elapsed, formatClock, formatInstant, getRoutedRun, isTerminal, isTime,
     maxAttempts, stem, stepState, type Fetcher, type Run, type RunStep
   } from '../../lib/timeline/run-data';
-  import { streamSSE } from '../../lib/api';
+  import { isMissing, streamSSE } from '../../lib/api';
   import { displayZone, plural } from '../../lib/format';
   import { parseHash, reportHash } from '../../lib/router';
   import { createSerialLoader } from '../../lib/serial-loader';
@@ -91,7 +91,8 @@
       } catch (caught) {
         if (!active || request <= appliedVersion || id !== runID || name !== stepName) return;
         appliedVersion = request; loading = false;
-        if (step) notify({ tone: 'error', text: 'The step could not be updated. Try again or check the Activity page.', key: 'load:step' });
+        if (isMissing(caught)) { run = null; step = null; error = ''; resolve('load:step'); }
+        else if (step) notify({ tone: 'error', text: 'The step could not be updated. Try again or check the Activity page.', key: 'load:step' });
         else error = caught instanceof Error ? caught.message : String(caught);
       }
     });
@@ -109,7 +110,9 @@
       } catch (caught) {
         if (!active || request <= appliedVersion || id !== runID || name !== stepName) return;
         appliedVersion = request; loading = false;
-        notify({ tone: 'error', text: 'The step could not be updated. Try again or check the Activity page.', key: 'load:step' });
+        // A run that is gone is said once on the page, not in a notice on every poll.
+        if (isMissing(caught)) { run = null; step = null; error = ''; resolve('load:step'); }
+        else if (step || !polling) notify({ tone: 'error', text: 'The step could not be updated. Try again or check the Activity page.', key: 'load:step' });
       }
     }, polling);
   }
@@ -220,7 +223,7 @@
   {#if loading && !step}
     <h1 class="sr-only">{title}</h1><p class="py-12 text-center text-muted" role="status">Loading step</p>
   {:else if !step || !run}
-    <h1 class="sr-only">{title}</h1>{#if error}<div class="panel p-5" role="alert"><p class="text-bad">{error}</p><Button label="Try again" onclick={load} /></div>{:else}<Empty title="Step unavailable" description="This step could not be found."><a class="btn-quiet" href="#runs">View runs</a></Empty>{/if}
+    <h1 class="sr-only">{title}</h1>{#if error}<div class="panel p-5" role="alert"><p class="text-bad">{error}</p><Button label="Try again" onclick={load} /></div>{:else}<Empty title={run ? 'This step does not exist or was deleted.' : 'This run does not exist or was deleted.'}><a class="btn-quiet" href="#runs">Back to Runs</a></Empty>{/if}
   {:else}
     <header class="grid gap-y-2 border-b border-line pb-5 desk:grid-cols-[minmax(0,max-content)_minmax(0,1fr)_auto] desk:items-center desk:gap-x-3">
       <h1 class="min-w-0 break-all font-mono text-xl font-medium tracking-tight" title={step.name}>{step.name}</h1>

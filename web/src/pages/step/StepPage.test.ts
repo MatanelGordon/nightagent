@@ -56,6 +56,20 @@ describe('StepPage', () => {
     expect(reads).toBe(2);
   });
 
+  it('says once that a run is gone, with the way back to Runs and nothing to try again', async () => {
+    const other = { id: 'other', started: step.started, finished: step.finished, steps: [step] };
+    window.location.hash = '#step/gone/1a-work.md';
+    const fetcher = async (input: RequestInfo | URL) => String(input).includes('runs/gone')
+      ? Response.json({ error: 'run not found', code: 'not_found' }, { status: 404 })
+      : Response.json({ runs: [other] });
+    render(StepPage, { fetcher, poll: false, connect: () => (async function* () {})() });
+    expect(await screen.findByText('This run does not exist or was deleted.')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Back to Runs' })).toHaveAttribute('href', '#runs');
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    expect(screen.queryByText('run not found')).toBeNull();
+    expect(get(notices)).toHaveLength(0);
+  });
+
   it('never breaks a run name inside itself', async () => {
     const header = await showStep({ rerun_of: { run: '2026-12-20_2239', step: '1a-work.md' } });
 

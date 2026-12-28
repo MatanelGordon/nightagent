@@ -14,6 +14,9 @@ export class APIError extends Error {
 
 const apiErrorFields = new WeakMap<APIError, string[]>();
 
+// isMissing tells that the server answered that the thing asked for does not exist: asking again does not help.
+export const isMissing = (reason: unknown): boolean => reason instanceof APIError && reason.status === 404;
+
 export type RequestFailure = { method: string; path: string; status: number; message: string };
 export const READ_TIMEOUT = 15_000;
 type RequestFailedListener = (failure: RequestFailure) => void;
