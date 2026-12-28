@@ -109,6 +109,15 @@ type run struct {
 }
 type job struct{ run, step string }
 type engine struct {
+	// risk is the last answer of dataAtRisk, so a status read does not ask a
+	// slow disk each time.
+	risk struct {
+		sync.Mutex
+		at    time.Time
+		path  string
+		value bool
+	}
+
 	// folderSaves lets one save at a time check and change the folders. It is
 	// taken before mu, which is not held while a folder is looked at.
 	folderSaves sync.Mutex

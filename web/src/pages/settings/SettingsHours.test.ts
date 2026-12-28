@@ -94,7 +94,8 @@ describe('Working hours', () => {
     for (const gone of ['Hours by day', 'Weekdays', 'Start', 'End', 'Time zone', 'Hours', 'Locked']) expect(screen.queryByText(gone)).toBeNull();
     expect(document.querySelectorAll('[data-key^="schedule."]')).toHaveLength(5);
     for (const name of ['Start', 'End', 'Time zone', 'Weekdays', 'Hours by day']) expect(screen.queryByRole('button', { name: `About ${name}` })).toBeNull();
-    expect(root.compareDocumentPosition(screen.getByLabelText('Prompts at once')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Working hours holds the hours only: how many prompts run at once is a setting of the harness.
+    expect(screen.queryByLabelText('Prompts at once')).toBeNull();
     noBar();
   });
 

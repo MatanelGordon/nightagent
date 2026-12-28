@@ -72,6 +72,8 @@ export type StatusResponse = {
   next?: string;
   timezone: string;
   healthy: boolean;
+  // The Data folder is outside the container's volume.
+  data_at_risk?: boolean;
   start?: StartState;
   nightly?: Nightly;
   hours?: Hours;

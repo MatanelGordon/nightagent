@@ -126,7 +126,7 @@ sudo -u nightagent -H env PATH=/usr/local/bin:/usr/bin:/bin /opt/nightagent/bin/
 
 For a standalone installation under your own account, run `PREFIX/bin/nightagent -config PREFIX/config/nightagent.yaml claude-setup`. The target is `$CLAUDE_CONFIG_DIR/settings.json` when that variable is set, otherwise `~/.claude/settings.json`; `-settings PATH` picks another file. To undo a merge, copy the backup back over `settings.json`. Edit `templates/claude-settings.json` to change what NightAgent asks for, and `templates/claude-settings-merge.txt` to change the instructions Claude receives.
 
-## Turn on recurring prompts
+## Turn on schedules
 
 1. Copy a sample from `examples/scheduled/` to `share/scheduled/`, or create a schedule on the Schedules page or with [`nightagent schedule add`](CONFIG.md#the-schedule-command). Leave it disabled.
 2. Check its next five dates on the Schedules page, then run `validate`.
@@ -137,7 +137,7 @@ For a standalone installation under your own account, run `PREFIX/bin/nightagent
 
 A one-minute schedule creates 1,440 runs a day. NightAgent removes their prompt copies after `history.keep_days` and their step output after `logs.step_keep_days`, but never their answers, reports or run pages. Watch the disk space in `diagnostics`.
 
-Back up `scheduled/`, `results/` and the history folder (`folders.archive`) together while the service is stopped. `results/.schedules/` holds the next dates and what has already run. Before you return to a version without recurring prompts, set `recurring.enabled: false`, let the active run finish, then remove the `recurring` section and `folders.scheduled` from the YAML file, because older versions reject unknown keys. 0.1.1 also rejects the `logs` section and `folders.logs`, and the first 0.1.1 the `harness` section, as described under upgrades.
+Back up `scheduled/`, `results/` and the history folder (`folders.archive`) together while the service is stopped. `results/.schedules/` holds the next dates and what has already run. Before you return to a version without schedules, set `recurring.enabled: false`, let the active run finish, then remove the `recurring` section and `folders.scheduled` from the YAML file, because older versions reject unknown keys. 0.1.1 also rejects the `logs` section and `folders.logs`, and the first 0.1.1 the `harness` section, as described under upgrades.
 
 ## Inspect problems from inside the VM
 
@@ -162,7 +162,7 @@ Run `doctor` as the same user and with the same environment as the service to te
 | --- | --- |
 | Browser cannot connect | Check the service status, effective bind address and port, VM firewall, and reverse proxy path. `/healthz` works at the root. |
 | Inbox prompt did not run | Check Prompts or `validate` for the file naming pattern, front matter problems, and duplicates. Check schedule timezone and cutoff. |
-| Recurring prompt did not run | Open it on the Schedules page. The state says why: disabled, suspended, blocked or waiting for another run. A date is skipped if the previous run of the same prompt was still unfinished. Run `validate` for file problems, and search the log for `"schedule":"ID"`: `schedule.skipped`, `schedule.eval_failed` and `schedule.suspended` say why. |
+| Schedule did not run | Open it on the Schedules page. The state says why: disabled, suspended, blocked or waiting for another run. A date is skipped if the previous run of the same prompt was still unfinished. Run `validate` for file problems, and search the log for `"schedule":"ID"`: `schedule.skipped`, `schedule.eval_failed` and `schedule.suspended` say why. |
 | Saved state of a schedule is damaged | NightAgent stops that schedule instead of guessing, so nothing runs twice. Restore `results/.schedules/<id>.json` from a backup, or remove it to start from the next future date. Then restart. |
 | Schedules stay silent after the clock was wrong | NightAgent never runs a date before the last recorded start. If the clock was far ahead at that start, copy the schedule to a new folder name. |
 | A save says an earlier one is unfinished | Someone else wrote the folder again while a save was replacing it, or after the service stopped during one. The versions from that save are in `scheduled/.transactions`. Copy what you need into the schedule folder, then remove `<id>.old` and `<id>.new`. Do this before you remove the schedule itself, or the older version comes back. |
@@ -174,7 +174,7 @@ Run `doctor` as the same user and with the same environment as the service to te
 | A prompt of the chain did not start | **Prompts** says at each prompt what it waits for: the working hours, a run, another prompt, a step of a run that failed (open the prompt for **Retry** and **Run anyway**), or a mistake of its own. In the log, look for `schedule.triggered`, `run.nothing_to_start`, `run.not_started` or `queue.held` since the hours opened. A start that failed is tried again after five minutes. `schedule.missed` means NightAgent was not running in any part of the last working hours. |
 | Report stays queued | Look for `report.failed` in the log: it has the status and message of the model server and when the report is tried again. Test the Report generation model from Settings. The run continues independently. |
 | The log folder has no new files | The share is full, read-only or gone. The Activity page shows a yellow line with the reason, and the journal has `log.write_failed`. The runs go on, and `log.write_resumed` says how many records are only in the journal once the folder can be written again. |
-| The Activity page says "This browser cannot show the log" | The browser has no WebAssembly or no web workers. Use a current Chrome, Edge, Firefox or Safari. Until then the page offers the last 24 hours and, when one exists, the newest run as files. |
+| The Activity page says "This browser cannot show Activity" | The browser has no WebAssembly or no web workers. Use a current Chrome, Edge, Firefox or Safari. Until then the page offers the last 24 hours and, when one exists, the newest run as files. |
 | The **Settings assistant** says it is off, or fails | No model has the use **Settings assistant** in Settings › LLM models, or the instructions (`assistant.template`, or `assistant.prompt`) cannot be read. Look for `settings.assist_failed` in the log: its `kind` says whether the model server failed, did not answer in time, or did not answer in the JSON form that the instructions ask for. |
 | **Ask** on the Activity page is off | The panel says why: no Logs inquiry model, an effective context window below 8,000, or a `logs.chat_template` that is missing or lacks a word in braces. Choose or test the model in Settings › LLM models. The rest of the page works without it. |
 

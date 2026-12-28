@@ -303,7 +303,7 @@ describe('Settings › Folders & history', () => {
     expect(input).toHaveValue(data);
     await fireEvent.input(input, { target: { value: '/mnt/new' } });
     const region = await plan();
-    expect(region).toHaveTextContent('Inbox, Recurring prompts, Shared context, Results, Reports, NightAgent’s logs, History folder are then in the new Data folder. Save creates the 7 that are missing.');
+    expect(region).toHaveTextContent('Inbox, Schedules, Shared context, Results, Reports, NightAgent’s logs, History folder are then in the new Data folder. Save creates the 7 that are missing.');
     expect(region).toHaveTextContent('stop NightAgent, copy the folder, then start it again');
     await fireEvent.input(input, { target: { value: data } });
     expect(screen.queryByRole('region', { name: 'Unsaved changes' })).toBeNull();

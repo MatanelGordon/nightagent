@@ -15,6 +15,23 @@ const response = (runs: unknown[], healthy = true) => new Response(JSON.stringif
 afterEach(() => { window.location.hash = ''; vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('Shell', () => {
+  it('says on every page that the Data folder is outside the volume, with the way to its setting', async () => {
+    let risk = true, fail = false;
+    vi.stubGlobal('fetch', vi.fn(async () => fail ? Promise.reject(new Error('offline')) : Response.json({ runs: [], healthy: true, ...(risk ? { data_at_risk: true } : {}) })));
+    const view = render(Shell, { route: { ...route, id: 'runs', section: 'runs', hash: '#runs' } });
+    expect(await screen.findByText(/Data folder is outside/)).toHaveAttribute('role', 'status');
+    expect(document.querySelector('[data-risk]')).toHaveTextContent('The Data folder is outside the volume. Its files are lost when the container is made again.');
+    expect(screen.getByRole('link', { name: 'Folders & history' })).toHaveAttribute('href', '#settings/folders');
+    fail = true;
+    await view.rerender({ route });
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2), { timeout: 4000 });
+    expect(document.querySelector('[data-risk]')).not.toBeNull();
+    fail = false;
+    risk = false;
+    await view.rerender({ route: { ...route, id: 'runs', section: 'runs', hash: '#runs' } });
+    await waitFor(() => expect(document.querySelector('[data-risk]')).toBeNull(), { timeout: 4000 });
+  });
+
   it('has no search control or keyboard shortcut on desktop or phone', async () => {
     render(Shell, { route });
 

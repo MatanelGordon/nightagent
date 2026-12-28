@@ -75,7 +75,7 @@ describe('SettingsPage', () => {
     render(SettingsPage);
     expect(await screen.findByRole('heading', { name: 'Working hours' })).toBeVisible();
     const nav = screen.getByRole('navigation', { name: 'Settings sections' });
-    for (const section of ['Working hours', 'Budget & retries', 'Harness', 'LLM models', 'Logs', 'Recurring prompts', 'Folders & history', 'Server', 'Sources', 'Settings assistant', 'Connect an AI']) {
+    for (const section of ['Working hours', 'Budget & retries', 'Harness', 'LLM models', 'Logs', 'Schedules', 'Folders & history', 'Server', 'Sources', 'Assistant instructions', 'Connect an AI']) {
       expect(nav).toHaveTextContent(section);
     }
     expect(nav).not.toHaveTextContent('Git');
@@ -92,6 +92,8 @@ describe('SettingsPage', () => {
     const panel = screen.getByRole('tabpanel', { name: 'LLM models' });
     expect(panel).toBeVisible();
     expect(within(panel).getByRole('heading', { name: 'Report generation' })).toBeVisible();
+    expect(within(panel).getByLabelText('Part summary')).not.toBeVisible();
+    await fireEvent.click(within(panel).getByText('Advanced'));
     for (const name of ['Reports at the same time', 'Retry a failed report after', 'Part summary', 'Shorter summaries', 'Final summary', 'Report page']) {
       expect(within(panel).getByLabelText(name)).toBeVisible();
     }
@@ -108,17 +110,17 @@ describe('SettingsPage', () => {
     await user.clear(parallel);
     await user.type(parallel, '4');
 
-    await user.click(screen.getByRole('tab', { name: 'Canvas' }));
+    await user.click(screen.getByRole('link', { name: 'Show as a canvas' }));
     expect(window.location.hash).toBe('#settings/models/canvas');
     expect(parallel).toHaveValue(4);
     expect(screen.getByRole('tabpanel', { name: 'LLM models' })).not.toHaveClass('max-w-[760px]');
     await goBack();
-    expect(await screen.findByRole('tab', { name: 'List' })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByRole('link', { name: 'Show as a canvas' })).toHaveAttribute('href', '#settings/models/canvas');
     expect(window.location.hash).toBe('#settings/models');
     expect(parallel).toHaveValue(4);
     window.history.forward();
     await waitFor(() => expect(window.location.hash).toBe('#settings/models/canvas'));
-    expect(screen.getByRole('tab', { name: 'Canvas' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('link', { name: 'Show as a list' })).toHaveAttribute('href', '#settings/models');
   });
 
   it('does not send hidden report connection values after a model changes', async () => {
@@ -152,7 +154,7 @@ describe('SettingsPage', () => {
     const modelName = screen.getByRole('textbox', { name: 'Name' });
     await user.clear(modelName);
     await user.type(modelName, 'Lab two');
-    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await user.click(within(screen.getByRole('dialog', { name: 'Edit Lab' })).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit Lab' })).toBeNull());
 
     const parallel = screen.getByRole('spinbutton', { name: 'Reports at the same time' });
@@ -171,7 +173,7 @@ describe('SettingsPage', () => {
     const length = window.history.length;
     await user.click(screen.getByRole('tab', { name: 'Folders & history' }));
     expect(screen.getByRole('tab', { name: 'Folders & history' })).toHaveAttribute('aria-selected', 'true');
-    expect(window.location.hash).toBe('#settings');
+    expect(window.location.hash).toBe('#settings/folders');
     expect(window.history.length).toBe(length);
   });
 
@@ -269,10 +271,10 @@ describe('SettingsPage', () => {
     expect(labelFor('files.max_mb')).toBe('Files of one prompt up to');
     expect(helpFor('files.max_mb')).toMatch(/MiB.*1 to 1024/);
     expect(helpFor('files.max_count')).toMatch(/1 to 10000/);
-    expect(helpFor('harness.resume_command')).toBeUndefined();
-    expect(describeFor('harness.resume_command')).toBe(labelFor('harness.resume_command'));
+    expect(describeFor('harness.resume_command')).toBe(`${labelFor('harness.resume_command')}. ${helpFor('harness.resume_command')}`);
     for (const key of known) {
       const text = helpFor(key);
+      expect(text, key).toBeTruthy();
       if (!text) continue;
       expect(text, key).not.toMatch(/^Configure\b/i);
       const words = labelFor(key).toLowerCase().match(/[a-z0-9]+/g)?.join('\\s+') ?? '';
@@ -462,17 +464,17 @@ describe('SettingsPage', () => {
     expect(screen.getByRole('switch', { name: 'Run new inbox files by their names' })).toHaveFocus();
   });
 
-  it('shows info buttons only for useful help and closes one on Escape', async () => {
+  it('shows an info button for a field, none in the hours form, and closes one on Escape', async () => {
     const user = userEvent.setup();
     render(SettingsPage);
-    await user.click(await screen.findByRole('button', { name: 'About Branch name' }));
-    expect(screen.getByRole('dialog', { name: 'Branch name' })).toBeVisible();
-    await fireEvent.keyDown(window, { key: 'Escape' });
-    expect(screen.queryByRole('dialog', { name: 'Branch name' })).not.toBeInTheDocument();
+    await screen.findByRole('heading', { name: 'Working hours' });
     // The form of the working hours has no titles, so it has no info buttons either.
     for (const name of ['Start', 'End', 'Time zone']) expect(screen.queryByRole('button', { name: `About ${name}` })).toBeNull();
     await user.click(screen.getByRole('tab', { name: 'Harness' }));
-    expect(screen.queryByRole('button', { name: 'About Resume command' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'About Command' }));
+    expect(screen.getByRole('dialog', { name: 'Command' })).toBeVisible();
+    await fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Command' })).not.toBeInTheDocument();
   });
 
   it('keeps compact Server labels below desk width and levels them in two columns', async () => {
@@ -489,13 +491,13 @@ describe('SettingsPage', () => {
     expect(help.closest('[data-setting-help]')).toHaveClass('[&_button]:size-11', 'tab:[&_button]:size-8');
   });
 
-  it('keeps scheduling by name and Run now together in Working hours', async () => {
+  it('keeps scheduling by name in Working hours, without a Run now button', async () => {
     const user = userEvent.setup();
     render(SettingsPage);
     expect(await screen.findByRole('heading', { name: 'Working hours' })).toBeVisible();
     const toggle = screen.getByRole('switch', { name: 'Run new inbox files by their names' });
-    expect(screen.getByRole('button', { name: 'Run now' })).toBeEnabled();
-    expect(screen.getByText('Starts every prompt of the queue now instead of waiting for working hours. Unsaved changes here don’t apply.')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Run now' })).toBeNull();
+    for (const name of ['Prompts at once', 'Branch name']) expect(screen.queryByLabelText(name)).toBeNull();
     expect(toggle).toHaveAttribute('aria-checked', 'true');
     await user.click(screen.getByRole('button', { name: 'About Run new inbox files by their names' }));
     expect(screen.getByRole('dialog', { name: 'Run new inbox files by their names' })).toHaveTextContent("On: every start runs the inbox's files, ordered by their names, as before. Off: files only wait until you add them to the queue on the Prompts page or through the API.");
@@ -516,28 +518,7 @@ describe('SettingsPage', () => {
     expect(screen.queryByRole('switch', { name: 'Run new inbox files by their names' })).toBeNull();
   });
 
-  it('reads whether Run now is available after saving by-name scheduling', async () => {
-    const user = userEvent.setup();
-    const normal = vi.mocked(fetch).getMockImplementation()!;
-    let statusReads = 0;
-    vi.mocked(fetch).mockImplementation((input, init) => {
-      if (!String(input).includes('/api/status')) return normal(input, init);
-      statusReads += 1;
-      return Promise.resolve(new Response(JSON.stringify({
-        start: statusReads === 1 ? { ok: true } : { ok: false, code: 'nothing_scheduled' }
-      }), { headers: { 'Content-Type': 'application/json' } }));
-    });
-    render(SettingsPage);
-    const toggle = await screen.findByRole('switch', { name: 'Run new inbox files by their names' });
-    await user.click(toggle);
-    await user.click(within(screen.getByRole('region', { name: 'Unsaved changes' })).getByRole('button', { name: 'Save' }));
-
-    await waitFor(() => expect(statusReads).toBe(2));
-    expect(screen.getByRole('button', { name: 'Run now' })).toBeDisabled();
-    expect(screen.getByRole('link', { name: 'Add a prompt' })).toBeVisible();
-  });
-
-  it('refreshes Run now only while Working hours is shown and stops after leaving', async () => {
+  it('reads whether a run can start only while Working hours is shown and stops after leaving', async () => {
     const normal = vi.mocked(fetch).getMockImplementation()!;
     let statusReads = 0;
     vi.mocked(fetch).mockImplementation((input, init) => {
@@ -556,12 +537,10 @@ describe('SettingsPage', () => {
     const clear = vi.spyOn(window, 'clearInterval');
     const page = render(SettingsPage);
     await screen.findByRole('heading', { name: 'Working hours' });
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Run now' })).toBeDisabled());
-    expect(statusReads).toBe(1);
+    await waitFor(() => expect(statusReads).toBe(1));
 
     pollers[0]();
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Run now' })).toBeEnabled());
-    expect(statusReads).toBe(2);
+    await waitFor(() => expect(statusReads).toBe(2));
     await fireEvent.click(screen.getByRole('tab', { name: 'Harness' }));
     pollers[0]();
     await Promise.resolve();
@@ -575,76 +554,6 @@ describe('SettingsPage', () => {
     expect(statusReads).toBe(3);
     expect(interval.mock.calls.filter(([, delay]) => Number(delay) >= 1_000)).toHaveLength(1);
     expect(clear).toHaveBeenCalledWith(1);
-  });
-
-  it('ignores a Working hours status answer overtaken after returning to the section', async () => {
-    const normal = vi.mocked(fetch).getMockImplementation()!;
-    let statusReads = 0;
-    let finishOld!: (response: Response) => void;
-    vi.mocked(fetch).mockImplementation((input, init) => {
-      if (!String(input).includes('/api/status')) return normal(input, init);
-      statusReads += 1;
-      if (statusReads === 2) return new Promise<Response>((resolve) => { finishOld = resolve; });
-      return Promise.resolve(new Response(JSON.stringify({
-        start: statusReads === 3 ? { ok: false, code: 'nothing_scheduled' } : { ok: true }
-      }), { headers: { 'Content-Type': 'application/json' } }));
-    });
-    const pollers: Array<() => void> = [];
-    vi.spyOn(window, 'setInterval').mockImplementation((handler) => {
-      pollers.push(handler as () => void);
-      return pollers.length as never;
-    });
-    const page = render(SettingsPage);
-    await screen.findByRole('heading', { name: 'Working hours' });
-    expect(statusReads).toBe(1);
-    pollers[0]();
-    await waitFor(() => expect(statusReads).toBe(2));
-
-    await fireEvent.click(screen.getByRole('tab', { name: 'Harness' }));
-    await fireEvent.click(screen.getByRole('tab', { name: 'Working hours' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Run now' })).toBeDisabled());
-    expect(statusReads).toBe(3);
-    finishOld(new Response(JSON.stringify({ start: { ok: true } }), { headers: { 'Content-Type': 'application/json' } }));
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(screen.getByRole('button', { name: 'Run now' })).toBeDisabled();
-    page.unmount();
-  });
-
-  it('starts with saved settings and asks before leaving an unsaved draft', async () => {
-    const user = userEvent.setup();
-    window.location.hash = '#settings';
-    render(SettingsPage);
-    await setTime(await screen.findByLabelText('Start'), '21:00');
-
-    await user.click(screen.getByRole('button', { name: 'Run now' }));
-
-    await waitFor(() => expect(screen.getByRole('alertdialog', { name: 'Discard unsaved settings?' })).toBeVisible());
-    const post = vi.mocked(fetch).mock.calls.find(([url, init]) => String(url).endsWith('/api/runs') && init?.method === 'POST');
-    expect(JSON.parse(String(post?.[1]?.body))).toEqual({});
-    expect(location.hash).toBe('#settings');
-    await user.click(screen.getByRole('button', { name: 'Discard and leave' }));
-    await waitFor(() => expect(location.hash).toBe('#run/2026-12-25_0100'));
-  });
-
-  it('leaves Run now usable when status cannot be read', async () => {
-    const normal = vi.mocked(fetch).getMockImplementation()!;
-    vi.mocked(fetch).mockImplementation((input, init) => String(input).includes('/api/status')
-      ? Promise.reject(new Error('offline'))
-      : normal(input, init));
-    render(SettingsPage);
-
-    expect(await screen.findByRole('button', { name: 'Run now' })).toBeEnabled();
-  });
-
-  it('disables Run now with its reason when the queue is empty', async () => {
-    const normal = vi.mocked(fetch).getMockImplementation()!;
-    vi.mocked(fetch).mockImplementation((input, init) => String(input).includes('/api/status')
-      ? Promise.resolve(new Response(JSON.stringify({ start: { ok: false, code: 'nothing_scheduled' } }), { headers: { 'Content-Type': 'application/json' } }))
-      : normal(input, init));
-    render(SettingsPage);
-
-    expect(await screen.findByRole('button', { name: 'Run now' })).toBeDisabled();
-    expect(screen.getByRole('link', { name: 'Add a prompt' }).closest('p')).toHaveTextContent('The queue is empty · Add a prompt');
   });
 
   describe('Working hours controls', () => {
@@ -765,7 +674,7 @@ describe('SettingsPage', () => {
 
   describe('Settings assistant', () => {
     const ask = async (user: ReturnType<typeof userEvent.setup>, text = 'Run every weekday from 10pm to 6am') => {
-      await user.click(await screen.findByText('Settings assistant', { selector: 'summary span span' }));
+      await user.click(await screen.findByText('Ask the assistant', { selector: 'summary' }));
       await user.type(screen.getByLabelText('What should the settings do?'), text);
       await user.click(screen.getByRole('button', { name: 'Generate' }));
     };
@@ -797,7 +706,7 @@ describe('SettingsPage', () => {
       render(SettingsPage);
       await screen.findByRole('heading', { name: 'Working hours' });
       expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).endsWith('/api/settings/assist'))).toBe(false);
-      await user.click(screen.getByText('Settings assistant', { selector: 'summary span span' }));
+      await user.click(screen.getByText('Ask the assistant', { selector: 'summary' }));
       expect(await screen.findByText(/It asks qwen3 at models.internal/)).toBeVisible();
       await user.click(screen.getByRole('tab', { name: 'Harness' }));
       expect(screen.getByLabelText('What should the settings do?')).toBeVisible();
@@ -877,7 +786,7 @@ describe('SettingsPage', () => {
     it('has a tab for its instructions with the shipped text, Reset to default, and a dirty state', async () => {
       const user = userEvent.setup();
       render(SettingsPage);
-      await user.click(await screen.findByRole('tab', { name: 'Settings assistant' }));
+      await user.click(await screen.findByRole('tab', { name: 'Assistant instructions' }));
       const box = await screen.findByLabelText('Instructions');
       await waitFor(() => expect(box).toHaveValue('Shipped instructions.'));
       expect(screen.getByLabelText('Shipped instructions file')).toHaveValue('templates/settings_assistant.txt');
@@ -897,7 +806,7 @@ describe('SettingsPage', () => {
       });
       const user = userEvent.setup();
       render(SettingsPage);
-      await user.click(await screen.findByRole('tab', { name: 'Settings assistant' }));
+      await user.click(await screen.findByRole('tab', { name: 'Assistant instructions' }));
       expect(await screen.findByLabelText('Instructions')).toHaveValue('Own text.');
       await user.click(screen.getByRole('button', { name: 'Reset to default' }));
       await waitFor(() => expect(screen.getByLabelText('Instructions')).toHaveValue('Shipped instructions.'));

@@ -56,7 +56,7 @@ module.exports = {
   async run(t) {
     const page = await t.page({width: 1440});
     await openModelSettings(t, page);
-    await page.getByRole('tab', {name: 'Canvas', exact: true}).click();
+    await page.getByRole('link', {name: 'Show as a canvas', exact: true}).click();
     await page.waitForFunction(() => location.hash === '#settings/models/canvas');
     await page.getByLabel('LLM models canvas', {exact: true}).waitFor();
 

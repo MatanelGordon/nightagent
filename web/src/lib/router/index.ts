@@ -53,7 +53,7 @@ const definitions: RouteDefinition[] = [
   { id: 'schedule', title: words.schedule, section: 'schedules', pattern: /^schedules\/([^/]+)$/, params: ['schedule'] },
   { id: 'settings', title: words.settings, section: 'settings', pattern: /^settings$/ },
   { id: 'settings', title: words.settings, section: 'settings', pattern: /^settings\/(models)(?:\/(canvas))?$/, params: ['section', 'view'] },
-  { id: 'settings', title: words.settings, section: 'settings', pattern: /^settings\/(sources|mcp)$/, params: ['section'] },
+  { id: 'settings', title: words.settings, section: 'settings', pattern: /^settings\/(schedule|appearance|budget|harness|logs|recurring|folders|server|sources|assistant|mcp)$/, params: ['section'] },
   { id: 'logs', title: words.activity, section: 'logs', pattern: /^activity$/ },
   { id: 'logs-run', title: words.activity, section: 'logs', pattern: /^activity\/run\/([^/]+)$/, params: ['run'] },
   { id: 'logs-step', title: words.activity, section: 'logs', pattern: /^activity\/step\/([^/]+)\/([^/]+)$/, params: ['run', 'step'] }
@@ -130,15 +130,17 @@ export function parseHash(hash: string): Route {
 
 export type ModelsView = 'list' | 'canvas';
 
+// The sections of Settings, each with its own address. Working hours is also plain #settings.
+export const settingsSections = ['schedule', 'appearance', 'budget', 'harness', 'models', 'logs', 'recurring', 'folders', 'server', 'sources', 'assistant', 'mcp'] as const;
+
 export function settingsAddress(section: string, modelsView: ModelsView = 'list'): string {
   if (section === 'models') return modelsView === 'canvas' ? '#settings/models/canvas' : '#settings/models';
-  return section === 'sources' || section === 'mcp' ? `#settings/${section}` : '#settings';
+  return section === 'schedule' ? '#settings' : `#settings/${section}`;
 }
 
-export function settingsLocation(hash: string): { section: 'schedule' | 'sources' | 'models' | 'mcp'; modelsView: ModelsView } {
+export function settingsLocation(hash: string): { section: (typeof settingsSections)[number]; modelsView: ModelsView } {
   const route = parseHash(hash);
-  const section = route.id === 'settings' && (route.params.section === 'sources' || route.params.section === 'models' || route.params.section === 'mcp')
-    ? route.params.section : 'schedule';
+  const section = route.id === 'settings' ? settingsSections.find((id) => id === route.params.section) ?? 'schedule' : 'schedule';
   return { section, modelsView: route.params.view === 'canvas' ? 'canvas' : 'list' };
 }
 

@@ -65,12 +65,10 @@
   }
 </script>
 
-<details class="panel" data-assistant open={open} on:toggle={toggled}>
-  <summary class="flex min-h-11 cursor-pointer list-none items-center gap-2 px-4 py-2 [&::-webkit-details-marker]:hidden">
-    <Icon name="chevron-right" size={`transition-transform ${open ? 'rotate-90' : ''}`} />
-    <span class="min-w-0 flex-1"><span class="block font-semibold">Settings assistant</span><span class="block text-xs text-muted">Say what you want in your own words. It proposes values for the form. Nothing is saved until you press Save.</span></span>
-  </summary>
-  <div class="border-t border-line px-4 pb-4 pt-3">
+<details data-assistant open={open} on:toggle={toggled}>
+  <summary class="btn flex w-fit cursor-pointer list-none [&::-webkit-details-marker]:hidden"><Icon name="chevron-right" size={`transition-transform ${open ? 'rotate-90' : ''}`} />Ask the assistant</summary>
+  <div class="panel mt-2 px-4 pb-4 pt-3">
+    <p class="mb-3 text-xs text-muted">Say what you want in your own words. It proposes values for the form. Nothing is saved until you press Save.</p>
     {#if infoError}<p class="rounded-panel border border-bad/40 bg-bad/10 px-3 py-2 text-bad" role="alert">{infoError}</p>
     {:else if info && !info.ready}
       <p class="rounded-panel border border-warn/40 bg-warn/10 px-3 py-2 text-warn" role="status" data-not-ready>{info.reason}</p>

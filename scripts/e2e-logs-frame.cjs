@@ -463,7 +463,7 @@ async function oldBrowser(t, width, run) {
   const page = await t.page({width});
   await page.addInitScript(() => { delete window.WebAssembly; });
   await page.goto(t.url + '#activity');
-  await page.getByRole('heading', {name: 'This browser cannot show the log'}).waitFor();
+  await page.getByRole('heading', {name: 'This browser cannot show Activity'}).waitFor();
   const links = page.locator('[data-log-downloads] a');
   await page.waitForFunction(() => document.querySelectorAll('[data-log-downloads] a').length === 3);
   const downloads = (await links.evaluateAll(items => items.map(item => item.getAttribute('href')))).map(href => new URL(href, t.url));

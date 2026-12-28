@@ -642,7 +642,7 @@ describe('Activity page frame', () => {
       return Response.json(url.includes('/events') ? { events: [] } : { timezone: 'UTC' });
     });
     render(LogsPage, { controlsOpen: true, engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
-    const panel = (await screen.findByRole('heading', { name: 'This browser cannot show the log' })).closest('section')!;
+    const panel = (await screen.findByRole('heading', { name: 'This browser cannot show Activity' })).closest('section')!;
     const zip = within(panel).getByRole('link', { name: 'Run newest as ZIP' });
     expect(zip).toHaveAttribute('href', expect.stringContaining('api/logs/download?run=newest'));
     expect(within(panel).getAllByRole('link')).toHaveLength(3);

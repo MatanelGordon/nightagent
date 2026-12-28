@@ -92,7 +92,7 @@ describe('Settings saved in two tabs', () => {
     vi.stubGlobal('ResizeObserver', class {
       constructor(private update: () => void) {}
       observe(node: HTMLElement) {
-        if (node.getAttribute('aria-label') !== 'Unsaved changes') return;
+        if (node.getAttribute('aria-label') !== 'Save settings') return;
         resize = (height) => {
           Object.defineProperty(node, 'offsetHeight', { configurable: true, value: height });
           this.update();
@@ -111,9 +111,10 @@ describe('Settings saved in two tabs', () => {
     await waitFor(() => expect(lift()).toBe('78px'));
     resize(50);
     await waitFor(() => expect(lift()).toBe('66px'));
+    // The bar stays after the save, so the notices stay above it.
     await save();
     await saved();
-    expect(lift()).toBe('0px');
+    expect(lift()).toBe('66px');
   });
 
   it('sends the tag it read and only the changed settings, and goes on with the new tag', async () => {
@@ -365,7 +366,7 @@ describe('Settings without a weekday', () => {
     state.respond['POST settings/assist'] = () => json({ changes: [{ key: 'schedule.days', value: [] }] });
     const user = userEvent.setup();
     render(SettingsPage);
-    await user.click(await screen.findByText('Settings assistant', { selector: 'summary span span' }));
+    await user.click(await screen.findByText('Ask the assistant', { selector: 'summary' }));
     await user.type(screen.getByLabelText('What should the settings do?'), 'Clear all weekdays');
     await user.click(screen.getByRole('button', { name: 'Generate' }));
     await user.click(await screen.findByRole('button', { name: 'Apply to form (1)' }));

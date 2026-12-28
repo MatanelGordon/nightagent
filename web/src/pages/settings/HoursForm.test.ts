@@ -318,6 +318,7 @@ describe('HoursForm', () => {
     expect(zone()).toHaveValue('Asia/Jerusalem');
     expect(zone()).toHaveAttribute('data-key', 'schedule.timezone');
     expect(zone()).toHaveClass('border-transparent', 'bg-transparent', 'hover:border-line-strong');
+    expect([...document.querySelectorAll(`#${zone().getAttribute('list')} option`)].map((option) => option.getAttribute('value'))).toContain('UTC');
     expect(zone().closest('label')?.querySelector('use')).toHaveAttribute('href', '#i-globe');
     expect(zone()).toHaveAttribute('aria-invalid', 'true');
     expect(zone()).toHaveAccessibleDescription('schedule.timezone: unknown time zone Mars/Olympus');

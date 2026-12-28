@@ -5,6 +5,7 @@
   import { tick } from 'svelte';
   import Icon from '../../lib/ui/Icon.svelte';
   import HoursLine from './HoursLine.svelte';
+  import { zones } from '../schedules/api';
   import { formatWindow, maxRows, nextRow, parseWindow, rowFromSimple, rowProblem, simpleFromRow, windowsOf, type Row } from './hours-windows';
   import { minutesOf, otherEntries, pickedDays, type Weekday } from './schedule-window';
   import { hoursKeys } from './settings-save';
@@ -79,10 +80,11 @@
     <div class="flex min-h-12 items-center justify-between gap-x-4 border-t border-line text-sm text-muted max-tab:flex-col max-tab:items-start max-tab:py-1">
       {#if canAdd}<button type="button" data-add class="-ml-2 inline-flex h-control items-center gap-2 rounded-ctl px-2 hover:bg-ink-700 hover:text-fg max-tab:min-h-11" on:click={add}><Icon name="plus" />Other days, other hours</button>{/if}
       <label class="ml-auto inline-flex items-center gap-0.5 max-tab:ml-0"><Icon name="globe" />
-        <input id="setting-schedule-timezone" data-key={zoneKey} aria-label="Time zone" type="text" autocomplete="off" spellcheck="false" size={Math.max(String(schedule.timezone ?? '').length, 3)} style="field-sizing: content"
+        <input id="setting-schedule-timezone" data-key={zoneKey} aria-label="Time zone" type="text" list="setting-schedule-timezone-zones" autocomplete="off" spellcheck="false" size={Math.max(String(schedule.timezone ?? '').length, 3)} style="field-sizing: content"
           class="-mr-1.5 h-control min-w-[4ch] rounded-ctl border border-transparent bg-transparent px-1.5 text-sm text-muted hover:border-line-strong focus:border-focus focus:bg-ink-950 focus:text-fg focus:outline-none aria-invalid:border-bad max-tab:mr-0 max-tab:h-11"
           value={String(schedule.timezone ?? '')} readonly={!!environment[zoneKey]} aria-readonly={!!environment[zoneKey]} aria-invalid={error?.key === zoneKey ? 'true' : undefined} aria-describedby={error?.key === zoneKey ? 'setting-schedule-timezone-error' : undefined}
           on:input={(event) => onset(zoneKey, event.currentTarget.value)}>
+        <datalist id="setting-schedule-timezone-zones">{#each zones() as zone}<option value={zone}></option>{/each}</datalist>
       </label>
     </div>
     {#if error?.key === zoneKey}<p id="setting-schedule-timezone-error" class="break-words pb-2 text-xs text-bad" role="alert">{error.text}</p>{/if}

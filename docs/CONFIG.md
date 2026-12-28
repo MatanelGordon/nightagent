@@ -27,7 +27,7 @@ On the Settings page, **Working hours** is one form without a mode. At the top a
 
 To enter "Sunday to Thursday 18:30 to 07:30, Friday and Saturday 00:00 to 23:00" from the default hours: set the start to 18:30, press **Other days, other hours**, set the times of the new line to 00:00 and 23:00, then **Save**.
 
-Settings › Working hours also has **Run now**, which starts every prompt of the chain at once instead of waiting for working hours. Such a run stops at the next `schedule.stop_after` that lies ahead, or with rows when the working hours close, and uses the next occurrence of the cutoff time. A prompt that **Run now** starts by itself, from Add a prompt, Run again or the Drafts tab, has no stop time and no cutoff. Running processes keep the configuration they started with.
+**Run now** on **Prompts** starts every prompt of the chain at once instead of waiting for working hours. Such a run stops at the next `schedule.stop_after` that lies ahead, or with rows when the working hours close, and uses the next occurrence of the cutoff time. A prompt that **Run now** starts by itself, from Add a prompt, Run again or the Drafts tab, has no stop time and no cutoff. Running processes keep the configuration they started with.
 
 ## Sources
 
@@ -98,9 +98,9 @@ Settings tests a connection before it saves it. What you write into the file by 
 
 ## LLM models
 
-The optional top-level `models` list adds OpenAI-compatible endpoints. Manage them in **Settings › LLM models**, whose app address is `#settings/models`. Each model can be used for any combination of **Report generation**, **Logs inquiry**, **Settings assistant** and **MCP assistant**, or for none. One use belongs to at most one model. Assigning it to another model moves only that use, names the model it moved from and leaves every other use where it was.
+The optional top-level `models` list adds OpenAI-compatible endpoints. Manage them in **Settings › LLM models**, whose app address is `#settings/models`. A section shows its everyday settings first and the others under a closed **Advanced**; a list, such as `budget.patterns` or `budget.exit_codes`, is typed there with one entry per line. Every section of Settings has its own address, such as `#settings/logs`; `#settings` is Working hours. Each model can be used for any combination of **Report generation**, **Logs inquiry**, **Settings assistant** and **MCP assistant**, or for none. One use belongs to at most one model. Assigning it to another model moves only that use, names the model it moved from and leaves every other use where it was.
 
-Switch to **Canvas** to see models and their uses together. Drawing or removing an arrow saves that assignment at once.
+Press **Show as a canvas** to see models and their uses together. Drawing or removing an arrow saves that assignment at once.
 
 ```yaml
 models:
@@ -279,7 +279,7 @@ Each start takes everything in the chain that can run at that moment into one ru
 
 **A paused run waits for you.** While a run that the chain or **Run now** started is paused, closing time does nothing to its steps that have not started: the run stays paused and unfinished, and the chain stays behind it, as during the day. The chain says so at the run: "Paused. Nothing starts until you resume it." **Resume** applies the rule of that moment: inside the hours of the run it goes on, and after them its steps that made no attempt go back to the front of the chain. A start that fails is tried again after five minutes, or earlier when the chain or the settings change. Working hours that open with only prompts that cannot run are not tried again by the clock: they start when the chain, the settings or the step they wait for changes. A prompt that cannot run, for example because of a mistake in its front matter, stays in the chain with those that wait for it and says why; the others start without it.
 
-**Prompts** opens on **Queue**. Its count includes queued prompts and unfinished steps. The growing view shows what finished last, the run at work with its progress, Pause, Resume and Stop, what is next, what is ahead, and the next run of each recurring prompt that is switched on. Each prompt says in words where it stands, such as **Next**, **After A1 plan.md** or **Sat 26 Dec 17:00**. Lines show actual dependencies. Scroll over a flow to move the page, or hold Ctrl while scrolling to zoom. Finished successful steps open on the Markdown Answer. Raw shows the original text, and Output log shows a readable transcript with its own Raw switch. Retry is the primary action only for failed steps. Generate or regenerate a report from the Report tab. Step details and timeline appear beside the step tabs, or below them on a phone. The Run summary tab lists all steps and links to their reports and answers. Run summaries and step reports stay under Runs in the navigation. The run breadcrumb returns to Runs, and the browser title names the run. Runs with more than four steps open as a list. Flow can be panned and uses full-size text. Its legend lists the states of the steps in the run. The header counts outcomes and attempts name their maximum. Chains are named by their first step. On a phone, the Steps tab of a run shows cards with attempts, usage-limit waits, duration and report links. Each step lists its report state. A failed run shows the full failure reason above the flow and in the Steps tab. A missing report explains why and offers **Generate report** when the step made an attempt. Embedded reports use the app navigation and scroll with the page.
+**Prompts** opens on **Queue**. Its count includes queued prompts and unfinished steps. The growing view shows what finished last, the run at work with its progress, Pause, Resume and Stop, what is next, what is ahead, and the next run of each schedule that is switched on. Each prompt says in words where it stands, such as **Next**, **After A1 plan.md** or **Sat 26 Dec 17:00**. Lines show actual dependencies. Scroll over a flow to move the page, or hold Ctrl while scrolling to zoom. Finished successful steps open on the Markdown Answer. Raw shows the original text, and Output log shows a readable transcript with its own Raw switch. Retry is the primary action only for failed steps. Generate or regenerate a report from the Report tab. Step details and timeline appear beside the step tabs, or below them on a phone. The Run summary tab lists all steps and links to their reports and answers. Run summaries and step reports stay under Runs in the navigation. The run breadcrumb returns to Runs, and the browser title names the run. Runs with more than four steps open as a list. Flow can be panned and uses full-size text. Its legend lists the states of the steps in the run. The header counts outcomes and attempts name their maximum. Chains are named by their first step. On a phone, the Steps tab of a run shows cards with attempts, usage-limit waits, duration and report links. Each step lists its report state. A failed run shows the full failure reason above the flow and in the Steps tab. A missing report explains why and offers **Generate report** when the step made an attempt. Embedded reports use the app navigation and scroll with the page.
 
 **Add a prompt** and **Run again** say in one sentence when the prompt starts, for example "Starts right away.", "Starts after run 2026-12-26_1700." or "Starts Sat 26 Dec 17:00, when working hours begin." Choose when it runs, then press the footer button to confirm.
 
@@ -289,7 +289,7 @@ Each start takes everything in the chain that can run at that moment into one ru
 | **Run now** | Starts only this prompt, in a run of its own, and leaves the chain as it is. It is offered while working hours are closed. While another run is unfinished, this one waits and starts when that run ends. |
 | **Save draft** | Keeps the prompt as a waiting file. |
 
-**Run now** on **Prompts** and under **Settings › Working hours** starts the whole chain outside the working hours. Inside them there is nothing to start by hand.
+**Run now** on **Prompts** starts the whole chain outside the working hours. Inside them there is nothing to start by hand.
 
 Open a draft from its list. Its address includes the folder and prompt name, so reloading returns to that draft. In the draft editor, expand **Options** to choose a configured model, set a timeout with its unit, set the maximum number of retries or change the working folder. Deleting a draft requires confirmation, with **Keep draft** selected first.
 
@@ -360,17 +360,17 @@ A release before this one refuses a settings file with `schedule.windows`. See [
 | Setting | Name in Settings | Default | What is in it |
 | --- | --- | --- | --- |
 | `folders.share` | Data folder | `share` | All folders below, unless one has a full path. |
-| `folders.inbox` | Inbox | `inbox` | Prompt files that wait. |
-| `folders.scheduled` | Recurring prompts | `scheduled` | One folder for each prompt that repeats. |
+| `folders.inbox` | Inbox | `inbox` | Prompt files that are not in the queue yet. |
+| `folders.scheduled` | Schedules | `scheduled` | One folder for each schedule. |
 | `folders.context` | Shared context | `context` | [Files that every prompt can read](#context-folder). Empty turns it off. |
-| `folders.results` | Results | `results` | Answers, step logs and the state of every run. |
+| `folders.results` | Results | `results` | Answers, output logs and the state of every run. |
 | `folders.responses` | Reports | `responses` | The morning reports. |
 | `folders.logs` | NightAgent’s logs | `logs` | The [log](LOGS.md) of the service. |
 | `folders.archive` | History | `archive` | [The copies of the prompts that ran](#history). New installations name it `history`. |
 
 The value of every folder but the Data folder is a name inside the Data folder, such as `inbox`, or a full path, such as `/mnt/notes/inbox`, which is used as it is. **Browse** picks a folder and can make a new one. It shows folders only, and only in the Data folder, the configuration folder, the home of the service account and top folders such as `/mnt`, `/srv` and `/home`; other full paths can be typed. A change of a folder needs a restart, except `folders.context`.
 
-Before a save, NightAgent checks the changed folders. It refuses a path that is a file, that it may not open, that another folder uses already, or that does not exist where it cannot create it. The inbox, results, reports and history must be writable; for the Data folder, recurring prompts and the logs a read-only folder is a warning, and the shared context is only read. History and the shared context cannot be a link. NightAgent creates missing folders. It warns when folders are inside each other and when a network share is slow. Recurring prompts and the shared context must be apart from the folders of runs, so there it refuses the change. A folder that was already wrong does not stop other settings from being saved. `nightagent doctor` prints the same findings as `WARN` lines.
+Before a save, NightAgent checks the changed folders. It refuses a path that is a file, that it may not open, that another folder uses already, or that does not exist where it cannot create it. The inbox, results, reports and history must be writable; for the Data folder, schedules and the logs a read-only folder is a warning, and the shared context is only read. History and the shared context cannot be a link. NightAgent creates missing folders. It warns when folders are inside each other and when a network share is slow. Schedules and the shared context must be apart from the folders of runs, so there it refuses the change. A folder that was already wrong does not stop other settings from being saved. `nightagent doctor` prints the same findings as `WARN` lines.
 
 NightAgent leaves the files of a changed folder in the old one, and Settings says how many. A folder that is already there keeps what is in it, so prompts in a new inbox can run. History is the exception: at the restart its copies are copied to the new folder, and the old folder stays as it was. Once the log has `history.copied` and **Runs › By prompt** shows the prompts, you can delete the old one. If the copy fails, or a run is missing because the disk of the old folder is not mounted, the log has `history.copy_failed` and the next start tries again. A file that differs between the two folders is never overwritten: the log names it. If you deleted the copies of a run yourself, the message comes back at each start until `history.keep_days` have passed.
 
@@ -430,16 +430,16 @@ A prompt of the chain waits only for the steps named in its `after`. A new line 
 
 | Setting | Default | Effect |
 | --- | --- | --- |
-| `chains.max_parallel_chains` | `2` | How many prompts run at the same time. The steps of a chain run one after the other. A chain that waits for a usage limit or a retry still counts. Called "Prompts at once" in Settings. |
+| `chains.max_parallel_chains` | `2` | How many prompts run at the same time. The steps of a chain run one after the other. A chain that waits for a usage limit or a retry still counts. Called "Prompts at once" in Settings › Harness. |
 | `chains.pattern` | `^(\d+)([a-z]?)(?:[-_ ](.+))?\.md$` | Reads the step number, the chain letter and the slug from a file name. It needs three capture groups. |
-| `chains.branch_pattern` | `night/{date}/chain-{chain}` | The name that `{branch}` becomes. `{date}` and `{run_id}` are the run ID and `{chain}` is the chain. Called "Branch name" in Settings. |
+| `chains.branch_pattern` | `night/{date}/chain-{chain}` | The name that `{branch}` becomes. `{date}` and `{run_id}` are the run ID and `{chain}` is the chain. Called "Branch name" in Settings › Harness, under Advanced. |
 
 `{branch}` is filled in the prompt, in the night note and in the continue prompt of every step, with the `chains.branch_pattern` of its chain, for example `night/2026-12-22_1700/chain-a`. A chain that grows over several runs keeps that name: a prompt that waits for a step of an earlier run, one that stayed in the chain behind a prompt of its chain that a run took, and a step that went back to the chain when the hours closed all get the `{branch}` of the run and chain where their line began. A prompt that waits for steps of two lines goes on in the first, as a join inside a run goes on in one parent chain. A prompt that waits for nothing starts a new name with its own run. Nothing else passes from one step of a chain to the next, inside a run or over several: the working folder, the prompt files, the session and the `NIGHTAGENT_*` variables belong to each step alone, and a join reads its parents' answers from the results of their own runs. A text outside a run, such as the harness test, keeps `{branch}` as it is. The default night note asks the agent to use that branch if it commits, and not to push it.
 
 These settings were removed: `chains.repo`, `chains.base_branch`, `chains.git_command`, `chains.never_push`, `chains.cleanup_days` and `folders.worktrees`. A configuration file, an environment variable such as `NIGHTAGENT_CHAINS_REPO`, or a prompt that still sets one loads and logs `settings.key_removed` as a warning that names it. Saving from Settings drops the keys from the file.
-## Recurring prompts
+## Schedules
 
-A recurring prompt is a folder in `folders.scheduled`. The folder name is its permanent ID, so use lowercase letters, digits and dashes.
+A schedule is a folder in `folders.scheduled`. The folder name is its permanent ID, so use lowercase letters, digits and dashes.
 
 ```text
 share/scheduled/
@@ -491,7 +491,7 @@ The command edits the folders directly, so it needs no password and also works w
 
 ### When runs start
 
-- One run works at a time. A schedule that is due during another run waits. If several are waiting, the one that has waited longest goes first; the chain counts as one of them, from the moment its oldest prompt could have started. A recurring prompt runs at its own time, also outside the working hours.
+- One run works at a time. A schedule that is due during another run waits. If several are waiting, the one that has waited longest goes first; the chain counts as one of them, from the moment its oldest prompt could have started. A schedule runs at its own time, also outside the working hours.
 - A schedule never overlaps or queues behind itself. If its own run is still unfinished when its next date arrives, that date is skipped. A run that is paused, retrying or waiting for budget is unfinished too.
 - Other missed dates are combined. After downtime, or after waiting for other runs, a schedule runs once and then continues from its next future date.
 - A run keeps a private copy of the prompt. Later edits apply to the next run. Editing only the prompt or the name keeps a waiting date. Editing the timetable replaces it.
@@ -520,7 +520,7 @@ NightAgent uses the `node` on the `PATH` of the service. If none works there, th
 
 ## Settings assistant
 
-The Settings page has a **Settings assistant** panel. The owner writes in plain words what the settings should do, for example "Run every weekday from 10pm to 6am and retry 3 times", and the assistant proposes values. **Apply to form** puts the chosen ones into the form as unsaved edits, and **Save** is still the owner's. The assistant never saves anything. Its API is described in [API](API.md#settings-assistant).
+The Settings page has the button **Ask the assistant**, which opens the panel of the Settings assistant. The owner writes in plain words what the settings should do, for example "Run every weekday from 10pm to 6am and retry 3 times", and the assistant proposes values. **Apply to form** puts the chosen ones into the form as unsaved edits, and **Save** is still the owner's. The assistant never saves anything. Its API is described in [API](API.md#settings-assistant).
 
 It calls the model that **Settings assistant** names in [LLM models](#llm-models). That use belongs to the built-in model when no other model takes it, so it works with the model of the reports and the Logs inquiry and needs no more setup. It uses that model's address, token, timeout, reasoning effort and context window, and asks for at most `min(reserved_output, 4096)` tokens. The assistant is off, and says so, while no model has the use.
 
@@ -531,7 +531,7 @@ The section `assistant` holds its instructions:
 | `template` | `templates/settings_assistant.txt` | path | The shipped instructions. A relative path starts at the folder of the configuration file. |
 | `prompt` | empty | up to 20,000 characters | The owner's own instructions. When it is not empty, it is used instead of the file. Empty means the file. |
 
-Edit them on the **Settings assistant** tab of Settings, where **Reset to default** empties `prompt`. The shipped instructions say that the model only proposes changes, must answer with one JSON object `{"changes":[{"key":…,"value":…,"reason":…}],"note":…}`, may use only the keys of the schema it is given, must keep each value in its stored form (the weekday names of `schedule.days`, the 24-hour `HH:MM` of `schedule.start` and `schedule.stop_after`, where an earlier `stop_after` means the next day, and the rows of `schedule.windows`), must ask in `note` when the request is ambiguous, and must never write a secret. Keep the JSON form in your own instructions, or the assistant cannot read the answer.
+Edit them in **Settings › Assistant instructions**, where **Reset to default** empties `prompt`. The shipped instructions say that the model only proposes changes, must answer with one JSON object `{"changes":[{"key":…,"value":…,"reason":…}],"note":…}`, may use only the keys of the schema it is given, must keep each value in its stored form (the weekday names of `schedule.days`, the 24-hour `HH:MM` of `schedule.start` and `schedule.stop_after`, where an earlier `stop_after` means the next day, and the rows of `schedule.windows`), must ask in `note` when the request is ambiguous, and must never write a secret. Keep the JSON form in your own instructions, or the assistant cannot read the answer.
 
 It may change `schedule.*`, `budget.*` apart from the patterns, `chains.max_parallel_chains` and `chains.branch_pattern`, `harness.model` and `harness.timeout`, `report.parallel` and `report.retry_interval`, `logs.*` apart from the template, `recurring.enabled` and `recurring.scan_interval`, `folders.snapshot`, `folders.run_id_format` and `folders.schedule_by_name`, `history.keep_days` and `files.*`. It does not touch secrets, the listener, the login, the base path, folder paths, commands, regular expressions, file names, the model connection, `recurring.scripts_enabled` or its own instructions, and not a setting that an environment variable holds. It lists what it was asked for and did not change, with the reason. Each proposed value passes the same check as Save.
 

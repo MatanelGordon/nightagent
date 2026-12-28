@@ -51,15 +51,18 @@ describe('The Source column of Logs', () => {
     expect(screen.getAllByRole('columnheader').map(cell => cell.textContent)).toEqual(['Time', 'Level', 'Event', 'Message']);
     const line = document.querySelector<HTMLElement>('[role=row][data-id]')!;
     expect(line.className).toContain('desk:grid-cols-[92px_56px_160px_minmax(0,1fr)]');
-    expect(line.querySelector('.logs-step')).toHaveClass('desk:hidden');
+    expect(line.querySelector('.logs-step')).toBeNull();
+    expect(line.querySelector('.logs-message')).toHaveClass('max-desk:col-span-full');
     expect(line.querySelector('[data-col=session]')).not.toHaveClass('desk:block');
   });
 
   it('leaves Step, Source and Session out beside open details, so the message keeps its width', async () => {
-    const db = database([row(1), row(2, { source: 'team' })]);
+    const db = database([row(1), row(2, { source: 'team', data: { source: 'team' } })]);
     const view = render(LogList, { db, count: 2, showSource: true });
     await waitFor(() => expect(screen.getByText('message 2')).toBeInTheDocument());
+    expect(document.querySelector('.logs-fields')).toBeNull();
     await view.rerender({ selected: row(1) });
+    await waitFor(() => expect(document.querySelector('[data-id="2"] .logs-fields')).toHaveTextContent('source=team'));
     expect(screen.getAllByRole('columnheader').map(cell => cell.textContent)).toEqual(['Time', 'Level', 'Event', 'Message']);
     const line = document.querySelector<HTMLElement>('[role=row][data-id]')!;
     expect(line.className).toContain('minmax(300px,1fr)');
@@ -143,5 +146,23 @@ describe('Sources on the Activity page', () => {
     await waitFor(() => expect(screen.queryByRole('link', { name: 'Open its settings' })).toBeNull());
     await fireEvent.click(screen.getByText('message 4', { selector: '.logs-viewport *' }));
     expect(await screen.findByRole('link', { name: 'Open its settings' })).toBeVisible();
+  });
+
+  it('closes Ask for the details of a row and the details for Ask, and keeps the question that is being written', async () => {
+    const db = database([row(1), row(2)], { query: vi.fn(async () => ({ columns: [], rows: [], more: false, ms: 0 })) });
+    const fetcher = vi.fn(async () => Response.json({ rows: 1, bytes: 100, events: [], runs: [] }));
+    render(LogsPage, { engineFactory: () => ({ db, page: hooks(db), chat: chat as never }), fetcher, poll: false });
+    await screen.findByText('message 1');
+    await waitFor(() => expect(document.querySelector('[data-log-page]')).toHaveAttribute('data-scope-loaded', 'true'));
+    const line = () => document.querySelector<HTMLElement>('[role=row][data-id="1"]');
+    const ask = screen.getByRole('button', { name: 'Ask about these rows' });
+    await fireEvent.click(ask);
+    await fireEvent.input(await waitFor(() => document.querySelector<HTMLTextAreaElement>('[data-chat-field]')!), { target: { value: 'why did it fail' } });
+    await fireEvent.click(screen.getByText('message 1', { selector: '.logs-viewport *' }));
+    await waitFor(() => expect(line()).toHaveAttribute('aria-selected', 'true'));
+    expect(ask).toHaveAttribute('aria-expanded', 'false');
+    await fireEvent.click(ask);
+    await waitFor(() => expect(line()).toHaveAttribute('aria-selected', 'false'));
+    expect(document.querySelector<HTMLTextAreaElement>('[data-chat-field]')).toHaveValue('why did it fail');
   });
 });
