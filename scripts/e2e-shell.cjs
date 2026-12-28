@@ -531,8 +531,44 @@ async function checkBase(browser, temp, port, basePath) {
         `${basePath || '/'} Runs page did not open Add`,
       );
 
+      if (width < 620) {
+        // More of the bottom bar opens a sheet and stays on the page.
+        const before = new URL(page.url()).hash;
+        await page
+          .getByRole('navigation', {name: 'Main'})
+          .getByRole('button', {name: 'More'})
+          .click();
+        const sheet = page.getByRole('dialog', {name: 'More'});
+        await sheet.getByRole('link', {name: 'Settings', exact: true}).waitFor();
+        assert.equal(
+          new URL(page.url()).hash,
+          before,
+          `${basePath || '/'} More left the page at ${width}px`,
+        );
+        await sheet.getByRole('link', {name: 'Settings', exact: true}).click();
+        await page.locator('[data-route="settings"]').waitFor({state: 'attached'});
+        await sheet.waitFor({state: 'hidden'});
+      }
       await page.goto(address + '#settings');
-      await page.getByRole('tab', {name: 'Working hours', exact: true}).click();
+      const workingHours = page.getByRole('tab', {name: 'Working hours', exact: true});
+      await workingHours.waitFor();
+      if (width < 620) {
+        // A phone shows the list of sections or one section, never the form under the list.
+        assert.equal(
+          await page.locator('[data-section-page]').isVisible(),
+          false,
+          `${basePath || '/'} Settings shows a section under its list at ${width}px`,
+        );
+      }
+      await workingHours.click();
+      if (width < 620) {
+        await page.getByRole('button', {name: 'All settings'}).waitFor();
+        assert.equal(
+          await workingHours.isVisible(),
+          false,
+          `${basePath || '/'} Settings keeps its list over the section at ${width}px`,
+        );
+      }
       const byName = page.getByRole('switch', {name: 'Run new inbox files by their names'});
       const before = await byName.getAttribute('aria-checked');
       await byName.click();
