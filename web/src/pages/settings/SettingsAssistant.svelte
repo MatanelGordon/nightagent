@@ -78,7 +78,7 @@
     <div class="mt-2 flex flex-wrap items-center gap-2">
       <button type="button" class="btn-primary" disabled={!canAsk} on:click={generate}>{busy ? 'Generating…' : 'Generate'}</button>
       <p id="assistant-help" class="help min-w-0 flex-1">{#if info?.model}It asks {info.model}{info.host ? ` at ${info.host}` : ''}.{' '}{/if}Only the settings it may change, with their values, are sent. Never a secret.
-        <button type="button" class="underline hover:text-fg" on:click={onprompt}>Edit its instructions</button></p>
+        <button type="button" class="link" on:click={onprompt}>Edit its instructions</button></p>
     </div>
     <div aria-live="polite">
       {#if busy}<p class="mt-3 text-muted" role="status">Asking the model…</p>{/if}

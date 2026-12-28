@@ -109,7 +109,7 @@ describe('design foundations', () => {
     expect(css).toContain('.link { @apply text-link ');
     for (const path of sources('src')) {
       const content = readFileSync(path, 'utf8');
-      expect(content, path).not.toMatch(/(?<![\w-])text-link\b|decoration-link\b|decoration-dashed\b/);
+      expect(content, path).not.toMatch(/(?<![\w-])text-link\b|decoration-link\b|decoration-dashed\b|hover:underline\b/);
       for (const [tag] of content.matchAll(/<a\b[^>]*>/g)) expect(tag, path).not.toMatch(/\btext-(accent|info)(?![\w-])/);
     }
   });
