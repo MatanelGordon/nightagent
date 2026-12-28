@@ -54,7 +54,7 @@
               <!-- svelte-ignore a11y_no_redundant_roles -->
               <td role="cell" data-column={columns[column]}>
                 <!-- The first cell opens the row from the keyboard, whoever draws it. -->
-                {#if column === 0 && onrowclick}<button type="button" class="min-h-7 w-full text-left text-link hover:underline max-[800px]:min-h-11" on:click={() => onrowclick?.(index)}><slot name="cell" {cell} {row} {column} {index}>{cell}</slot></button>
+                {#if column === 0 && onrowclick}<button type="button" class="min-h-7 w-full text-left link max-[800px]:min-h-11" on:click={() => onrowclick?.(index)}><slot name="cell" {cell} {row} {column} {index}>{cell}</slot></button>
                 {:else}<slot name="cell" {cell} {row} {column} {index}>{cell}</slot>{/if}
               </td>
             {/each}

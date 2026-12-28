@@ -132,6 +132,12 @@
   .rail-link[aria-current="page"] { @apply bg-ink-700 text-fg shadow-[inset_2px_0_0_var(--color-accent)]; }
   .tabbar-link { @apply flex flex-1 flex-col items-center justify-center gap-1 text-xs font-medium text-faint; }
   .tabbar-link[aria-current="page"] { @apply text-accent; }
+  /* One style for each level of heading, and one for a link. Space Grotesk is for the wordmark only; mono is for file names, IDs and code. */
+  .page-title { @apply font-sans text-xl font-semibold tracking-tight text-fg; }
+  .heading { @apply font-sans text-base font-semibold text-fg; }
+  .subheading { @apply font-sans text-sm font-semibold text-fg; }
+  .eyebrow { @apply font-sans text-xs font-semibold uppercase tracking-wider text-faint; }
+  .link { @apply text-link underline-offset-4 hover:underline; }
 }
 
 html, body, #app { min-height: 100%; }

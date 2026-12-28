@@ -25,7 +25,7 @@
 </script>
 
 <div class="flex min-h-8 items-center gap-2">
-  <h3 id={`folder-name-${folder.key}`} class={`min-w-0 flex-1 font-semibold ${folder.key === 'share' ? 'text-base' : 'text-sm'}`}>{folder.name}</h3>
+  <h3 id={`folder-name-${folder.key}`} class="subheading min-w-0 flex-1">{folder.name}</h3>
   <span class="st"><i class={`dot ${checking ? 'bg-faint' : status.tone}`}></i>{checking ? 'Checking…' : status.label}</span>
   {#if editable}<button type="button" class="btn" aria-expanded={open} aria-label={`${open ? 'Done with' : 'Change'} ${folder.name}`} on:click={ontoggle}>{open ? 'Done' : 'Change'}</button>{/if}
 </div>

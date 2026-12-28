@@ -52,7 +52,7 @@
           <span class="text-xs text-faint">{(relative(detail.finished || detail.run_finished) || 'Not finished')}</span>
         </div>
         <dl class="kv mt-4">
-          <dt>Run</dt><dd><a class="font-mono text-link hover:underline" href={`#run/${encodeURIComponent(detail.run)}`}>{detail.run}</a></dd>
+          <dt>Run</dt><dd><a class="font-mono link" href={`#run/${encodeURIComponent(detail.run)}`}>{detail.run}</a></dd>
           <dt>Trigger</dt><dd>{triggerOf(detail)}{#if triggerDetail(detail)}{' · '}{triggerDetail(detail)}{/if}</dd>
           {#if sources.length || detail.source}<dt>From</dt><dd>{sourceLabel(storedSource(detail.source), sources)}</dd>{/if}
           <dt>Attempts</dt><dd>{detail.attempts}</dd>
@@ -63,11 +63,11 @@
         {/if}
         {#if outputs.length}
           <ul class="mt-4 space-y-1 text-muted" aria-label="Run outputs">
-            {#each outputs as output (output.label)}<li><a class="text-link hover:underline" href={output.href}>{output.label}</a>: {output.hint}</li>{/each}
+            {#each outputs as output (output.label)}<li><a class="link" href={output.href}>{output.label}</a>: {output.hint}</li>{/each}
           </ul>
         {/if}
         <div class="mt-5 flex items-center justify-between gap-2">
-          <h3 class="text-xs font-semibold uppercase tracking-wider text-faint">Original prompt</h3>
+          <h3 class="eyebrow">Original prompt</h3>
           <a class="btn-quiet" download href={apiURL(historyPath(ref, 'raw'))}><Icon name="download" />Download original</a>
         </div>
         {#if detail.content !== null}

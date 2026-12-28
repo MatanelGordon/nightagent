@@ -176,7 +176,7 @@
   {:else}
     <header class="flex flex-wrap items-start gap-x-8 gap-y-4 border-b border-line pb-5">
       <div data-run-summary class="w-full min-w-0 [overflow-wrap:anywhere] desk:w-auto desk:flex-1">
-        <div class="flex flex-wrap items-center gap-x-3 gap-y-1"><h1 bind:this={headingElement} tabindex="-1" class="min-w-0 font-mono text-xl font-medium tracking-tight [overflow-wrap:anywhere]">{run.id}</h1><Status state={runState(run)} detail={run.paused ? 'Paused' : ''} /></div>
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1"><h1 bind:this={headingElement} tabindex="-1" class="page-title min-w-0 [overflow-wrap:anywhere]">{run.id}</h1><Status state={runState(run)} detail={run.paused ? 'Paused' : ''} /></div>
         <dl class="mt-2.5 flex flex-wrap gap-x-6 gap-y-1.5 text-xs">
           <div class="flex gap-1.5"><dt class="text-faint">Started</dt><dd class="text-muted">{formatInstant(run.started, { timeZone: $displayZone })}</dd></div>
           <div class="flex gap-1.5"><dt class="text-faint">Finished</dt><dd class="text-muted">{isTime(run.finished) ? formatInstant(run.finished, { timeZone: $displayZone }) : 'not yet'}</dd></div>
@@ -201,7 +201,7 @@
     {/if}
 
     {#if tab !== 'summary'}<section aria-labelledby="run-chains" class="mt-6 min-w-0">
-      <div class="mb-2 flex flex-wrap items-baseline gap-x-3"><h2 id="run-chains" class="text-xs font-semibold uppercase tracking-wider text-faint">Chains</h2><p class="text-xs text-faint">Steps run in order</p></div>
+      <div class="mb-2 flex flex-wrap items-baseline gap-x-3"><h2 id="run-chains" class="eyebrow">Chains</h2><p class="text-xs text-faint">Steps run in order</p></div>
       <ChainGraph label={`Run ${run.id}`} nodes={graph.nodes} edges={graph.edges} lanes={graph.lanes} minZoom={1} initialView={steps.length > 4 ? 'list' : 'flow'} />
       <ul class="mt-2.5 flex flex-wrap gap-x-5 gap-y-1 text-xs text-faint" aria-label="Legend">{#each states as state}<li><Status {state} live="off" /></li>{/each}<li><i class="dot bg-bad"></i> Blocked</li><li><i class="dot border border-muted"></i> Dependency</li></ul>
     </section>{/if}
@@ -211,14 +211,14 @@
       {#if tab === 'steps'}
         <div role="tabpanel" aria-label="Steps" tabindex="0" class="min-w-0"><p class="py-2.5 text-xs text-faint">Duration is running time. Usage-limit waits are counted separately.</p>
           {#if wide}<div class="max-w-full overflow-x-auto"><table class="tbl"><caption class="sr-only">Steps of run {run.id}. Each row opens the step.</caption><thead><tr><th scope="col">Step</th>{#if copies}<th scope="col">Source</th>{/if}<th scope="col">Status</th>{#if copies}<th scope="col">Answer back at the source</th>{/if}<th scope="col" class="text-right">Attempts</th><th scope="col" class="text-right">Usage-limit waits</th><th scope="col" class="text-right">Duration</th><th scope="col"><span class="sr-only">Report</span></th></tr></thead><tbody>
-          {#each steps as step (step.name)}<tr class="relative"><td><a href={`#step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`} class="font-mono whitespace-nowrap text-fg after:absolute after:inset-0 hover:text-link">{step.name}</a>{#if failureReason(step)}<p class="mt-1 whitespace-normal text-xs text-bad [overflow-wrap:anywhere]">{failureReason(step)}</p>{/if}</td>{#if copies}<td class="max-w-48 truncate text-muted">{stepSourceLabel(step, sources)}</td>{/if}<td><Status state={stepState(step.status)} /></td>{#if copies}<td class="py-1"><CopyState run={run.id} {step} {sources} {fetcher} {attempts} onchanged={copyChanged} /></td>{/if}<td class="text-right font-mono text-muted">{step.attempts}{#if maxAttempts(step) !== undefined}{` (max ${maxAttempts(step)})`}{/if}</td><td class="text-right font-mono text-muted">{step.waits || '—'}</td><td class="whitespace-nowrap text-right font-mono">{elapsed(step.started, step.finished)}</td><td class="text-right"><a href={reportHash(run.id, step.name)} class="relative z-10 text-xs text-link hover:underline">{reportState(step)}</a></td></tr>{/each}
+          {#each steps as step (step.name)}<tr class="relative"><td><a href={`#step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`} class="font-mono whitespace-nowrap link after:absolute after:inset-0 ">{step.name}</a>{#if failureReason(step)}<p class="mt-1 whitespace-normal text-xs text-bad [overflow-wrap:anywhere]">{failureReason(step)}</p>{/if}</td>{#if copies}<td class="max-w-48 truncate text-muted">{stepSourceLabel(step, sources)}</td>{/if}<td><Status state={stepState(step.status)} /></td>{#if copies}<td class="py-1"><CopyState run={run.id} {step} {sources} {fetcher} {attempts} onchanged={copyChanged} /></td>{/if}<td class="text-right font-mono text-muted">{step.attempts}{#if maxAttempts(step) !== undefined}{` (max ${maxAttempts(step)})`}{/if}</td><td class="text-right font-mono text-muted">{step.waits || '—'}</td><td class="whitespace-nowrap text-right font-mono">{elapsed(step.started, step.finished)}</td><td class="text-right"><a href={reportHash(run.id, step.name)} class="relative z-10 text-xs link">{reportState(step)}</a></td></tr>{/each}
         </tbody></table></div>
           {:else}
             <ul aria-label="Steps" class="space-y-2">
               {#each steps as step (step.name)}
                 <li class="panel relative min-w-0 space-y-2 p-3 [overflow-wrap:anywhere]">
                   <div class="flex flex-wrap items-center justify-between gap-2">
-                    <a href={`#step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`} class="min-w-0 font-mono text-fg hover:text-link [overflow-wrap:anywhere] after:absolute after:inset-0">{step.name}</a>
+                    <a href={`#step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`} class="min-w-0 font-mono link [overflow-wrap:anywhere] after:absolute after:inset-0">{step.name}</a>
                     <Status state={stepState(step.status)} />
                   </div>
                   {#if failureReason(step)}<p class="text-xs text-bad">{failureReason(step)}</p>{/if}
@@ -228,7 +228,7 @@
                     <div class="flex gap-1"><dt class="text-faint">Duration</dt><dd class="font-mono">{elapsed(step.started, step.finished)}</dd></div>
                   </dl>
                   {#if copies}<p class="text-xs text-muted [overflow-wrap:anywhere]">{stepSourceLabel(step, sources)}</p><CopyState brief run={run.id} {step} {sources} {fetcher} {attempts} onchanged={copyChanged} />{/if}
-                  <a href={reportHash(run.id, step.name)} class="relative z-10 text-xs text-link hover:underline">{reportState(step)}</a>
+                  <a href={reportHash(run.id, step.name)} class="relative z-10 text-xs link">{reportState(step)}</a>
                 </li>
               {/each}
             </ul>
@@ -238,7 +238,7 @@
         <div role="tabpanel" aria-label="Run summary" tabindex="0" class="mt-4 space-y-3">
           {#each steps as step (step.name)}
             <article class="panel flex flex-wrap items-center justify-between gap-3 p-4">
-              <div class="min-w-0"><a class="font-mono text-link [overflow-wrap:anywhere]" href={`#step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`}>{step.name}</a><p class="mt-1 text-xs text-muted">{plural(step.attempts, 'attempt')} · {plural(step.waits, 'usage-limit wait')} · {elapsed(step.started, step.finished)}</p></div>
+              <div class="min-w-0"><a class="font-mono link [overflow-wrap:anywhere]" href={`#step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`}>{step.name}</a><p class="mt-1 text-xs text-muted">{plural(step.attempts, 'attempt')} · {plural(step.waits, 'usage-limit wait')} · {elapsed(step.started, step.finished)}</p></div>
               <nav class="flex flex-wrap items-center gap-2" aria-label={step.name}><Status state={stepState(step.status)} /><a class="btn-quiet" href={reportHash(run.id, step.name)}>{reportState(step)}</a>{#if step.page}<a class="btn-quiet" href={`#page/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`}>Page</a>{/if}{#if step.status === 'done'}<a class="btn-quiet" href={`#step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`}>Answer</a>{/if}</nav>
             </article>
           {/each}

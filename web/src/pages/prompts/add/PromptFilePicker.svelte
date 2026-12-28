@@ -122,7 +122,7 @@
 <section class="panel mt-5" aria-labelledby="add-file" on:dragover|preventDefault on:drop|preventDefault={(event) => chooseDevice(event.dataTransfer?.files?.[0])}>
   <header class="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
     <span class="grid size-5 place-items-center rounded-full bg-ink-700 font-mono text-xs">1</span>
-    <h3 id="add-file" class="text-sm font-semibold">The prompt</h3>
+    <h3 id="add-file" class="subheading">The prompt</h3>
     <div class="ml-auto"><Segmented label="Prompt source" value={mode} options={[{ value: 'write', label: 'Write' }, { value: 'device', label: 'Upload' }, { value: 'shared', label: 'Drafts/Shares' }]} onchange={chooseMode} /></div>
   </header>
 
@@ -165,7 +165,7 @@
         <SearchField label="Search prompts" placeholder="Search by name, first line, or share" bind:value={query} />
         {#if query.trim() && sharedGroups.length === 0}<p class="mt-4 text-sm text-muted">No prompt or share matches.</p>
         {:else}<PromptSourceList groups={sharedGroups} {sources} {selectedSource} {selectedFile} onpick={chooseWaiting} onrefresh={(id) => read(id, 'refresh')} />{/if}
-      {:else}<p class="text-sm text-muted">No drafts or shares available. <a class="text-link hover:underline" href="#settings/sources">Open Settings › Sources</a></p>{/if}
+      {:else}<p class="text-sm text-muted">No drafts or shares available. <a class="link" href="#settings/sources">Open Settings › Sources</a></p>{/if}
     </div>
   {/if}
   {#if mode === 'device'}<input id="prompt-device-file" bind:this={fileInput} class="sr-only" type="file" tabindex="-1" accept=".md,text/markdown" aria-label="Choose a Markdown file" on:change={(event) => { chooseDevice(event.currentTarget.files?.[0]); event.currentTarget.value = ''; }}>{/if}
