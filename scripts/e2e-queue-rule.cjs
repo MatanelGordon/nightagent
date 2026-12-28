@@ -83,7 +83,7 @@ async function conflicts(first, app, request) {
   const startPair = async () => {
     await request('/settings', 'PUT', {schedule: {days: [], start: '22:00'}});
     for (const editor of [first, second]) {
-      await editor.goto(app + '#settings');
+      await editor.goto(app + '#settings/schedule');
       assert.equal(await field(editor, 'Start').inputValue(), '22:00');
       await fits(editor);
     }
@@ -123,7 +123,7 @@ async function conflicts(first, app, request) {
     await second.locator('[data-advanced]:not([open]) > summary').click();
     await edit(second, 'Branch name', 'night/{date}/{chain}');
     await saved(second);
-    await second.goto(app + '#settings');
+    await second.goto(app + '#settings/schedule');
     assert.equal(await dialog.isVisible(), false);
     const {schedule, chains} = (await request('/settings')).values;
     assert.equal(schedule.start, '21:00');
@@ -331,7 +331,8 @@ async function exercise({context, host, app, api}) {
     await addFile('review.md');
     await shot(page, 'chain-hours');
 
-    await goto('settings');
+    // The address of the Open settings links: on a phone plain #settings is the list of sections alone.
+    await goto('settings/schedule');
     await removeDay();
     await shot(page, 'settings-no-weekday');
     await button(noWeekday, 'Keep the weekdays').click();
@@ -349,7 +350,7 @@ async function exercise({context, host, app, api}) {
     await fits(page);
 
     await addFile('publish.md');
-    await goto('settings');
+    await goto('settings/schedule');
     await removeDay();
     await run(noWeekday, 'publish.md');
     await saved(page);
