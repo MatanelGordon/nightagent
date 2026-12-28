@@ -3,6 +3,17 @@ import { describe, expect, it } from 'vitest';
 import { parseHash } from '../lib/router';
 import TopBar from './TopBar.svelte';
 
+describe('the Settings button of the top bar', () => {
+  it('is named and drawn as the page it opens, and a phone does not show it', () => {
+    render(TopBar, { route: parseHash('#runs') });
+    const button = screen.getByRole('button', { name: 'Settings' });
+    expect(button).toHaveAttribute('title', 'Settings');
+    expect(button.innerHTML).toContain('settings');
+    expect(button.closest('[data-top-settings]')).toHaveClass('hidden', 'tab:flex', 'desk:hidden');
+    expect(screen.queryByRole('button', { name: 'More' })).toBeNull();
+  });
+});
+
 describe('the breadcrumb of the top bar', () => {
   it.each([
     ['#run/r1', ['Runs'], 'Run'],

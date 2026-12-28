@@ -50,7 +50,7 @@ describe('Shell', () => {
     document.addEventListener('click', guard, { capture: true });
     render(Shell, { route });
 
-    await user.click(screen.getByRole('button', { name: 'More' }));
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
 
     expect(guard).toHaveBeenCalled();
     expect(window.location.hash).toBe('#prompts');
