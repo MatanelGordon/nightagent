@@ -28,6 +28,21 @@ describe('form controls', () => {
       expect(read(`src/${page}`)).not.toMatch(/\[&_(input|select)\]:min-h/);
   });
 
+  it('keeps the label of a control on one line, and makes the cross of a chip and a lone link of a list finger-high on a phone', () => {
+    expect(rule('  .btn, .btn-primary, .btn-quiet, .btn-danger, .seg-item, .tab, .chip')).toContain('white-space: nowrap');
+    const phone = css.slice(css.indexOf('@media (width < 620px)')).split('\n  }')[0];
+    expect(phone).toContain('.chip-x { min-width: 44px; min-height: 44px; }');
+    expect(phone).toMatch(/\.tbl td > a:not\(\[class\*="btn"\]\) \{[^}]*min-height: 44px/);
+  });
+
+  it('shows the words about dropping a file only where a pointer can drag one', () => {
+    for (const page of ['pages/prompts/add/PromptFilePicker.svelte', 'pages/prompts/chain/ChainTab.svelte', 'pages/prompts/waiting/WaitingTab.svelte']) {
+      const drops = read(`src/${page}`).split('\n').filter((line) => />[^<]*\bDrop a /.test(line));
+      expect(drops.length, page).toBeGreaterThan(0);
+      for (const line of drops) expect(line, page).toMatch(/class="[^"]*pointer-coarse:hidden[^"]*" data-drop-copy>Drop a /);
+    }
+  });
+
   it('uses only pictures that the content security policy of the server allows', () => {
     const urls = [...css.matchAll(/url\("([^"]+)"\)/g)].map((match) => match[1]);
     expect(urls.filter((url) => url.startsWith('data:')).length).toBe(1);

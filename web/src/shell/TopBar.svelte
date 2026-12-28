@@ -28,7 +28,8 @@
       <i class="dot animate-pulse bg-running"></i><span class="font-mono">{run.id}</span><span class="text-faint">{done}/{run.steps.length}</span><Icon name={run.paused ? 'play' : 'pause'} size="size-3.5" />
     </a>
   {/if}
-  <div class="flex desk:hidden">
-    <IconButton label="More" icon="more" onclick={() => navigateHash('#settings')} />
+  <!-- On a phone Settings is in the bottom bar, and from the desktop width the rail names it. -->
+  <div class="hidden tab:flex desk:hidden" data-top-settings>
+    <IconButton label={words.settings} icon="settings" onclick={() => navigateHash('#settings')} />
   </div>
 </header>

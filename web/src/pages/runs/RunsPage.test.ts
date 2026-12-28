@@ -105,8 +105,11 @@ describe('Runs, by run', () => {
     expect(line('review.md').textContent).toContain(` · ${elapsed(one.started, one.finished)} · `);
     // A run without a duration has no gap in its line.
     expect(line('later.md').textContent).not.toMatch(/· —|·\s*·/);
-    // A long name without a space breaks inside its cell.
-    expect(line('nightly.md').lastElementChild).toHaveClass('min-w-0', '[overflow-wrap:anywhere]');
+    // A time, a duration and a trigger stay whole; only a long schedule name without a space breaks inside its cell.
+    const facts = [...line('nightly.md').querySelector('[data-run-facts]')!.children];
+    for (const fact of facts.slice(0, -1)) expect(fact).toHaveClass('whitespace-pre');
+    expect(facts.at(-1)).toHaveClass('min-w-0', '[overflow-wrap:anywhere]');
+    expect(facts.at(-1)).toHaveTextContent('weekly_dependency_audit_full');
   });
 
   it('cuts only the file name short, never the count of the other prompts', async () => {
