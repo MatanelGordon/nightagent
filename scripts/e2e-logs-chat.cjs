@@ -10,6 +10,7 @@ const assert = require('node:assert/strict');
 const {existsSync, readFileSync} = require('node:fs');
 const path = require('node:path');
 const {limit} = require('./e2e-time.cjs');
+const {openLogControls} = require('./e2e-locator.cjs');
 
 const RUN = '2026-12-18_1700';
 const FAILED = '02a-refactor.md';
@@ -112,6 +113,7 @@ async function chatPage(t, width, night, {keys = false, systemOnly = false} = {}
   await page.waitForFunction(() => window.logsPage && logsDB.state.load > 0 && !logsDB.state.loading && logsDB.state.rows > 0 && logsPage.info?.chat, undefined, {timeout: ANSWER_MS});
   if (systemOnly) {
     const before = await page.evaluate(() => logsDB.state.load);
+    await openLogControls(page);
     await page.locator('[data-source=agent][aria-pressed=true]').click();
     await page.waitForFunction(load => logsDB.state.load > load && !logsDB.state.loading && !logsDB.state.range.allSteps, before);
   }
