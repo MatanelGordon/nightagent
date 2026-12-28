@@ -466,6 +466,21 @@ describe('Activity page frame', () => {
     await waitFor(() => expect(failed).not.toBeChecked());
   });
 
+  it('closes the Events list with Escape and gives the focus back to its button', async () => {
+    const db = database();
+    render(LogsPage, { controlsOpen: true, engineFactory: () => ({ db, page: hooks(db), chat: chat as never }), fetcher: vi.fn(async () => Response.json({ rows: 0, bytes: 0, events: [] })), poll: false });
+    const started = await screen.findByLabelText('step.started 2');
+    const summary = screen.getByText('Events', { selector: 'summary' });
+    const list = summary.closest('details')!;
+    list.open = true;
+    list.dispatchEvent(new Event('toggle'));
+    await waitFor(() => expect(list.querySelector('span[hidden]')).not.toBeNull());
+    started.focus();
+    await userEvent.setup().keyboard('{Escape}');
+    expect(list.open).toBe(false);
+    expect(summary).toHaveFocus();
+  });
+
   it('does not reset keyboard navigation when the download toggle arrives late', async () => {
     const db = database([]);
     const page = hooks(db);

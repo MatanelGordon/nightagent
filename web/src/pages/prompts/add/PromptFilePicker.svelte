@@ -168,5 +168,5 @@
       {:else}<p class="text-sm text-muted">No drafts or shares available. <a class="link" href="#settings/sources">Open Settings › Sources</a></p>{/if}
     </div>
   {/if}
-  {#if mode === 'device'}<input id="prompt-device-file" bind:this={fileInput} class="sr-only" type="file" tabindex="-1" accept=".md,text/markdown" aria-label="Choose a Markdown file" on:change={(event) => { chooseDevice(event.currentTarget.files?.[0]); event.currentTarget.value = ''; }}>{/if}
+  {#if mode === 'device'}<input id="prompt-device-file" bind:this={fileInput} hidden type="file" tabindex="-1" accept=".md,text/markdown" aria-label="Choose a Markdown file" on:change={(event) => { chooseDevice(event.currentTarget.files?.[0]); event.currentTarget.value = ''; }}>{/if}
 </section>

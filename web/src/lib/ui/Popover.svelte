@@ -8,14 +8,17 @@
   export let icon = 'info';
   let open = false;
   let trigger: HTMLButtonElement;
+  let root: HTMLElement;
 
+  // Escape elsewhere on the page closes a popover that was left open; the focus then stays where the person works.
   function close() {
     open = false;
-    trigger.focus();
+    const active = document.activeElement;
+    if (!active || active === document.body || root.contains(active)) trigger.focus();
   }
 </script>
 
-<span class="relative inline-block">
+<span bind:this={root} class="relative inline-block">
   <button bind:this={trigger} type="button" class="btn-icon" aria-label={label} aria-expanded={open} aria-haspopup="dialog" on:click={() => open = !open}>
     <Icon name={icon} />
   </button>

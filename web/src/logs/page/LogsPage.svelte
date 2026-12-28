@@ -646,7 +646,6 @@
 
   function windowKey(event: KeyboardEvent) {
     downloadKey(event);
-    if (event.key === 'Escape' && askOpen) { event.preventDefault(); closeAsk(); }
   }
 
   function downloadKey(event: KeyboardEvent) {

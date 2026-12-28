@@ -349,6 +349,27 @@ describe('shared UI', () => {
     expect(zone.querySelector('summary')).toHaveFocus();
   });
 
+  it('Escape closes the list of time zones that holds the focus when another layer is on top, and leaves the focus in a field elsewhere', async () => {
+    const user = userEvent.setup();
+    render(TimeZone, { id: 'tz-under', mode: 'display', value: 'UTC', deviceZone: 'UTC', zones: ['UTC'] });
+    const zone = document.querySelector<HTMLDetailsElement>('[data-tz]')!;
+    await user.click(zone.querySelector('summary')!);
+    render(Popover, { label: 'About', title: 'About this', text: 'Words' });
+    await user.click(screen.getByRole('button', { name: 'About' }));
+    zone.querySelector('select')!.focus();
+    await user.keyboard('{Escape}');
+    expect(zone.open).toBe(false);
+    expect(zone.querySelector('summary')).toHaveFocus();
+    expect(screen.getByRole('dialog', { name: 'About this' })).toBeVisible();
+
+    const field = document.body.appendChild(document.createElement('input'));
+    field.focus();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(field).toHaveFocus();
+    field.remove();
+  });
+
   it('Menu supports arrow navigation and Enter selection', async () => {
     const select = vi.fn();
     const user = userEvent.setup();
