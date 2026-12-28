@@ -73,4 +73,24 @@ describe('FlowFrame', () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(shown()).toBe(zoomed);
   });
+  it('makes the zoom and lock buttons one toolbar with one tab stop, and the arrow keys move inside it', async () => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+    const view = render(FlowFrame, { label: 'Run', nodes: [node] });
+    const bar = await view.findByRole('toolbar', { name: 'Run view' });
+    const buttons = [...bar.querySelectorAll<HTMLButtonElement>('button')];
+    expect(buttons.length).toBeGreaterThan(1);
+    const stops = () => buttons.filter((button) => button.tabIndex === 0);
+    await waitFor(() => expect(stops()).toHaveLength(1));
+    const first = stops()[0];
+    first.focus();
+    await fireEvent.keyDown(first, { key: 'ArrowDown' });
+    const next = document.activeElement as HTMLButtonElement;
+    expect(buttons).toContain(next);
+    expect(next).not.toBe(first);
+    await waitFor(() => expect(stops()).toEqual([next]));
+    await fireEvent.keyDown(next, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(first);
+    // Nothing else of the canvas takes the focus.
+    expect(view.container.querySelectorAll('div[tabindex="0"]:not([role])')).toHaveLength(0);
+  });
 });
