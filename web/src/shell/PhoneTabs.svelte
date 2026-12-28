@@ -18,7 +18,7 @@
       <Icon name={item.icon} size="size-5" />{item.label}
     </a>
   {/each}
-  <button type="button" class="tabbar-link" aria-haspopup="dialog" aria-expanded={more} aria-current={primaryNavigation.some((item) => item.section === route.section) ? undefined : 'page'} on:click={() => more = true}>
+  <button type="button" class="tabbar-link" aria-haspopup="dialog" aria-expanded={more} aria-current={moreNavigation.some((item) => item.section === route.section) ? 'page' : undefined} on:click={() => more = true}>
     <Icon name="more" size="size-5" />More
   </button>
 </nav>
