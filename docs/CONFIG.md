@@ -360,10 +360,10 @@ A release before this one refuses a settings file with `schedule.windows`. See [
 | Setting | Name in Settings | Default | What is in it |
 | --- | --- | --- | --- |
 | `folders.share` | Data folder | `share` | All folders below, unless one has a full path. |
-| `folders.inbox` | Inbox | `inbox` | Prompt files that wait. |
-| `folders.scheduled` | Recurring prompts | `scheduled` | One folder for each prompt that repeats. |
+| `folders.inbox` | Inbox | `inbox` | Prompt files that are not in the queue yet. |
+| `folders.scheduled` | Recurring prompts | `scheduled` | One folder for each schedule. |
 | `folders.context` | Shared context | `context` | [Files that every prompt can read](#context-folder). Empty turns it off. |
-| `folders.results` | Results | `results` | Answers, step logs and the state of every run. |
+| `folders.results` | Results | `results` | Answers, output logs and the state of every run. |
 | `folders.responses` | Reports | `responses` | The morning reports. |
 | `folders.logs` | NightAgent’s logs | `logs` | The [log](LOGS.md) of the service. |
 | `folders.archive` | History | `archive` | [The copies of the prompts that ran](#history). New installations name it `history`. |

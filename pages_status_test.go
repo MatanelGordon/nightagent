@@ -122,6 +122,10 @@ func TestStatusDataAtRisk(t *testing.T) {
 		t.Error("a Data folder outside the volume has no risk")
 	}
 	inContainer(t, mountPoint{Path: s.path("share"), Root: "/", Type: "ext4"})
+	if readStatus(t, e)["data_at_risk"] != true {
+		t.Error("the answer was not kept: the folders were read again")
+	}
+	e.risk.at = time.Time{}
 	if _, said := readStatus(t, e)["data_at_risk"]; said {
 		t.Error("a Data folder on a volume has a risk")
 	}

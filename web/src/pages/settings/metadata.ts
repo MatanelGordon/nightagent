@@ -15,7 +15,7 @@ export const sections: Section[] = [
   { id: 'folders', title: 'Folders & history', description: 'Where NightAgent keeps prompts, answers, reports and past prompts.' },
   { id: 'server', title: 'Server', description: 'Listener, login and reverse-proxy path.' },
   { id: 'sources', title: 'Sources', description: 'Places where prompts wait: shared folders and S3 buckets.' },
-  { id: 'assistant', title: 'Assistant instructions', description: 'What the Settings assistant is told before it proposes settings from a sentence.' },
+  { id: 'assistant', title: 'Assistant instructions', description: 'What the assistant is told before it proposes settings from a sentence.' },
   { id: 'mcp', title: 'Connect an AI', description: 'Let a Claude session or another MCP client see and use NightAgent, and call out when something happened.' }
 ];
 
@@ -55,7 +55,7 @@ const help: Record<string, string> = {
   'files.max_count': 'The most files that may be attached to one prompt, from 1 to 10000.',
   'history.keep_days': 'Days after a run ends that its prompts are kept, byte for byte, so Runs can run them again. 0 keeps them forever. Answers, reports and run pages stay.',
   'harness.join_note': 'The text put before a join step\'s prompt, with {count} and {answers}. An empty path adds no note.',
-  'assistant.prompt': 'What the Settings assistant is told before every request. Leave empty to use the shipped text. Keep the JSON response format so the assistant can read the answer.',
+  'assistant.prompt': 'What the assistant is told before every request. Leave empty to use the shipped text. Keep the JSON response format so the assistant can read the answer.',
   'assistant.template': 'The file with the shipped instructions. Reset to default brings its text back.',
   'server.password': 'Leave the masked value unchanged to keep the saved secret.',
   'budget.retry_minutes': 'How long a prompt waits after a usage limit before it tries again. Fractions work.',
@@ -90,13 +90,13 @@ const help: Record<string, string> = {
   'logs.total_mb': 'When all log files together are larger, the oldest are removed.',
   'logs.step_keep_days': 'The output of steps is removed this long after their run. Answers and reports stay. 0 keeps it.',
   'logs.step_max_mb': 'The most that is kept of the output of one attempt. The step goes on after that. 0 means no limit.',
-  'logs.chat_context': 'The most tokens one call of the chat may use, reply included, from 8000 to 32000.',
+  'logs.chat_context': 'The most tokens one call of Ask may use, reply included, from 8000 to 32000.',
   'logs.chat_rounds': 'How many lookups the model may do for one question before it must answer, from 1 to 12.',
-  'logs.chat_template': 'The file that tells the chat what to do. Keep the words in braces.',
+  'logs.chat_template': 'The file that tells Ask what to do. Keep the words in braces.',
   'recurring.enabled': 'Nothing repeats until this is on. Schedules can be written and previewed before.',
   'recurring.scan_interval': 'How often NightAgent looks for changed schedule folders, from 1s to 5m.',
-  'folders.share': 'All folders below, unless one has a full path.', 'folders.inbox': 'Prompt files that wait.', 'folders.scheduled': 'One folder for each prompt that repeats.',
-  'folders.results': 'Answers, step logs and the state of every run.', 'folders.responses': 'The generated summaries of steps and runs.', 'folders.archive': 'The copies of the prompts that ran.',
+  'folders.share': 'All folders below, unless one has a full path.', 'folders.inbox': 'Prompt files that are not in the queue yet.', 'folders.scheduled': 'One folder for each schedule.',
+  'folders.results': 'Answers, output logs and the state of every run.', 'folders.responses': 'The generated summaries of steps and runs.', 'folders.archive': 'The copies of the prompts that ran.',
   'folders.context': 'Files that every prompt can read. Empty turns it off.', 'folders.logs': 'The log of the service.',
   'folders.snapshot': 'What happens to the prompt files at the start: move, keep or copy.',
   'folders.run_id_format': 'The Go time layout that names a run, such as 2006-01-02_1504.',
@@ -108,13 +108,13 @@ const help: Record<string, string> = {
   'server.username': 'Set this and a password to ask for a login.', 'server.base_path': 'A path before every address, such as /nightagent, for a reverse proxy.'
 };
 
-// How a setting is typed when it is not one plain value: a list with one entry per line, or a regular expression.
-const forms: Record<string, 'lines' | 'numbers' | 'regex'> = {
-  'budget.patterns': 'lines', 'budget.exit_codes': 'numbers', 'harness.resume_command': 'lines', 'harness.resume_args': 'lines', 'harness.dir_args': 'lines', 'budget.lost_session_pattern': 'regex', 'chains.pattern': 'regex'
+// The settings that are lists, typed with one entry per line.
+const forms: Record<string, 'lines' | 'numbers'> = {
+  'budget.patterns': 'lines', 'budget.exit_codes': 'numbers', 'harness.resume_command': 'lines', 'harness.resume_args': 'lines', 'harness.dir_args': 'lines'
 };
 // The settings behind the closed Advanced disclosure of their section.
 const advanced = new Set([
-  ...Object.keys(forms), 'budget.backoff', 'chains.branch_pattern', 'harness.resume_command', 'harness.resume_args', 'harness.dir_args',
+  ...Object.keys(forms), 'budget.lost_session_pattern', 'chains.pattern', 'budget.backoff', 'chains.branch_pattern',
   'harness.night_note', 'harness.continue_prompt', 'harness.join_note', 'harness.files_note', 'claude.settings_wanted', 'claude.settings_prompt',
   'report.retry_interval', 'report.map_template', 'report.reduce_template', 'report.final_template', 'report.html_template',
   'logs.chat_context', 'logs.chat_rounds', 'logs.chat_template', 'folders.run_id_format', 'assistant.template', 'server.base_path'
@@ -128,7 +128,7 @@ const units: Record<string, string> = {
   'budget.retry_minutes': 'minutes', 'budget.max_retries': 'times', 'chains.max_parallel_chains': 'prompts',
   'logs.file_mb': 'MB', 'logs.total_mb': 'MB', 'logs.step_max_mb': 'MB', 'logs.keep_days': 'days', 'logs.step_keep_days': 'days',
   'logs.chat_context': 'tokens', 'logs.chat_rounds': 'lookups', 'files.max_mb': 'MiB', 'files.max_count': 'files',
-  'report.parallel': 'reports'
+  'report.parallel': 'reports', 'history.keep_days': 'days'
 };
 export function unitFor(key: string) {
   return units[key] ?? '';

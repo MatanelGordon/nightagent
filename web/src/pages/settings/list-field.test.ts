@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { listText, parseList } from './list-field';
-import { fieldKeys, formFor, helpFor, isAdvanced } from './metadata';
+import { fieldKeys, formFor, helpFor, isAdvanced, unitFor } from './metadata';
 
 describe('list settings', () => {
   it('turns a list to lines and back without losing an entry', () => {
@@ -9,6 +9,7 @@ describe('list settings', () => {
     expect(parseList(listText([2, 75, -1]), true)).toEqual([2, 75, -1]);
     expect(parseList('\n 3 \n\n', true)).toEqual([3]);
     expect(listText(undefined)).toBe('');
+    expect(parseList(' --flag \n\n  \nlast', false)).toEqual([' --flag ', '  ', 'last']);
   });
 
   it('names the line that is not a number', () => {
@@ -24,6 +25,8 @@ describe('the table of settings', () => {
       if (!isAdvanced(key)) expect(formFor(key), key).toBeUndefined();
     }
     expect(['harness.resume_command', 'harness.resume_args', 'harness.dir_args', 'budget.exit_codes'].map(formFor)).toEqual(['lines', 'lines', 'lines', 'numbers']);
+    expect(unitFor('history.keep_days')).toBe('days');
+    for (const key of ['harness.resume_command', 'folders.inbox', 'folders.scheduled', 'folders.results', 'logs.chat_context', 'logs.chat_template', 'assistant.prompt']) expect(helpFor(key), key).not.toMatch(/that wait|that repeats|step logs|the chat|Settings assistant/);
     for (const key of ['budget.patterns', 'budget.exit_codes', 'budget.lost_session_pattern', 'chains.pattern']) expect(isAdvanced(key), key).toBe(true);
   });
 });

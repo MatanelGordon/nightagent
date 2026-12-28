@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Settings**: Time zone in Working hours suggests the zones while you type, **Keep prompt copies for** shows its unit, an argument of a list keeps its spaces, and the warning about a Data folder outside the volume stays through a status read that fails and no longer slows every page when the folder does not answer.
 - **Settings** shows the everyday settings of a section first and the others under a closed **Advanced**, every setting has help text, and lists are typed with one entry per line. **Prompts at once** and **Branch name** are in **Harness**. **Run now** is on **Prompts** only. The assistant opens with the button **Ask the assistant**. A primary button that cannot be used is grey.
 - **Settings** always shows **Save** and **Discard**, which wait for a change. Every section has its own address, so a reload stays on it. Numbers show their unit beside the field. The tab of the assistant's instructions is **Assistant instructions**. **LLM models** has one link, **Show as a canvas**, in place of the List and Canvas tabs. While the Data folder is outside the container's volume, every page says so and links to **Folders & history**.
 - Adding a prompt that starts at once says **Starts right away.** also when its run has started before the answer was written. It said that the prompt waits behind its own run.

@@ -119,8 +119,11 @@ async function conflicts(first, app, request) {
       }
     }
     await startPair();
+    await second.goto(app + '#settings/harness');
+    await second.locator('[data-advanced]:not([open]) > summary').click();
     await edit(second, 'Branch name', 'night/{date}/{chain}');
     await saved(second);
+    await second.goto(app + '#settings');
     assert.equal(await dialog.isVisible(), false);
     const {schedule, chains} = (await request('/settings')).values;
     assert.equal(schedule.start, '21:00');
