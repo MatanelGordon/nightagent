@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { readStatus } from '../lib/page-reads';
+  import { settingsAddress } from '../lib/router';
   import type { Route } from '../lib/router';
   import { isTime, type Run, type StatusResponse } from '../lib/timeline/run-data';
   import PhoneTabs from './PhoneTabs.svelte';
@@ -55,6 +56,7 @@
   <Rail {route} {online} />
   <div class="min-w-0 pb-16 tab:pb-0">
     <TopBar {route} run={activeRun} />
+    {#if status?.data_at_risk}<p role="alert" data-risk class="border-b border-bad/40 bg-bad/10 px-4 py-2 text-sm text-bad">The Data folder is outside the volume. Its files are lost when the container is made again. <a class="underline" href={settingsAddress('folders')}>Folders &amp; history</a></p>{/if}
     <main id="main" class="page-container" tabindex="-1" aria-busy="false">
       <slot />
     </main>

@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { render } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
-import { createHashRouter, parseHash, runsHash, settingsAddress, settingsLocation } from './index';
+import { createHashRouter, parseHash, runsHash, settingsAddress, settingsLocation, settingsSections } from './index';
 import RouterHarness from './RouterHarness.svelte';
 import { goBack, goForward, visit } from '../ui/test-history';
 
@@ -16,7 +16,7 @@ describe('parseHash', () => {
 
   it('only owns the settings locations it can return', () => {
     expect(routerSource).not.toContain('type SettingsSection');
-    expect(routerSource).toMatch(/settingsLocation\(hash: string\): \{ section: 'schedule' \| 'sources' \| 'models' \| 'mcp'; modelsView: ModelsView \}/);
+    expect(routerSource).toMatch(/settingsLocation\(hash: string\): \{ section: \(typeof settingsSections\)\[number\]; modelsView: ModelsView \}/);
   });
   it.each([
     ['', 'prompts', 'Prompts'],
@@ -129,7 +129,12 @@ describe('parseHash', () => {
   it('builds and reads the Settings section and model view in one place', () => {
     expect(settingsAddress('models', 'list')).toBe('#settings/models');
     expect(settingsAddress('models', 'canvas')).toBe('#settings/models/canvas');
-    expect(settingsAddress('folders')).toBe('#settings');
+    expect(settingsAddress('schedule')).toBe('#settings');
+    for (const id of settingsSections.filter((id) => id !== 'schedule' && id !== 'models')) {
+      expect(settingsAddress(id)).toBe(`#settings/${id}`);
+      expect(settingsLocation(`#settings/${id}`).section).toBe(id);
+    }
+    expect(settingsLocation('#settings/schedule').section).toBe('schedule');
     expect(settingsLocation('#settings/models/canvas')).toEqual({ section: 'models', modelsView: 'canvas' });
     expect(settingsLocation('#settings/models')).toEqual({ section: 'models', modelsView: 'list' });
   });

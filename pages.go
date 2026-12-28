@@ -235,6 +235,9 @@ func (e *engine) statusView(r *http.Request) (any, error) {
 		}
 	}
 	view := map[string]any{"runs": runs, "timezone": s.str("schedule", "timezone"), "pattern": s.str("chains", "pattern"), "healthy": e.fault == nil, "schedule": s.values["schedule"], "recurring": e.recurringOverview(now), "queue": queue, "start": start}
+	if dataAtRisk(r.Context(), s) {
+		view["data_at_risk"] = true
+	}
 	nightly, next := e.nightlyView(now)
 	view["nightly"], view["hours"] = nightly, hoursView(s, now)
 	if nightly.OK {

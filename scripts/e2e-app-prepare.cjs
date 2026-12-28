@@ -279,7 +279,7 @@ async function main() {
       'Folders & history',
       'Server',
       'Sources',
-      'Settings assistant',
+      'Assistant instructions',
       'Connect an AI',
     ];
     const nav = page.getByRole('navigation', {name: 'Settings sections'});

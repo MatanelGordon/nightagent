@@ -98,9 +98,9 @@ Settings tests a connection before it saves it. What you write into the file by 
 
 ## LLM models
 
-The optional top-level `models` list adds OpenAI-compatible endpoints. Manage them in **Settings › LLM models**, whose app address is `#settings/models`. Each model can be used for any combination of **Report generation**, **Logs inquiry**, **Settings assistant** and **MCP assistant**, or for none. One use belongs to at most one model. Assigning it to another model moves only that use, names the model it moved from and leaves every other use where it was.
+The optional top-level `models` list adds OpenAI-compatible endpoints. Manage them in **Settings › LLM models**, whose app address is `#settings/models`. Every section of Settings has its own address, such as `#settings/logs`; `#settings` is Working hours. Each model can be used for any combination of **Report generation**, **Logs inquiry**, **Settings assistant** and **MCP assistant**, or for none. One use belongs to at most one model. Assigning it to another model moves only that use, names the model it moved from and leaves every other use where it was.
 
-Switch to **Canvas** to see models and their uses together. Drawing or removing an arrow saves that assignment at once.
+Press **Show as a canvas** to see models and their uses together. Drawing or removing an arrow saves that assignment at once.
 
 ```yaml
 models:
@@ -531,7 +531,7 @@ The section `assistant` holds its instructions:
 | `template` | `templates/settings_assistant.txt` | path | The shipped instructions. A relative path starts at the folder of the configuration file. |
 | `prompt` | empty | up to 20,000 characters | The owner's own instructions. When it is not empty, it is used instead of the file. Empty means the file. |
 
-Edit them on the **Settings assistant** tab of Settings, where **Reset to default** empties `prompt`. The shipped instructions say that the model only proposes changes, must answer with one JSON object `{"changes":[{"key":…,"value":…,"reason":…}],"note":…}`, may use only the keys of the schema it is given, must keep each value in its stored form (the weekday names of `schedule.days`, the 24-hour `HH:MM` of `schedule.start` and `schedule.stop_after`, where an earlier `stop_after` means the next day, and the rows of `schedule.windows`), must ask in `note` when the request is ambiguous, and must never write a secret. Keep the JSON form in your own instructions, or the assistant cannot read the answer.
+Edit them in **Settings › Assistant instructions**, where **Reset to default** empties `prompt`. The shipped instructions say that the model only proposes changes, must answer with one JSON object `{"changes":[{"key":…,"value":…,"reason":…}],"note":…}`, may use only the keys of the schema it is given, must keep each value in its stored form (the weekday names of `schedule.days`, the 24-hour `HH:MM` of `schedule.start` and `schedule.stop_after`, where an earlier `stop_after` means the next day, and the rows of `schedule.windows`), must ask in `note` when the request is ambiguous, and must never write a secret. Keep the JSON form in your own instructions, or the assistant cannot read the answer.
 
 It may change `schedule.*`, `budget.*` apart from the patterns, `chains.max_parallel_chains` and `chains.branch_pattern`, `harness.model` and `harness.timeout`, `report.parallel` and `report.retry_interval`, `logs.*` apart from the template, `recurring.enabled` and `recurring.scan_interval`, `folders.snapshot`, `folders.run_id_format` and `folders.schedule_by_name`, `history.keep_days` and `files.*`. It does not touch secrets, the listener, the login, the base path, folder paths, commands, regular expressions, file names, the model connection, `recurring.scripts_enabled` or its own instructions, and not a setting that an environment variable holds. It lists what it was asked for and did not change, with the reason. Each proposed value passes the same check as Save.
 

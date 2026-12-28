@@ -2,11 +2,10 @@
   import { onMount, tick } from 'svelte';
   import { getModels, ModelClientError, updateModel, type Model, type ModelDraft, type ModelList, type ModelMutation } from '../../lib/models';
   import { actionErrorDetail, notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
-  import type { ModelsView } from '../../lib/router';
+  import { settingsAddress, type ModelsView } from '../../lib/router';
   import Button from '../../lib/ui/Button.svelte';
   import Empty from '../../lib/ui/Empty.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
-  import Tabs from '../../lib/ui/Tabs.svelte';
   import ModelSheet from './ModelSheet.svelte';
   import type { UseChange } from './model-canvas';
   import { missingUse, modelDraft, modelHost, modelProblem, movedSentence, submittedModel, usedFor } from './model-utils';
@@ -42,8 +41,9 @@
     try { ModelCanvas = (await import('./ModelCanvas.svelte')).default; }
     catch { canvasError = 'The model canvas could not load. Try again.'; }
   }
-  function chooseView(next: string) {
-    const chosen: ModelsView = next === 'canvas' ? 'canvas' : 'list';
+  // The view that the link offers: the one not shown.
+  $: other = (view === 'canvas' ? 'list' : 'canvas') as ModelsView;
+  function chooseView(chosen: ModelsView) {
     if (chosen === 'canvas') void loadCanvas();
     onview(chosen);
   }
@@ -98,7 +98,7 @@
 </script>
 
 <div bind:this={root} class="min-w-0">
-  <div class="mt-4"><Tabs label="LLM model view" tabs={[{ value: 'list', label: 'List' }, { value: 'canvas', label: 'Canvas' }]} value={view} onchange={chooseView} /></div>
+  <div class="mt-4"><a class="btn" data-models-view href={settingsAddress('models', other)} on:click|preventDefault={() => chooseView(other)}>Show as a {other}</a></div>
   {#if loading}<p class="py-12 text-center text-muted" role="status">Loading models…</p>
   {:else if error}<div class="mt-5 rounded-panel border border-bad/40 bg-bad/10 p-4" role="alert"><p class="font-semibold">The models could not be read.</p><p class="mt-1 break-words text-muted">{error}. Nothing was changed.</p><div class="mt-3"><Button label="Try again" onclick={load} /></div></div>
   {:else if list}

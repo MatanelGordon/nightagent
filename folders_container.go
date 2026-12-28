@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -155,6 +156,18 @@ func (m mountPoint) folder() bool {
 // onVolume says whether path outlives the container.
 func (c *containerView) onVolume(path string) bool {
 	return slices.ContainsFunc(c.Volumes, func(volume containerVolume) bool { return contains(volume.Path, path) })
+}
+
+// dataAtRisk says whether the Data folder is lost with the container, as its
+// row in Settings does. A folder that does not answer is not called lost.
+func dataAtRisk(ctx context.Context, s *settings) bool {
+	c := containerOf(s)
+	if c == nil {
+		return false
+	}
+	path := folderPath(s, "share")
+	found := lookAtFolders(ctx, []string{path})[path]
+	return found.state != folderNoAnswer && !c.onVolume(found.real)
 }
 
 // volumeHint names the volumes that a folder can be on.

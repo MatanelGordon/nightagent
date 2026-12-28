@@ -1,5 +1,7 @@
 export type SettingsValues = Record<string, Record<string, unknown>>;
-export type SectionID = 'schedule' | 'appearance' | 'budget' | 'harness' | 'models' | 'logs' | 'recurring' | 'folders' | 'server' | 'sources' | 'assistant' | 'mcp';
+import type { settingsSections } from '../../lib/router';
+
+export type SectionID = (typeof settingsSections)[number];
 export type Section = { id: SectionID; title: string; description: string };
 
 export const sections: Section[] = [
@@ -13,7 +15,7 @@ export const sections: Section[] = [
   { id: 'folders', title: 'Folders & history', description: 'Where NightAgent keeps prompts, answers, reports and past prompts.' },
   { id: 'server', title: 'Server', description: 'Listener, login and reverse-proxy path.' },
   { id: 'sources', title: 'Sources', description: 'Places where prompts wait: shared folders and S3 buckets.' },
-  { id: 'assistant', title: 'Settings assistant', description: 'The instructions of the assistant that proposes settings from a sentence.' },
+  { id: 'assistant', title: 'Assistant instructions', description: 'What the Settings assistant is told before it proposes settings from a sentence.' },
   { id: 'mcp', title: 'Connect an AI', description: 'Let a Claude session or another MCP client see and use NightAgent, and call out when something happened.' }
 ];
 
@@ -57,6 +59,16 @@ const help: Record<string, string> = {
   'server.password': 'Leave the masked value unchanged to keep the saved secret.'
 };
 
+// What a number counts. It is only shown beside the field: the value keeps its form in the config file.
+const units: Record<string, string> = {
+  'budget.retry_minutes': 'minutes', 'budget.max_retries': 'times', 'chains.max_parallel_chains': 'prompts',
+  'logs.file_mb': 'MB', 'logs.total_mb': 'MB', 'logs.step_max_mb': 'MB', 'logs.keep_days': 'days', 'logs.step_keep_days': 'days',
+  'logs.chat_context': 'tokens', 'logs.chat_rounds': 'lookups', 'files.max_mb': 'MiB', 'files.max_count': 'files',
+  'report.parallel': 'reports'
+};
+export function unitFor(key: string) {
+  return units[key] ?? '';
+}
 export function labelFor(key: string) {
   return labels[key] ?? key.split('.')[1].replaceAll('_', ' ').replace(/^./, (letter) => letter.toUpperCase());
 }

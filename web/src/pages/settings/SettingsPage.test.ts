@@ -75,7 +75,7 @@ describe('SettingsPage', () => {
     render(SettingsPage);
     expect(await screen.findByRole('heading', { name: 'Working hours' })).toBeVisible();
     const nav = screen.getByRole('navigation', { name: 'Settings sections' });
-    for (const section of ['Working hours', 'Budget & retries', 'Harness', 'LLM models', 'Logs', 'Recurring prompts', 'Folders & history', 'Server', 'Sources', 'Settings assistant', 'Connect an AI']) {
+    for (const section of ['Working hours', 'Budget & retries', 'Harness', 'LLM models', 'Logs', 'Recurring prompts', 'Folders & history', 'Server', 'Sources', 'Assistant instructions', 'Connect an AI']) {
       expect(nav).toHaveTextContent(section);
     }
     expect(nav).not.toHaveTextContent('Git');
@@ -108,17 +108,17 @@ describe('SettingsPage', () => {
     await user.clear(parallel);
     await user.type(parallel, '4');
 
-    await user.click(screen.getByRole('tab', { name: 'Canvas' }));
+    await user.click(screen.getByRole('link', { name: 'Show as a canvas' }));
     expect(window.location.hash).toBe('#settings/models/canvas');
     expect(parallel).toHaveValue(4);
     expect(screen.getByRole('tabpanel', { name: 'LLM models' })).not.toHaveClass('max-w-[760px]');
     await goBack();
-    expect(await screen.findByRole('tab', { name: 'List' })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByRole('link', { name: 'Show as a canvas' })).toHaveAttribute('href', '#settings/models/canvas');
     expect(window.location.hash).toBe('#settings/models');
     expect(parallel).toHaveValue(4);
     window.history.forward();
     await waitFor(() => expect(window.location.hash).toBe('#settings/models/canvas'));
-    expect(screen.getByRole('tab', { name: 'Canvas' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('link', { name: 'Show as a list' })).toHaveAttribute('href', '#settings/models');
   });
 
   it('does not send hidden report connection values after a model changes', async () => {
@@ -152,7 +152,7 @@ describe('SettingsPage', () => {
     const modelName = screen.getByRole('textbox', { name: 'Name' });
     await user.clear(modelName);
     await user.type(modelName, 'Lab two');
-    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await user.click(within(screen.getByRole('dialog', { name: 'Edit Lab' })).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit Lab' })).toBeNull());
 
     const parallel = screen.getByRole('spinbutton', { name: 'Reports at the same time' });
@@ -171,7 +171,7 @@ describe('SettingsPage', () => {
     const length = window.history.length;
     await user.click(screen.getByRole('tab', { name: 'Folders & history' }));
     expect(screen.getByRole('tab', { name: 'Folders & history' })).toHaveAttribute('aria-selected', 'true');
-    expect(window.location.hash).toBe('#settings');
+    expect(window.location.hash).toBe('#settings/folders');
     expect(window.history.length).toBe(length);
   });
 
@@ -877,7 +877,7 @@ describe('SettingsPage', () => {
     it('has a tab for its instructions with the shipped text, Reset to default, and a dirty state', async () => {
       const user = userEvent.setup();
       render(SettingsPage);
-      await user.click(await screen.findByRole('tab', { name: 'Settings assistant' }));
+      await user.click(await screen.findByRole('tab', { name: 'Assistant instructions' }));
       const box = await screen.findByLabelText('Instructions');
       await waitFor(() => expect(box).toHaveValue('Shipped instructions.'));
       expect(screen.getByLabelText('Shipped instructions file')).toHaveValue('templates/settings_assistant.txt');
@@ -897,7 +897,7 @@ describe('SettingsPage', () => {
       });
       const user = userEvent.setup();
       render(SettingsPage);
-      await user.click(await screen.findByRole('tab', { name: 'Settings assistant' }));
+      await user.click(await screen.findByRole('tab', { name: 'Assistant instructions' }));
       expect(await screen.findByLabelText('Instructions')).toHaveValue('Own text.');
       await user.click(screen.getByRole('button', { name: 'Reset to default' }));
       await waitFor(() => expect(screen.getByLabelText('Instructions')).toHaveValue('Shipped instructions.'));
