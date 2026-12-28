@@ -312,6 +312,42 @@ describe('shared UI', () => {
     expect(close).toHaveBeenCalledOnce();
   });
 
+  it('Escape closes only what is on top, a menu before the drawer under it, and the focus goes back to the trigger', async () => {
+    const user = userEvent.setup();
+    const closeDrawer = vi.fn();
+    render(Drawer, { open: true, title: 'Log details', onclose: closeDrawer });
+    render(Menu, { label: 'Actions', items: [{ value: 'retry', label: 'Retry' }] });
+    const trigger = screen.getByRole('button', { name: 'Actions' });
+    await user.click(trigger);
+    expect(screen.getByRole('menuitem', { name: 'Retry' })).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(trigger).toHaveFocus();
+    expect(closeDrawer).not.toHaveBeenCalled();
+    await user.keyboard('{Escape}');
+    expect(closeDrawer).toHaveBeenCalledOnce();
+  });
+
+  it('Popover and the list of time zones close with Escape and give the focus back', async () => {
+    const user = userEvent.setup();
+    render(Popover, { label: 'About', title: 'About this', text: 'Words' });
+    const about = screen.getByRole('button', { name: 'About' });
+    await user.click(about);
+    expect(screen.getByRole('dialog', { name: 'About this' })).toBeVisible();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(about).toHaveFocus();
+
+    render(TimeZone, { id: 'tz-esc', mode: 'display', value: 'UTC', deviceZone: 'UTC', zones: ['UTC'] });
+    const zone = document.querySelector<HTMLDetailsElement>('[data-tz]')!;
+    await user.click(zone.querySelector('summary')!);
+    expect(zone.open).toBe(true);
+    zone.querySelector('select')!.focus();
+    await user.keyboard('{Escape}');
+    expect(zone.open).toBe(false);
+    expect(zone.querySelector('summary')).toHaveFocus();
+  });
+
   it('Menu supports arrow navigation and Enter selection', async () => {
     const select = vi.fn();
     const user = userEvent.setup();

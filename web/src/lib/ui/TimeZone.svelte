@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
+  import { overlay } from './modal';
 
   export let id: string;
   export let mode: 'rule' | 'display';
@@ -15,20 +16,24 @@
     ? (same ? `Times show in your device's zone, ${deviceZone}.` : `Times show in ${value}, instead of your device's zone, ${deviceZone}.`)
     : `Runs at ${time} in ${value}${same ? ', the same as your device.' : '.'}`;
 
-  function keydown(event: KeyboardEvent) {
-    if (event.key === 'Escape') open = false;
+  let summary: HTMLElement;
+
+  function close() {
+    open = false;
+    summary.focus();
   }
 </script>
 
-<svelte:window on:keydown={keydown} />
 <details class="relative inline-block min-w-0 align-middle" data-tz bind:open>
   <summary
+    bind:this={summary}
     class={`cursor-pointer list-none rounded-ctl text-muted hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden ${mode === 'rule' ? 'flex h-control items-center gap-1.5 px-2 text-sm font-medium' : 'grid size-7 place-items-center'}`}
     aria-label="Time zone"
     aria-expanded={open}
     title="Time zone"
     on:click|preventDefault={() => open = !open}
   ><Icon name="globe" size="size-4" />{#if mode === 'rule'}<span class="truncate" data-tz-name>{value}</span>{/if}</summary>
+  {#if open}<span hidden use:overlay={{ onescape: close }}></span>{/if}
   <!-- A closed panel takes no room: the box of closed details still counts, beyond the edge of a phone. -->
   <div hidden={!open} class="float absolute right-0 top-9 z-30 w-[264px] p-3 text-xs leading-relaxed text-muted">
     <p>{explanation}</p>

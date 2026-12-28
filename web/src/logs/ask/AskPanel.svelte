@@ -10,6 +10,7 @@
 <script lang="ts">
   import { onDestroy, onMount, tick } from 'svelte';
   import { plural } from '../../lib/format';
+  import { overlay } from '../../lib/ui/modal';
   import { NEW_RANGE, QUESTION_CHARS, overviewText, type ChatView } from '../engine';
   import type { ChatQuestion } from '../engine/chat-loop';
   import AskEntry from './AskEntry.svelte';
@@ -114,7 +115,6 @@
 
   function close() { onclose?.(); open = false; }
   function keydown(event: KeyboardEvent) {
-    if (event.key === 'Escape' && open) { event.preventDefault(); close(); return; }
     if (event.currentTarget === field && event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); void ask(); }
   }
 
@@ -166,9 +166,8 @@
   });
 </script>
 
-<svelte:window on:keydown={keydown} />
 {#if open}
-  <div id="logs-panel-ask" role="dialog" aria-modal="false" aria-labelledby="ask-title" aria-busy={current !== null} class="chat fixed inset-x-3 bottom-5 top-5 z-50 flex min-w-0 flex-col rounded-float border border-line-strong bg-ink-800 pb-[env(safe-area-inset-bottom)] shadow-float tab:static tab:mb-3 tab:h-[min(420px,50dvh)] tab:pb-0 desk:fixed desk:inset-auto desk:bottom-6 desk:right-6 desk:top-[76px] desk:mb-0 desk:h-auto desk:w-[440px]">
+  <div use:overlay={{ onescape: close }} id="logs-panel-ask" role="dialog" aria-modal="false" aria-labelledby="ask-title" aria-busy={current !== null} class="chat fixed inset-x-3 bottom-5 top-5 z-50 flex min-w-0 flex-col rounded-float border border-line-strong bg-ink-800 pb-[env(safe-area-inset-bottom)] shadow-float tab:static tab:mb-3 tab:h-[min(420px,50dvh)] tab:pb-0 desk:fixed desk:inset-auto desk:bottom-6 desk:right-6 desk:top-[76px] desk:mb-0 desk:h-auto desk:w-[440px]">
     <header class="flex h-12 flex-none items-center gap-2 border-b border-line pl-4 pr-2">
       <span class="text-muted" aria-hidden="true">✦</span><h2 id="ask-title" class="text-sm font-semibold">Ask</h2>
       {#if info.model}<span class="truncate font-mono text-xs text-faint">{info.model}</span>{/if}

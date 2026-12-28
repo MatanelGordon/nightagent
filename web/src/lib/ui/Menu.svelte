@@ -2,6 +2,7 @@
   import { tick } from 'svelte';
   import HintedAction from './HintedAction.svelte';
   import Icon from './Icon.svelte';
+  import { overlay } from './modal';
 
   // An entry with href is a link; a disabled one is a button, with its reason as tooltip.
   type MenuItem = { label: string; icon?: string; disabled?: boolean; reason?: string } & ({ value: string } | { href: string });
@@ -41,7 +42,6 @@
 
   function keydown(event: KeyboardEvent) {
     if (!open) return;
-    if (event.key === 'Escape') { close(); return; }
     const enabled = items.map((item, index) => ({ item, index })).filter(({ item }) => !item.disabled);
     if (enabled.length === 0) return;
     const current = enabled.findIndex(({ index }) => index === active);
@@ -66,7 +66,7 @@
     </button>
   </HintedAction>
   {#if open}
-    <div bind:this={menu} class="float absolute top-full z-30 mt-1 min-w-40 max-w-[calc(100vw-1.5rem)] p-1 {dots ? 'right-0' : 'left-0 desk:left-auto desk:right-0'}" role="menu" aria-label={label}>
+    <div bind:this={menu} use:overlay={{ onescape: close }} class="float absolute top-full z-30 mt-1 min-w-40 max-w-[calc(100vw-1.5rem)] p-1 {dots ? 'right-0' : 'left-0 desk:left-auto desk:right-0'}" role="menu" aria-label={label}>
       {#each items as item}
         {#if 'href' in item && !item.disabled}
           <!-- The link is followed after this click, so the menu may not take it away before. -->
