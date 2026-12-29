@@ -142,6 +142,8 @@ func (e *engine) startInbox(now time.Time, by string, releaseLock, recheckSlot, 
 	if e.queueStaging != 0 && !regardless && e.byNameSources() { // Before any source is asked.
 		return nil, busyError(beingScheduled)
 	}
+	_, inHours := e.s.hoursAt(now)
+	byHours := by == "schedule" && !regardless && inHours
 	collected, err := e.collectStart(by, releaseLock, e.takesKept(by, now))
 	if err != nil {
 		return nil, &startError{Reason: "error", Err: err}
@@ -159,6 +161,15 @@ func (e *engine) startInbox(now time.Time, by string, releaseLock, recheckSlot, 
 		if e.slotOwner() != nil {
 			e.finishStart(collected, false, releaseLock)
 			return nil, &startError{Reason: "run_active", Err: errors.New("a run became active while prompts were being collected")}
+		}
+	}
+	// The settings can change while the lock is released for the collection. A
+	// start of the chain that the working hours made due is theirs no more when
+	// they closed meanwhile: its prompts stay where they are.
+	if byHours {
+		if _, still := e.s.hoursAt(now); !still {
+			e.finishStart(collected, false, releaseLock)
+			return nil, &startError{Reason: "run_active", Busy: true, Err: errors.New("the working hours closed while prompts were being collected")}
 		}
 	}
 	var named []prompt
