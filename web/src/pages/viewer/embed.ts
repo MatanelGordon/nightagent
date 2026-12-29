@@ -8,11 +8,12 @@ export function stripReportChrome(frame: HTMLIFrameElement) {
 }
 
 // A report from before answers were included has no heading with the id "answer". An empty or unreadable document
-// says nothing about its age.
+// says nothing about its age, and neither does one that is no report (an error text in the frame): a report has
+// the heading with the id "what-happened".
 export function lacksAnswer(frame: HTMLIFrameElement): boolean {
   try {
     const doc = frame.contentDocument;
-    return !!doc?.body && doc.body.childElementCount > 0 && !doc.getElementById('answer');
+    return !!doc?.body && doc.body.childElementCount > 0 && !!doc.getElementById('what-happened') && !doc.getElementById('answer');
   } catch { return false; }
 }
 
