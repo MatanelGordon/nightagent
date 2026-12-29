@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import Empty from '../ui/Empty.svelte';
   import Segmented from '../ui/Segmented.svelte';
   import NodeLabel from './NodeLabel.svelte';
   import Status from '../ui/Status.svelte';
@@ -20,15 +21,19 @@
   export let anchor = '';
   export let initialView: 'flow' | 'list' = 'flow';
   export let minZoom = 0.35;
+  // viewKey names the place, as run or queue: each place keeps its own choice. Without a key nothing is kept.
+  export let viewKey = '';
 
   // The choice of Flow or List is kept in this browser; without one the page's own choice holds.
-  const VIEW_KEY = 'nightagent.flow.view';
+  const VIEW_KEY = viewKey ? `nightagent.flow.view.${viewKey}` : '';
   const storedView = () => {
+    if (!VIEW_KEY) return null;
     try { const kept = localStorage.getItem(VIEW_KEY); return kept === 'flow' || kept === 'list' ? kept : null; } catch { return null; }
   };
   let view: 'flow' | 'list' = storedView() ?? initialView;
   function choose(next: 'flow' | 'list') {
     view = next;
+    if (!VIEW_KEY) return;
     try { localStorage.setItem(VIEW_KEY, next); } catch { /* A browser without storage keeps the choice for this page only. */ }
   }
   let FlowCanvas: typeof import('./FlowCanvas.svelte').default | null = null;
@@ -75,7 +80,7 @@
       {:else if FlowCanvas}
         <svelte:component this={FlowCanvas} {label} {nodes} {edges} {lanes} {selectable} {tall} {onselect} {onopen} {focus} {anchor} {minZoom} />
       {:else}
-        <p class="p-4 text-muted" role="status">Loading chain graph</p>
+        <Empty title="Loading chain graph…" state="loading" />
       {/if}
     </div>
     <ol class="mt-3 overflow-hidden rounded-panel border border-line bg-ink-950/50 tab:hidden" aria-label={`${label} as a vertical flow`}>

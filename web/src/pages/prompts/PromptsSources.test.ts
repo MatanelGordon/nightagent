@@ -300,7 +300,7 @@ describe('Waiting with several sources', () => {
     handlers = [(url) => url.pathname === '/api/queue/import' ? { body: { entries: [entry('1a-lab', { source: 'lab' })], queue: { revision, chains: [], entries: [], by_name: { source: 'lab', waiting: 1 }, issue: null } } } : undefined];
     show({ tab: 'waiting', source: 'lab' });
     await scheduleAll(user);
-    expect(await screen.findByText('1 prompt added to the queue by name.')).toBeVisible();
+    await waitFor(() => expect(get(notices).some((notice) => notice.tone === 'success' && notice.text === '1 prompt added to the queue by name.')).toBe(true));
     expect(JSON.parse(String(calls('POST', '/api/queue/import')[0][1]?.body))).toEqual({ source: 'lab', require_run: true });
     await user.click(pick(/Vault/));
     await screen.findByRole('button', { name: 'Edit vault.md' });
@@ -451,7 +451,7 @@ describe('Waiting with several sources', () => {
     expect(calls('GET', '/api/sources/lab/prompts/1a-lab.md')).toHaveLength(0);
     expect(screen.getByText('Wait until the new order is saved, then open a prompt.')).toBeVisible();
     release({ body: { ok: true } });
-    expect(await screen.findByText('2a-lab.md and 1a-lab.md changed places.')).toBeVisible();
+    await waitFor(() => expect(get(notices).some((notice) => notice.tone === 'success' && notice.text === '2a-lab.md and 1a-lab.md changed places.')).toBe(true));
   });
 
   it('keeps the share working when the list of sources cannot be read', async () => {

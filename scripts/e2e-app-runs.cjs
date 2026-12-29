@@ -383,7 +383,7 @@ async function main() {
     await page.getByRole('list', {name: `Run ${runID} as a list`}).waitFor();
     await shot('run-desktop');
     // The choice of List is kept in the browser; the rest of this script starts from each page's own choice.
-    await page.evaluate(() => localStorage.removeItem('nightagent.flow.view'));
+    await page.evaluate(() => localStorage.removeItem('nightagent.flow.view.run'));
 
     // By run leads with the names of the prompts; the id of the run stands under them.
     await goto('runs');

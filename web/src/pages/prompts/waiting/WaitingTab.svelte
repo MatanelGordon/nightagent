@@ -226,7 +226,7 @@
       await swapPrompts(from, item.name, other.name);
       if (from !== source) return;
       moving = false;
-      message = `${item.name} and ${other.name} changed places.`;
+      notify({ tone: 'success', text: `${item.name} and ${other.name} changed places.` });
       await onrefresh();
       if (from !== source) return;
       await tick();
@@ -285,7 +285,9 @@
 
   const scheduleAll = () => act(async (current) => {
     const count = await onimport();
-    if (current()) message = count ? `${plural(count, 'prompt')} added to the queue by name.` : 'No prompt was added: none here has a name such as 1a-plan.md that is not in the queue yet.';
+    if (!current()) return;
+    if (count) notify({ tone: 'success', text: `${plural(count, 'prompt')} added to the queue by name.` });
+    else message = 'No prompt was added: none here has a name such as 1a-plan.md that is not in the queue yet.';
   });
 
   // runNow starts this file alone, as it was last saved.
@@ -299,7 +301,7 @@
 
   // A deletion that was asked for cannot be called off.
   function closeDelete() { if (!saving) { deleteOpen = false; editorError = ''; } }
-  function discard() { splitContent(originalContent); message = 'Draft discarded.'; }
+  function discard() { splitContent(originalContent); notify({ tone: 'success', text: 'Draft discarded.' }); }
   function beforeUnload(event: BeforeUnloadEvent) { if (dirty) event.preventDefault(); }
   export const isDirty = () => dirty;
   export function requestLeave(action: () => void) {
