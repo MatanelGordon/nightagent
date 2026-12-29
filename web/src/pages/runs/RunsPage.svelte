@@ -8,6 +8,7 @@
   import { getSources, type Source } from '../../lib/sources';
   import Button from '../../lib/ui/Button.svelte';
   import Empty from '../../lib/ui/Empty.svelte';
+  import Notice from '../../lib/ui/Notice.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
   import Segmented from '../../lib/ui/Segmented.svelte';
   import Status from '../../lib/ui/Status.svelte';
@@ -161,7 +162,7 @@
   {#if view === 'prompts'}
     <div class="mt-4"><ByPrompt params={routeParams} {sources} onschedule={scheduleAgain} /></div>
   {:else}
-    {#if error && !runs.length}<div class="mt-4 rounded-ctl border border-bad/30 bg-bad/10 p-3" role="alert"><p class="text-bad">{error}</p><Button label="Try again" variant="quiet" onclick={() => load(true)} /></div>{/if}
+    {#if error && !runs.length}<Notice class="mt-4" action="Try again" onclick={() => load(true)}><p>{error}</p></Notice>{/if}
     {#if loading}
       <Empty title="Loading runs" state="loading" />
     {:else if !runs.length && !error}

@@ -5,6 +5,7 @@
   import { triggerOf } from '../../../lib/runs/trigger';
   import type { Source } from '../../../lib/sources';
   import Button from '../../../lib/ui/Button.svelte';
+  import Notice from '../../../lib/ui/Notice.svelte';
   import Icon from '../../../lib/ui/Icon.svelte';
   import Sheet from '../../../lib/ui/Sheet.svelte';
   import HistoryState from './HistoryState.svelte';
@@ -36,10 +37,10 @@
   {#if loading}
     <p class="py-12 text-center text-muted" role="status">Loading prompt…</p>
   {:else if problem}
-    <div class="rounded-ctl border border-bad/40 bg-bad/10 p-3 text-bad" role="alert">
+    <Notice>
       <p class="font-medium">This prompt is unavailable</p>
       <p class="mt-1 text-xs">{problem.message}</p>
-    </div>
+    </Notice>
     <div class="mt-4 flex flex-wrap gap-2">
       <Button label="Run again" disabled />
       <Button label="Put back as a draft" disabled />
@@ -59,7 +60,7 @@
           <dt>Original</dt><dd>{bytes(detail.bytes)} · <span class="font-mono">{detail.digest.slice(0, 12)}</span></dd>
         </dl>
         {#if detail.issue}
-          <p class="mt-4 rounded-ctl border border-bad/30 bg-bad/10 p-3 text-bad" role="alert">{detail.issue}</p>
+          <Notice class="mt-4">{detail.issue}</Notice>
         {/if}
         {#if outputs.length}
           <ul class="mt-4 space-y-1 text-muted" aria-label="Run outputs">

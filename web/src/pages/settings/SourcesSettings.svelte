@@ -8,7 +8,7 @@
     type Source, type SourceDraft, type SourceList, type SourceMutation
   } from '../../lib/sources';
   import { notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
-  import Button from '../../lib/ui/Button.svelte';
+  import Notice from '../../lib/ui/Notice.svelte';
   import Empty from '../../lib/ui/Empty.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
   import Switch from '../../lib/ui/Switch.svelte';
@@ -178,7 +178,7 @@
 
 <div bind:this={root} class="min-w-0">
   {#if loading}<Empty title="Loading sources…" state="loading" />
-  {:else if error}<div class="mt-5 rounded-panel border border-bad/40 bg-bad/10 p-4" role="alert"><p class="font-semibold">The sources could not be read.</p><p class="mt-1 break-words text-muted">{error}. Nothing was changed.</p><div class="mt-3"><Button label="Try again" onclick={load} /></div></div>
+  {:else if error}<Notice class="mt-5" action="Try again" onclick={load}><p class="font-semibold text-fg">The sources could not be read.</p><p class="mt-1 break-words text-muted">{error}. Nothing was changed.</p></Notice>
   {:else if list}
     <div class="mt-5 flex flex-wrap items-start gap-3"><p class="min-w-[220px] flex-1 text-muted">You add a file from any of them to the queue, and its answer goes back to where it came from.</p>{#if items.length > 1}<button type="button" class="btn-primary" data-add-source on:click={() => open(null)}><Icon name="plus" />Add source</button>{/if}</div>
     {#each down as source (source.id)}<div class="mt-4 flex flex-wrap items-center gap-3 rounded-panel border border-bad/40 bg-bad/10 p-3"><p class="min-w-[200px] flex-1 break-words"><b>{source.name} is down.</b>{#if source.status.last_error}{' '}{problemText(source.status.last_error)}.{/if}{#if source.schedule_by_name}{' '}The next start skips it if it is still down.{/if}</p><button type="button" class="btn" aria-label={`Look into ${source.name}`} on:click={() => open(source)}>Look into it</button></div>{/each}

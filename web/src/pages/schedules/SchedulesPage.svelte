@@ -5,6 +5,7 @@
   import { nightly, relative } from '../../lib/format';
   import { notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
   import Empty from '../../lib/ui/Empty.svelte';
+  import Notice from '../../lib/ui/Notice.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
   import SearchField from '../../lib/ui/SearchField.svelte';
   import Status from '../../lib/ui/Status.svelte';
@@ -99,7 +100,7 @@
     </div>
   {/if}
   {#if loading}<Empty title="Loading schedules…" state="loading" />
-  {:else if error && !data}<div class="mt-4 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3" role="alert"><p class="text-bad">{error}</p><button type="button" class="btn mt-3" on:click={() => load()}>Try again</button></div>
+  {:else if error && !data}<Notice class="mt-4" action="Try again" onclick={() => load()}><p>{error}</p></Notice>
   {:else if first}<Empty title="No schedules yet" description="A schedule runs a prompt on its own timetable."><a class="btn-primary mt-4" href="#schedules/new">New schedule</a></Empty>
   {:else if data && data.items.length === 0}<Empty title="No schedule matches" />
   {:else if data}
