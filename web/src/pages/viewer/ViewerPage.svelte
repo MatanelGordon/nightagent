@@ -10,7 +10,7 @@
   import { createSerialLoader } from '../../lib/serial-loader';
   import { reportHash } from '../../lib/router';
   import { documentURL, getRoutedRun, hashParts, stem, type Fetcher, type Run, type RunStep } from '../../lib/timeline/run-data';
-  import Button from '../../lib/ui/Button.svelte';
+  import Notice from '../../lib/ui/Notice.svelte';
   import Empty from '../../lib/ui/Empty.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
   import ReportMissing from './ReportMissing.svelte';
@@ -166,7 +166,7 @@
   {#if loading && !run}
     <h1 class="sr-only">{title}</h1><p class="py-12 text-center text-muted" role="status">Loading {title.toLocaleLowerCase()}</p>
   {:else if error && !run}
-    <h1 class="sr-only">{title}</h1><div class="panel p-5" role="alert"><p class="text-bad">{error}</p><Button label="Try again" onclick={load} /></div>
+    <h1 class="sr-only">{title}</h1><Notice action="Try again" onclick={load}><p>{error}</p></Notice>
   {:else if !available && kind === 'report' && step}
     <h1 class="sr-only">{title}</h1><ReportMissing run={runID} {step} {fetcher} onchanged={refresh} />
   {:else if !available}

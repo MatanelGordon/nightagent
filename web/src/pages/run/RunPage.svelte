@@ -15,6 +15,7 @@
   import { isMissing } from '../../lib/api';
   import { createSerialLoader } from '../../lib/serial-loader';
   import Button from '../../lib/ui/Button.svelte';
+  import Notice from '../../lib/ui/Notice.svelte';
   import Empty from '../../lib/ui/Empty.svelte';
   import HintedAction from '../../lib/ui/HintedAction.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
@@ -172,7 +173,7 @@
     <h1 class="sr-only">{title}</h1><p class="py-12 text-center text-muted" role="status">Loading run</p>
   {:else if !run}
     <h1 class="sr-only">{title}</h1>
-    {#if error}<div class="panel p-5" role="alert"><p class="text-bad">{error}</p><Button label="Try again" onclick={load} /></div>{:else}<Empty title="This run does not exist or was deleted."><a class="btn-quiet" href="#runs">Back to Runs</a></Empty>{/if}
+    {#if error}<Notice action="Try again" onclick={load}><p>{error}</p></Notice>{:else}<Empty title="This run does not exist or was deleted."><a class="btn-quiet" href="#runs">Back to Runs</a></Empty>{/if}
   {:else}
     <header class="flex flex-wrap items-start gap-x-8 gap-y-4 border-b border-line pb-5">
       <div data-run-summary class="w-full min-w-0 [overflow-wrap:anywhere] desk:w-auto desk:flex-1">

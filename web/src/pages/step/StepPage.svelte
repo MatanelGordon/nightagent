@@ -15,6 +15,7 @@
   import { parseHash, reportHash } from '../../lib/router';
   import { createSerialLoader } from '../../lib/serial-loader';
   import Button from '../../lib/ui/Button.svelte';
+  import Notice from '../../lib/ui/Notice.svelte';
   import Empty from '../../lib/ui/Empty.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
   import Menu from '../../lib/ui/Menu.svelte';
@@ -224,7 +225,7 @@
   {#if loading && !step}
     <h1 class="sr-only">{title}</h1><p class="py-12 text-center text-muted" role="status">Loading step</p>
   {:else if !step || !run}
-    <h1 class="sr-only">{title}</h1>{#if error}<div class="panel p-5" role="alert"><p class="text-bad">{error}</p><Button label="Try again" onclick={load} /></div>{:else}<Empty title={run ? 'This step does not exist or was deleted.' : 'This run does not exist or was deleted.'}><a class="btn-quiet" href="#runs">Back to Runs</a></Empty>{/if}
+    <h1 class="sr-only">{title}</h1>{#if error}<Notice action="Try again" onclick={load}><p>{error}</p></Notice>{:else}<Empty title={run ? 'This step does not exist or was deleted.' : 'This run does not exist or was deleted.'}><a class="btn-quiet" href="#runs">Back to Runs</a></Empty>{/if}
   {:else}
     <header class="grid gap-y-2 border-b border-line pb-5 desk:grid-cols-[minmax(0,max-content)_minmax(0,1fr)_auto] desk:items-center desk:gap-x-3">
       <h1 class="page-title min-w-0 break-all" title={step.name}>{step.name}</h1>

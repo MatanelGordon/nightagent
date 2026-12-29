@@ -42,7 +42,7 @@ describe('Notice', () => {
   it('is the only error banner of the moved pages', () => {
     for (const file of moved) {
       const source = readFileSync(resolve(process.cwd(), 'src', file), 'utf8');
-      const written = source.match(/<[a-z]+[^>]*class="[^"]*border-bad[^"]*"[^>]*role="alert"|<[a-z]+[^>]*role="alert"[^>]*class="[^"]*border-bad/g) || [];
+      const written = source.match(/<[a-z]+[^>]*class="[^"]*(?:border-bad|\bpanel\b)[^"]*"[^>]*role="alert"|<[a-z]+[^>]*role="alert"[^>]*class="[^"]*border-bad/g) || [];
       expect(written, file).toEqual([]);
     }
   });
