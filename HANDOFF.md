@@ -121,7 +121,7 @@ Also:
 
 **Report design** (the mockup is the reference, §9):
 - light page with a dark "TL;DR" band
-- "How the night went" timeline bar from start to end time: indigo = working, striped amber = waiting for budget, grey = next step
+- "How the night went" timeline bar from start to end time: indigo = working, striped amber = usage-limit wait, grey = next step
 - two cards side by side: "Why it was done this way" and "Needs your eyes" (amber tint)
 - "What changed" file list with +/− counts
 - right rail with run facts and buttons: Open diff, Raw Claude output, Rerun this step

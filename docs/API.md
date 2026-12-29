@@ -199,7 +199,7 @@ Errors are `{"error":"…","code":"…"}`. The log records `settings.assist_aske
 
 ## Models
 
-`GET /api/models` returns an `ETag` header and the same quoted value in `etag`, plus `saved_in`, `kinds`, `uses` and `items`. The kinds registry currently has `openai`, labeled **OpenAI-compatible endpoint**. Uses are `report`, labeled **Report generation**, `logs`, labeled **Logs inquiry**, `settings`, labeled **Settings assistant**, and `mcp`, labeled **MCP assistant**.
+`GET /api/models` returns an `ETag` header and the same quoted value in `etag`, plus `saved_in`, `kinds`, `uses` and `items`. The kinds registry currently has `openai`, labeled **OpenAI-compatible endpoint**. Uses are `report`, labeled **Report generation**, `logs`, labeled **Activity inquiry**, `settings`, labeled **Settings assistant**, and `mcp`, labeled **MCP assistant**.
 
 A model item has this shape:
 
@@ -426,7 +426,7 @@ These endpoints serve the [Activity page](LOGS.md#the-logs-page). Every answer h
 
 | Method and path | Request and response |
 | --- | --- |
-| GET /api/logs | The server's time (`now`), `timezone` and `level`. `log` has `writable`, and when it is false the `error` and the time `since`, and the times of the `oldest` and `newest` record. `chat` says whether the chat is `ready`, its `code` (`no_model` when no Logs inquiry model is assigned), the `reason` when it is not, the `host` and `model` that get its calls, and its limits. `limits` are the most `rows` and `bytes` of one page. |
+| GET /api/logs | The server's time (`now`), `timezone` and `level`. `log` has `writable`, and when it is false the `error` and the time `since`, and the times of the `oldest` and `newest` record. `chat` says whether the chat is `ready`, its `code` (`no_model` when no Activity inquiry model is assigned), the `reason` when it is not, the `host` and `model` that get its calls, and its limits. `limits` are the most `rows` and `bytes` of one page. |
 | GET /api/logs/events | `events`: the list of [EVENTS.md](EVENTS.md) with the `session.*` events, each with `name`, `level`, `area`, `meaning`, `hint` or `hints`, and `fields`. |
 | GET /api/logs/size?from&to&app&ui&step&steps | What a range holds: `{"bytes":325058560,"rows":180400,"sources":[{"source":"app","bytes":91000,"rows":412},{"source":"2026-12-18_1700/02a-refactor.md","bytes":14680064,"rows":2812,"session":"kept"}]}`. Rows are estimated from bytes. A UI-only source is named `ui`. `session` is `kept`, `cut`, `removed` or `none`. |
 | GET /api/logs/range?from&to&app&ui&step&steps&after&max_rows&max_bytes | The rows of a range as JSON lines, in time order, see below. |
@@ -434,7 +434,7 @@ These endpoints serve the [Activity page](LOGS.md#the-logs-page). Every answer h
 | GET /api/logs/download?format&from&to&app&ui&step&steps | The range as a file, `format=jsonl` or `format=text`, without the limit of the page. Its first line says that the file is complete only when its last line gives the number of rows, and its last line does: `{"end":true,"rows":412,"damaged":0}`, or `# End: 412 rows.` |
 | GET /api/logs/download?run={run} | The run as ZIP: `records.jsonl`, `run.json`, `sessions.jsonl` (the harness session of each attempt of each step, two for an attempt that lost its saved session), `sessions/<step>.log` and `.times`, `answers/`, and `README.txt`, which says what is missing or was cut. |
 | POST /api/logs/ui | Adds 1–20 records from the page and answers 204. The body is `{"entries":[{"event":"ui.error","message":"…","page":"#runs","detail":"…"}]}`. See the limits below. |
-| POST /api/logs/chat | One call of the chat to the Logs inquiry model, see below. When no model is assigned, the 503 answer includes `code: "no_model"`. |
+| POST /api/logs/chat | One call of the chat to the Activity inquiry model, see below. When no model is assigned, the 503 answer includes `code: "no_model"`. |
 
 **The range** is sent in time order: at equal times NightAgent's own records come first, then the sessions by step name. Its first line is the state of the runs and steps that overlap the range, as they are now, then one line per row, then a last line:
 
@@ -471,7 +471,7 @@ These endpoints serve the [Activity page](LOGS.md#the-logs-page). Every answer h
 | 413 | A chat call has too many tokens: `{"error":"…","tokens":12900,"limit":11800}`. |
 | 429 | More than four range, download or ZIP requests at once, or more than 30 UI log batches in a minute. |
 | 502 | The model server failed. The message has its status and its own words. |
-| 503 | No Logs inquiry model is assigned, its effective context limit is below 8,000, or the chat template cannot be used. |
+| 503 | No Activity inquiry model is assigned, its effective context limit is below 8,000, or the chat template cannot be used. |
 
 ## Schedules
 

@@ -121,14 +121,14 @@ describe('the model sheet', () => {
     const name = within(sheet).getByRole('textbox', { name: 'Name' });
     await user.clear(name);
     await user.type(name, 'My Lab');
-    await user.click(within(sheet).getByRole('checkbox', { name: 'Logs inquiry' }));
+    await user.click(within(sheet).getByRole('checkbox', { name: 'Activity inquiry' }));
     await user.click(within(sheet).getByRole('button', { name: 'Save' }));
     expect(await within(sheet).findByRole('alert')).toHaveTextContent(/models changed elsewhere.*still here/i);
     await user.click(within(sheet).getByRole('button', { name: 'Reload and keep my changes' }));
 
     expect(name).toHaveValue('My Lab');
     expect(await within(sheet).findByRole('status')).toHaveTextContent(/Lab is now Lab elsewhere.*Different: Name/i);
-    expect(within(sheet).getByText('Moves Logs inquiry from Remote.')).toBeVisible();
+    expect(within(sheet).getByText('Moves Activity inquiry from Remote.')).toBeVisible();
     expect(screen.getByText('Night elsewhere')).toBeVisible();
     expect(screen.getByText('Remote')).toBeVisible();
     await user.click(within(sheet).getByRole('button', { name: 'Save' }));

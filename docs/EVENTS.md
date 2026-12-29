@@ -901,7 +901,7 @@ What to do: Run the command as the service account on the VM.
 
 **warn**. A model call of the chat failed.
 
-What to do: Test the Logs inquiry connection in Settings › LLM models.
+What to do: Test the Activity inquiry connection in Settings › LLM models.
 
 | Field | Meaning |
 |---|---|

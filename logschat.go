@@ -151,7 +151,7 @@ func logChatStatus(s *settings) logChatInfo {
 // logChatProblem is the reason why the chat is off, or "".
 func logChatProblem(s *settings, hasModel bool, context int) string {
 	if !hasModel {
-		return "Choose a model for Logs inquiry in Settings › LLM models."
+		return "Choose a model for Activity inquiry in Settings › LLM models."
 	}
 	if context < logChatSmallest {
 		return fmt.Sprintf("The chat needs at least %s tokens for one call, and the limit is %s, the smaller of logs.chat_context and the model's context window.",

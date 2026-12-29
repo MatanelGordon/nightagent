@@ -23,7 +23,7 @@ type modelUse struct {
 
 var modelUses = []modelUse{
 	{Name: "report", Label: "Report generation"},
-	{Name: "logs", Label: "Logs inquiry"},
+	{Name: "logs", Label: "Activity inquiry"},
 	{Name: "settings", Label: "Settings assistant"},
 	{Name: askUse, Label: "MCP assistant"},
 }

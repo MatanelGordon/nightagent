@@ -11,6 +11,7 @@
   } from '../../lib/timeline/run-data';
   import { isMissing, streamSSE } from '../../lib/api';
   import { displayZone, plural } from '../../lib/format';
+  import { words } from '../../lib/words';
   import { parseHash, reportHash } from '../../lib/router';
   import { createSerialLoader } from '../../lib/serial-loader';
   import Button from '../../lib/ui/Button.svelte';
@@ -187,7 +188,7 @@
 
   $: if (fetcher !== activeFetcher) { activeFetcher = fetcher; loads.reset(); readRoute(); void load(); }
   $: if (tab === 'answer' && step) void loadAnswer();
-  $: timeline = step?.events.map((event) => ({ at: event.at, status: stepState(event.status), title: event.status.replaceAll('_', ' ').replace(/^./, (letter) => letter.toUpperCase()), note: event.note })) ?? [];
+  $: timeline = step?.events.map((event) => ({ at: event.at, status: stepState(event.status), title: event.status === 'waiting_for_budget' ? words.usageLimitWait : event.status.replaceAll('_', ' ').replace(/^./, (letter) => letter.toUpperCase()), note: event.note })) ?? [];
   $: finalReason = step?.events.at(-1)?.note ?? '';
   $: finished = !!step && isTerminal(step.status);
   $: if (step) void moveFocusOnFinish(finished);

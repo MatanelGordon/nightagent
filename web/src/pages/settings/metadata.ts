@@ -10,7 +10,7 @@ export const sections: Section[] = [
   { id: 'budget', title: 'Budget & retries', description: 'Usage-limit waits and ordinary failure retries.' },
   { id: 'harness', title: 'Harness', description: 'The coding agent, how many prompts it runs at once, resuming and Claude Code setup.' },
   { id: 'models', title: 'LLM models', description: 'Connections used for reports, questions about logs, the Settings assistant and the MCP assistant.' },
-  { id: 'logs', title: 'Logs', description: 'Retention, output limits and Ask.' },
+  { id: 'logs', title: 'Activity', description: 'Retention, output limits and Ask.' },
   { id: 'recurring', title: 'Schedules', description: 'Automatic schedule scanning and script capability.' },
   { id: 'folders', title: 'Folders & history', description: 'Where NightAgent keeps prompts, answers, reports and past prompts.' },
   { id: 'server', title: 'Server', description: 'Listener, login and reverse-proxy path.' },

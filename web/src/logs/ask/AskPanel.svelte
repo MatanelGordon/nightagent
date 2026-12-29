@@ -42,7 +42,7 @@
   let infoValue = page.info?.chat as ChatInfo | undefined;
   $: info = infoValue || {};
   $: unavailable = info.ready === false;
-  $: host = info.host ? `Your question and excerpts of the loaded rows go to the Logs inquiry model at ${info.host}${info.model ? ` (${info.model})` : ''}. Answers link the rows they used.` : 'Questions go to the Logs inquiry model. Answers link the rows they used.';
+  $: host = info.host ? `Your question and excerpts of the loaded rows go to the Activity inquiry model at ${info.host}${info.model ? ` (${info.model})` : ''}. Answers link the rows they used.` : 'Questions go to the Activity inquiry model. Answers link the rows they used.';
   $: if (open) void suggest();
 
   const update = () => { entries = [...entries]; };
@@ -176,7 +176,7 @@
     </header>
     <div class="chat-scroll min-h-0 flex-1 overflow-y-auto px-4 py-4" data-chat-scroll use:follow>
       {#if unavailable}
-        <p class="chat-off text-bad">{info.code === 'no_model' ? 'Ask is off.' : info.reason || 'Ask is not available.'} <a class="link" href="#settings/models">Choose a model for Logs inquiry</a></p>
+        <p class="chat-off text-bad">{info.code === 'no_model' ? 'Ask is off.' : info.reason || 'Ask is not available.'} <a class="link" href="#settings/models">Choose a model for Activity inquiry</a></p>
       {:else}
         <p class="chat-host text-xs leading-snug text-faint">{host}</p>
         {#if suggestions.length}<div class="chat-suggest mt-3 flex flex-wrap gap-1.5" aria-label="Suggested questions">{#each suggestions as suggestion}<button type="button" class="chat-suggestion chip max-w-full" data-chat="suggestion" title={suggestion} on:click={() => ask(suggestion)}><span class="truncate">{suggestion}</span></button>{/each}</div>{/if}

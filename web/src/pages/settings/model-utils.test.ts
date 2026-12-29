@@ -27,7 +27,7 @@ describe('missing model uses', () => {
       effect: 'No reports are made.'
     });
     expect(missingUse(list.uses[1])).toEqual({
-      warning: 'No model is used for Logs inquiry. Ask is off.',
+      warning: 'No model is used for Activity inquiry. Ask is off.',
       effect: 'Ask is off.'
     });
     expect(missingUse({ name: 'review', label: 'Review replies' })).toEqual({

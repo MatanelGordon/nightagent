@@ -434,7 +434,7 @@ async function waitsForSql(t, width, night) {
   await page.close();
 }
 
-// No Logs inquiry model: the off state and the LLM models link are separate; the rest works.
+// No Activity inquiry model: the off state and the LLM models link are separate; the rest works.
 async function noModel(t, width, night) {
   await t.restart({report: {url: ''}});
   const page = await chatPage(t, width, night, {keys: true});
@@ -442,7 +442,7 @@ async function noModel(t, width, night) {
   const off = page.locator('.chat-off');
   await off.waitFor();
   assert.equal(await off.evaluate(element => element.firstChild?.textContent?.trim()), 'Ask is off.');
-  const models = off.getByRole('link', {name: 'Choose a model for Logs inquiry', exact: true});
+  const models = off.getByRole('link', {name: 'Choose a model for Activity inquiry', exact: true});
   await models.waitFor();
   assert.equal(await models.getAttribute('href'), '#settings/models');
   assert.equal(await page.locator('#chat-question').isVisible(), false);

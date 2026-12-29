@@ -103,6 +103,18 @@ describe('StepPage', () => {
     expect(screen.getByRole('button', { name: 'Regenerate report' })).toBeEnabled();
   });
 
+  it('names a wait for the usage limit in the timeline as the rest of the app does', async () => {
+    await showStep({ status: 'waiting_for_budget', finished: zero, events: [
+      { at: '2026-12-21T22:39:04Z', status: 'running', note: '' },
+      { at: '2026-12-21T22:41:00Z', status: 'waiting_for_budget', note: '' }
+    ] as HistoryStep['events'] });
+
+    const timeline = within(screen.getByRole('list', { name: 'Step timeline' }));
+    expect(timeline.getByText('Usage-limit wait')).toBeVisible();
+    expect(timeline.getByText('Running')).toBeVisible();
+    expect(timeline.queryByText(/budget/i)).toBeNull();
+  });
+
   it('keeps Cancel and Open in Activity of a running step outside a menu', async () => {
     const header = await showStep({ status: 'running', finished: zero });
 
