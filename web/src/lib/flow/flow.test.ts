@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import ChainGraph from './ChainGraph.svelte';
@@ -17,7 +17,7 @@ const nodes: ChainNode[] = [
 const frameSource = readFileSync(resolve(process.cwd(), 'src/lib/flow/FlowFrame.svelte'), 'utf8');
 const graphSource = readFileSync(resolve(process.cwd(), 'src/lib/flow/ChainGraph.svelte'), 'utf8');
 
-afterEach(() => { vi.unstubAllGlobals(); localStorage.removeItem('nightagent.flow.view'); });
+afterEach(() => { vi.unstubAllGlobals(); localStorage.clear(); });
 
 describe('chain flow components', () => {
   it('restores a usable ResizeObserver after a test removes its stub', () => {
@@ -144,16 +144,23 @@ describe('chain flow components', () => {
     expect(screen.queryByRole('link', { name: 'Output log' })).toBeNull();
   });
 
-  it('ChainGraph remembers the choice of Flow or List in this browser', async () => {
-    localStorage.removeItem('nightagent.flow.view');
-    const props = { label: 'Run graph', nodes: [nodes[0]], lanes: [{ id: 'a', label: 'Chain a' }], edges: [] };
+  it('ChainGraph remembers the choice of Flow or List per place, and nothing without a key', async () => {
+    const bare = { label: 'Run graph', nodes: [nodes[0]], lanes: [{ id: 'a', label: 'Chain a' }], edges: [] };
+    const picker = render(ChainGraph, bare);
+    await userEvent.setup().click(screen.getByRole('button', { name: 'List' }));
+    expect(localStorage.length).toBe(0);
+    picker.unmount();
+    const props = { ...bare, viewKey: 'run' };
     const first = render(ChainGraph, props);
     await userEvent.setup().click(screen.getByRole('button', { name: 'List' }));
-    expect(localStorage.getItem('nightagent.flow.view')).toBe('list');
+    expect(localStorage.getItem('nightagent.flow.view.run')).toBe('list');
     first.unmount();
     render(ChainGraph, props);
     expect(screen.getByRole('list', { name: 'Run graph as a list' })).toBeInTheDocument();
-    localStorage.removeItem('nightagent.flow.view');
+    cleanup();
+    // Another place, as the Queue, keeps its own choice.
+    render(ChainGraph, { ...bare, viewKey: 'queue' });
+    expect(screen.queryByRole('list', { name: 'Run graph as a list' })).toBeNull();
   });
 
   it('ChainNode exposes a full link label and selection control', async () => {
