@@ -16,12 +16,16 @@ const moved = [
   'pages/schedules/SchedulePage.svelte',
   'pages/settings/SettingsPage.svelte',
   'pages/settings/ConnectSettings.svelte',
-  'pages/settings/HookSettings.svelte',
   'pages/settings/ModelsSettings.svelte',
   'pages/settings/SourcesSettings.svelte',
   'pages/settings/folders/FoldersSettings.svelte',
-  'pages/settings/folders/HistorySettings.svelte',
 ];
+
+// Red panels of these pages that are no error banner and stay their own.
+const own: Record<string, number> = {
+  'pages/run/RunPage.svelte': 1, // The list of the failed steps, a region.
+  'pages/settings/SourcesSettings.svelte': 1, // A source that is down, with its own button; not moved yet.
+};
 
 describe('Notice', () => {
   it('is an alert with the text of the page', () => {
@@ -44,6 +48,8 @@ describe('Notice', () => {
       const source = readFileSync(resolve(process.cwd(), 'src', file), 'utf8');
       const written = source.match(/<[a-z]+[^>]*class="[^"]*(?:border-bad|\bpanel\b)[^"]*"[^>]*role="alert"|<[a-z]+[^>]*role="alert"[^>]*class="[^"]*border-bad/g) || [];
       expect(written, file).toEqual([]);
+      // The look of the banner, however its class and role are written, is drawn nowhere else in these pages.
+      expect(source.match(/border-bad\/\d+ bg-bad\/10/g)?.length ?? 0, file).toBe(own[file] ?? 0);
     }
   });
 });

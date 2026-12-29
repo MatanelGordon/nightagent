@@ -77,16 +77,26 @@ describe('viewer focus', () => {
     await fireEvent.load(frame);
     expect(screen.queryByText(/made before answers were included/)).toBeNull();
 
-    body.innerHTML = '<h2 id="summary">Summary</h2><p>Done.</p>';
+    // Neither does a document that is no report, such as an error text.
+    body.innerHTML = '<pre>404 page not found</pre>';
+    expect(lacksAnswer(frame)).toBe(false);
+    await fireEvent.load(frame);
+    expect(screen.queryByText(/made before answers were included/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Regenerate report' })).toBeVisible();
+
+    body.innerHTML = '<h2 id="what-happened">Summary</h2><p>Done.</p>';
     expect(lacksAnswer(frame)).toBe(true);
     await fireEvent.load(frame);
     const line = await screen.findByText(/This report was made before answers were included\./);
+    expect(line).toHaveAttribute('role', 'status');
     const generate = screen.getByRole('button', { name: 'Generate report' });
     expect(line.contains(generate)).toBe(true);
+    // One button for the one request.
+    expect(screen.queryByRole('button', { name: 'Regenerate report' })).toBeNull();
     await userEvent.click(generate);
     await waitFor(() => expect(fetched.mock.calls.some((call) => JSON.stringify(call).includes('report'))).toBe(true));
 
-    body.innerHTML = '<h2 id="answer">Answer</h2><p>Done.</p>';
+    body.innerHTML = '<h2 id="what-happened">Summary</h2><h2 id="answer">Answer</h2><p>Done.</p>';
     expect(lacksAnswer(frame)).toBe(false);
     await fireEvent.load(frame);
     await waitFor(() => expect(screen.queryByText(/made before answers were included/)).toBeNull());

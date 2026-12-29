@@ -32,7 +32,7 @@
 </script>
 
 {#if old}
-  <p class="mt-3 flex flex-wrap items-center gap-3 text-sm text-muted" data-report-old>This report was made before answers were included.<Button label="Generate report" disabled={busy || !step.attempts || !finished} onclick={generate} /></p>
+  <p class="mt-3 flex flex-wrap items-center gap-3 text-sm text-muted" role="status" data-report-old>This report was made before answers were included.<Button label="Generate report" disabled={busy || !step.attempts || !finished} onclick={generate} /></p>
 {:else if step.report === 'ready'}
   <Button label="Regenerate report" disabled={busy || !step.attempts || !finished} onclick={generate} />
 {:else}

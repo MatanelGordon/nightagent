@@ -9,7 +9,7 @@
   import { notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
   import { createSerialLoader } from '../../lib/serial-loader';
   import { reportHash } from '../../lib/router';
-  import { documentURL, getRoutedRun, hashParts, stem, type Fetcher, type Run, type RunStep } from '../../lib/timeline/run-data';
+  import { documentURL, getRoutedRun, hashParts, isTerminal, stem, type Fetcher, type Run, type RunStep } from '../../lib/timeline/run-data';
   import Notice from '../../lib/ui/Notice.svelte';
   import Empty from '../../lib/ui/Empty.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
@@ -160,6 +160,9 @@
   $: frameVersion = kind === 'report' ? step?.report_at
     : `${runID}/${stepName}/${kind}/${step?.status}/${step?.finished}/${step?.attempts}/${step?.page}/${step?.output?.state}/${step?.output?.at}`;
   $: { void frameVersion; void url; beforeAnswers = false; } // Another document says it again when it has loaded.
+  // One button for one request: the line with its button takes the place of the one in the header, and only
+  // when a new report can be made.
+  $: offerNew = beforeAnswers && !!step?.attempts && isTerminal(step.status);
 </script>
 
 <section bind:this={pageElement} data-route={kind} aria-label={title} aria-busy={loading} class="min-w-0">
@@ -176,9 +179,9 @@
       <header class="flex flex-wrap items-center gap-3 border-b border-line pb-3" data-viewer-header>
         <div class="w-full min-w-0 tab:w-auto tab:flex-1"><h1 class="page-title [overflow-wrap:anywhere] tab:truncate">{documentTitle}</h1><p class="font-mono text-xs text-faint">{run?.id}</p></div>
         {#if step && views.length > 1}<nav class="tabs order-3 w-full overflow-x-auto tab:order-none tab:w-auto" aria-label="Views of this step">{#each views as view}<a class="tab" data-view={view} aria-current={kind === view ? 'page' : undefined} href={viewHash(view, step)} on:click={(event) => rememberViewFocus(event, view)}>{view === 'report' ? 'Report' : 'Page'}</a>{/each}</nav>{/if}
-        <div class="flex w-full min-w-0 items-center gap-1 overflow-x-auto max-tab:[&>*]:flex-none max-tab:[&>*]:whitespace-nowrap tab:w-auto tab:flex-wrap tab:overflow-visible" data-viewer-links>{#if kind === 'report' && step}<ReportMissing run={runID} {step} {fetcher} onchanged={refresh} />{/if}{#if previous}<a class="btn-quiet" data-key="Previous" href={viewHash(kind, previous)}>Previous</a>{/if}{#if next}<a class="btn-quiet" data-key="Next" href={viewHash(kind, next)}>Next</a>{/if}{#if step}<a class="btn-quiet" href={`#step/${encodeURIComponent(run!.id)}/${encodeURIComponent(step.name)}`}>Step details</a>{/if}<a class="btn-quiet" href={`#run/${encodeURIComponent(run!.id)}/summary`}>Run summary</a><a class="btn-quiet" href={url} target="_blank" rel="noopener"><Icon name="open" />Open in new tab</a></div>
+        <div class="flex w-full min-w-0 items-center gap-1 overflow-x-auto max-tab:[&>*]:flex-none max-tab:[&>*]:whitespace-nowrap tab:w-auto tab:flex-wrap tab:overflow-visible" data-viewer-links>{#if kind === 'report' && step && !offerNew}<ReportMissing run={runID} {step} {fetcher} onchanged={refresh} />{/if}{#if previous}<a class="btn-quiet" data-key="Previous" href={viewHash(kind, previous)}>Previous</a>{/if}{#if next}<a class="btn-quiet" data-key="Next" href={viewHash(kind, next)}>Next</a>{/if}{#if step}<a class="btn-quiet" href={`#step/${encodeURIComponent(run!.id)}/${encodeURIComponent(step.name)}`}>Step details</a>{/if}<a class="btn-quiet" href={`#run/${encodeURIComponent(run!.id)}/summary`}>Run summary</a><a class="btn-quiet" href={url} target="_blank" rel="noopener"><Icon name="open" />Open in new tab</a></div>
       </header>
-      {#if kind === 'report' && step && beforeAnswers}<ReportMissing run={runID} {step} {fetcher} onchanged={refresh} old />{/if}
+      {#if kind === 'report' && step && offerNew}<ReportMissing run={runID} {step} {fetcher} onchanged={refresh} old />{/if}
       {#key frameVersion}
         <iframe use:sizeReport={kind === 'report'} class={`document mt-3 block w-full rounded-panel border border-line bg-ink-950 ${kind === 'report' ? 'min-h-0' : 'h-[calc(100vh-12rem)] min-h-[480px]'}`} src={url} title={`${title} for ${step?.name ?? run?.id}`} on:load={adoptLinks}></iframe>
       {/key}

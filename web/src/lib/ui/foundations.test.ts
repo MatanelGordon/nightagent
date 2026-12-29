@@ -138,8 +138,12 @@ describe('design foundations', () => {
 
   it('draws every dialog with the shared Drawer, Dialog or Popover', () => {
     for (const path of sources('src').filter(path => path.endsWith('.svelte') && !path.replaceAll('\\', '/').includes('src/lib/ui/'))) {
-      const count = readFileSync(path, 'utf8').match(/(?<!<Dialog)\srole="(?:alert)?dialog"/g)?.length ?? 0;
-      expect(count, path).toBe(0);
+      const content = readFileSync(path, 'utf8');
+      // The role that the shared Dialog is given is its own; any other, in any way of writing it, is a dialog drawn here.
+      const drawn = content.replace(/<Dialog\b[^>]*>/g, '').match(/\srole=(?:["'](?:alert)?dialog["']|\{[^}]*dialog)|<svelte:element\b[^>]*\srole=/g) ?? [];
+      expect(drawn, path).toEqual([]);
+      // A drawer has a name: its title, its label or the heading it points to.
+      for (const [tag] of content.matchAll(/<Drawer\b[^>]*>/g)) expect(tag, path).toMatch(/\s(title|label|aria-labelledby)=|\{title\}|\{label\}/);
     }
   });
 
