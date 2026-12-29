@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { instant } from '../../lib/format';
-import { notices } from '../../lib/notices';
+import { dismiss, notices } from '../../lib/notices';
 import PromptsPage from './PromptsPage.svelte';
 import { confirmTiming } from './add/test-fixtures';
 import '../../lib/flow/FlowCanvas.svelte';
@@ -97,6 +97,8 @@ beforeEach(async () => {
   }));
 });
 afterEach(async () => { vi.useRealTimers(); await addressAtRest(); vi.unstubAllGlobals(); });
+// A saved or deleted draft says so in a toast: none stays for the next test.
+afterEach(() => { for (const notice of get(notices)) dismiss(notice.id); });
 
 describe('Waiting with several sources', () => {
   it('restores a selected draft from its address', async () => {
@@ -434,8 +436,8 @@ describe('Waiting with several sources', () => {
     await user.keyboard('{Escape}');
     expect(dialog).toBeVisible();
     release({ body: { ok: true } });
-    expect(await screen.findByText('Draft deleted.')).toBeVisible();
-    expect(screen.queryByRole('alertdialog')).toBeNull();
+    await waitFor(() => expect(get(notices).some((notice) => notice.tone === 'success' && notice.text === 'Draft deleted.')).toBe(true));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
   });
 
   it('opens no prompt while two files change places', async () => {
