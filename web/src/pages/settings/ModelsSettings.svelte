@@ -106,7 +106,7 @@
     {#if view === 'list'}{#each missing as use}<p class="mt-3 rounded-panel border border-warn/40 bg-warn/10 p-3 text-warn">{missingUse(use).warning}</p>{/each}{/if}
     {#if items.length === 0}<Empty title="No LLM models" description="Add an OpenAI-compatible endpoint, then choose what NightAgent uses it for." />
     {:else if view === 'canvas'}
-      <div class="mt-5">{#if canvasError}<Notice>{canvasError}</Notice>{:else if ModelCanvas}<svelte:component this={ModelCanvas} {list} {pending} onopen={open} onchange={saveUses} onlocked={locked} />{:else}<p class="p-4 text-muted" role="status">Loading model canvas…</p>{/if}</div>
+      <div class="mt-5">{#if canvasError}<Notice>{canvasError}</Notice>{:else if ModelCanvas}<svelte:component this={ModelCanvas} {list} {pending} onopen={open} onchange={saveUses} onlocked={locked} />{:else}<Empty title="Loading model canvas…" state="loading" />{/if}</div>
     {:else}<ul class="mt-5 divide-y divide-line overflow-hidden rounded-panel border border-line" aria-label="LLM models">{#each items as model (model.id)}
       <li class="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-3 bg-ink-850 p-4">
         <button type="button" class="min-w-0 text-left" aria-label={`Open ${model.name}`} on:click={() => open(model)}><span class="flex min-w-0 flex-wrap items-center gap-x-2"><span class="truncate font-semibold">{model.name}</span><span class="font-mono text-xs text-faint">{model.id}</span></span><span class="mt-1 block break-all text-xs text-muted"><span class="font-mono">{String(model.fields.model || 'No model ID')}</span>{' · '}{modelHost(model.fields.url)}</span><span class="mt-1 block text-xs text-faint">{usedFor(model, list)}</span></button>
