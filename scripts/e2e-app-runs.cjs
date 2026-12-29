@@ -658,18 +658,17 @@ async function main() {
         );
       }
       if (name === 'viewer') {
-        // The header is a stack: the whole title, then the links in one row that scrolls.
+        // The header is a stack: the whole title, then the links, which wrap and are all inside the page.
         const header = await page.locator('[data-viewer-header]').evaluate((element) => {
           const title = element.querySelector('h1');
           const links = element.querySelector('[data-viewer-links]');
-          const tops = [...links.children].map((link) => link.getBoundingClientRect().top);
           return {
             cut: title.scrollWidth > title.clientWidth,
             under: links.getBoundingClientRect().top >= title.getBoundingClientRect().bottom,
-            rows: new Set(tops.map(Math.round)).size,
+            inside: [...links.children].every((link) => link.getBoundingClientRect().right <= innerWidth),
           };
         });
-        assert.deepEqual(header, {cut: false, under: true, rows: 1}, 'report header at 390 px');
+        assert.deepEqual(header, {cut: false, under: true, inside: true}, 'report header at 390 px');
       }
       await shot(name + '-phone');
     }

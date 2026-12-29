@@ -102,7 +102,7 @@
   {#if loading}<Empty title="Loading models…" state="loading" />
   {:else if error}<Notice class="mt-5" action="Try again" onclick={load}><p class="font-semibold text-fg">The models could not be read.</p><p class="mt-1 break-words text-muted">{error}. Nothing was changed.</p></Notice>
   {:else if list}
-    <div class="mt-5 flex justify-end"><button type="button" class="btn-primary" data-add-model on:click={() => open(null)}><Icon name="plus" />Add model</button></div>
+    <div class="mt-5 flex justify-end"><button type="button" class="btn" data-add-model on:click={() => open(null)}><Icon name="plus" />Add model</button></div>
     {#if view === 'list'}{#each missing as use}<p class="mt-3 rounded-panel border border-warn/40 bg-warn/10 p-3 text-warn">{missingUse(use).warning}</p>{/each}{/if}
     {#if items.length === 0}<Empty title="No LLM models" description="Add an OpenAI-compatible endpoint, then choose what NightAgent uses it for." />
     {:else if view === 'canvas'}

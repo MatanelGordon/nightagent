@@ -109,14 +109,14 @@ describe('viewer focus', () => {
     window.location.hash = `#report/${run.id}/${step.name}`;
     render(App);
     await screen.findByTitle(`Report for ${step.name}`);
-    const title = screen.getByRole('heading', { level: 1, name: 'budget' });
+    const title = screen.getByRole('heading', { level: 1, name: '1a-budget.md' });
     expect(title).not.toHaveClass('truncate');
     expect(title).toHaveClass('tab:truncate');
     expect(title.parentElement).toHaveClass('w-full', 'tab:w-auto');
     expect(title.nextElementSibling).toHaveTextContent(run.id);
     const links = document.querySelector('[data-viewer-links]')!;
-    expect(links).toHaveClass('w-full', 'overflow-x-auto', 'tab:flex-wrap');
-    expect(links).not.toHaveClass('flex-wrap');
+    expect(links).toHaveClass('w-full', 'flex-wrap');
+    expect(links).not.toHaveClass('overflow-x-auto');
     expect(title.compareDocumentPosition(links) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
@@ -235,7 +235,7 @@ describe('viewer focus', () => {
 
     if (when === 'after') {
       finish();
-      await screen.findByRole('heading', { name: 'updated check' });
+      await screen.findByRole('heading', { name: second.name });
       expect(pageTab).toHaveFocus();
     }
     await user.keyboard('{Enter}');

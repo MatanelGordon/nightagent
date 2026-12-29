@@ -109,7 +109,7 @@
       {#each data.items as item (item.id)}
         <li class="relative py-3">
           <div class="flex min-w-0 items-start gap-3">
-            <a class="min-w-0 flex-1 after:absolute after:inset-0" href={`#schedules/${encodeURIComponent(item.id)}`}><span class="block truncate font-medium">{item.name}</span><span class="block truncate font-mono text-xs text-faint">{item.id}</span></a>
+            <a class="min-h-11 min-w-0 flex-1 after:absolute after:inset-0" href={`#schedules/${encodeURIComponent(item.id)}`}><span class="block truncate font-medium">{item.name}</span><span class="block truncate font-mono text-xs text-faint">{item.id}</span></a>
             <Switch class="relative z-10" label={`${item.name} enabled`} checked={item.enabled} onchange={() => openToggle(item)} />
           </div>
           <p class="mt-1 text-xs text-muted">{item.summary || '—'}{#if item.issue}<span class="ml-2 text-bad">{item.issue.error}</span>{/if}</p>

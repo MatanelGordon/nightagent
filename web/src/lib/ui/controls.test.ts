@@ -41,6 +41,21 @@ describe('form controls', () => {
     expect(line).toContain('min-height: 44px');
   });
 
+  it('makes a short button, a row button and the label of a box or a radio as large as a finger on a phone', () => {
+    const tablet = css.slice(css.indexOf('@media (width < 800px)')).split('\n  }')[0];
+    expect(tablet).toMatch(/\.chip, \.tab, \.seg-item, \.btn, \.btn-primary, \.btn-quiet, \.btn-danger \{ min-width: 44px; justify-content: center; \}/);
+    const phone = css.slice(css.indexOf('@media (width < 620px)')).split('\n  }')[0];
+    expect(phone).toMatch(/\.tbl td > button:not\(\[class\*="btn"\]\) \{ min-height: 44px; \}/);
+    expect(phone).toMatch(/\.choice, label:has\(> input\[type="checkbox"\], > input\[type="radio"\]\) \{ min-height: 44px; \}/);
+  });
+
+  it('leaves Save as the one primary action of a Settings section: Add model and Add source are secondary', () => {
+    expect(read('src/pages/settings/ModelsSettings.svelte')).toMatch(/class="btn" data-add-model/);
+    const sources = read('src/pages/settings/SourcesSettings.svelte');
+    expect(sources.match(/class="btn" data-add-source/g)).toHaveLength(2);
+    expect(sources).not.toMatch(/btn-primary" data-add-source/);
+  });
+
   it('shows the words about dropping a file only where a pointer can drag one', () => {
     for (const page of ['pages/prompts/add/PromptFilePicker.svelte', 'pages/prompts/chain/ChainTab.svelte', 'pages/prompts/waiting/WaitingTab.svelte']) {
       const source = read(`src/${page}`);
