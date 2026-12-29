@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
   import Icon from '../../lib/ui/Icon.svelte';
+  import { overlay } from '../../lib/ui/modal';
   import Pick, { pickLook } from '../../lib/ui/Pick.svelte';
   import type { CountsResult, LogFilter } from '../engine';
   import { compact, levelButtons, number, runChoices, sourceChoices, stepChoices, stepKey } from './filter-view';
@@ -28,6 +29,13 @@
   let eventSelection = new Set<string>();
   let searchText = value.text || '';
   let searchFocused = false;
+  let eventsOpen = false;
+  let eventsSummary: HTMLElement;
+
+  function closeEvents() {
+    eventsOpen = false;
+    eventsSummary.focus();
+  }
   let searchTimer: number | undefined;
   let pendingSearchText: string | undefined;
   let pendingSearchKey: string | undefined;
@@ -101,8 +109,9 @@
     <Pick data-log="run" label="Run" all="All runs" value={value.run || ''} options={runChoices(counts, value)} onchange={(run) => emit({ ...value, run, step: '' })} />
     <Pick data-log="step" label="Step" all="All steps" value={stepKey(value)} options={stepChoices(counts, value)} onchange={(key) => { const [run, ...step] = key.split('/'); emit(key ? { ...value, run, step: step.join('/') } : { ...value, step: '' }); }} />
     <Pick data-log="source" label="Source" all="All sources" value={value.source || ''} options={sourceChoices(counts, value)} onchange={(source) => emit({ ...value, source })} />
-    <details class="relative min-w-0 flex-none">
-      <summary data-pick data-set={value.events?.length ? '' : undefined} class={`${pickLook} cursor-pointer list-none [&::-webkit-details-marker]:hidden`}>Events{value.events?.length ? `: ${value.events.length}` : ''}<Icon name="chevron" size="text-muted" /></summary>
+    <details class="relative min-w-0 flex-none" bind:open={eventsOpen}>
+      <summary bind:this={eventsSummary} data-pick data-set={value.events?.length ? '' : undefined} class={`${pickLook} cursor-pointer list-none [&::-webkit-details-marker]:hidden`}>Events{value.events?.length ? `: ${value.events.length}` : ''}<Icon name="chevron" size="text-muted" /></summary>
+      {#if eventsOpen}<span hidden use:overlay={{ onescape: closeEvents }}></span>{/if}
       <div class="float absolute right-0 z-30 mt-1 max-h-72 w-72 overflow-y-auto p-2" role="group" aria-label="Events">
         {#each eventCounts as [event, count]}<label class="flex min-h-9 items-center gap-2 rounded-ctl px-2 hover:bg-ink-700"><input type="checkbox" checked={eventSelection.has(event)} aria-label={`${event} ${number(count)}`} on:change={(change) => { const events = new Set(value.events || []); change.currentTarget.checked ? events.add(event) : events.delete(event); emit({ ...value, events: [...events] }); }} /><span class="min-w-0 flex-1 truncate font-mono text-xs">{event}</span><span class="font-mono text-xs text-faint">{number(count)}</span></label>{:else}<p class="help px-2 py-1.5">No events in this range.</p>{/each}
       </div>

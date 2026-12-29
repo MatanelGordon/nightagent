@@ -59,6 +59,23 @@ describe('viewer focus', () => {
     expect(actions.textContent).toBe('Working diff');
   });
 
+  it('stacks the header on a phone: the whole title, the run, then one row of links that scrolls', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(status)));
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    window.location.hash = `#report/${run.id}/${step.name}`;
+    render(App);
+    await screen.findByTitle(`Report for ${step.name}`);
+    const title = screen.getByRole('heading', { level: 1, name: 'budget' });
+    expect(title).not.toHaveClass('truncate');
+    expect(title).toHaveClass('tab:truncate');
+    expect(title.parentElement).toHaveClass('w-full', 'tab:w-auto');
+    expect(title.nextElementSibling).toHaveTextContent(run.id);
+    const links = document.querySelector('[data-viewer-links]')!;
+    expect(links).toHaveClass('w-full', 'overflow-x-auto', 'tab:flex-wrap');
+    expect(links).not.toHaveClass('flex-wrap');
+    expect(title.compareDocumentPosition(links) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it('leads the old address of an answer to its step, and has no tabs for a report alone', async () => {
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => String(input).includes('/results/') ? new Response('The answer') : Response.json(status)));
     vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);

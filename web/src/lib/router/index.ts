@@ -5,12 +5,13 @@ import { writable, type Readable } from 'svelte/store';
 export type RouteID =
   | 'runs' | 'run' | 'step' | 'report' | 'page' | 'night'
   | 'prompts' | 'schedules' | 'schedule-new' | 'schedule' | 'schedule-edit'
-  | 'settings' | 'logs' | 'logs-run' | 'logs-step';
+  | 'settings' | 'logs' | 'logs-run' | 'logs-step' | 'not-found';
 
 export type Route = {
   id: RouteID;
   title: string;
-  section: 'runs' | 'logs' | 'prompts' | 'schedules' | 'settings';
+  // none: a page that belongs to no section, so the navigation marks none.
+  section: 'runs' | 'logs' | 'prompts' | 'schedules' | 'settings' | 'none';
   hash: string;
   params: Record<string, string>;
   unknown: boolean;
@@ -59,12 +60,16 @@ const definitions: RouteDefinition[] = [
   { id: 'logs-step', title: words.activity, section: 'logs', pattern: /^activity\/step\/([^/]+)\/([^/]+)$/, params: ['run', 'step'] }
 ];
 
-// The Prompts page is the first page: an empty address shows it, and so does one that leads nowhere, such as the
-// Tonight page of earlier versions.
+// The Prompts page is the first page: an empty address shows it, and so does the Tonight page of earlier versions.
 export const firstPage = '#prompts';
 
-function prompts(unknown: boolean): Route {
-  return { id: 'prompts', title: words.prompts, section: 'prompts', hash: firstPage, params: {}, unknown };
+function prompts(): Route {
+  return { id: 'prompts', title: words.prompts, section: 'prompts', hash: firstPage, params: {}, unknown: false };
+}
+
+// An address that names no page keeps standing in the address bar, and the page says that nothing is there.
+function notFound(hash: string): Route {
+  return { id: 'not-found', title: 'Page not found', section: 'none', hash: hash.startsWith('#') ? hash : `#${hash}`, params: {}, unknown: true };
 }
 
 export const reportHash = (run: string, step: string) => `#run/${encodeURIComponent(run)}/${encodeURIComponent(step)}/report`;
@@ -84,6 +89,7 @@ export function runsHash(to: RunsAddress = {}): string {
 // Activity was named Logs: its old addresses keep their path and filters.
 function moved(raw: string): string {
   if (raw === 'responses') return 'runs';
+  if (raw === 'tonight') return 'prompts';
   if (/^logs(?=$|[/?])/.test(raw)) return `activity${raw.slice(4)}`;
   const history = /^prompts\/history(?:\/([^/]+)(?:\/([^/]+))?)?$/.exec(raw);
   if (!history) return raw;
@@ -94,11 +100,11 @@ function moved(raw: string): string {
 export function parseHash(hash: string): Route {
   // raw/<run>/<step> is the answer's address from before the step page showed it.
   let raw = hash.replace(/^#\/?/, '').replace(/^raw\/(?=[^/]+\/[^/]+$)/, 'step/');
-  try { raw = moved(raw); } catch { return prompts(true); }
-  if (raw === '') return prompts(false);
+  try { raw = moved(raw); } catch { return notFound(hash); }
+  if (raw === '') return prompts();
   const queryAt = raw.indexOf('?');
   const path = queryAt < 0 ? raw : raw.slice(0, queryAt);
-  if (queryAt >= 0 && path !== 'activity' && path !== 'runs' && !path.startsWith('runs/')) return prompts(true);
+  if (queryAt >= 0 && path !== 'activity' && path !== 'runs' && !path.startsWith('runs/')) return notFound(hash);
   for (const definition of definitions) {
     const match = definition.pattern.exec(path);
     if (!match) continue;
@@ -114,7 +120,7 @@ export function parseHash(hash: string): Route {
         if (match[index + 1] !== undefined) params[name] = decodeURIComponent(match[index + 1]);
       });
     } catch {
-      return prompts(true);
+      return notFound(hash);
     }
     return {
       id: definition.id,
@@ -125,7 +131,7 @@ export function parseHash(hash: string): Route {
       unknown: false
     };
   }
-  return prompts(true);
+  return notFound(hash);
 }
 
 export type ModelsView = 'list' | 'canvas';
@@ -167,9 +173,10 @@ export function createHashRouter(browser: Window = window, shown: (route: Route)
   let changeVersion = 0;
 
   function normalize(route: Route) {
-    if (!route.unknown && (browser.location.hash === route.hash || !browser.location.hash)) return route;
+    // An unknown address stays as it was typed, so that it can be corrected.
+    if (route.unknown || browser.location.hash === route.hash || !browser.location.hash) return route;
     browser.history.replaceState(browser.history.state, '', `${browser.location.pathname}${browser.location.search}${route.hash}`);
-    return route.unknown ? parseHash(firstPage) : route;
+    return route;
   }
 
   async function change() {

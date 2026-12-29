@@ -333,7 +333,7 @@
 
 <section class="mt-5" aria-labelledby="waiting-heading" aria-busy={loading}>
   <div class="flex flex-wrap items-start gap-3">
-    <div class="min-w-0 flex-1"><h2 id="waiting-heading" class="font-display text-xl font-bold tracking-tight">Drafts</h2><p class="mt-1 text-sm text-muted">Drafts are prompts that are not queued. Pick one to edit, queue or run.</p></div>
+    <div class="min-w-0 flex-1"><h2 id="waiting-heading" class="page-title">Drafts</h2><p class="mt-1 text-sm text-muted">Drafts are prompts that are not queued. Pick one to edit, queue or run.</p></div>
     {#if waiting?.by_name && !block}<div class="flex flex-col items-end gap-1"><button type="button" class="btn" disabled={saving || noRun !== ''} aria-describedby={noRun ? 'schedule-all-reason' : undefined} on:click={scheduleAll}>Add all by name</button>{#if noRun}<p id="schedule-all-reason" class="text-right text-xs text-muted">{noRun}</p>{/if}</div>{/if}
   </div>
   {#if fault && !waiting?.by_name}<p class="mt-3 text-warn">{fault}</p>{/if}
@@ -354,10 +354,10 @@
 
   <!-- An open prompt stays on screen whatever a later read says about its list or its source. -->
   {#if selected === '' && sources.length && !waiting}<!-- SourceNotice says why there is no list. -->
-  {:else if selected === '' && loading && !waiting}<p class="py-12 text-center text-muted" role="status">Loading drafts…</p>
+  {:else if selected === '' && loading && !waiting}<Empty title="Loading drafts…" state="loading" />
   {:else if selected === '' && error && !sources.length && !waiting}<div class="mt-4 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3" role="alert"><p class="text-bad">{error}</p><button type="button" class="btn mt-3" on:click={onrefresh}>Try again</button></div>
   {:else if sources.length && visible.length === 0 && selected === ''}<Empty title={filter.trim() ? 'No prompt matches' : `No drafts in ${label}`} description={filter.trim() ? 'Try another word.' : place ? `Put a Markdown prompt into ${place}.` : 'Put a Markdown prompt into it, or use Add a prompt.'} />
-  {:else if selected === '' && visible.length === 0}<Empty title="No drafts" description="Drop a Markdown file here or use Add a prompt." />
+  {:else if selected === '' && visible.length === 0}<Empty title="No drafts" description="Use Add a prompt."><p class="help mt-1 pointer-coarse:hidden" data-drop-copy>You can also drop a Markdown file here.</p></Empty>
   {:else}
     <div class="mt-4">
       <ul bind:this={listElement} class="min-w-0" aria-label="Drafts">
@@ -370,7 +370,7 @@
 
       {#if selected}
         <section class="flex min-w-0 flex-col desk:min-h-0" aria-labelledby="prompt-editor-title">
-          <header class="flex min-h-14 flex-wrap items-center gap-2 border-b border-line px-4 py-2 tab:px-6"><button type="button" class="btn-icon" aria-label="Back to drafts" on:click={() => requestLeave(closeEditor)}>←</button><div class="min-w-0 flex-1 max-tab:basis-[calc(100%-3rem)]"><h3 id="prompt-editor-title" class="truncate font-mono text-sm font-medium">{selected}</h3><p class="st"><i class={`dot ${dirty ? 'bg-muted' : 'bg-ok'}`}></i>{readOnly ? 'Read only' : dirty ? 'Unsaved changes' : 'Saved'}</p></div>{#if selectedItem}
+          <header class="flex min-h-14 flex-wrap items-center gap-2 border-b border-line px-4 py-2 tab:px-6"><button type="button" class="btn-icon" aria-label="Back to drafts" on:click={() => requestLeave(closeEditor)}>←</button><div class="min-w-0 flex-1 max-tab:basis-[calc(100%-3rem)]"><h3 id="prompt-editor-title" class="subheading truncate font-mono">{selected}</h3><p class="st"><i class={`dot ${dirty ? 'bg-muted' : 'bg-ok'}`}></i>{readOnly ? 'Read only' : dirty ? 'Unsaved changes' : 'Saved'}</p></div>{#if selectedItem}
             {#if !selectedItem.issue}<button type="button" class="btn" disabled={saving || !!fault || !!block} on:click={() => selectedItem && runNow(selectedItem)}>Run now</button>{/if}
             <button type="button" class="btn" disabled={saving || !!block} on:click={() => selectedItem && onschedule(selectedItem)}>Add to the queue…</button>
           {/if}<button type="button" class="btn-danger" disabled={readOnly || saving} on:click={() => deleteOpen = true}>Delete</button><button type="button" class="btn-primary" disabled={!dirty || saving || readOnly || !!timeoutError || !!retriesError} on:click={save}>Save</button></header>

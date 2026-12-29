@@ -131,7 +131,7 @@
       <label class="relative flex min-w-0 flex-1 items-center">
         <span class="sr-only">Search the log</span>
         <span class="pointer-events-none absolute left-2 text-faint"><Icon name="search" /></span>
-        <input bind:value={query} on:keydown={(event) => event.key === 'Enter' && moveMatch(event.shiftKey ? -1 : 1)} type="search" class="input h-7 pr-16 pl-8 font-mono text-xs" aria-label="Search the log" />
+        <input bind:value={query} on:keydown={(event) => event.key === 'Enter' && moveMatch(event.shiftKey ? -1 : 1)} type="search" class="input h-7 pr-16 pl-8 font-mono text-xs" aria-label="Search the log" placeholder="Search log" />
         {#if query}<span class="pointer-events-none absolute right-2 font-mono text-xs text-faint">{matches.length ? match + 1 : 0} of {matches.length}</span>{/if}
       </label>
       <IconButton label="Previous match" icon="chevron" onclick={() => moveMatch(-1)} />

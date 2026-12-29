@@ -131,6 +131,15 @@ describe('run-flow pages', () => {
     expect(within(cell).getByText('Nightly audit')).toBeVisible();
     list.unmount();
 
+    window.location.hash = '#run/gone';
+    const missing = render(RunPage, { fetcher: async () => Response.json({ error: 'run not found', code: 'not_found' }, { status: 404 }), poll: false });
+    expect(await screen.findByText('This run does not exist or was deleted.')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Back to Runs' })).toHaveAttribute('href', '#runs');
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    expect(screen.queryByText('run not found')).toBeNull();
+    expect(get(notices)).toHaveLength(0);
+    missing.unmount();
+
     window.location.hash = `#run/${run.id}`;
     render(RunPage, { fetcher: fetcher(scheduled), poll: false });
     await waitFor(() => expect(screen.getByRole('heading', { name: run.id })).toBeVisible());

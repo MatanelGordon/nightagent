@@ -149,6 +149,23 @@ async function insideHours(service) {
     assert.ok(after.same, 'a read of the state made the canvas again');
     assert.deepEqual(after.boxes, before.boxes, 'a read of the state moved the chain');
 
+    // Every Tab stop inside the canvas can be seen: none is an empty box.
+    const empty = await page
+      .locator('[data-flow-canvas]')
+      .first()
+      .evaluate((canvas) =>
+        [...canvas.querySelectorAll('a[href], button, input, select, textarea, [tabindex]')]
+          .filter((element) => element.tabIndex >= 0 && !element.disabled)
+          // What is not drawn at all takes no focus.
+          .filter((element) => element.checkVisibility())
+          .filter((element) => {
+            const box = element.getBoundingClientRect();
+            return box.width === 0 || box.height === 0;
+          })
+          .map((element) => element.outerHTML.slice(0, 160)),
+      );
+    assert.deepEqual(empty, [], 'the canvas has a Tab stop that shows nothing');
+
     // A reload shows the same chain.
     await page.reload();
     await stands(page, 'first.md', /Running since/);

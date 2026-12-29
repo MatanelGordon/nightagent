@@ -28,6 +28,32 @@ describe('form controls', () => {
       expect(read(`src/${page}`)).not.toMatch(/\[&_(input|select)\]:min-h/);
   });
 
+  it('keeps the label of a control on one line, and makes a lone link of a list as large as a finger on a phone', () => {
+    expect(rule('  .btn, .btn-primary, .btn-quiet, .btn-danger, .seg-item, .tab, .chip')).toContain('white-space: nowrap');
+    const phone = css.slice(css.indexOf('@media (width < 620px)')).split('\n  }')[0];
+    // Only a link that is alone in its cell and does not cover its row: the name of a row must not make the row higher.
+    const lone = phone.match(/\.tbl td > a:only-child:not\(\[class\*="btn"\]\):not\(\[class\*="after:inset-0"\]\) \{([^}]*)\}/)?.[1] ?? '';
+    expect(lone).toContain('min-width: 44px');
+    expect(lone).toContain('min-height: 44px');
+    expect(phone).not.toContain('.tbl td > a:not(');
+  });
+
+  it('shows the words about dropping a file only where a pointer can drag one', () => {
+    for (const page of ['pages/prompts/add/PromptFilePicker.svelte', 'pages/prompts/chain/ChainTab.svelte', 'pages/prompts/waiting/WaitingTab.svelte']) {
+      const source = read(`src/${page}`);
+      const drops = [...source.matchAll(/<(\w+)\s([^>]*)>[^<]*\bdrop a /gi)];
+      expect(drops.length, page).toBeGreaterThan(0);
+      for (const drop of drops) expect(drop[2], page).toMatch(/class="[^"]*pointer-coarse:hidden[^"]*"\s+data-drop-copy/);
+    }
+  });
+
+  it('says on a touch screen what to do in place of dropping a file', () => {
+    expect(read('src/pages/prompts/chain/ChainTab.svelte')).toMatch(/class="[^"]*\bhidden\b[^"]*pointer-coarse:inline[^"]*">Add a Markdown file</);
+    // The empty Drafts list names the button for every pointer, so a touch screen needs no other sentence.
+    expect(read('src/pages/prompts/waiting/WaitingTab.svelte')).toMatch(/<Empty title="No drafts" description="Use Add a prompt\.">/);
+    expect(read('src/pages/prompts/add/PromptFilePicker.svelte')).toContain('Choose a file…');
+  });
+
   it('uses only pictures that the content security policy of the server allows', () => {
     const urls = [...css.matchAll(/url\("([^"]+)"\)/g)].map((match) => match[1]);
     expect(urls.filter((url) => url.startsWith('data:')).length).toBe(1);

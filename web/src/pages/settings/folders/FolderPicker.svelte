@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { requestJSON } from '../../../lib/api';
+  import Empty from '../../../lib/ui/Empty.svelte';
   import Icon from '../../../lib/ui/Icon.svelte';
   import IconButton from '../../../lib/ui/IconButton.svelte';
   import { modal } from '../../../lib/ui/modal';
@@ -59,7 +60,7 @@
 
 <div class="fixed inset-0 z-[60] grid place-items-center overflow-y-auto bg-black/60 p-4">
   <div use:modal={{ onescape: onclose }} class="float w-full max-w-[620px] p-4 outline-none" role="dialog" aria-modal="true" aria-labelledby="folder-picker-title" tabindex="-1">
-    <div class="flex items-center justify-between gap-2"><h2 id="folder-picker-title" class="text-base font-semibold">{title}</h2><IconButton label="Close" icon="x" onclick={onclose} /></div>
+    <div class="flex items-center justify-between gap-2"><h2 id="folder-picker-title" class="heading">{title}</h2><IconButton label="Close" icon="x" onclick={onclose} /></div>
     {#if view}
       <div class="mt-2 flex flex-wrap gap-2" role="group" aria-label="Places">{#each view.places as place}<button type="button" class="chip" aria-pressed={place.path === view.place} on:click={() => open(place.path)}>{place.name}</button>{/each}</div>
       <nav class="mt-2 flex min-h-9 max-tab:min-h-11 flex-wrap items-center font-mono text-xs" aria-label="Path">{#each crumbs as crumb, index}{#if index}<span class="text-faint">/</span>{/if}{#if index === crumbs.length - 1}<b class="break-all px-1 font-medium" aria-current="location">{crumb.label}</b>{:else}<button type="button" class="min-h-9 max-tab:min-h-11 break-all rounded-ctl px-1 text-muted hover:text-fg" on:click={() => open(crumb.path)}>{crumb.label}</button>{/if}{/each}</nav>
@@ -70,7 +71,7 @@
       <p class="help mt-2">{view.more ? 'Too many to show them all. Type the path instead. ' : ''}Only folders are shown. Hidden folders, links and system folders are left out.</p>
       {#if naming}<form class="mt-3 flex gap-2" on:submit|preventDefault={create}><input class="input min-w-0 flex-1 font-mono" aria-label="Name of the new folder" placeholder="Name of the new folder" bind:value={fresh} use:focus aria-invalid={freshError ? 'true' : undefined}><button type="submit" class="btn" disabled={creating}>Create</button><button type="button" class="btn-quiet" on:click={() => naming = false}>Cancel</button></form>
         {#if freshError}<p class="mt-1 text-xs text-bad" role="alert">{freshError}</p>{/if}{/if}
-    {:else if loading}<p class="py-10 text-center text-muted" role="status">Loading folders…</p>{/if}
+    {:else if loading}<Empty title="Loading folders…" state="loading" />{/if}
     {#if error}<p class="mt-2 text-xs text-bad" role="alert">{error}</p>{/if}
     <div class="mt-4 flex flex-wrap items-center gap-2"><button type="button" class="btn" disabled={!view?.writable || naming} on:click={startNaming}><Icon name="plus" />New folder</button><span class="flex-1"></span><button type="button" class="btn-quiet" on:click={onclose}>Cancel</button><button type="button" class="btn-primary" disabled={!view || loading} on:click={() => view && onuse(view.path, view.places[0]?.path ?? '')}>Use this folder</button></div>
     {#if view}<p class="mt-2 break-all text-right font-mono text-xs text-faint">{view.path}{#if !view.writable}{' '}<span class="font-sans text-warn">· NightAgent cannot write here</span>{/if}</p>{/if}

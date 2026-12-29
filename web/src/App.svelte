@@ -1,6 +1,7 @@
 <script context="module" lang="ts">
   import type { RouteID } from './lib/router';
   import type { PageLoader } from './lib/router/page-view';
+  import NotFoundPage from './pages/notfound/NotFoundPage.svelte';
 
   // Each page is fetched when it is first opened, so the first visit downloads only its own page.
   export const pages: Record<RouteID, PageLoader> = {
@@ -18,7 +19,9 @@
     settings: () => import('./pages/settings/SettingsPage.svelte'),
     logs: () => import('./pages/logs/LogsPage.svelte'),
     'logs-run': () => import('./pages/logs/LogsRunPage.svelte'),
-    'logs-step': () => import('./pages/logs/LogsStepPage.svelte')
+    'logs-step': () => import('./pages/logs/LogsStepPage.svelte'),
+    // With the app: it is small, and "Loading Page not found…" would be said of a slow one.
+    'not-found': async () => ({ default: NotFoundPage })
   };
 </script>
 

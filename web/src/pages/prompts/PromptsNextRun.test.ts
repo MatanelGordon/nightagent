@@ -69,7 +69,7 @@ describe('Prompts of the queue that nothing will run', () => {
     render(PromptsPage, { props: { params, poll: false } });
     const found = within(await banner());
     expect(found.getByRole('button', { name: 'Run now' })).toBeEnabled();
-    expect(found.getByRole('link', { name: 'Open settings' })).toHaveAttribute('href', '#settings');
+    expect(found.getByRole('link', { name: 'Open settings' })).toHaveAttribute('href', '#settings/schedule');
     expect(found.getByRole('button', { name: 'Move to drafts' })).toBeEnabled();
   });
 
@@ -83,7 +83,7 @@ describe('Prompts of the queue that nothing will run', () => {
     const asked = (await screen.findByText('2 prompts are waiting and nothing will run them. No weekday is chosen for the working hours.')).closest<HTMLElement>('[role="status"]')!;
     expect(screen.getByRole('tab', { name: /^Queue/ })).toHaveAttribute('aria-selected', 'true');
     expect(within(asked).getByRole('button', { name: 'Run now' })).toBeInTheDocument();
-    expect(within(asked).getByRole('link', { name: 'Open settings' })).toHaveAttribute('href', '#settings');
+    expect(within(asked).getByRole('link', { name: 'Open settings' })).toHaveAttribute('href', '#settings/schedule');
     expect(within(asked).getByRole('button', { name: 'Move to drafts' })).toBeEnabled();
     expect(await screen.findAllByText(/Nothing starts it/)).not.toHaveLength(0);
   });

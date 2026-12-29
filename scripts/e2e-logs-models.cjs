@@ -175,9 +175,12 @@ module.exports = {
     await t.sideways(page);
     await settings.click();
     await page.waitForFunction(() => location.hash === '#settings/models');
+    // On a phone the section is a page of its own: the list of sections is behind its way back.
     const modelsTab = page.locator('#tab-models');
-    await modelsTab.waitFor();
+    await modelsTab.waitFor({state: 'attached'});
     assert.equal(await modelsTab.getAttribute('aria-selected'), 'true');
+    await page.getByRole('heading', {name: 'LLM models', exact: true}).waitFor();
+    await page.locator('[data-section-back]').waitFor();
     await t.sideways(page);
     await page.goto(t.url + '#activity');
     await noModel(page);

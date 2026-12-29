@@ -17,7 +17,7 @@ export const fieldProblemCodes = new Set(['name_taken', 'invalid_name', 'name_re
 export function draftProblem(item: WaitingItem | undefined): string {
   if (item?.queued) return 'A copy is already in the queue. Remove it from the queue first.';
   if (item?.blocked) return blockedFile;
-  if (item?.runs) return 'Files here run by their names, so a start takes it anyway.';
+  if (item?.runs) return 'Prompts here run by their names, so a start takes it anyway.';
   return item?.runs === false && item.queued === false ? '' : 'Draft status is unknown. Check Drafts and try again.';
 }
 
