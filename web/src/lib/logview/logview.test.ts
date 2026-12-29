@@ -47,6 +47,7 @@ describe('LiveLogViewer', () => {
     const connect = () => events({ id: '1', event: 'message', data: JSON.stringify('alpha\nbeta alpha\n') });
     render(LiveLogViewer, { run: 'run', step: 'step', connect, reconnect: false });
     const search = screen.getByRole('searchbox', { name: 'Search the log' });
+    expect(search).toHaveAttribute('placeholder', 'Search log');
     await waitFor(() => expect(screen.getByText('beta alpha')).toBeVisible());
     await userEvent.setup().type(search, 'alpha');
     expect(search).toHaveFocus();

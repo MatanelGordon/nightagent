@@ -18,6 +18,7 @@
   let error = '';
   let q = '';
   let state = '';
+  const states = [{ value: '', label: 'All' }, { value: 'problem', label: 'Problems' }, { value: 'waiting', label: 'Waiting' }, { value: 'scheduled', label: 'Scheduled' }, { value: 'disabled', label: 'Disabled' }];
   let type = '';
   let confirm: ScheduleSummary | null = null;
   let wantedEnabled: boolean | null = null;
@@ -88,13 +89,16 @@
       <p class="pt-1.5 text-sm text-muted">{data.items.filter((item) => item.enabled).length} of {data.items.length} enabled</p>
       <a href="#schedules/new" class="btn-primary shrink-0"><Icon name="plus" />New schedule</a>
     </div>
-    <div class="mt-4 grid grid-cols-2 gap-2 tab:flex" role="search" aria-label="Filter schedules">
+    <div class="mt-4 grid grid-cols-2 gap-2 tab:flex tab:flex-wrap tab:items-center" role="search" aria-label="Filter schedules">
       <SearchField class="col-span-2 tab:max-w-[420px] tab:flex-1" label="Search by name or ID" placeholder="Search by name or ID" bind:value={q} on:change={() => load()} />
-      <label><span class="sr-only">State</span><select class="input tab:w-auto" bind:value={state} on:change={() => load()}><option value="">All states</option><option value="problem">Problems</option><option value="waiting">Waiting</option><option value="scheduled">Scheduled</option><option value="disabled">Disabled</option></select></label>
-      <label><span class="sr-only">Rule type</span><select class="input tab:w-auto" bind:value={type} on:change={() => load()}><option value="">All rule types</option><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="cron">Cron</option><option value="interval">Interval</option><option value="script">Script</option></select></label>
+      <!-- Five choices or fewer that exclude each other are chips; a longer list is a select. -->
+      <div class="col-span-2 flex flex-wrap items-center gap-1.5" role="group" aria-label="State">
+        {#each states as choice (choice.value)}<button type="button" class="chip" aria-pressed={state === choice.value} on:click={() => { state = choice.value; void load(); }}>{choice.label}</button>{/each}
+      </div>
+      <label class="col-span-2"><span class="sr-only">Rule type</span><select class="input tab:w-auto" bind:value={type} on:change={() => load()}><option value="">All rule types</option><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="cron">Cron</option><option value="interval">Interval</option><option value="script">Script</option></select></label>
     </div>
   {/if}
-  {#if loading}<p class="py-12 text-center text-muted" role="status">Loading schedules…</p>
+  {#if loading}<Empty title="Loading schedules…" state="loading" />
   {:else if error && !data}<div class="mt-4 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3" role="alert"><p class="text-bad">{error}</p><button type="button" class="btn mt-3" on:click={() => load()}>Try again</button></div>
   {:else if first}<Empty title="No schedules yet" description="A schedule runs a prompt on its own timetable."><a class="btn-primary mt-4" href="#schedules/new">New schedule</a></Empty>
   {:else if data && data.items.length === 0}<Empty title="No schedule matches" />
@@ -116,7 +120,7 @@
       <table class="tbl min-w-[620px]" aria-label="Schedules">
         <thead><tr><th>Name</th><th>Rule</th><th>Next due</th><th>Last run</th><th class="text-center">On</th></tr></thead>
         <tbody>{#each data.items as item (item.id)}<tr>
-          <td class="relative py-2"><a class="font-medium after:absolute after:inset-0" href={`#schedules/${encodeURIComponent(item.id)}`}>{item.name}</a><span class="ml-2 font-mono text-xs text-faint">{item.id}</span></td>
+          <td class="relative py-2"><a class="link font-medium after:absolute after:inset-0" href={`#schedules/${encodeURIComponent(item.id)}`}>{item.name}</a><span class="ml-2 font-mono text-xs text-faint">{item.id}</span></td>
           <td class="py-2 text-muted">{item.summary || '—'}{#if item.issue}<span class="mt-1 block text-xs text-bad">{item.issue.error}</span>{/if}</td>
           <td class="py-2"><span class:item-state-bad={item.issue}>{item.next_at ? relative(item.next_at) : item.state}</span><span class="block font-mono text-xs text-faint">{nightly(item.next_at, { timeZone: item.timezone }) || '—'}</span></td>
           <td class="py-2">{#if item.last_run}<a class="relative z-10" href={`#step/${encodeURIComponent(item.last_run.id)}/${encodeURIComponent(item.last_run.step)}`}><Status state={uiState(item.last_run.status)} /></a>{:else}<span class="text-faint">No runs yet</span>{/if}</td>
@@ -124,7 +128,7 @@
         </tr>{/each}</tbody>
       </table>
     </div>
-    {#if data.capabilities.scan_issues.length}<section class="panel mt-5 p-4" aria-labelledby="scan-issues"><h2 id="scan-issues" class="font-semibold">Entries that need attention</h2>{#each data.capabilities.scan_issues as issue}<p class="mt-2"><span class="font-mono">{issue.entry}</span> · <span class="text-bad">{issue.issue.error}</span></p>{/each}</section>{/if}
+    {#if data.capabilities.scan_issues.length}<section class="panel mt-5 p-4" aria-labelledby="scan-issues"><h2 id="scan-issues" class="heading">Entries that need attention</h2>{#each data.capabilities.scan_issues as issue}<p class="mt-2"><span class="font-mono">{issue.entry}</span> · <span class="text-bad">{issue.issue.error}</span></p>{/each}</section>{/if}
   {/if}
 
   {#if confirm && wantedEnabled !== null}<Dialog title={wantedEnabled ? 'Enable schedule' : 'Disable schedule'} confirm={wantedEnabled ? 'Enable' : 'Disable'} busy={saving} error={toggleError} onclose={closeToggle} onconfirm={toggle}><p class="mt-2 text-muted">{wantedEnabled ? 'The next occurrence will be calculated before this schedule is enabled.' : 'Future runs will stop. An active run can finish.'}</p></Dialog>{/if}

@@ -17,7 +17,7 @@ const appPolicy =
   "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
 const routes = [
   ['', 'prompts', 'Prompts'],
-  // Tonight is gone: its old address and any unknown one lead to Prompts.
+  // Tonight is gone: its old address leads to Prompts. An unknown one says that no page is there.
   ['#tonight', 'prompts', 'Prompts'],
   ['#runs', 'runs', 'Runs'],
   ['#runs?filter=failed', 'runs', 'Runs'],
@@ -50,7 +50,7 @@ const routes = [
   ['#activity', 'logs', 'Activity'],
   ['#activity/run/2026-12-21_2239', 'logs-run', 'Activity'],
   ['#activity/step/2026-12-21_2239/1a-budget.md', 'logs-step', 'Activity'],
-  ['#unknown/address', 'prompts', 'Prompts'],
+  ['#unknown/address', 'not-found', 'Page not found'],
 ];
 // An old address and what stands in the address bar once its page is shown.
 // The addresses that name a run are checked with a real one in e2e-history.cjs.
@@ -532,7 +532,25 @@ async function checkBase(browser, temp, port, basePath) {
       );
 
       await page.goto(address + '#settings');
-      await page.getByRole('tab', {name: 'Working hours', exact: true}).click();
+      const workingHours = page.getByRole('tab', {name: 'Working hours', exact: true});
+      await workingHours.waitFor();
+      if (width < 620) {
+        // A phone shows the list of sections or one section, never the form under the list.
+        assert.equal(
+          await page.locator('[data-section-page]').isVisible(),
+          false,
+          `${basePath || '/'} Settings shows a section under its list at ${width}px`,
+        );
+      }
+      await workingHours.click();
+      if (width < 620) {
+        await page.getByRole('button', {name: 'All settings'}).waitFor();
+        assert.equal(
+          await workingHours.isVisible(),
+          false,
+          `${basePath || '/'} Settings keeps its list over the section at ${width}px`,
+        );
+      }
       const byName = page.getByRole('switch', {name: 'Run new inbox files by their names'});
       const before = await byName.getAttribute('aria-checked');
       await byName.click();
@@ -548,6 +566,31 @@ async function checkBase(browser, temp, port, basePath) {
         `${basePath || '/'} folder scheduling switch was not saved`,
       );
       if (width < 620) await checkWidth(page, `${basePath || '/'} Settings switch at ${width}px`);
+      if (width < 620) {
+        // More of the bottom bar opens a sheet and stays on the page. Its link goes to its page and closes it.
+        await page.goto(address + '#runs');
+        await page.locator('[data-route="runs"]').waitFor({state: 'attached'});
+        const before = new URL(page.url()).hash;
+        await page
+          .getByRole('navigation', {name: 'Main'})
+          .getByRole('button', {name: 'More'})
+          .click();
+        const sheet = page.getByRole('dialog', {name: 'More'});
+        await sheet.getByRole('link', {name: 'Settings', exact: true}).waitFor();
+        assert.equal(
+          new URL(page.url()).hash,
+          before,
+          `${basePath || '/'} More left the page at ${width}px`,
+        );
+        await sheet.getByRole('link', {name: 'Settings', exact: true}).click();
+        await page.locator('[data-route="settings"]').waitFor({state: 'attached'});
+        assert.equal(
+          new URL(page.url()).hash,
+          '#settings',
+          `${basePath || '/'} Settings of More did not open Settings at ${width}px`,
+        );
+        await sheet.waitFor({state: 'hidden'});
+      }
     }
     assert.ok(
       await page.evaluate(() => document.fonts.check('14px Inter')),

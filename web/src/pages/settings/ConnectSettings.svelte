@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { APIError, requestJSON } from '../../lib/api';
   import { notify, resolve } from '../../lib/notices';
+  import Empty from '../../lib/ui/Empty.svelte';
   import Button from '../../lib/ui/Button.svelte';
   import Dialog from '../../lib/ui/Dialog.svelte';
   import Switch from '../../lib/ui/Switch.svelte';
@@ -74,13 +75,13 @@
 </script>
 
 {#if error}<div class="mt-5 rounded-panel border border-bad/40 bg-bad/10 p-4" role="alert"><p class="break-words text-bad">{error}</p><div class="mt-3"><Button label="Try again" onclick={load} /></div></div>
-{:else if !info}<p class="py-12 text-center text-muted" role="status">Loading…</p>
+{:else if !info}<Empty title="Loading…" state="loading" />
 {:else}
   <div id="setting-mcp-enabled" data-key="mcp.enabled" role="group" aria-labelledby="mcp-enabled-name" tabindex="-1" class="mt-5 flex items-center gap-3 rounded-panel border border-line p-4"><span class="min-w-0 flex-1"><span id="mcp-enabled-name" class="block font-semibold">Let AI sessions connect</span><span class="help block break-all">{on ? 'Sessions with a token can use' : 'When on, sessions with a token can use'} <span class="font-mono">{url}</span></span></span><Switch label="Let AI sessions connect" checked={on} disabled={!!environment['mcp.enabled']} onchange={(next) => onchange('mcp.enabled', next)} /></div>
   {#if !info.login}<p class="mt-3 rounded-panel border border-warn/40 bg-warn/10 p-3 text-warn">This page has no login, so everyone who can open it can make a token. Set a user name and password under Server, then make new tokens.</p>{/if}
   {#if readableOnTheWay(url)}<p class="mt-3 rounded-panel border border-warn/40 bg-warn/10 p-3 text-warn">You opened this page over plain http, so a token could be read on the way. Use https, or a private network such as a VPN.</p>{/if}
 
-  <h3 class="mt-8 font-semibold">Access tokens</h3>
+  <h3 class="subheading mt-8">Access tokens</h3>
   <p class="mt-1 text-xs text-muted">A session shows one of them instead of your password. NightAgent keeps only a fingerprint, so a token is shown once.</p>
   <ul class="mt-3 divide-y divide-line overflow-hidden rounded-panel border border-line" aria-label="Access tokens">{#each scopes as scope}
     {@const locked = info.environment[scope.id]}
@@ -89,14 +90,14 @@
   {/each}</ul>
   {#if fresh}<div class="mt-3 rounded-panel border border-line-strong bg-ink-800 p-4" role="status"><p class="font-semibold">Copy the new token now: {titleOf(fresh.scope)}</p><p class="help">It is not shown again after you leave this tab. The commands below have it filled in.</p><CopyText label="the new token" text={fresh.token} /></div>{/if}
 
-  <h3 class="mt-8 font-semibold">Connect a session</h3>
+  <h3 class="subheading mt-8">Connect a session</h3>
   {#if !on}<p class="mt-1 text-xs text-warn">Connecting is switched off. Switch it on above and save first.</p>{/if}
   {#each recipes(url, fresh?.token ?? placeholder) as recipe, i}<details class="mt-3 rounded-panel border border-line p-4" open={i === 0}><summary class="cursor-pointer font-medium">{recipe.title}</summary><p class="help mt-2">{recipe.note}</p><CopyText label={`the command for ${recipe.title}`} text={recipe.text} /></details>{/each}
 
   <form class="mt-5" on:submit|preventDefault={test}><label class="label" for="connect-test">Test a token</label><div class="mt-1 flex gap-2"><input id="connect-test" class="input font-mono" type="password" autocomplete="off" spellcheck="false" placeholder="nightagent_…" bind:value={testToken}><button type="submit" class="btn flex-none" disabled={busy || !testToken.trim()}>Test</button></div></form>
   {#if result}<p class={`mt-2 break-words text-sm ${result.ok ? 'text-ok' : 'text-bad'}`} role="status">{result.text}</p>{/if}
 
-  <h3 class="mt-8 font-semibold">What a session sees</h3>
+  <h3 class="subheading mt-8">What a session sees</h3>
   <p class="mt-1 text-xs text-muted">These tools, and the last runs with their answers and reports. Never your settings, tokens or passwords.</p>
   <ul class="mt-3 space-y-2" aria-label="Tools">{#each info.tools as tool}<li class="text-sm"><details><summary class="cursor-pointer"><span class="font-mono">{tool.name}</span><span class="text-muted">{' · '}{tool.title}</span>{#if tool.writes}<span class="ml-2 text-xs text-warn">Read and change only</span>{/if}{#if tool.hidden}<span class="ml-2 text-xs text-faint">Not offered now</span>{/if}</summary><p class="help mt-1">{tool.about}</p></details></li>{/each}
     <li class="text-sm"><details><summary class="cursor-pointer">Instructions</summary><p class="help mt-1 whitespace-pre-line">{info.instructions}</p></details></li></ul>

@@ -23,7 +23,7 @@ describe('the list of By prompt', () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     render(ByPrompt, { params: { view: 'prompts' } });
     expect(await screen.findByRole('table', { name: 'Prompts that ran' })).toBeVisible();
-    expect(screen.getAllByRole('columnheader').map((header) => header.textContent)).toEqual(['', 'Prompt', 'Run', 'Status', 'Trigger', 'From', 'Retention']);
+    expect(screen.getAllByRole('columnheader').map((header) => header.textContent)).toEqual(['Select all', 'Prompt', 'Run', 'Status', 'Trigger', 'From', 'Retention']);
     expect(screen.getAllByRole('link', { name: kept[0].run })[0]).toHaveAttribute('href', `#run/${kept[0].run}`);
     expect(screen.getAllByText('Nightly audit').length).toBeGreaterThan(0);
     expect(screen.getAllByText('team').length).toBeGreaterThan(0);

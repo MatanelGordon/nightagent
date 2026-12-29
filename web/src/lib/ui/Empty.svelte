@@ -5,7 +5,7 @@
 </script>
 
 <section class="py-12 text-center" role={state === 'error' ? 'alert' : 'status'} aria-busy={state === 'loading' ? true : undefined}>
-  <h2 class="text-base font-semibold" class:text-bad={state === 'error'}>{title}</h2>
+  <h2 class="heading" class:text-bad={state === 'error'}>{title}</h2>
   {#if description}<p class="mt-1 text-muted">{description}</p>{/if}
   <slot />
 </section>

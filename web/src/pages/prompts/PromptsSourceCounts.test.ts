@@ -164,7 +164,7 @@ describe('The count of waiting files', () => {
     await user.click(await screen.findByRole('button', { name: 'Drafts/Shares' }));
     expect(lists('bucket')).toBe(1);
     answer(Response.json({ source: 'bucket', by_name: false, items: [] }));
-    expect(await screen.findByText('No waiting files.')).toBeVisible();
+    expect(await screen.findByText('No prompts here.')).toBeVisible();
     expect(lists('bucket')).toBe(1);
   });
 

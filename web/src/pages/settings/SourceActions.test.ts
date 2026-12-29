@@ -50,6 +50,8 @@ describe('the list of sources', () => {
     expect(row('Team')).not.toHaveTextContent(/waiting/);
     expect(row('Team')).toHaveTextContent(/Off/);
     expect(row('Team')).not.toHaveTextContent(/OK/);
+    await user.click(screen.getByRole('button', { name: 'Edit Team' }));
+    expect(within(screen.getByRole('dialog', { name: 'Edit Team' })).getByRole('region', { name: 'Source status' })).toHaveTextContent('Prompts not counted yet');
   });
 
   it('sends the inbox by-name setting to Working hours', async () => {
@@ -145,6 +147,7 @@ describe('another source under the same ID', () => {
     server.state.queue.entries = queued('team', '1a-team.md');
     render(SourcesSettings);
     const dialog = await openRemoval();
+    expect(dialog).toHaveTextContent('prompts and earlier answers stay there');
     await user.click(await within(dialog).findByRole('radio', { name: /Take them out/ }));
     replaced();
     server.state.queue = { revision: 'q2', entries: queued('team', '1a-depot.md') };

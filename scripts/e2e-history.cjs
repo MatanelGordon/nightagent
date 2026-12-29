@@ -263,6 +263,19 @@ async function checkCombination(browser, basePath, width, port) {
     );
     const table = page.getByRole('table', {name: 'Prompts that ran', exact: true});
     await table.waitFor();
+    if (width === 390) {
+      // On a phone the rows are cards: nothing scrolls sideways, neither the list nor the page.
+      const room = await table.evaluate((element) => ({
+        list: element.parentElement.scrollWidth - element.parentElement.clientWidth,
+        page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        row: getComputedStyle(element.querySelector('tbody tr')).display,
+      }));
+      assert.deepEqual(
+        room,
+        {list: 0, page: 0, row: 'grid'},
+        'By prompt scrolls sideways at 390px',
+      );
+    }
     const row = (name) => table.getByRole('row').filter({hasText: name});
     await row(runName).waitFor();
     await row(otherName).waitFor();

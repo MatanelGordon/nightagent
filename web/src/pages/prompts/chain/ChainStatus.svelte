@@ -57,7 +57,7 @@
   {#if run}
     <div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
       <Status state={runState(run)} detail={run.paused ? 'Paused' : ''} />
-      <a href={`#run/${encodeURIComponent(run.id)}`} class="font-mono text-sm text-fg underline decoration-line-strong underline-offset-4 hover:decoration-link">{run.id}</a>
+      <a href={`#run/${encodeURIComponent(run.id)}`} class="font-mono text-sm link">{run.id}</a>
       <span class="text-xs text-muted">Since <span class="font-mono text-fg">{near(run.started, { timeZone: next.timezone })}</span> · <span class="font-mono text-fg">{finished}</span> of {plural(run.steps.length, 'step')} finished{#if unfinished.length > 1}{' · '}{plural(unfinished.length - 1, 'more run waits', 'more runs wait')} behind it{/if}</span>
       {#if paused}<p class="w-full text-xs text-warn">{paused}</p>{/if}
       <div class="relative h-1.5 w-full max-w-[420px] overflow-hidden rounded-full bg-line-strong" role="progressbar" aria-label="Steps finished" aria-valuemin={0} aria-valuemax={total} aria-valuenow={finished}>
@@ -76,6 +76,6 @@
       </Dialog>
     {/if}
   {:else}
-    <p class="min-w-0 flex-1 text-sm text-muted" role="status">{hoursText(next)} {#if week}<span data-week-words>{week}.</span>{' '}{/if}{#if takes}Run now starts {takes}.{' '}{/if}<a class="text-link hover:underline" href="#settings">Open settings</a>{#if last}<span class="block text-xs">Last run <a class="font-mono text-fg underline decoration-line-strong underline-offset-4 hover:decoration-link" href={`#run/${encodeURIComponent(last.id)}`}>{last.id}</a> finished {near(last.finished, { timeZone: next.timezone })}.</span>{/if}</p>
+    <p class="min-w-0 flex-1 text-sm text-muted" role="status">{hoursText(next)} {#if week}<span data-week-words>{week}.</span>{' '}{/if}{#if takes}Run now starts {takes}.{' '}{/if}<a class="link" href="#settings/schedule">Open settings</a>{#if last}<span class="block text-xs">Last run <a class="font-mono link" href={`#run/${encodeURIComponent(last.id)}`}>{last.id}</a> finished {near(last.finished, { timeZone: next.timezone })}.</span>{/if}</p>
   {/if}
 </div>

@@ -27,13 +27,13 @@
 <section class="panel mt-4" aria-labelledby="add-after">
   {#if !canWait(queue)}
     <header class="flex h-14 items-center gap-2 px-4">
-      <h3 id="add-after" class="text-sm font-semibold">What it waits for</h3>
+      <h3 id="add-after" class="subheading">What it waits for</h3>
       <p class="ml-auto text-right text-xs text-muted" role="status" aria-label="What it waits for">{fixed ? 'Keeps existing links.' : 'Waits for nothing.'}</p>
     </header>
   {:else}
   <header class="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
     <span class="grid size-5 place-items-center rounded-full bg-ink-700 font-mono text-xs">2</span>
-    <h3 id="add-after" class="text-sm font-semibold">What it waits for</h3>
+    <h3 id="add-after" class="subheading">What it waits for</h3>
   </header>
   <p class="px-4 py-3 text-xs text-muted">{fixed ? 'The prompts keep the links between them, so nothing else can be picked.' : "Without a pick it runs on its own. Pick the last step of a chain to run after it, or of several chains to join them, and pick it again to take that back. A step that runs now can be picked too."}</p>
   {#if nodes.length}

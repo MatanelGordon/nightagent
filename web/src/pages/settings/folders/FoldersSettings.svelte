@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount, tick } from 'svelte';
   import { requestJSON } from '../../../lib/api';
+  import Empty from '../../../lib/ui/Empty.svelte';
   import Button from '../../../lib/ui/Button.svelte';
   import type { SettingsValues } from '../metadata';
   import ContainerNote from './ContainerNote.svelte';
@@ -143,7 +144,7 @@
     <ul class="panel divide-y divide-line/60" aria-label="Folders">{#each folders as folder (folder.key)}<li class="px-4 py-3 outline-none" data-key={`folders.${folder.key}`} aria-labelledby={`folder-name-${folder.key}`} tabindex="-1" on:focus={focusField}>{@render row(folder, reports.get(folder.key)!)}</li>{/each}</ul>
   </div>
 
-  <h3 id="folders-start" class="mt-8 text-base font-semibold">When a run starts</h3>
+  <h3 id="folders-start" class="subheading mt-8">When a run starts</h3>
   <p class="mt-0.5 text-sm text-muted">What happens to an inbox file that the run takes. Other sources that run files by name do the same, unless they have a choice of their own.</p>
   {#if !byName}<p class="mt-2 rounded-panel border border-line bg-ink-800 px-3 py-2 text-xs text-muted">The inbox does not use this now: a run takes inbox files by itself only while “Run new inbox files by their names” is on, under Settings › Working hours. A file you add to the queue on the Prompts page stays in the inbox.</p>{/if}
   <div class="mt-2 space-y-2" role="radiogroup" aria-labelledby="folders-start" data-key="folders.snapshot" tabindex="-1">
@@ -161,4 +162,4 @@
   {#if waiting && !paths && view.restart}<p class="mt-6 text-sm text-warn">The new paths are used after a restart: <code class="break-all rounded-tight bg-ink-950 px-1.5 py-0.5 font-mono text-fg">{view.restart}</code></p>{/if}
   {#if picking}<FolderPicker name={nameOf(picking.key)} path={reports.get(picking.key)?.path || data} onuse={use} onclose={() => picking = null} />{/if}
 {:else if error}<div class="mt-5 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3" role="alert"><p class="text-bad">The folders could not be read. {error}</p><div class="mt-3"><Button label="Try again" onclick={() => check(wanted)} /></div></div>
-{:else}<p class="py-8 text-muted" role="status">Loading folders…</p>{/if}
+{:else}<Empty title="Loading folders…" state="loading" />{/if}

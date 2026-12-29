@@ -170,12 +170,17 @@ async function exercise(service, size) {
   const name = (state) => `hours-${state}-${size.width}`;
   const openSettings = async () => {
     await goto('settings');
-    await form(page).waitFor();
+    const tab = role(page, 'tab', 'Working hours');
+    await tab.waitFor();
     assert.equal(
-      await role(page, 'tab', 'Working hours').getAttribute('aria-selected'),
+      await tab.getAttribute('aria-selected'),
       'true',
       'Settings did not open on Working hours',
     );
+    // Under 620 px plain #settings is the list of sections alone, and the section is one press away. The
+    // press also keeps the section in view when a wide window is made narrow.
+    await tab.click();
+    await form(page).waitFor();
   };
   // An edit takes the last "Settings saved." away, so the sentence that is waited for is of this save.
   const save = async () => {

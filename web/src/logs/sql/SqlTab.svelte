@@ -249,7 +249,7 @@
   {#if result}
     <section class="logs-sql-result mt-2" aria-labelledby="sql-result-title">
       <div class="mb-1 flex flex-wrap items-center gap-2">
-        <h2 id="sql-result-title" class="text-sm font-semibold">Result</h2>
+        <h2 id="sql-result-title" class="heading">Result</h2>
         {#if result.more}<span class="logs-sql-more text-xs text-faint">The query has more than {result.rows.length.toLocaleString('en-US')} rows. Actions use all of them.</span>{/if}
         <div class="ml-auto flex items-center">
           {#if result.columns.includes('id')}<button type="button" class="btn-quiet" data-log="sql-list" on:click={showInList}>Show in list</button>{/if}

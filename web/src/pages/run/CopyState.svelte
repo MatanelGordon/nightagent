@@ -48,7 +48,7 @@
 <div class="min-w-0">
   <div class="flex flex-wrap items-center gap-x-2">
     <span class="st" class:whitespace-normal={brief}><i class={`dot ${dots[view.kind]}`} aria-hidden="true"></i>{view.text}</span>
-    {#if view.canCopy}<button type="button" class={`btn-quiet relative z-10 text-link max-tab:min-h-11 max-tab:min-w-11 ${brief ? '-ml-2.5' : ''}`} aria-label={`Copy the answer of ${step.name} now`} disabled={busy} on:click={copy}>{busy ? 'Asking…' : 'Copy now'}</button>{/if}
+    {#if view.canCopy}<button type="button" class="link relative z-10 inline-flex items-center text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50 max-tab:min-h-11 max-tab:min-w-11" aria-label={`Copy the answer of ${step.name} now`} disabled={busy} on:click={copy}>{busy ? 'Asking…' : 'Copy now'}</button>{/if}
   </div>
   {#if view.detail && !brief}<p class="max-w-[60ch] break-words text-xs text-faint">{view.detail}</p>{/if}
 </div>
