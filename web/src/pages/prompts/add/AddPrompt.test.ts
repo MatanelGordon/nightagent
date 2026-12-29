@@ -389,7 +389,7 @@ describe('AddPrompt', () => {
     const picker = screen.getByRole('heading', { name: 'The prompt' }).closest('section');
     if (!picker) throw new Error('The file picker was not found.');
     await fireEvent.drop(picker, { dataTransfer: { files: [new File(['pixels'], 'picture.png', { type: 'image/png' })] } });
-    expect(await screen.findByRole('alert')).toHaveTextContent('Choose a Markdown file whose name ends in .md.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('picture.png is not a .md file. Choose a Markdown file.');
     expect(screen.queryByText('picture.png')).not.toBeInTheDocument();
   });
 

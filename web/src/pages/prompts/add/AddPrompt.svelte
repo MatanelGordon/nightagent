@@ -276,7 +276,7 @@
     if (!chosen || busy) return;
     if (origin && origin !== 'upload') clearChoice();
     if (!chosen.name.toLowerCase().endsWith('.md')) {
-      error = 'Choose a Markdown file whose name ends in .md.';
+      error = `${chosen.name} is not a .md file. Choose a Markdown file.`;
       valid = false;
       return;
     }
