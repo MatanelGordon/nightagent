@@ -32,7 +32,8 @@ const setTime = async (number: number, name: string, value: string) => {
 };
 const lengthOf = (number: number) => line(number).querySelector('[data-length]');
 const add = () => screen.queryByRole('button', { name: 'Other days, other hours' });
-const zone = () => screen.getByLabelText('Time zone');
+const zone = () => screen.getByLabelText('Time zone', { selector: 'select' });
+const zoneButton = () => screen.getByLabelText('Time zone', { selector: 'summary' });
 const windowsOf = (onset: ReturnType<typeof mount>['onset']) => onset.mock.calls.filter(([key]) => key === 'schedule.windows').at(-1)?.[1];
 
 describe('HoursForm', () => {
@@ -216,7 +217,7 @@ describe('HoursForm', () => {
     expect(day(1, 'Friday')).toHaveAttribute('aria-disabled', 'true');
     expect(time(1, 'Start')).toHaveAttribute('readonly');
     expect(time(2, 'End')).toHaveAttribute('readonly');
-    expect(zone()).toHaveAttribute('readonly');
+    expect(zone()).toBeDisabled();
     await user.click(day(1, 'Friday'));
     await fireEvent.keyDown(time(1, 'Start'), { key: 'ArrowUp' });
     expect(onset).not.toHaveBeenCalled();
@@ -313,17 +314,23 @@ describe('HoursForm', () => {
     expect(field()).toHaveAccessibleDescription(`${key} is refused.`);
   });
 
-  it('has the time zone at the end of the add line: text until it is used, and a setting like the others', async () => {
+  it('has the time zone at the end of the add line: the shared list of zones, and a setting like the others', async () => {
     const { onset } = mount(simple, { error: { key: 'schedule.timezone', text: 'schedule.timezone: unknown time zone Mars/Olympus' } });
     expect(zone()).toHaveValue('Asia/Jerusalem');
     expect(zone()).toHaveAttribute('data-key', 'schedule.timezone');
-    expect(zone()).toHaveClass('border-transparent', 'bg-transparent', 'hover:border-line-strong');
-    expect([...document.querySelectorAll(`#${zone().getAttribute('list')} option`)].map((option) => option.getAttribute('value'))).toContain('UTC');
-    expect(zone().closest('label')?.querySelector('use')).toHaveAttribute('href', '#i-globe');
+    expect(zone()).toHaveAttribute('id', 'setting-schedule-timezone');
+    expect([...zone().querySelectorAll('option')].map((option) => option.getAttribute('value'))).toContain('UTC');
+    expect(zoneButton()).toHaveTextContent('Asia/Jerusalem');
+    expect(zoneButton().querySelector('use')).toHaveAttribute('href', '#i-globe');
+    expect(zoneButton().closest('[data-tz]')).toContainElement(zone());
+    expect(document.querySelector('datalist')).toBeNull();
+    expect(screen.queryByText('Time zone')).toBeNull();
+    // A refused zone shows its list, so the focus can go into it.
+    expect(zoneButton()).toHaveAttribute('aria-expanded', 'true');
     expect(zone()).toHaveAttribute('aria-invalid', 'true');
     expect(zone()).toHaveAccessibleDescription('schedule.timezone: unknown time zone Mars/Olympus');
     expect(add()?.parentElement).toContainElement(zone());
-    await fireEvent.input(zone(), { target: { value: 'UTC' } });
+    await fireEvent.change(zone(), { target: { value: 'UTC' } });
     expect(onset.mock.calls).toEqual([['schedule.timezone', 'UTC']]);
   });
 
@@ -342,7 +349,7 @@ describe('HoursForm', () => {
     expect(time(1, 'Start').parentElement).toHaveClass('max-tab:h-11');
     expect(screen.getByRole('button', { name: 'Remove Sun–Thu 18:30–07:30' })).toHaveClass('max-tab:size-11');
     expect(add()).toHaveClass('max-tab:min-h-11');
-    expect(zone()).toHaveClass('max-tab:h-11');
+    expect(zoneButton().closest('[data-tz]')?.parentElement).toHaveClass('max-tab:self-end');
     expect(add()?.parentElement).toHaveClass('max-tab:flex-col');
   });
 });

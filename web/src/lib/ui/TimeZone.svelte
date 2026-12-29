@@ -9,12 +9,23 @@
   export let deviceZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   export let time = '';
   export let onchange: (value: string) => void = () => undefined;
+  /** The setting the list belongs to, for a form that finds its fields by data-key. */
+  export let key: string | undefined = undefined;
+  /** No visible label above the list: the list is then named by aria-label. */
+  export let hideLabel = false;
+  export let disabled = false;
+  export let invalid = false;
+  export let describedby: string | undefined = undefined;
   let open = false;
+
+  // A refused zone shows its list, so the form can put the focus in it.
+  $: if (invalid) open = true;
+  $: listed = !value || zones.includes(value) ? zones : [value, ...zones];
 
   $: same = value === deviceZone;
   $: explanation = mode === 'display'
     ? (same ? `Times show in your device's zone, ${deviceZone}.` : `Times show in ${value}, instead of your device's zone, ${deviceZone}.`)
-    : `Runs at ${time} in ${value}${same ? ', the same as your device.' : '.'}`;
+    : `${time ? `Runs at ${time}` : 'The hours are'} in ${value}${same ? ', the same as your device.' : '.'}`;
 
   let summary: HTMLElement;
   let root: HTMLElement;
@@ -41,9 +52,9 @@
   <div hidden={!open} class="float absolute right-0 top-9 z-30 w-[264px] p-3 text-xs leading-relaxed text-muted">
     <p>{explanation}</p>
     {#if !same}<span data-tz-diff class="font-mono text-xs text-faint">{value}</span>{/if}
-    <label class="label mt-2.5 block" for={id}>Time zone</label>
-    <select id={id} class="input mt-1" value={value} on:change={(event) => onchange(event.currentTarget.value)}>
-      {#each zones as zone}<option value={zone}>{zone}</option>{/each}
+    {#if !hideLabel}<label class="label mt-2.5 block" for={id}>Time zone</label>{/if}
+    <select id={id} class={`input ${hideLabel ? 'mt-2.5' : 'mt-1'}`} data-key={key} aria-label={hideLabel ? 'Time zone' : undefined} {disabled} aria-invalid={invalid ? 'true' : undefined} aria-describedby={describedby} value={value} on:change={(event) => onchange(event.currentTarget.value)}>
+      {#each listed as zone}<option value={zone}>{zone}</option>{/each}
     </select>
   </div>
 </details>

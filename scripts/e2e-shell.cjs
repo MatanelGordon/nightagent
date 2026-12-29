@@ -99,6 +99,38 @@ const shownPage = (page) =>
     document.title,
   ]);
 
+// What a finger presses at 390 px: every visible link and button that does not stand inside running text, with
+// its size when it is smaller than 44 by 44 px. A link in a sentence is left out: it is as high as its line.
+async function smallTargets(page) {
+  return page.evaluate(() => {
+    const inText = (element) =>
+      [...element.parentElement.childNodes].some(
+        (node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim() !== '',
+      );
+    return [...document.querySelectorAll('a, button')]
+      .filter((element) => element.checkVisibility({visibilityProperty: true}) && !inText(element))
+      .map((element) => {
+        const box = element.getBoundingClientRect();
+        const text = element.getAttribute('aria-label') || element.textContent || '';
+        return {
+          name: text.trim().slice(0, 40),
+          tag: element.tagName.toLowerCase(),
+          width: Math.round(box.width),
+          height: Math.round(box.height),
+        };
+      })
+      .filter((target) => target.width > 0 && (target.width < 44 || target.height < 44));
+  });
+}
+
+// The targets are measured and printed: the list is what is left to enlarge.
+async function reportTargets(page, name) {
+  const small = await smallTargets(page);
+  console.log(`Targets below 44x44 px on ${name}: ${small.length}`);
+  for (const target of small)
+    console.log(`  ${target.tag} "${target.name}" ${target.width}x${target.height}`);
+}
+
 // Pages are fetched when they are opened: the first visit downloads the Prompts page only, the others follow
 // when the browser is idle, and a page that cannot be fetched says so and leaves the navigation working.
 async function checkLazyPages(context, address, label) {
@@ -418,6 +450,7 @@ async function checkBase(browser, temp, port, basePath) {
       if (width < 620) {
         await page.getByRole('list', {name: 'Steps', exact: true}).waitFor();
         await checkWidth(page, `run ${runID} at ${width}px`);
+        if (width === 390) await reportTargets(page, `${basePath || '/'} run page at 390px`);
       }
       await page.getByRole('button', {name: 'Run again', exact: true}).click();
       await page
@@ -490,6 +523,7 @@ async function checkBase(browser, temp, port, basePath) {
         });
         assert.equal(again.lines, 1, 'Run again of a row breaks onto two lines at 390px');
         assert.equal(again.scroll, again.room, 'Runs scrolls sideways at 390px');
+        await reportTargets(page, `${basePath || '/'} Runs at 390px`);
       }
       if (width < 620) await checkWidth(page, `Runs with ${runID} at ${width}px`);
       else {
