@@ -8,7 +8,7 @@
   import Dialog from '../../lib/ui/Dialog.svelte';
   import IconButton from '../../lib/ui/IconButton.svelte';
   import { guardLeave } from '../../lib/ui/leave-guard';
-  import { modal } from '../../lib/ui/modal';
+  import Drawer from '../../lib/ui/Drawer.svelte';
   import ConnectionTestResult from './ConnectionTestResult.svelte';
   import FieldInput from './FieldInput.svelte';
   import RemoveModel from './RemoveModel.svelte';
@@ -44,7 +44,7 @@
   let fieldErrors: Record<string, string> = {};
   let leaveOpen = false;
   let removing = false;
-  let sheet: HTMLElement;
+  let sheet: HTMLElement | null = null;
 
   $: shown = model && !gone ? list.items.find((item) => item.id === model?.id) ?? model : null;
   $: locks = shown?.environment ?? {};
@@ -87,7 +87,7 @@
   async function showProblems(problems: Record<string, string>) {
     fieldErrors = { ...fieldErrors, ...problems };
     await tick();
-    sheet.querySelector<HTMLElement>('[data-problem="true"]')?.focus();
+    sheet?.querySelector<HTMLElement>('[data-problem="true"]')?.focus();
   }
   function valid() {
     fieldErrors = {};
@@ -162,7 +162,7 @@
       }
       conflict = false;
       note = `Read again.${changes} Your changes are kept on top; save when ready.`;
-      sheet.focus();
+      sheet?.focus();
     } catch (reason) { alert = `The models could not be read: ${modelProblem(reason)}. What you typed is still here.`; }
     finally { reloading = false; }
   }
@@ -172,10 +172,8 @@
 </script>
 
 <svelte:window on:beforeunload={beforeUnload} />
-<div class="fixed inset-0 z-40 bg-black/60" aria-hidden="true"></div>
-<div bind:this={sheet} use:modal={{ onescape: requestClose }} class="fixed inset-y-0 right-0 z-50 flex w-full min-w-0 flex-col overflow-hidden border-l border-line bg-ink-850 shadow-float outline-none tab:w-[520px]" role="dialog" aria-modal="true" aria-label={isNew ? 'Add model' : `Edit ${baseline.name}`} tabindex="-1">
-  <header class="flex min-h-14 flex-none items-center gap-2 border-b border-line px-4"><div class="min-w-0 flex-1"><h2 class="heading truncate">{isNew ? 'Add model' : `Edit ${baseline.name}`}</h2><p class="truncate text-xs text-faint">{#if model}<span class="font-mono">{model.id}</span>{' · '}{/if}{kind?.label}</p></div><IconButton label="Close model editor" icon="x" onclick={requestClose} /></header>
-  <div class="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-5 tab:px-5">
+<Drawer open framed bind:node={sheet} label={isNew ? 'Add model' : `Edit ${baseline.name}`} {requestClose} {onclose}>
+  <header slot="header" class="flex min-h-14 flex-none items-center gap-2 border-b border-line px-4"><div class="min-w-0 flex-1"><h2 class="heading truncate">{isNew ? 'Add model' : `Edit ${baseline.name}`}</h2><p class="truncate text-xs text-faint">{#if model}<span class="font-mono">{model.id}</span>{' · '}{/if}{kind?.label}</p></div><IconButton label="Close model editor" icon="x" onclick={requestClose} /></header>
     <fieldset class="min-w-0" disabled={saving}>
       {#if conflict}<div class="mb-4 rounded-panel border border-bad/40 bg-bad/10 p-3" role="alert"><p class="font-semibold">The models changed elsewhere.</p><p class="mb-3 mt-1 text-muted">What you typed is still here and nothing was saved.</p><Button label={reloading ? 'Reading…' : 'Reload and keep my changes'} disabled={reloading} onclick={rebase} /></div>{/if}
       {#if alert}<p class="mb-4 break-words rounded-panel border border-bad/40 bg-bad/10 p-3 text-bad" role="alert">{alert}</p>{/if}
@@ -191,9 +189,8 @@
       <details class="mt-7 border-t border-line pt-5"><summary class="cursor-pointer font-semibold text-muted hover:text-fg">Limits</summary><div class="mt-4 grid min-w-0 gap-4 tab:grid-cols-2">{#each limitFields as field (`${kind.name}/${field.key}`)}<FieldInput {field} value={(draft.fields[field.key] ?? '') as string | number} variable={locks[field.key] ?? ''} error={fieldErrors[field.key] ?? ''} onchange={(value) => setField(field.key, value)} />{/each}</div></details>
       {#if shown}<div class="mt-7 flex flex-wrap items-center gap-2"><button type="button" class="btn-quiet -ml-2.5 text-bad" disabled={!!deleteVariable} on:click={() => removing = true}>Remove this model…</button>{#if deleteVariable}<span class="text-xs text-faint">Set by <span class="break-all font-mono">{deleteVariable}</span></span>{/if}</div>{/if}
     </fieldset>
-  </div>
-  <footer class="flex flex-none items-center gap-2 border-t border-line px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3"><span class="min-w-0 flex-1 text-xs text-muted">{footer}</span><button type="button" class="btn-quiet" disabled={saving} on:click={requestClose}>{isNew ? 'Cancel' : 'Close'}</button><button type="button" class="btn-primary" disabled={!canSave} on:click={save}>{saving ? 'Saving…' : isNew ? 'Add model' : 'Save'}</button></footer>
-</div>
+  <footer slot="footer" class="flex flex-none items-center gap-2 border-t border-line px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3"><span class="min-w-0 flex-1 text-xs text-muted">{footer}</span><button type="button" class="btn-quiet" disabled={saving} on:click={requestClose}>{isNew ? 'Cancel' : 'Close'}</button><button type="button" class="btn-primary" disabled={!canSave} on:click={save}>{saving ? 'Saving…' : isNew ? 'Add model' : 'Save'}</button></footer>
+</Drawer>
 
 {#if leaveOpen}<Dialog title="Discard what you typed?" onclose={() => leaveOpen = false}><p class="mt-2 text-muted">Your changes to this model have not been saved.</p><svelte:fragment slot="actions"><button type="button" class="btn" data-autofocus on:click={() => leaveOpen = false}>Keep editing</button><button type="button" class="btn-danger" on:click={onclose}>Discard</button></svelte:fragment></Dialog>{/if}
 {#if shown && removing}<RemoveModel {list} model={shown} onclose={() => removing = false} {onreload} onremoved={(result, note) => onremoved(result, shown, note)} />{/if}

@@ -3,18 +3,35 @@
   import { modal } from './modal';
 
   export let open = false;
-  export let title: string;
+  export let title = '';
+  // label: the name of the drawer when its header is its own (slot "header") or says more than the title.
+  export let label = '';
   export let wide = false;
   export let onclose: () => void = () => undefined;
+  // requestClose: what Escape and the close button ask instead of onclose, for a drawer that may hold unsaved input.
+  export let requestClose: (() => void) | undefined = undefined;
+  // framed: a header, a body that scrolls and a footer (slot "footer") that stays, in place of one scrolling column.
+  export let framed = false;
+  // node and body: the drawer and its scrolling part, for the owner that moves the focus or scrolls to the top.
+  export let node: HTMLElement | null = null;
+  export let body: HTMLElement | null = null;
+  let klass = '';
+  export { klass as class };
+
+  $: close = requestClose ?? onclose;
+  $: look = framed ? 'flex min-w-0 flex-col overflow-hidden bg-ink-850 tab:w-[520px]' : `overflow-y-auto p-4 ${wide ? 'bg-ink-900 tab:w-[520px]' : 'bg-ink-850 tab:w-[420px]'}`;
 </script>
 
 {#if open}
   <div class="fixed inset-0 z-40 bg-black/50" aria-hidden="true"></div>
-  <div use:modal={{ onescape: onclose }} class={`fixed inset-y-0 right-0 z-50 w-full overflow-y-auto border-l border-line p-4 shadow-float ${wide ? 'bg-ink-900 tab:w-[520px]' : 'bg-ink-850 tab:w-[420px]'}`} role="dialog" aria-modal="true" aria-label={title} tabindex="-1">
-    <header class="mb-4 flex min-h-9 items-center justify-between gap-2">
-      <h2 class="min-w-0 break-words text-base font-semibold">{title}</h2>
-      <IconButton label="Close" icon="x" onclick={onclose} />
-    </header>
-    <slot />
+  <div bind:this={node} use:modal={{ onescape: close }} class={`fixed inset-y-0 right-0 z-50 w-full border-l border-line shadow-float outline-none ${look} ${klass}`} role="dialog" aria-modal="true" aria-label={label || title} tabindex="-1">
+    <slot name="header">
+      <header class={`flex items-center justify-between gap-2 ${framed ? 'min-h-14 flex-none border-b border-line px-4' : 'mb-4 min-h-9'}`}>
+        <h2 class="min-w-0 break-words text-base font-semibold">{title}</h2>
+        <IconButton label="Close" icon="x" onclick={close} />
+      </header>
+    </slot>
+    <div bind:this={body} class={framed ? 'min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-5 tab:px-5' : 'contents'}><slot /></div>
+    <slot name="footer" />
   </div>
 {/if}

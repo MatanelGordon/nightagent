@@ -136,6 +136,16 @@ describe('design foundations', () => {
     }
   });
 
+  it('draws every dialog with the shared Drawer, Dialog or Popover', () => {
+    // Still their own: the two panels of Activity, which dock beside the list on a wide screen.
+    const own = ['logs/page/Details.svelte', 'logs/ask/AskPanel.svelte'];
+    const named = (path: string, names: string[]) => names.some(name => path.replaceAll('\\', '/').endsWith(name));
+    for (const path of sources('src').filter(path => path.endsWith('.svelte') && !path.replaceAll('\\', '/').includes('src/lib/ui/'))) {
+      const count = readFileSync(path, 'utf8').match(/(?<!<Dialog)\srole="(?:alert)?dialog"/g)?.length ?? 0;
+      expect(count, path).toBe(named(path, own) ? 1 : 0);
+    }
+  });
+
   it('sets the page gutter once on the shell', () => {
     expect(readFileSync('src/shell/Shell.svelte', 'utf8')).toContain('class="page-container"');
     for (const path of sources('src/pages')) {

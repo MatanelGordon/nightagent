@@ -12,7 +12,7 @@
   import IconButton from '../../lib/ui/IconButton.svelte';
   import Switch from '../../lib/ui/Switch.svelte';
   import { guardLeave } from '../../lib/ui/leave-guard';
-  import { modal } from '../../lib/ui/modal';
+  import Drawer from '../../lib/ui/Drawer.svelte';
   import ConnectionTestResult from './ConnectionTestResult.svelte';
   import FieldInput from './FieldInput.svelte';
   import {
@@ -66,8 +66,8 @@
   // A new source starts with the choice of its kind, when there is one.
   let choosing = isNew && list.kinds.length > 1;
   let moreOpen = !isNew && unusual(baseline);
-  let sheet: HTMLElement;
-  let content: HTMLElement;
+  let sheet: HTMLElement | null = null;
+  let content: HTMLElement | null = null;
 
   $: shown = source ? list.items.find((item) => item.id === source?.id) ?? source : null;
   $: locks = shown?.environment ?? {};
@@ -108,12 +108,12 @@
     if (name !== draft.kind) setKind(name);
     choosing = false;
     await tick();
-    sheet.querySelector<HTMLElement>('#source-name')?.focus();
+    sheet?.querySelector<HTMLElement>('#source-name')?.focus();
   }
   async function chooseAgain() {
     choosing = true;
     await tick();
-    sheet.querySelector<HTMLElement>('[data-kind]')?.focus();
+    sheet?.querySelector<HTMLElement>('[data-kind]')?.focus();
   }
   function setReadOnly(readOnly: boolean) {
     if (readOnly) snapshotBefore = draft.snapshot;
@@ -124,7 +124,7 @@
     fieldErrors = { ...fieldErrors, ...problems };
     if (Object.keys(problems).some((key) => key === 'timeout' || rare.includes(key))) moreOpen = true;
     await tick();
-    sheet.querySelector<HTMLElement>('[data-problem="true"]')?.focus();
+    sheet?.querySelector<HTMLElement>('[data-problem="true"]')?.focus();
   }
   function valid() {
     fieldErrors = {};
@@ -138,7 +138,7 @@
     if (reason instanceof SourceClientError) {
       if (reason.code === 'revision_changed' || reason.code === 'precondition_required') {
         conflict = true;
-        content.scrollTop = 0;
+        if (content) content.scrollTop = 0;
         return;
       }
       if (reason.code === 'source_test_required') { result = null; testError = 'Test this connection again before saving it.'; return; }
@@ -154,7 +154,7 @@
       if (Object.keys(problems).length && Object.keys(problems).every((key) => known.includes(key))) { void showProblems(problems); return; }
     }
     if (area === 'test') testError = `The test could not run: ${message}.`;
-    else { alert = `Not saved: ${message}. What you typed is still here.`; content.scrollTop = 0; }
+    else { alert = `Not saved: ${message}. What you typed is still here.`; if (content) content.scrollTop = 0; }
   }
 
   async function runTest() {
@@ -209,7 +209,7 @@
       onlist(latest);
       conflict = false;
       note = `Read again.${changes} Your changes are kept on top; save when ready.`;
-      sheet.focus();
+      sheet?.focus();
     } catch (reason) { alert = `The sources could not be read: ${problemText(reason)}. What you typed is still here.`; }
     finally { reloading = false; }
   }
@@ -224,7 +224,7 @@
   function navigate(event: MouseEvent) {
     if (!dirty) return;
     const target = (event.target as Element | null)?.closest<HTMLElement>('a[href^="#"], button[role="tab"]');
-    if (!target || sheet.contains(target)) return;
+    if (!target || sheet?.contains(target)) return;
     event.preventDefault(); event.stopPropagation();
     askToLeave(() => target.click());
   }
@@ -242,14 +242,12 @@
 </script>
 
 <svelte:window on:beforeunload={beforeUnload} on:click|capture={navigate} />
-<div class="fixed inset-0 z-40 bg-black/60" aria-hidden="true"></div>
-<div bind:this={sheet} use:modal={{ onescape: requestClose }} class="fixed inset-y-0 right-0 z-50 flex w-full min-w-0 flex-col overflow-hidden border-l border-line bg-ink-850 shadow-float outline-none tab:w-[520px]" role="dialog" aria-modal="true" aria-label={isNew ? 'Add source' : `Edit ${baseline.name}`} tabindex="-1">
-  <header class="flex min-h-14 flex-none items-center gap-2 border-b border-line px-4">
+<Drawer open framed bind:node={sheet} bind:body={content} label={isNew ? 'Add source' : `Edit ${baseline.name}`} {requestClose} {onclose}>
+  <header slot="header" class="flex min-h-14 flex-none items-center gap-2 border-b border-line px-4">
     {#if isNew && !choosing && list.kinds.length > 1}<button type="button" class="btn-icon -ml-2" aria-label="Back to the kinds" disabled={saving} on:click={chooseAgain}><Icon name="back" /></button>{/if}
     <div class="min-w-0 flex-1"><h2 class="heading truncate">{isNew ? 'Add source' : `Edit ${baseline.name}`}</h2>{#if !choosing}<p class="truncate text-xs text-faint">{#if source}<span class="font-mono">{source.id}</span>{' · '}{/if}{kind.label}</p>{/if}</div>
     <IconButton label="Close source editor" icon="x" onclick={requestClose} />
   </header>
-  <div bind:this={content} class="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-5 tab:px-5">
     <fieldset class="min-w-0" disabled={saving}>
     {#if choosing}
       <p class="text-muted">What kind of place is it?</p>
@@ -300,8 +298,7 @@
     {/if}
     {/if}
     </fieldset>
-  </div>
-  <footer class="flex flex-none items-center gap-2 border-t border-line px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3"><span class="min-w-0 flex-1 text-xs text-muted">{choosing ? '' : footer}</span><button type="button" class="btn-quiet" disabled={saving} on:click={requestClose}>{isNew ? 'Cancel' : 'Close'}</button>{#if !choosing}<button type="button" class="btn-primary" disabled={!canSave} on:click={save}>{saving ? 'Saving…' : isNew ? 'Add source' : 'Save'}</button>{/if}</footer>
-</div>
+  <footer slot="footer" class="flex flex-none items-center gap-2 border-t border-line px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3"><span class="min-w-0 flex-1 text-xs text-muted">{choosing ? '' : footer}</span><button type="button" class="btn-quiet" disabled={saving} on:click={requestClose}>{isNew ? 'Cancel' : 'Close'}</button>{#if !choosing}<button type="button" class="btn-primary" disabled={!canSave} on:click={save}>{saving ? 'Saving…' : isNew ? 'Add source' : 'Save'}</button>{/if}</footer>
+</Drawer>
 
 {#if leaveOpen}<Dialog title="Discard what you typed?" onclose={() => leaveOpen = false}><p class="mt-2 text-muted">Your changes to this source have not been saved.</p><svelte:fragment slot="actions"><button type="button" class="btn" data-autofocus on:click={() => leaveOpen = false}>Keep editing</button><button type="button" class="btn-danger" on:click={discardAndClose}>Discard</button></svelte:fragment></Dialog>{/if}
