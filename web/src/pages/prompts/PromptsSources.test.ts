@@ -125,7 +125,8 @@ describe('Waiting with several sources', () => {
     expect(location.hash).toBe('#prompts/waiting/lab');
     expect(pick(/Lab/)).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByText('/mnt/lab/inbox')).toBeVisible();
-    expect(screen.getByText(/listed 3\d seconds ago/)).toBeVisible();
+    // Read half a minute ago: a list that fresh does not say its age.
+    expect(screen.queryByText(/listed/)).toBeNull();
 
     expect(calls('GET', '/api/queue/waiting?source=lab')).toHaveLength(1);
     await user.click(screen.getByRole('button', { name: 'Refresh' }));

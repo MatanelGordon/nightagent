@@ -56,3 +56,12 @@ it('does not hold up the next source behind a slow one', async () => {
   await user.click(screen.getByRole('button', { name: 'Refresh' }));
   expect(refresh).toHaveBeenCalledTimes(2);
 });
+
+it('says when the list was read only once it is older than a minute', async () => {
+  const read = (seconds: number) => ({ ...lab, status: { health: 'ok', publishing: 0, copies_waiting: 0, listed_at: new Date(Date.now() - seconds * 1000).toISOString() } }) as unknown as Source;
+  const view = render(SourceNotice, { sources: [read(20)], id: 'lab', listed: true });
+  expect(screen.queryByText(/listed/)).toBeNull();
+  expect(screen.getByRole('button', { name: 'Refresh' })).toBeVisible();
+  await view.rerender({ sources: [read(300)] });
+  expect(screen.getByText(/listed 5 minutes ago/)).toBeVisible();
+});
