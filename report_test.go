@@ -233,6 +233,19 @@ func TestReportDurationRequiresBothTimes(t *testing.T) {
 	}
 }
 
+func TestStatusLabel(t *testing.T) {
+	cases := []struct{ status, want string }{
+		{"waiting_for_budget", "usage-limit wait"},
+		{"needs_attention", "needs attention"},
+		{"done", "done"},
+	}
+	for _, c := range cases {
+		if got := statusLabel(c.status); got != c.want {
+			t.Errorf("statusLabel(%q) = %q, want %q", c.status, got, c.want)
+		}
+	}
+}
+
 func TestHumanDuration(t *testing.T) {
 	var cases struct {
 		Durations []struct {

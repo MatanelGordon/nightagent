@@ -110,7 +110,12 @@ async function smallTargets(page) {
     return [...document.querySelectorAll('a, button')]
       .filter((element) => element.checkVisibility({visibilityProperty: true}) && !inText(element))
       .map((element) => {
-        const box = element.getBoundingClientRect();
+        // A link that covers its row or its card with ::after is pressed anywhere on it: its size is the size of what it covers.
+        const cover = getComputedStyle(element, '::after');
+        const covers =
+          cover.position === 'absolute' && [cover.top, cover.right, cover.bottom, cover.left].every((side) => side === '0px');
+        const held = covers && getComputedStyle(element).position === 'static' ? element.offsetParent : element;
+        const box = (held || element).getBoundingClientRect();
         const text = element.getAttribute('aria-label') || element.textContent || '';
         return {
           name: text.trim().slice(0, 40),
@@ -123,12 +128,13 @@ async function smallTargets(page) {
   });
 }
 
-// The targets are measured and printed: the list is what is left to enlarge.
+// Every target is 44 by 44 px or more: a smaller one is printed with its size and fails the test.
 async function reportTargets(page, name) {
   const small = await smallTargets(page);
   console.log(`Targets below 44x44 px on ${name}: ${small.length}`);
   for (const target of small)
     console.log(`  ${target.tag} "${target.name}" ${target.width}x${target.height}`);
+  assert.equal(small.length, 0, `${small.length} targets are below 44x44 px on ${name}`);
 }
 
 // Pages are fetched when they are opened: the first visit downloads the Prompts page only, the others follow

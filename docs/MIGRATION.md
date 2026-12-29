@@ -659,7 +659,7 @@ The new release writes the lines of the journal as `LEVEL event …`, and the sa
 Then tell the user:
 
 - what you changed, and the final `new session:` command;
-- whether old step output is kept, and that NightAgent now keeps its own log in `share/logs/`, which the new **Logs** page of the app shows;
+- whether old step output is kept, and that NightAgent now keeps its own log in `share/logs/`, which the **Activity** page of the app shows;
 - that **Ask** on the Activity page sends the question, an overview and excerpts of the log to the model assigned **Activity inquiry**, with known secrets hidden, that hiding cannot catch every secret, and that the chat has not been tried with a real model yet;
 - when the next run starts, and that the first overnight run is the real test;
 - that the backup is in `/root/nightagent-migration/`, contains secrets, and that this folder can go after a good night;

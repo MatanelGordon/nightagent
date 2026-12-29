@@ -352,4 +352,14 @@ describe('HoursForm', () => {
     expect(zoneButton().closest('[data-tz]')?.parentElement).toHaveClass('max-tab:self-end');
     expect(add()?.parentElement).toHaveClass('max-tab:flex-col');
   });
+
+  it('shows UTC for a schedule without a zone, and takes a zone typed in full', async () => {
+    const user = userEvent.setup();
+    const { onset } = mount({ ...simple, timezone: '' });
+    expect(zoneButton()).toHaveAccessibleName('Time zone UTC');
+    await user.click(zoneButton());
+    expect(zone()).toHaveValue('UTC');
+    await user.type(screen.getByRole('searchbox', { name: 'Search time zones' }), 'Etc/Nowhere{Enter}');
+    expect(onset).toHaveBeenLastCalledWith('schedule.timezone', 'Etc/Nowhere');
+  });
 });

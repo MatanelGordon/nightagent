@@ -109,6 +109,8 @@
   /* On a phone a link that stands alone in a cell of a list is as large as a finger. A link that covers its row already is. */
   @media (width < 620px) {
     .tbl td > a:only-child:not([class*="btn"]):not([class*="after:inset-0"]) { display: inline-flex; min-width: 44px; min-height: 44px; align-items: center; justify-content: center; }
+    /* A link that is a line of its own in a card of a list, below the link that covers the card. */
+    li.panel > a.link { display: inline-flex; min-width: 44px; min-height: 44px; align-items: center; }
   }
   /* A box or a radio with the text it belongs to: the mark is centred on the first line of the text. */
   .choice { @apply flex items-start gap-2; }

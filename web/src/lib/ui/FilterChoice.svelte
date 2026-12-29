@@ -20,10 +20,13 @@
 
 {#if options.length > chipLimit}
   <select class={`input w-auto max-w-full ${className}`} aria-label={label} value={chosen} on:change={(event) => onchange(options[Number(event.currentTarget.value)].value)}>
+    <!-- A value that is not among the choices is still shown: a list with nothing chosen reads as no filter. -->
+    {#if chosen < 0}<option value={-1} disabled>{value ?? ''}</option>{/if}
     {#each options as option, index}<option value={index}>{option.label}</option>{/each}
   </select>
 {:else}
   <div class={`flex flex-wrap gap-1.5 ${className}`} role="group" aria-label={label}>
+    {#if chosen < 0 && value !== null}<button type="button" class="chip max-w-full" aria-pressed="true" data-unlisted><span class="truncate">{value}</span></button>{/if}
     {#each options as option (option.value)}<button type="button" class="chip max-w-full" aria-pressed={option.value === value} on:click={() => onchange(option.value)}><span class="truncate">{option.label}</span></button>{/each}
   </div>
 {/if}

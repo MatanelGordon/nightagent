@@ -465,7 +465,7 @@ What to do: Check the share. The session on the step page is incomplete.
 
 **warn**. The step's log reached its limit for this attempt. err is "limit of 200 MB reached"
 
-What to do: Raise the limit on the Logs tab if you need the rest.
+What to do: Raise the limit in Settings › Activity if you need the rest.
 
 | Field | Meaning |
 |---|---|

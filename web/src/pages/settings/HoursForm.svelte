@@ -81,7 +81,7 @@
     <div class="flex min-h-12 items-center justify-between gap-x-4 border-t border-line text-sm text-muted max-tab:flex-col max-tab:items-start max-tab:py-1">
       {#if canAdd}<button type="button" data-add class="-ml-2 inline-flex h-control items-center gap-2 rounded-ctl px-2 hover:bg-ink-700 hover:text-fg max-tab:min-h-11" on:click={add}><Icon name="plus" />Other days, other hours</button>{/if}
       <span class="ml-auto max-tab:self-end">
-        <TimeZone id="setting-schedule-timezone" mode="rule" key={zoneKey} hideLabel value={String(schedule.timezone ?? '')} zones={zones()} disabled={!!environment[zoneKey]} invalid={error?.key === zoneKey}
+        <TimeZone id="setting-schedule-timezone" mode="rule" key={zoneKey} hideLabel free value={String(schedule.timezone || 'UTC')} zones={zones()} disabled={!!environment[zoneKey]} invalid={error?.key === zoneKey}
           describedby={error?.key === zoneKey ? 'setting-schedule-timezone-error' : undefined} onchange={(value) => onset(zoneKey, value)} />
       </span>
     </div>
