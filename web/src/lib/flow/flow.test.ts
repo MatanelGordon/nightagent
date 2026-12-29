@@ -148,6 +148,8 @@ describe('chain flow components', () => {
       screen.getByRole('button', { name: /select 1a-budget.md/i })
     ];
     expect(controls[0]).toHaveAttribute('href', '#step/run/1a-budget.md');
+    // A first attempt is not worth a line; a later one is named in words.
+    expect(screen.queryByText(/^Attempt/)).toBeNull();
     expect(controls[1]).toHaveAttribute('href', '#step/run/1a-budget.md');
     expect(controls[2]).toHaveAttribute('href', '#report/run/1a-budget.md');
     for (const control of controls) expect(control).toHaveClass('nodrag', 'nopan');
