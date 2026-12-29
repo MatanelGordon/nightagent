@@ -21,7 +21,16 @@
   export let initialView: 'flow' | 'list' = 'flow';
   export let minZoom = 0.35;
 
-  let view: 'flow' | 'list' = initialView;
+  // The choice of Flow or List is kept in this browser; without one the page's own choice holds.
+  const VIEW_KEY = 'nightagent.flow.view';
+  const storedView = () => {
+    try { const kept = localStorage.getItem(VIEW_KEY); return kept === 'flow' || kept === 'list' ? kept : null; } catch { return null; }
+  };
+  let view: 'flow' | 'list' = storedView() ?? initialView;
+  function choose(next: 'flow' | 'list') {
+    view = next;
+    try { localStorage.setItem(VIEW_KEY, next); } catch { /* A browser without storage keeps the choice for this page only. */ }
+  }
   let FlowCanvas: typeof import('./FlowCanvas.svelte').default | null = null;
   let loadError = '';
 
@@ -54,7 +63,7 @@
 {:else}
   <!-- Below the tablet width the steps are always a list, so there is nothing to choose. -->
   <div class="hidden justify-end tab:flex" data-view-toggle>
-    <Segmented label="Show chains as" value={view} options={[{ value: 'flow', label: 'Flow' }, { value: 'list', label: 'List' }]} onchange={(next) => view = next as 'flow' | 'list'} />
+    <Segmented label="Show chains as" value={view} options={[{ value: 'flow', label: 'Flow' }, { value: 'list', label: 'List' }]} onchange={(next) => choose(next as 'flow' | 'list')} />
   </div>
   {#if view === 'flow'}
     <div class="mt-3 hidden tab:block" aria-label={`${label} flow canvas`}>
