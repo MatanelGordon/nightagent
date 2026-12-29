@@ -211,9 +211,10 @@ describe('viewer focus', () => {
     let finish!: () => void;
     const pending = new Promise<void>((resolve) => { finish = resolve; });
     const refresh = vi.fn(() => pending);
+    let refreshed = false;
     vi.stubGlobal('fetch', async () => {
       const refreshing = location.hash === reportHash;
-      if (refreshing) await refresh();
+      if (refreshing) { await refresh(); refreshed = true; }
       const current = refreshing ? { ...second, slug: 'updated check' } : second;
       return Response.json({ ...status, runs: [{ ...run, steps: [{ ...step, page: true }, current, third] }] });
     });
@@ -235,6 +236,9 @@ describe('viewer focus', () => {
 
     if (when === 'after') {
       finish();
+      // The heading already names the step, so wait for the refresh itself and let its data land.
+      await waitFor(() => expect(refreshed).toBe(true));
+      await new Promise((resolve) => setTimeout(resolve));
       await screen.findByRole('heading', { name: second.name });
       expect(pageTab).toHaveFocus();
     }
