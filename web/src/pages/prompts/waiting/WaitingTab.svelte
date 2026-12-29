@@ -333,7 +333,7 @@
 
 <section class="mt-5" aria-labelledby="waiting-heading" aria-busy={loading}>
   <div class="flex flex-wrap items-start gap-3">
-    <div class="min-w-0 flex-1"><h2 id="waiting-heading" class="page-title">Drafts</h2><p class="mt-1 text-sm text-muted">Drafts are prompts that are not queued. Pick one to edit, queue or run.</p></div>
+    <div class="min-w-0 flex-1 basis-64"><h2 id="waiting-heading" class="page-title">Drafts</h2><p class="mt-1 text-sm text-muted">Drafts are prompts that are not queued. Pick one to edit, queue or run.</p></div>
     {#if waiting?.by_name && !block}<div class="flex flex-col items-end gap-1"><button type="button" class="btn" disabled={saving || noRun !== ''} aria-describedby={noRun ? 'schedule-all-reason' : undefined} on:click={scheduleAll}>Add all by name</button>{#if noRun}<p id="schedule-all-reason" class="text-right text-xs text-muted">{noRun}</p>{/if}</div>{/if}
   </div>
   {#if fault && !waiting?.by_name}<p class="mt-3 text-warn">{fault}</p>{/if}

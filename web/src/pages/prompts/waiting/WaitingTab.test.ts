@@ -257,6 +257,12 @@ describe('WaitingTab', () => {
     expect(button).toHaveAccessibleDescription(reason);
   });
 
+  it('keeps a readable width for the heading beside the button on a phone', () => {
+    render(WaitingTab, { props: { waiting: list([item('plan.md')], true), next: noDays } });
+    // The heading and its sentence wrap above the button and its reason before they get narrower than 16rem.
+    expect(screen.getByRole('heading', { name: 'Drafts' }).parentElement).toHaveClass('basis-64');
+  });
+
   it('adds files by name when working hours come', () => {
     render(WaitingTab, { props: { waiting: list([item('1a-plan.md', { runs: true })], true), next: planned } });
     const button = screen.getByRole('button', { name: 'Add all by name' });
