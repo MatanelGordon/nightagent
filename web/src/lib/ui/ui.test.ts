@@ -307,8 +307,11 @@ describe('shared UI', () => {
 
   it('Drawer takes its own name, asks before it closes and frames a scrolling body', async () => {
     const close = vi.fn(), ask = vi.fn();
-    render(Drawer, { open: true, framed: true, title: 'Edit model', label: 'Edit Local', class: 'mine', onclose: close, requestClose: ask });
+    render(Drawer, { open: true, framed: true, title: 'Edit model', label: 'Edit Local', class: 'mine', id: 'sheet', 'aria-busy': 'true', onclose: close, requestClose: ask });
     const drawer = screen.getByRole('dialog', { name: 'Edit Local' });
+    expect(drawer).toHaveAttribute('id', 'sheet');
+    expect(drawer).toHaveAttribute('aria-busy', 'true');
+    expect(drawer).toHaveAttribute('aria-modal', 'true');
     expect(drawer).toHaveClass('mine', 'flex', 'overflow-hidden');
     expect(drawer).toHaveFocus();
     await fireEvent.keyDown(drawer, { key: 'Escape' });
@@ -337,6 +340,10 @@ describe('shared UI', () => {
     expect(dialog).toHaveClass('max-w-[620px]');
     expect(dialog).toHaveAttribute('aria-modal', 'true');
     expect(view.container.querySelector('.mine')).toContainElement(dialog);
+    await fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(close).toHaveBeenCalledOnce();
+    // While it is busy the close button waits, as Escape does.
+    await view.rerender({ busy: true });
     await fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(close).toHaveBeenCalledOnce();
   });

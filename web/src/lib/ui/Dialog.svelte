@@ -32,7 +32,7 @@
 
 <div class={`fixed inset-0 z-[60] grid place-items-center overflow-y-auto bg-black/60 p-4 ${klass}`}>
   <div use:modal={{ onescape: () => { if (!busy) onclose(); } }} class={`float w-full p-4 outline-none ${width}`} {role} aria-modal="true" aria-labelledby={id} tabindex="-1">
-    {#if closeLabel}<div class="flex items-center justify-between gap-2"><h2 {id} class="min-w-0 break-words text-base font-semibold">{title}</h2><IconButton label={closeLabel} icon="x" onclick={onclose} /></div>
+    {#if closeLabel}<div class="flex items-center justify-between gap-2"><h2 {id} class="min-w-0 break-words text-base font-semibold">{title}</h2><IconButton label={closeLabel} icon="x" onclick={() => { if (!busy) onclose(); }} /></div>
     {:else}<h2 {id} class="break-words text-base font-semibold">{title}</h2>{/if}
     <slot />
     {#if error}<p class="mt-3 break-words rounded-panel border border-bad/40 bg-bad/10 p-3 text-bad" role="alert">{error}</p>{/if}

@@ -58,7 +58,7 @@
 </script>
 
 {#if open && row}
-  <Drawer open docked label={`Details of row ${row.id}`} aria-modal="true" class="logs-details fixed inset-y-0 right-0 z-40 flex min-h-0 w-full flex-col bg-ink-800 tab:w-[440px] tab:border-l tab:border-line-strong tab:shadow-float desk:static desk:z-auto desk:w-auto desk:rounded-panel desk:border desk:border-line desk:shadow-none" {onclose}>
+  <Drawer open docked label={`Details of row ${row.id}`} aria-modal="false" class="logs-details fixed inset-y-0 right-0 z-40 flex min-h-0 w-full flex-col bg-ink-800 tab:w-[440px] tab:border-l tab:border-line-strong tab:shadow-float desk:static desk:z-auto desk:w-auto desk:rounded-panel desk:border desk:border-line desk:shadow-none" {onclose}>
     <header class="flex h-12 flex-none items-center gap-2 border-b border-line px-2 desk:px-4"><button bind:this={back} type="button" class="btn-quiet desk:hidden" aria-label="Back" on:click={onclose}>← Back</button><span class="font-mono text-xs text-faint">Row #{row.id}</span><button type="button" class="btn-icon ml-auto hidden desk:inline-grid desk:-mr-2" aria-label="Close details" on:click={onclose}><Icon name="x" /></button></header>
     <div class="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 py-4">
       <section><p class="st"><i class={`dot ${row.level === 'error' ? 'bg-bad' : row.level === 'warn' ? 'bg-warn' : 'bg-faint'}`}></i><span class:text-bad={row.level === 'error'}>{row.level}</span><span class="text-faint">· {instant(row.ts, { timeZone: zone, milliseconds: true })}</span></p><h2 class="heading mt-1.5 font-mono">{row.event}</h2>{#if registry?.meaning}<p class="mt-1 text-sm text-muted">{registry.meaning}</p>{/if}</section>
