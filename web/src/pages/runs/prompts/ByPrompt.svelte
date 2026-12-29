@@ -11,6 +11,7 @@
   import { navigateHash, parseHash, runsHash } from '../../../lib/router';
   import { scheduleOf, triggerOf } from '../../../lib/runs/trigger';
   import type { Source } from '../../../lib/sources';
+  import FilterChoice from '../../../lib/ui/FilterChoice.svelte';
   import Button from '../../../lib/ui/Button.svelte';
   import Empty from '../../../lib/ui/Empty.svelte';
   import Icon from '../../../lib/ui/Icon.svelte';
@@ -335,10 +336,8 @@
       {/if}
     </div>
     {#if sourceChoices.length > 1 || sourceFilter !== null}
-      <div class="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="Filter by where it came from">
-        <button type="button" class="chip" aria-pressed={sourceFilter === null} on:click={() => filterSource(null)}>From anywhere</button>
-        {#each sourceChoices as id (id)}<button type="button" class="chip max-w-full" aria-pressed={sourceFilter === id} on:click={() => filterSource(id)}><span class="truncate">{sourceLabel(id, sources)}</span></button>{/each}
-      </div>
+      <FilterChoice class="mt-3" label="Filter by where it came from" value={sourceFilter} onchange={filterSource}
+        options={[{ value: null, label: 'From anywhere' }, ...sourceChoices.map((id) => ({ value: id, label: sourceLabel(id, sources) }))]} />
     {/if}
     </div>
     <!-- In the gap above the table, which is as high as this line. -->
