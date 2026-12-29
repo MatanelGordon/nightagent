@@ -268,7 +268,8 @@
       originalContent = next;
       savedOptions = { timeout: submittedTimeout, retries: submittedRetries };
     }
-    message = 'Prompt saved.';
+    // A result is a toast: a line in the page would push the list down.
+    notify({ tone: 'success', text: 'Prompt saved.' });
     await onrefresh();
   });
 
@@ -278,7 +279,7 @@
     originalContent = content();
     closeEditor();
     deleteOpen = false;
-    message = 'Draft deleted.';
+    notify({ tone: 'success', text: 'Draft deleted.' });
     await onrefresh();
   });
 

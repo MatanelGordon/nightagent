@@ -138,7 +138,9 @@ describe('WaitingTab', () => {
     const save = screen.getByRole('button', { name: 'Save' });
     expect(save).toBeEnabled();
     await user.click(save);
-    await screen.findByText('Prompt saved.');
+    // The result is a toast, not a line that moves the page.
+    await waitFor(() => expect(get(notices).some((notice) => notice.tone === 'success' && notice.text === 'Prompt saved.')).toBe(true));
+    expect(screen.queryByText('Prompt saved.')).toBeNull();
     const put = vi.mocked(fetch).mock.calls.find(([, init]) => init?.method === 'PUT');
     expect(JSON.parse(String(put?.[1]?.body)).content).toBe(content + ' more');
   });
