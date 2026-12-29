@@ -403,7 +403,7 @@ var (
 		}})
 	stepLogFull = define(eventDef{Name: "step.log_full", Level: "warn",
 		Meaning: `The step's log reached its limit for this attempt. err is "limit of 200 MB reached"`,
-		Hint:    "Raise the limit on the Logs tab if you need the rest.",
+		Hint:    "Raise the limit in Settings › Activity if you need the rest.",
 		Fields:  []fieldDef{field("limit_mb", "The limit for one attempt, in MB"), sourceOfStep}})
 )
 

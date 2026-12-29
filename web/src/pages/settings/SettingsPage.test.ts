@@ -99,7 +99,7 @@ describe('SettingsPage', () => {
     }
     expect(within(panel).queryByRole('textbox', { name: 'Server URL' })).toBeNull();
     expect(window.location.hash).toBe('#settings/models');
-    expect(within(panel).getAllByText('Connections used for reports, questions about logs, the Settings assistant and the MCP assistant.')).toHaveLength(1);
+    expect(within(panel).getAllByText('Connections used for reports, questions about activity, the Settings assistant and the MCP assistant.')).toHaveLength(1);
   });
 
   it('keeps unsaved report settings while List, Canvas, Back and Forward follow the address', async () => {
