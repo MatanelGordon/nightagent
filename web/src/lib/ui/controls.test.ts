@@ -43,7 +43,10 @@ describe('form controls', () => {
 
   it('makes a short button, a row button and the label of a box or a radio as large as a finger on a phone', () => {
     const tablet = css.slice(css.indexOf('@media (width < 800px)')).split('\n  }')[0];
-    expect(tablet).toMatch(/\.chip, \.tab, \.seg-item, \.btn, \.btn-primary, \.btn-quiet, \.btn-danger \{ min-width: 44px; justify-content: center; \}/);
+    expect(tablet).toMatch(/\.chip, \.tab, \.seg-item, \.btn, \.btn-primary, \.btn-quiet, \.btn-danger \{ min-width: 44px; \}/);
+    // A full-width control, as a line of a menu, is not centred.
+    expect(tablet).toMatch(/:is\(\.chip, \.tab, \.seg-item, \.btn, \.btn-primary, \.btn-quiet, \.btn-danger\):not\(\.w-full\) \{ justify-content: center; \}/);
+    expect(tablet.match(/justify-content: center/g)).toHaveLength(1);
     const phone = css.slice(css.indexOf('@media (width < 620px)')).split('\n  }')[0];
     expect(phone).toMatch(/\.tbl td > button:not\(\[class\*="btn"\]\) \{ min-height: 44px; \}/);
     expect(phone).toMatch(/\.choice, label:has\(> input\[type="checkbox"\], > input\[type="radio"\]\) \{ min-height: 44px; \}/);

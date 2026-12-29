@@ -104,7 +104,9 @@
     [data-tz] > summary { min-height: 44px; }
     .btn-icon, [data-tz] > summary { min-width: 44px; }
     /* A short word, as All or Pi, is as wide as a finger too. */
-    .chip, .tab, .seg-item, .btn, .btn-primary, .btn-quiet, .btn-danger { min-width: 44px; justify-content: center; }
+    .chip, .tab, .seg-item, .btn, .btn-primary, .btn-quiet, .btn-danger { min-width: 44px; }
+    /* Its word stands in the middle of that width. A control as wide as its box, as a line of a menu, keeps its own side. */
+    :is(.chip, .tab, .seg-item, .btn, .btn-primary, .btn-quiet, .btn-danger):not(.w-full) { justify-content: center; }
   }
   /* A label of a button, a tab or a chip stays on one line: a name that breaks in two reads as two controls. */
   .btn, .btn-primary, .btn-quiet, .btn-danger, .seg-item, .tab, .chip { white-space: nowrap; }
