@@ -8,6 +8,7 @@
   import { notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
   import { reportHash } from '../../lib/router';
   import Empty from '../../lib/ui/Empty.svelte';
+  import Notice from '../../lib/ui/Notice.svelte';
   import Status from '../../lib/ui/Status.svelte';
   import { readSchedule, scheduleIDFromHash, toggleProblem, uiState, type ScheduleDefinition, type ScheduleHistory, type ScheduleSummary } from './api';
 
@@ -88,10 +89,10 @@
 
 <section data-route="schedule" aria-label={title} class="min-w-0 overflow-x-hidden">
   {#if loading}<Empty title="Loading schedule…" state="loading" />
-  {:else if error}<div class="rounded-panel border border-bad/40 bg-bad/10 px-4 py-3" role="alert"><p class="text-bad">{error}</p><div class="mt-4 flex gap-2"><button class="btn" type="button" on:click={load}>Try again</button><a class="btn" href="#schedules">Back to schedules</a></div></div>
+  {:else if error}<Notice action="Try again" onclick={() => load()}><p>{error}</p><a slot="actions" class="btn" href="#schedules">Back to schedules</a></Notice>
   {:else if definition && status}
     <header class="flex flex-wrap items-start gap-3"><div class="min-w-0 flex-1"><h1 class="page-title">{status.name}</h1><p class="font-mono text-xs text-faint">{id}</p><p class="mt-2 text-muted">{status.summary} · {status.timezone}</p></div><a class="btn" href={`#schedules/${encodeURIComponent(id)}/edit`}>{status.issue ? 'Fix' : 'Edit'}</a>{#if definition.settings}<button class="btn-primary" type="button" on:click={openToggle}>{definition.settings.enabled ? 'Disable' : 'Enable'}</button>{/if}</header>
-    {#if status.issue}<p class="mt-4 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3 text-bad" role="alert">{status.issue.error}</p>{/if}
+    {#if status.issue}<Notice class="mt-4">{status.issue.error}</Notice>{/if}
     <section class="panel mt-5 p-4" aria-label="Schedule status"><dl class="kv"><dt>State</dt><dd><Status state={uiState(status.state)} /></dd><dt>Next due</dt><dd>{nightly(status.next_at, { timeZone: status.timezone }) || '—'}</dd><dt>Last run</dt><dd>{status.last_run ? instant(status.last_run.started, { timeZone: status.timezone }) : 'No runs yet'}</dd></dl></section>
     <div class="mt-5 grid gap-4 desk:grid-cols-2"><section class="panel min-w-0 p-4" aria-labelledby="schedule-prompt-title"><h2 id="schedule-prompt-title" class="heading">prompt.md</h2><pre class="mt-3 max-h-96 overflow-auto whitespace-pre-wrap rounded-ctl bg-ink-950 p-3 font-mono text-xs">{definition.prompt || 'Missing or unreadable.'}</pre></section><section class="panel min-w-0 p-4" aria-labelledby="schedule-settings-title"><h2 id="schedule-settings-title" class="heading">settings.json</h2><pre class="mt-3 max-h-96 overflow-auto whitespace-pre-wrap rounded-ctl bg-ink-950 p-3 font-mono text-xs">{definition.settings ? JSON.stringify(definition.settings, null, 2) : definition.raw_settings || 'Missing or unreadable.'}</pre></section></div>
     <section class="panel mt-5 p-4" aria-labelledby="schedule-history"><h2 id="schedule-history" class="heading">Past runs</h2><div class="mt-3"><Table label="Past runs" columns={['Due', 'Started', 'Outcome', 'Links']} rows={history.map(entry => [nightly(entry.scheduled_for, { timeZone: entry.timezone }), instant(entry.started, { timeZone: entry.timezone }), entry.status, ''])}>
