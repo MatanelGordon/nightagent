@@ -19,12 +19,16 @@ const moved = [
   'pages/settings/ModelsSettings.svelte',
   'pages/settings/SourcesSettings.svelte',
   'pages/settings/folders/FoldersSettings.svelte',
+  'pages/settings/ModelSheet.svelte',
+  'pages/settings/SourceSheet.svelte',
+  'pages/schedules/ScheduleEditor.svelte',
+  'logs/page/LogsPage.svelte',
 ];
 
 // Red panels of these pages that are no error banner and stay their own.
 const own: Record<string, number> = {
   'pages/run/RunPage.svelte': 1, // The list of the failed steps, a region.
-  'pages/settings/SourcesSettings.svelte': 1, // A source that is down, with its own button; not moved yet.
+  'pages/settings/SourcesSettings.svelte': 1, // A source that is down: a lasting state with its own button and no alert role, so it is not a Notice.
 };
 
 describe('Notice', () => {

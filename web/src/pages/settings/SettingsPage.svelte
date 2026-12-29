@@ -10,6 +10,7 @@
   import NoWeekdayLeft from './NoWeekdayLeft.svelte';
   import SettingsConflict from './SettingsConflict.svelte';
   import { clone, hoursKeys, same, saveSettings, valueIn, withValues, type SaveQuestion } from './settings-save';
+  import Empty from '../../lib/ui/Empty.svelte';
   import Notice from '../../lib/ui/Notice.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
   import { guardLeave } from '../../lib/ui/leave-guard';
@@ -401,7 +402,7 @@
 
 <section data-route="settings" aria-label={title} class="min-w-0 overflow-x-clip pb-32">
   <h1 class="sr-only">{title}</h1>
-  {#if loading}<p class="py-12 text-center text-muted" role="status">Loading settings…</p>
+  {#if loading}<Empty title="Loading settings…" state="loading" />
   {:else if error && !data}<Notice action="Try again" onclick={load}><p>{error}</p></Notice>
   {:else if data}
     <div class="mb-6 max-w-[820px]"><SettingsAssistant info={assist} infoError={assistError} values={draft} environment={data.environment} {section} onapply={applyAssist} onopen={() => void loadAssist()} onprompt={() => { show('assistant'); window.scrollTo?.({ top: 0 }); }} /></div>

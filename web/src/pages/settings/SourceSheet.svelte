@@ -7,6 +7,7 @@
     type Source, type SourceDraft, type SourceField, type SourceList, type SourceMutation, type SourceTest
   } from '../../lib/sources';
   import Button from '../../lib/ui/Button.svelte';
+  import Notice from '../../lib/ui/Notice.svelte';
   import Dialog from '../../lib/ui/Dialog.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
   import IconButton from '../../lib/ui/IconButton.svelte';
@@ -253,8 +254,8 @@
       <p class="text-muted">What kind of place is it?</p>
       <div class="mt-3 space-y-2">{#each list.kinds as option}<button type="button" data-kind={option.name} class="flex w-full items-center gap-3 rounded-panel border border-line bg-ink-800 p-3 text-left hover:border-line-strong hover:bg-ink-700" on:click={() => choose(option.name)}><Icon name={option.name === 's3' ? 'sources' : 'prompts'} /><span class="min-w-0 flex-1"><span class="block font-semibold">{option.label}</span>{#if kindNotes[option.name]}{' '}<span class="block text-xs text-muted">{kindNotes[option.name]}</span>{/if}</span><Icon name="chevron-right" /></button>{/each}</div>
     {:else}
-    {#if conflict}<div class="mb-4 rounded-panel border border-bad/40 bg-bad/10 p-3" role="alert"><p class="font-semibold">The sources changed elsewhere.</p><p class="mb-3 mt-1 text-muted">What you typed is still here and nothing was saved.</p><Button label={reloading ? 'Reading…' : 'Reload and keep my changes'} disabled={reloading} onclick={rebase} /></div>{/if}
-    {#if alert}<p class="mb-4 break-words rounded-panel border border-bad/40 bg-bad/10 p-3 text-bad" role="alert">{alert}</p>{/if}
+    {#if conflict}<Notice class="mb-4"><p class="font-semibold text-fg">The sources changed elsewhere.</p><p class="mt-1 text-muted">What you typed is still here and nothing was saved.</p><Button slot="actions" label={reloading ? 'Reading…' : 'Reload and keep my changes'} disabled={reloading} onclick={rebase} /></Notice>{/if}
+    {#if alert}<Notice class="mb-4 break-words">{alert}</Notice>{/if}
     {#if note}<p class="mb-4 rounded-panel border border-line bg-ink-800 p-3 text-muted" role="status">{note}</p>{/if}
     {#if shown}<section class="panel mb-5 p-3" aria-label="Source status">
       <div class="flex flex-wrap items-center gap-2"><span class="st"><i class={`dot ${healthDot(health)}`}></i>{healthLabel(health)}</span>{#if shown.status.last_read_at}<span class="text-xs text-muted">Last read {relative(shown.status.last_read_at)}{#if shown.enabled && shown.status.last_read_ms !== undefined}, took {duration(shown.status.last_read_ms)}{/if}</span>{/if}</div>
@@ -280,7 +281,7 @@
     {#if !builtin}
       <section class="mt-7 border-t border-line pt-5" aria-labelledby="source-test-title"><h3 id="source-test-title" class="subheading">Test connection</h3><p class="mt-1 text-xs text-muted">A new or changed connection must pass before you can save it.</p>
         <div class="mt-3"><button type="button" class="btn" aria-disabled={testing} on:click={runTest}>{testing ? 'Testing…' : 'Test connection'}</button></div>
-        {#if testError}<p class="mt-3 break-words rounded-panel border border-bad/40 bg-bad/10 p-3 text-bad" role="alert">{testError}</p>{/if}
+        {#if testError}<Notice class="mt-3 break-words">{testError}</Notice>{/if}
         {#if testNote}<p class="mt-3 text-warn" role="status">{testNote}</p>{/if}
         {#if result}<ConnectionTestResult {result} />{/if}
       </section>

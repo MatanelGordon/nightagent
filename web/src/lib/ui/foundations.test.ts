@@ -130,7 +130,7 @@ describe('design foundations', () => {
 
   it('shows a page that is loading with the shared Empty state', () => {
     // These belong to other work in progress and move over later.
-    const later = /(RunPage|StepPage|ViewerPage|ByPrompt|HistoryDetails|SettingsPage|SourceNotice|ChainTab|ModelsSettings|ChainGraph|RerunFiles|RemoveSource)\.svelte$/;
+    const later = /(RunPage|StepPage|ViewerPage|ByPrompt|HistoryDetails|SourceNotice|ChainTab|ChainGraph|RerunFiles|RemoveSource)\.svelte$/;
     for (const path of [...sources('src/pages'), ...sources('src/lib/flow')].filter(path => !later.test(path))) {
       expect(readFileSync(path, 'utf8'), path).not.toMatch(/role="status"[^>]*>\s*(Loading|Reading)/);
     }
