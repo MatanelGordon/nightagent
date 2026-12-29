@@ -297,6 +297,9 @@ async function main() {
         await page.getByRole('list', {name: 'Access tokens', exact: true}).waitFor();
       const advanced = page.locator('[data-advanced]:not([open]) > summary');
       if (await advanced.count()) await advanced.click();
+      // The time zone of Working hours is a list in a closed panel: open it, so its field counts as shown.
+      const zone = page.locator('[data-tz]:not([open]) > summary');
+      if (await zone.count()) await zone.first().click();
       shown.push(
         ...(await page
           .locator('[data-key]:visible')
