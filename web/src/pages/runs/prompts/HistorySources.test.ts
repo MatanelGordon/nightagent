@@ -43,6 +43,20 @@ afterEach(() => {
 });
 
 describe('History with several sources', () => {
+  it('filters by source from a list when the sources are more than the chips of one row', async () => {
+    const user = userEvent.setup();
+    // The choices are the sources of the prompts that were kept: six of them here.
+    const kept = [...items, row('a.md', 'a'), row('b.md', 'b'), row('c.md', 'c')];
+    vi.stubGlobal('fetch', vi.fn(async () => json({ items: kept, next_cursor: '', keep_days: 7, kept_since: '' })));
+    render(ByPrompt, { props: { sources } });
+    const list = await screen.findByRole('combobox', { name: 'Filter by where it came from' });
+    expect(screen.queryByRole('group', { name: 'Filter by where it came from' })).toBeNull();
+    await user.selectOptions(list, 'Lab');
+    expect(location.hash).toBe('#runs/prompts?source=lab');
+    expect(screen.queryByText('share.md')).toBeNull();
+    expect(screen.getByText('lab.md')).toBeVisible();
+  });
+
   it('names the source of every prompt and filters the ones shown', async () => {
     const user = userEvent.setup();
     const view = render(ByPrompt, { props: { sources } });
