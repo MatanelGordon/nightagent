@@ -103,6 +103,8 @@
     .btn, .btn-primary, .btn-quiet, .btn-danger, .btn-icon, .seg-item, .tab, .chip,
     [data-tz] > summary { min-height: 44px; }
     .btn-icon, [data-tz] > summary { min-width: 44px; }
+    /* A short word, as All or Pi, is as wide as a finger too. */
+    .chip, .tab, .seg-item, .btn, .btn-primary, .btn-quiet, .btn-danger { min-width: 44px; justify-content: center; }
   }
   /* A label of a button, a tab or a chip stays on one line: a name that breaks in two reads as two controls. */
   .btn, .btn-primary, .btn-quiet, .btn-danger, .seg-item, .tab, .chip { white-space: nowrap; }
@@ -111,6 +113,9 @@
     .tbl td > a:only-child:not([class*="btn"]):not([class*="after:inset-0"]) { display: inline-flex; min-width: 44px; min-height: 44px; align-items: center; justify-content: center; }
     /* A link that is a line of its own in a card of a list, below the link that covers the card. */
     li.panel > a.link { display: inline-flex; min-width: 44px; min-height: 44px; align-items: center; }
+    /* A name that opens the details of its row, and a box or a radio with its text: the finger hits 44 px of height. */
+    .tbl td > button:not([class*="btn"]) { min-height: 44px; }
+    .choice, label:has(> input[type="checkbox"], > input[type="radio"]) { min-height: 44px; }
   }
   /* A box or a radio with the text it belongs to: the mark is centred on the first line of the text. */
   .choice { @apply flex items-start gap-2; }

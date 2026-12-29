@@ -503,6 +503,20 @@ async function checkBase(browser, temp, port, basePath) {
             .waitFor({state: 'attached'});
           await checkWidth(page, `${hash} at ${width}px`);
         }
+        // The lists and one Settings section hold nothing a finger misses at 390 px.
+        if (width === 390) {
+          for (const [hash, route] of [
+            ['#runs/prompts', 'runs'],
+            ['#schedules', 'schedules'],
+            ['#settings/folders', 'settings'],
+          ]) {
+            await page.goto(address + hash, {waitUntil: 'networkidle'});
+            await page
+              .locator(`[data-route="${route}"]:not([aria-busy="true"])`)
+              .waitFor({state: 'attached'});
+            await reportTargets(page, `${basePath || '/'} ${hash} at 390px`);
+          }
+        }
       }
 
       // By run: a row leads with the name of its prompt, and its id stands under it.
