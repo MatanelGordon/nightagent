@@ -32,6 +32,7 @@
   import { parseHash } from '../../lib/router';
   import { getSources } from '../../lib/sources';
   import type { OutputState, Run, StatusResponse } from '../../lib/timeline/run-data';
+  import Dialog from '../../lib/ui/Dialog.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
   import AskPanel from '../ask/AskPanel.svelte';
   import type { ChatLoop } from '../ask';
@@ -748,6 +749,6 @@
   <div bind:this={askSlot} data-testid="logs-ask-slot" data-slot="ask" data-area="ask" class="tab:max-desk:-order-1">
     <AskPanel {db} {page} {chat} open={askOpen} onclose={closeAsk} onopenrow={() => view = 'list'} onshowlist={() => view = 'list'} onopensql={() => view = 'sql'} />
   </div>
-  {#if rawTitle}<div class="logs-raw fixed inset-0 z-50 grid place-items-center bg-ink-950/70 p-4" role="dialog" aria-modal="true" aria-label={rawTitle}><section class="float flex max-h-[80dvh] w-full max-w-4xl flex-col"><header class="flex h-12 items-center border-b border-line px-4"><h2 class="heading">{rawTitle}</h2><button type="button" class="btn-icon ml-auto" aria-label="Close raw text" on:click={() => rawTitle = ''}><Icon name="x" /></button></header><pre class="min-h-0 overflow-auto whitespace-pre-wrap p-4 font-mono text-xs text-muted">{rawText}</pre>{#if rawNext}<footer class="border-t border-line p-3"><button type="button" class="btn" on:click={moreRaw}>More</button></footer>{/if}</section></div>{/if}
+  {#if rawTitle}<Dialog role="dialog" class="logs-raw" title={rawTitle} closeLabel="Close raw text" width="max-w-4xl" onclose={() => rawTitle = ''}><pre class="mt-3 max-h-[70dvh] min-h-0 overflow-auto whitespace-pre-wrap rounded-ctl border border-line bg-ink-950 p-3 font-mono text-xs text-muted">{rawText}</pre>{#if rawNext}<p class="mt-3"><button type="button" class="btn" on:click={moreRaw}>More</button></p>{/if}</Dialog>{/if}
   <p class="sr-only" id="logs-summary">{summary}</p>
 </section>

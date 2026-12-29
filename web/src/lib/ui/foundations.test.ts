@@ -136,6 +136,13 @@ describe('design foundations', () => {
     }
   });
 
+  it('draws every dialog with the shared Drawer, Dialog or Popover', () => {
+    for (const path of sources('src').filter(path => path.endsWith('.svelte') && !path.replaceAll('\\', '/').includes('src/lib/ui/'))) {
+      const count = readFileSync(path, 'utf8').match(/(?<!<Dialog)\srole="(?:alert)?dialog"/g)?.length ?? 0;
+      expect(count, path).toBe(0);
+    }
+  });
+
   it('sets the page gutter once on the shell', () => {
     expect(readFileSync('src/shell/Shell.svelte', 'utf8')).toContain('class="page-container"');
     for (const path of sources('src/pages')) {

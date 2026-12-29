@@ -305,6 +305,42 @@ describe('shared UI', () => {
     expect(close).toHaveBeenCalledOnce();
   });
 
+  it('Drawer takes its own name, asks before it closes and frames a scrolling body', async () => {
+    const close = vi.fn(), ask = vi.fn();
+    render(Drawer, { open: true, framed: true, title: 'Edit model', label: 'Edit Local', class: 'mine', onclose: close, requestClose: ask });
+    const drawer = screen.getByRole('dialog', { name: 'Edit Local' });
+    expect(drawer).toHaveClass('mine', 'flex', 'overflow-hidden');
+    expect(drawer).toHaveFocus();
+    await fireEvent.keyDown(drawer, { key: 'Escape' });
+    await fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(ask).toHaveBeenCalledTimes(2);
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it('Drawer docks beside the page without a backdrop or a focus trap and still answers Escape', async () => {
+    const close = vi.fn();
+    const view = render(Drawer, { open: true, docked: true, label: 'Details of row 7', class: 'logs-details', id: 'panel', 'aria-modal': 'false', onclose: close });
+    const panel = screen.getByRole('dialog', { name: 'Details of row 7' });
+    expect(panel).toHaveClass('logs-details');
+    expect(panel).toHaveAttribute('id', 'panel');
+    expect(panel).toHaveAttribute('aria-modal', 'false');
+    expect(panel).not.toHaveFocus();
+    expect(view.container.querySelector('[aria-hidden="true"]')).toBeNull();
+    await fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it('Dialog can be a plain dialog with a close button, a width and a class', async () => {
+    const close = vi.fn();
+    const view = render(Dialog, { title: 'Choose the folder', role: 'dialog', closeLabel: 'Close', width: 'max-w-[620px]', class: 'mine', onclose: close });
+    const dialog = screen.getByRole('dialog', { name: 'Choose the folder' });
+    expect(dialog).toHaveClass('max-w-[620px]');
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    expect(view.container.querySelector('.mine')).toContainElement(dialog);
+    await fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(close).toHaveBeenCalledOnce();
+  });
+
   it('Drawer closes with Escape and remains a named dialog', async () => {
     const close = vi.fn();
     render(Drawer, { open: true, title: 'Log details', onclose: close });
