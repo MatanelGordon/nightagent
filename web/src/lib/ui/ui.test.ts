@@ -317,6 +317,19 @@ describe('shared UI', () => {
     expect(close).not.toHaveBeenCalled();
   });
 
+  it('Drawer docks beside the page without a backdrop or a focus trap and still answers Escape', async () => {
+    const close = vi.fn();
+    const view = render(Drawer, { open: true, docked: true, label: 'Details of row 7', class: 'logs-details', id: 'panel', 'aria-modal': 'false', onclose: close });
+    const panel = screen.getByRole('dialog', { name: 'Details of row 7' });
+    expect(panel).toHaveClass('logs-details');
+    expect(panel).toHaveAttribute('id', 'panel');
+    expect(panel).toHaveAttribute('aria-modal', 'false');
+    expect(panel).not.toHaveFocus();
+    expect(view.container.querySelector('[aria-hidden="true"]')).toBeNull();
+    await fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(close).toHaveBeenCalledOnce();
+  });
+
   it('Dialog can be a plain dialog with a close button, a width and a class', async () => {
     const close = vi.fn();
     const view = render(Dialog, { title: 'Choose the folder', role: 'dialog', closeLabel: 'Close', width: 'max-w-[620px]', class: 'mine', onclose: close });
