@@ -26,7 +26,7 @@ describe('Settings', () => {
     expect(bar).toHaveTextContent('No changes');
     expect(within(bar).getByRole('button', { name: 'Save' })).toBeDisabled();
     expect(within(bar).getByRole('button', { name: 'Discard' })).toBeDisabled();
-    await fireEvent.click(screen.getByRole('tab', { name: 'Logs' }));
+    await fireEvent.click(screen.getByRole('tab', { name: 'Activity' }));
     await fireEvent.input(document.querySelector('[data-key="logs.keep_days"]')!, { target: { value: '31' } });
     const changed = screen.getByRole('region', { name: 'Unsaved changes' });
     expect(within(changed).getByRole('button', { name: 'Save' })).toBeEnabled();
@@ -36,7 +36,7 @@ describe('Settings', () => {
   it('shows the unit beside every number that has one, and none where the value says it', async () => {
     service();
     render(SettingsPage);
-    await fireEvent.click(await screen.findByRole('tab', { name: 'Logs' }));
+    await fireEvent.click(await screen.findByRole('tab', { name: 'Activity' }));
     expect(['file_mb', 'keep_days', 'total_mb', 'step_max_mb', 'step_keep_days'].map((key) => unit(`logs.${key}`))).toEqual(['MB', 'days', 'MB', 'MB', 'days']);
     await fireEvent.click(screen.getByRole('tab', { name: 'Budget & retries' }));
     expect(unit('budget.retry_minutes')).toBe('minutes');
@@ -63,7 +63,7 @@ describe('Settings', () => {
     service();
     window.location.hash = '#settings/logs';
     render(SettingsPage);
-    expect(await screen.findByRole('tab', { name: 'Logs' })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByRole('tab', { name: 'Activity' })).toHaveAttribute('aria-selected', 'true');
     await fireEvent.click(screen.getByRole('tab', { name: 'Server' }));
     expect(window.location.hash).toBe('#settings/server');
   });

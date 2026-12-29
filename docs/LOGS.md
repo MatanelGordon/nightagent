@@ -2,7 +2,7 @@
 
 NightAgent writes one record for every important moment of its work and for every error: a run started, a step failed and why, a report could not be made, a schedule was skipped. The records are lines of JSON in files on the share, so you can read them from any machine that sees the share, and the same records go to the system journal. [EVENTS.md](EVENTS.md) lists every event with its fields and what to do about it.
 
-The **Activity** page of the app shows these records together with what the agents did in their sessions, for a time range you choose. You can filter them, query them with SQL and use the Logs inquiry model to ask about them.
+The **Activity** page of the app shows these records together with what the agents did in their sessions, for a time range you choose. You can filter them, query them with SQL and use the Activity inquiry model to ask about them.
 
 This page covers where the files are, [the Activity page](#the-logs-page), [SQL](#sql), [the chat](#ask-the-model), how to find last night's problems from a terminal, what NightAgent keeps out of the log, and the settings.
 
@@ -283,7 +283,7 @@ The JSON lines of a range and of a download, the text download and the details o
 
 ## Ask the model
 
-**Ask** answers questions about the loaded rows with the model assigned **Logs inquiry** in Settings › LLM models. It offers up to four questions made from the rows, such as "Why did 02a-refactor fail?". Type your own and press Enter.
+**Ask** answers questions about the loaded rows with the model assigned **Activity inquiry** in Settings › LLM models. It offers up to four questions made from the rows, such as "Why did 02a-refactor fail?". Type your own and press Enter.
 
 The model looks things up on its own. It knows the `session` column, so it can follow one agent session with `where session = '…'`. It runs SQL on the loaded rows, reads the full text of a row, and adds the session of a step in the range when it needs it. The chat shows each lookup while it happens, such as "Ran SQL: 6 rows" or "Added the session of 02a-refactor: 2,812 rows", and each opens to show the query and its result. The answer appears word by word. Its row numbers, such as #1204, are links that open the row in the list; a number the model was never shown stays plain text, marked "not checked". A query that the model recommends is checked by SQLite and comes with **Open in editor**, **Run** and **Show in list**. Under the answer you see how many lookups, calls and tokens it took.
 
@@ -291,7 +291,7 @@ Follow-up questions know the last answers. **Stop** ends a question at once and 
 
 The Settings assistant uses the same model client and logs its own events (`settings.assist_asked`, `settings.assist_failed`), never the request or the answer, see [Settings assistant](CONFIG.md#settings-assistant).
 
-If no model has **Logs inquiry**, Ask is off and links to Settings › LLM models. If the assigned endpoint cannot be reached, the panel says so and the rest of the page keeps working. One call to the model runs at a time, for all browsers together. A call of another tab tries again every second, up to ten times, so two questions take turns call by call. When the other call takes longer, for example while its answer is still streaming, the question ends with "Another question is being answered. Try again in a moment." Each try counts as a call of the question.
+If no model has **Activity inquiry**, Ask is off and links to Settings › LLM models. If the assigned endpoint cannot be reached, the panel says so and the rest of the page keeps working. One call to the model runs at a time, for all browsers together. A call of another tab tries again every second, up to ten times, so two questions take turns call by call. When the other call takes longer, for example while its answer is still streaming, the question ends with "Another question is being answered. Try again in a moment." Each try counts as a call of the question.
 
 <table>
   <tr>
@@ -302,7 +302,7 @@ If no model has **Logs inquiry**, Ask is off and links to Settings › LLM model
 
 ### What reaches the model server
 
-Each call goes from your browser to NightAgent, and from NightAgent only to the URL of the model assigned **Logs inquiry**, with that model's token and the same rules as reports: no proxy and no redirects. The panel names that host. A call carries:
+Each call goes from your browser to NightAgent, and from NightAgent only to the URL of the model assigned **Activity inquiry**, with that model's token and the same rules as reports: no proxy and no redirects. The panel names that host. A call carries:
 
 - your question, up to 1,500 characters, and the last two questions and answers of this load, each answer cut to 1,200 characters;
 - an overview that the browser computes with SQL: the range, how many rows of each level, the 12 most frequent events with their counts, the steps and sessions in the range, up to 6 runs, and the last 4 failed steps with their error, cut to 160 characters;
@@ -416,7 +416,7 @@ Records never hold a prompt, an answer, a request body or a secret on purpose: t
 
 ## Settings
 
-The tab **Logs** in Settings, or the section `logs` of the YAML file. [Configuration](CONFIG.md#logs) has the limits.
+The tab **Activity** in Settings, or the section `logs` of the YAML file. [Configuration](CONFIG.md#logs) has the limits.
 
 | Setting | Default | What it does |
 | --- | --- | --- |

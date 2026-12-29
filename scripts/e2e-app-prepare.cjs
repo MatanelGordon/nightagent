@@ -274,7 +274,7 @@ async function main() {
       'Budget & retries',
       'Harness',
       'LLM models',
-      'Logs',
+      'Activity',
       'Schedules',
       'Folders & history',
       'Server',

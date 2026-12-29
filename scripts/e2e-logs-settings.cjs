@@ -5,7 +5,7 @@
 const assert = require('node:assert/strict');
 const {readFile} = require('node:fs/promises');
 
-const SECTIONS = ['Working hours', 'Appearance', 'Budget & retries', 'Harness', 'LLM models', 'Logs', 'Schedules', 'Folders & history', 'Server', 'Sources', 'Assistant instructions', 'Connect an AI'];
+const SECTIONS = ['Working hours', 'Appearance', 'Budget & retries', 'Harness', 'LLM models', 'Activity', 'Schedules', 'Folders & history', 'Server', 'Sources', 'Assistant instructions', 'Connect an AI'];
 const LOG_KEYS = ['logs.level', 'logs.file_mb', 'logs.keep_days', 'logs.total_mb', 'logs.step_max_mb', 'logs.step_keep_days', 'logs.chat_context', 'logs.chat_rounds', 'logs.chat_template'];
 
 async function values(t) {
@@ -89,7 +89,7 @@ async function sectionsAndLogs(t, width) {
   assert.ok(metadata.includes(helpText), 'the shown help text is not in settings metadata');
   await page.keyboard.press('Escape');
   await helpDialog.waitFor({state:'detached'});
-  await open('Logs');
+  await open('Activity');
   // The settings of the chat are behind Advanced, which is closed at first.
   assert.deepEqual(await page.locator('[data-key]:visible').evaluateAll(inputs => inputs.map(input => input.dataset.key)), LOG_KEYS.slice(0, 6));
   await page.locator('[data-advanced] > summary').click();
@@ -104,12 +104,12 @@ async function sectionsAndLogs(t, width) {
 
 async function saves(t, width) {
   const {page, open, opened, field, save} = await settingsPage(t, width);
-  await open('Logs');
+  await open('Activity');
   await field('logs.file_mb').fill('0');
   await open('Server');
   await page.getByRole('region', {name:'Unsaved changes'}).getByRole('button', {name:'Save', exact:true}).click();
   await page.getByRole('alert').getByText(/^logs\.file_mb must be/).waitFor();
-  await opened('Logs');
+  await opened('Activity');
   assert.ok(await field('logs.file_mb').evaluate(element => element === document.activeElement), 'the refused file size is not in focus');
   await field('logs.file_mb').fill('10');
   await field('logs.level').fill('debug');
@@ -130,10 +130,10 @@ async function saves(t, width) {
 async function keyboard(t, width) {
   const {page, section, opened, field} = await settingsPage(t, width);
   await section('Working hours').focus();
-  for (let i = 0; i < SECTIONS.indexOf('Logs'); i++) await page.keyboard.press('ArrowDown');
-  assert.ok(await section('Logs').evaluate(element => element === document.activeElement), 'the keyboard does not reach Logs');
+  for (let i = 0; i < SECTIONS.indexOf('Activity'); i++) await page.keyboard.press('ArrowDown');
+  assert.ok(await section('Activity').evaluate(element => element === document.activeElement), 'the keyboard does not reach Activity');
   await page.keyboard.press('Enter');
-  await opened('Logs');
+  await opened('Activity');
   for (let i = 0; i < 40 && !await field('logs.level').evaluate(element => element === document.activeElement); i++) await page.keyboard.press('Tab');
   assert.ok(await field('logs.level').evaluate(element => element === document.activeElement), 'the keyboard does not reach the level');
   await field('logs.level').fill('warn');

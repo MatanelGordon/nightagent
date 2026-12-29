@@ -44,7 +44,7 @@ async function noModel(page) {
     await off.evaluate((element) => element.firstChild?.textContent?.trim()),
     'Ask is off.',
   );
-  const link = off.getByRole('link', {name: 'Choose a model for Logs inquiry', exact: true});
+  const link = off.getByRole('link', {name: 'Choose a model for Activity inquiry', exact: true});
   await link.waitFor();
   assert.equal(await link.getAttribute('href'), '#settings/models');
   return link;
@@ -61,7 +61,7 @@ module.exports = {
     await builtIn.waitFor();
     await builtIn.getByText('default', {exact: true}).waitFor();
     await builtIn
-      .getByText('Used for: Report generation, Logs inquiry, Settings assistant, MCP assistant', {
+      .getByText('Used for: Report generation, Activity inquiry, Settings assistant, MCP assistant', {
         exact: true,
       })
       .waitFor();
@@ -80,8 +80,8 @@ module.exports = {
         document.querySelector('[role="dialog"][aria-label="Add model"] footer .btn-primary')
           ?.disabled,
     );
-    await addSheet.getByRole('checkbox', {name: 'Logs inquiry', exact: true}).click();
-    await addSheet.getByText('Moves Logs inquiry from Default model.', {exact: true}).waitFor();
+    await addSheet.getByRole('checkbox', {name: 'Activity inquiry', exact: true}).click();
+    await addSheet.getByText('Moves Activity inquiry from Default model.', {exact: true}).waitFor();
     await page.waitForFunction(
       () =>
         document.querySelector('[role="dialog"][aria-label="Add model"] footer .btn-primary')
@@ -96,13 +96,13 @@ module.exports = {
 
     list = page.getByRole('list', {name: 'LLM models', exact: true});
     const added = list.getByRole('button', {name: 'Open Logs model', exact: true});
-    await added.getByText('Used for: Logs inquiry', {exact: true}).waitFor();
+    await added.getByText('Used for: Activity inquiry', {exact: true}).waitFor();
     await builtIn
       .getByText('Used for: Report generation, Settings assistant, MCP assistant', {exact: true})
       .waitFor();
     await page
       .getByRole('status')
-      .filter({hasText: 'Logs model was added. Moved Logs inquiry from Default model.'})
+      .filter({hasText: 'Logs model was added. Moved Activity inquiry from Default model.'})
       .waitFor();
 
     await page.goto(t.url + '#activity');
@@ -160,7 +160,7 @@ module.exports = {
       .waitFor();
     await remove.getByRole('button', {name: 'Remove model', exact: true}).click();
     await page.getByRole('status').filter({hasText: 'Logs model local was removed.'}).waitFor();
-    await page.getByText('No model is used for Logs inquiry. Ask is off.', {exact: true}).waitFor();
+    await page.getByText('No model is used for Activity inquiry. Ask is off.', {exact: true}).waitFor();
     saved = await modelList(t);
     assert.equal(
       saved.items.some((model) => model.uses.includes('logs')),

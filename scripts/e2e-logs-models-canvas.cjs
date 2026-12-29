@@ -72,16 +72,16 @@ module.exports = {
     await sheet.getByRole('button', {name: 'Add model', exact: true}).click();
 
     const local = page.getByRole('button', {name: 'Connect Local model', exact: true});
-    const logs = page.getByRole('button', {name: 'Connect Logs inquiry', exact: true});
+    const logs = page.getByRole('button', {name: 'Connect Activity inquiry', exact: true});
     const report = page.getByRole('button', {name: 'Connect Report generation', exact: true});
     await local.waitFor();
     await drag(page, local, logs);
-    const logsEdge = await arrow(page, 'Logs inquiry', 'Local model');
+    const logsEdge = await arrow(page, 'Activity inquiry', 'Local model');
     await assertArrowEnds(logsEdge, local, logs);
     await page
       .getByRole('status')
       .filter({
-        hasText: 'Logs inquiry now goes to Local model. Moved Logs inquiry from Default model.',
+        hasText: 'Activity inquiry now goes to Local model. Moved Activity inquiry from Default model.',
       })
       .waitFor();
     let saved = await modelList(t);
@@ -135,14 +135,14 @@ module.exports = {
       'report',
     ]);
 
-    const logsArrow = await arrow(page, 'Logs inquiry', 'Local model');
+    const logsArrow = await arrow(page, 'Activity inquiry', 'Local model');
     await clickArrow(page, logsArrow);
     await page
-      .getByRole('button', {name: 'Remove Logs inquiry from Local model', exact: true})
+      .getByRole('button', {name: 'Remove Activity inquiry from Local model', exact: true})
       .click();
     await page
       .getByRole('status')
-      .filter({hasText: 'No model is used for Logs inquiry. Ask is off.'})
+      .filter({hasText: 'No model is used for Activity inquiry. Ask is off.'})
       .waitFor();
     saved = await modelList(t);
     assert.deepEqual(saved.items.find((model) => model.id === 'local-model').uses, ['report']);

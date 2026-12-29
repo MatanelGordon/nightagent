@@ -71,7 +71,12 @@ func humanCost(usd float64) string {
 	return label
 }
 
-func statusLabel(status string) string { return strings.ReplaceAll(status, "_", " ") }
+func statusLabel(status string) string {
+	if status == "waiting_for_budget" {
+		return "usage-limit wait"
+	}
+	return strings.ReplaceAll(status, "_", " ")
+}
 
 func statusHeadline(status string) string {
 	switch status {

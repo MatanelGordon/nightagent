@@ -151,7 +151,7 @@ func logChatStatus(s *settings) logChatInfo {
 // logChatProblem is the reason why the chat is off, or "".
 func logChatProblem(s *settings, hasModel bool, context int) string {
 	if !hasModel {
-		return "Choose a model for Logs inquiry in Settings › LLM models."
+		return "Choose a model for Activity inquiry in Settings › LLM models."
 	}
 	if context < logChatSmallest {
 		return fmt.Sprintf("The chat needs at least %s tokens for one call, and the limit is %s, the smaller of logs.chat_context and the model's context window.",
@@ -164,7 +164,7 @@ func logChatProblem(s *settings, hasModel bool, context int) string {
 		if errors.As(err, &path) {
 			err = path.Err
 		}
-		return "The chat template " + name + " cannot be read: " + err.Error() + ". Set logs.chat_template in Settings › Logs."
+		return "The chat template " + name + " cannot be read: " + err.Error() + ". Set logs.chat_template in Settings › Activity."
 	}
 	for _, word := range logChatWords {
 		if !strings.Contains(string(b), word) {
