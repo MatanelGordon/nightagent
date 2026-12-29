@@ -14,7 +14,7 @@
   import Empty from '../../lib/ui/Empty.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
   import ReportMissing from './ReportMissing.svelte';
-  import { sizeReport, stripReportChrome } from './embed';
+  import { lacksAnswer, sizeReport, stripReportChrome } from './embed';
 
   export let kind: StepView;
   export let title: string;
@@ -34,6 +34,7 @@
   let activeFetcher = fetcher;
   const loads = createSerialLoader();
   let pageElement: HTMLElement;
+  let beforeAnswers = false; // The report in the frame has no answer section: it is from before answers were included.
 
   const ready = (candidate: RunStep, view = kind) => view === 'report' ? candidate.report === 'ready' : !!candidate.page;
   const viewHash = (view: StepView, candidate: RunStep) => view === 'report' ? reportHash(runID, candidate.name) : `#page/${encodeURIComponent(runID)}/${encodeURIComponent(candidate.name)}`;
@@ -117,7 +118,7 @@
   function adoptLinks(event: Event) {
     const frame = event.currentTarget as HTMLIFrameElement;
     let links: NodeListOf<HTMLAnchorElement>;
-    try { if (!frame.contentDocument) return; if (kind === 'report') stripReportChrome(frame); links = frame.contentDocument.querySelectorAll<HTMLAnchorElement>('a[href]'); } catch { return; }
+    try { if (!frame.contentDocument) return; if (kind === 'report') { stripReportChrome(frame); beforeAnswers = lacksAnswer(frame); } links = frame.contentDocument.querySelectorAll<HTMLAnchorElement>('a[href]'); } catch { return; }
     for (const anchor of links) {
       const target = new URL(anchor.href);
       const match = /\/(responses|pages|results)\/([^/]+)\/([^/]+)\.(html|md)$/.exec(target.pathname);
@@ -158,6 +159,7 @@
   $: next = index >= 0 && index < candidates.length - 1 ? candidates[index + 1] : null;
   $: frameVersion = kind === 'report' ? step?.report_at
     : `${runID}/${stepName}/${kind}/${step?.status}/${step?.finished}/${step?.attempts}/${step?.page}/${step?.output?.state}/${step?.output?.at}`;
+  $: { void frameVersion; void url; beforeAnswers = false; } // Another document says it again when it has loaded.
 </script>
 
 <section bind:this={pageElement} data-route={kind} aria-label={title} aria-busy={loading} class="min-w-0">
@@ -176,6 +178,7 @@
         {#if step && views.length > 1}<nav class="tabs order-3 w-full overflow-x-auto tab:order-none tab:w-auto" aria-label="Views of this step">{#each views as view}<a class="tab" data-view={view} aria-current={kind === view ? 'page' : undefined} href={viewHash(view, step)} on:click={(event) => rememberViewFocus(event, view)}>{view === 'report' ? 'Report' : 'Page'}</a>{/each}</nav>{/if}
         <div class="flex w-full min-w-0 items-center gap-1 overflow-x-auto max-tab:[&>*]:flex-none max-tab:[&>*]:whitespace-nowrap tab:w-auto tab:flex-wrap tab:overflow-visible" data-viewer-links>{#if kind === 'report' && step}<ReportMissing run={runID} {step} {fetcher} onchanged={refresh} />{/if}{#if previous}<a class="btn-quiet" data-key="Previous" href={viewHash(kind, previous)}>Previous</a>{/if}{#if next}<a class="btn-quiet" data-key="Next" href={viewHash(kind, next)}>Next</a>{/if}{#if step}<a class="btn-quiet" href={`#step/${encodeURIComponent(run!.id)}/${encodeURIComponent(step.name)}`}>Step details</a>{/if}<a class="btn-quiet" href={`#run/${encodeURIComponent(run!.id)}/summary`}>Run summary</a><a class="btn-quiet" href={url} target="_blank" rel="noopener"><Icon name="open" />Open in new tab</a></div>
       </header>
+      {#if kind === 'report' && step && beforeAnswers}<ReportMissing run={runID} {step} {fetcher} onchanged={refresh} old />{/if}
       {#key frameVersion}
         <iframe use:sizeReport={kind === 'report'} class={`document mt-3 block w-full rounded-panel border border-line bg-ink-950 ${kind === 'report' ? 'min-h-0' : 'h-[calc(100vh-12rem)] min-h-[480px]'}`} src={url} title={`${title} for ${step?.name ?? run?.id}`} on:load={adoptLinks}></iframe>
       {/key}

@@ -7,6 +7,7 @@ import App from '../../App.svelte';
 import '../step/StepPage.svelte';
 import './PagePage.svelte';
 import './ReportPage.svelte';
+import { lacksAnswer } from './embed';
 import type { RunStep } from '../../lib/timeline/run-data';
 
 const step: RunStep = {
@@ -57,6 +58,39 @@ describe('viewer focus', () => {
     expect(link.target).toBe('_top');
     expect(answer.href).toContain(`#step/${run.id}/${textStep.name}`);
     expect(actions.textContent).toBe('Working diff');
+  });
+
+  it('says that a report without an answer section is an old one and offers a new one', async () => {
+    const fetched = vi.fn(async () => Response.json(status));
+    vi.stubGlobal('fetch', fetched);
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    window.location.hash = `#report/${run.id}/${step.name}`;
+    render(App);
+    const frame = await screen.findByTitle(`Report for ${step.name}`) as HTMLIFrameElement;
+    const frameDocument = frame.contentDocument!;
+    frameDocument.append(frameDocument.createElement('html'));
+    const body = frameDocument.createElement('body');
+    frameDocument.documentElement!.append(body);
+
+    // An empty document says nothing.
+    expect(lacksAnswer(frame)).toBe(false);
+    await fireEvent.load(frame);
+    expect(screen.queryByText(/made before answers were included/)).toBeNull();
+
+    body.innerHTML = '<h2 id="summary">Summary</h2><p>Done.</p>';
+    expect(lacksAnswer(frame)).toBe(true);
+    await fireEvent.load(frame);
+    const line = await screen.findByText(/This report was made before answers were included\./);
+    const generate = screen.getByRole('button', { name: 'Generate report' });
+    expect(line.contains(generate)).toBe(true);
+    await userEvent.click(generate);
+    await waitFor(() => expect(fetched.mock.calls.some((call) => JSON.stringify(call).includes('report'))).toBe(true));
+
+    body.innerHTML = '<h2 id="answer">Answer</h2><p>Done.</p>';
+    expect(lacksAnswer(frame)).toBe(false);
+    await fireEvent.load(frame);
+    await waitFor(() => expect(screen.queryByText(/made before answers were included/)).toBeNull());
+    expect(screen.queryByRole('button', { name: 'Generate report' })).toBeNull();
   });
 
   it('stacks the header on a phone: the whole title, the run, then one row of links that scrolls', async () => {

@@ -7,6 +7,15 @@ export function stripReportChrome(frame: HTMLIFrameElement) {
   });
 }
 
+// A report from before answers were included has no heading with the id "answer". An empty or unreadable document
+// says nothing about its age.
+export function lacksAnswer(frame: HTMLIFrameElement): boolean {
+  try {
+    const doc = frame.contentDocument;
+    return !!doc?.body && doc.body.childElementCount > 0 && !doc.getElementById('answer');
+  } catch { return false; }
+}
+
 export function sizeReport(frame: HTMLIFrameElement, enabled = true) {
   let observer: ResizeObserver | undefined;
   function loaded() {

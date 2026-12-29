@@ -9,6 +9,8 @@
   export let step: RunStep;
   export let fetcher: Fetcher | undefined = undefined;
   export let onchanged: () => Promise<void>;
+  // old: the report is shown, but was made before answers were included. One line says so and offers a new one.
+  export let old = false;
 
   let busy = false;
   $: failed = step.report === 'queued' && isTime(step.report_next);
@@ -29,7 +31,9 @@
   }
 </script>
 
-{#if step.report === 'ready'}
+{#if old}
+  <p class="mt-3 flex flex-wrap items-center gap-3 text-sm text-muted" data-report-old>This report was made before answers were included.<Button label="Generate report" disabled={busy || !step.attempts || !finished} onclick={generate} /></p>
+{:else if step.report === 'ready'}
   <Button label="Regenerate report" disabled={busy || !step.attempts || !finished} onclick={generate} />
 {:else}
 <Empty title={reason} description={failed ? 'Try generating the report again.' : ''}>
