@@ -36,6 +36,9 @@ describe('form controls', () => {
     expect(lone).toContain('min-width: 44px');
     expect(lone).toContain('min-height: 44px');
     expect(phone).not.toContain('.tbl td > a:not(');
+    const line = phone.match(/li\.panel > a\.link \{([^}]*)\}/)?.[1] ?? '';
+    expect(line).toContain('min-width: 44px');
+    expect(line).toContain('min-height: 44px');
   });
 
   it('shows the words about dropping a file only where a pointer can drag one', () => {
