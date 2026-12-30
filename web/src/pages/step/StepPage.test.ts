@@ -39,7 +39,19 @@ describe('StepPage', () => {
 
   it('links the harness of a step to its settings', async () => {
     await showStep({ harness: 'claude' });
-    expect(screen.getByRole('link', { name: 'claude' })).toHaveAttribute('href', '#settings/harness');
+    expect(screen.getByRole('link', { name: 'Claude Code' })).toHaveAttribute('href', '#settings/harness');
+  });
+
+  it('names a harness of the user by its id', async () => {
+    await showStep({ harness: 'my-agent' });
+    expect(screen.getByRole('link', { name: 'my-agent' })).toHaveAttribute('href', '#settings/harness');
+  });
+
+  it('shows a dash for a step without a harness', async () => {
+    await showStep();
+    const details = within(screen.getByRole('complementary', { name: 'Step details' }));
+    expect(details.getByText('Harness').nextElementSibling).toHaveTextContent('—');
+    expect(details.queryByRole('link', { name: /claude|agent/i })).toBeNull();
   });
 
   it('reads a missing answer once, and again when asked', async () => {

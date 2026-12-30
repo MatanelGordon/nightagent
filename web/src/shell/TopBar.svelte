@@ -16,12 +16,15 @@
     : ['step', 'report', 'page'].includes(route.id) ? [{ label: words.runs, href: '#runs' }, { label: route.params.run || words.run, href: `#run/${encodeURIComponent(route.params.run)}` }]
     : route.id.startsWith('schedule-') || route.id === 'schedule' ? [{ label: words.schedules, href: '#schedules' }] : [];
 
+  // A step, its report and its page are named by the step; every other page by its own name.
+  $: current = ['step', 'report', 'page'].includes(route.id) && route.params.step ? route.params.step : route.title;
+
   $: done = run?.steps.filter((step) => isTerminal(step.status)).length ?? 0;
 </script>
 
 <header class="sticky top-0 z-20 flex h-[52px] items-center gap-3 border-b border-line bg-ink-900/90 px-4 backdrop-blur tab:px-6">
   <div class="min-w-0 flex-1">
-    {#if crumbs.length}<Breadcrumb items={crumbs} current={route.title} />{:else}<p class="truncate text-base font-semibold" data-page-title>{route.title}</p>{/if}
+    {#if crumbs.length}<Breadcrumb items={crumbs} {current} />{:else}<p class="truncate text-base font-semibold" data-page-title>{route.title}</p>{/if}
   </div>
   {#if run}
     <a href={`#run/${encodeURIComponent(run.id)}`} class="hidden h-control items-center gap-2 rounded-full border border-line px-3 text-xs hover:border-line-strong tab:flex" aria-label={`Open active run ${run.id}, ${done} of ${plural(run.steps.length, 'step')}`}>
