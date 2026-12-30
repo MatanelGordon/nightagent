@@ -382,7 +382,7 @@ describe('run-flow pages', () => {
   it.each([
     ['Run', RunPage, (candidate: typeof run) => `#run/${candidate.id}`, (candidate: typeof run) => candidate.id],
     ['Step', StepPage, (candidate: typeof run) => `#step/${candidate.id}/${candidate.steps[0].name}`, (candidate: typeof run) => candidate.steps[0].name],
-    ['Viewer', ReportPage, (candidate: typeof run) => `#report/${candidate.id}/${candidate.steps[0].name}`, (candidate: typeof run) => candidate.steps[0].slug]
+    ['Viewer', ReportPage, (candidate: typeof run) => `#report/${candidate.id}/${candidate.steps[0].name}`, (candidate: typeof run) => candidate.steps[0].name]
   ] as const)('%s ignores a poll response from the previous route', async (_name, _component, routeFor, headingFor) => {
     const older = { ...run, id: 'run-a', steps: [{ ...step, name: '1a-old.md', slug: 'old step' }] };
     const current = { ...run, id: 'run-b', steps: [{ ...step, name: '1a-current.md', slug: 'current step' }] };
@@ -458,7 +458,7 @@ describe('run-flow pages', () => {
       : name === 'Step'
         ? render(StepPage, { fetcher: load, poll: true, connect: () => (async function* () {})() })
         : render(component, { fetcher: load, poll: true });
-    await screen.findByRole('heading', { name: name === 'Viewer' ? 'running snapshot' : name === 'Run' ? run.id : step.name });
+    await screen.findByRole('heading', { name: name === 'Run' ? run.id : step.name });
 
     polling = true;
     const firstPoll = pollers[0]();
@@ -466,10 +466,10 @@ describe('run-flow pages', () => {
     await waitFor(() => expect(pollCall).toBe(1));
     resolvePoll(Response.json({ ...status, runs: [doneRun] }));
     await Promise.all([firstPoll, secondPoll]);
-    if (name === 'Viewer') await screen.findByRole('heading', { name: 'done snapshot' });
+    if (name === 'Viewer') await screen.findByRole('heading', { name: step.name });
     else if (name === 'Step') await screen.findByRole('button', { name: 'Retry' });
     else await waitFor(() => expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument());
-    if (name === 'Viewer') expect(screen.getByRole('heading', { name: 'done snapshot' })).toBeVisible();
+    if (name === 'Viewer') expect(screen.getByRole('heading', { name: step.name })).toBeVisible();
     else expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
     view.unmount();
   });
