@@ -7,6 +7,7 @@ import App from '../../App.svelte';
 import '../step/StepPage.svelte';
 import './PagePage.svelte';
 import './ReportPage.svelte';
+import { lacksAnswer } from './embed';
 import type { RunStep } from '../../lib/timeline/run-data';
 
 const step: RunStep = {
@@ -59,20 +60,63 @@ describe('viewer focus', () => {
     expect(actions.textContent).toBe('Working diff');
   });
 
+  it('says that a report without an answer section is an old one and offers a new one', async () => {
+    const fetched = vi.fn(async () => Response.json(status));
+    vi.stubGlobal('fetch', fetched);
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    window.location.hash = `#report/${run.id}/${step.name}`;
+    render(App);
+    const frame = await screen.findByTitle(`Report for ${step.name}`) as HTMLIFrameElement;
+    const frameDocument = frame.contentDocument!;
+    frameDocument.append(frameDocument.createElement('html'));
+    const body = frameDocument.createElement('body');
+    frameDocument.documentElement!.append(body);
+
+    // An empty document says nothing.
+    expect(lacksAnswer(frame)).toBe(false);
+    await fireEvent.load(frame);
+    expect(screen.queryByText(/made before answers were included/)).toBeNull();
+
+    // Neither does a document that is no report, such as an error text.
+    body.innerHTML = '<pre>404 page not found</pre>';
+    expect(lacksAnswer(frame)).toBe(false);
+    await fireEvent.load(frame);
+    expect(screen.queryByText(/made before answers were included/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Regenerate report' })).toBeVisible();
+
+    body.innerHTML = '<h2 id="what-happened">Summary</h2><p>Done.</p>';
+    expect(lacksAnswer(frame)).toBe(true);
+    await fireEvent.load(frame);
+    const line = await screen.findByText(/This report was made before answers were included\./);
+    expect(line).toHaveAttribute('role', 'status');
+    const generate = screen.getByRole('button', { name: 'Generate report' });
+    expect(line.contains(generate)).toBe(true);
+    // One button for the one request.
+    expect(screen.queryByRole('button', { name: 'Regenerate report' })).toBeNull();
+    await userEvent.click(generate);
+    await waitFor(() => expect(fetched.mock.calls.some((call) => JSON.stringify(call).includes('report'))).toBe(true));
+
+    body.innerHTML = '<h2 id="what-happened">Summary</h2><h2 id="answer">Answer</h2><p>Done.</p>';
+    expect(lacksAnswer(frame)).toBe(false);
+    await fireEvent.load(frame);
+    await waitFor(() => expect(screen.queryByText(/made before answers were included/)).toBeNull());
+    expect(screen.queryByRole('button', { name: 'Generate report' })).toBeNull();
+  });
+
   it('stacks the header on a phone: the whole title, the run, then one row of links that scrolls', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => Response.json(status)));
     vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
     window.location.hash = `#report/${run.id}/${step.name}`;
     render(App);
     await screen.findByTitle(`Report for ${step.name}`);
-    const title = screen.getByRole('heading', { level: 1, name: 'budget' });
+    const title = screen.getByRole('heading', { level: 1, name: '1a-budget.md' });
     expect(title).not.toHaveClass('truncate');
     expect(title).toHaveClass('tab:truncate');
     expect(title.parentElement).toHaveClass('w-full', 'tab:w-auto');
     expect(title.nextElementSibling).toHaveTextContent(run.id);
     const links = document.querySelector('[data-viewer-links]')!;
-    expect(links).toHaveClass('w-full', 'overflow-x-auto', 'tab:flex-wrap');
-    expect(links).not.toHaveClass('flex-wrap');
+    expect(links).toHaveClass('w-full', 'flex-wrap');
+    expect(links).not.toHaveClass('overflow-x-auto');
     expect(title.compareDocumentPosition(links) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
@@ -167,9 +211,10 @@ describe('viewer focus', () => {
     let finish!: () => void;
     const pending = new Promise<void>((resolve) => { finish = resolve; });
     const refresh = vi.fn(() => pending);
+    let refreshed = false;
     vi.stubGlobal('fetch', async () => {
       const refreshing = location.hash === reportHash;
-      if (refreshing) await refresh();
+      if (refreshing) { await refresh(); refreshed = true; }
       const current = refreshing ? { ...second, slug: 'updated check' } : second;
       return Response.json({ ...status, runs: [{ ...run, steps: [{ ...step, page: true }, current, third] }] });
     });
@@ -191,7 +236,10 @@ describe('viewer focus', () => {
 
     if (when === 'after') {
       finish();
-      await screen.findByRole('heading', { name: 'updated check' });
+      // The heading already names the step, so wait for the refresh itself and let its data land.
+      await waitFor(() => expect(refreshed).toBe(true));
+      await new Promise((resolve) => setTimeout(resolve));
+      await screen.findByRole('heading', { name: second.name });
       expect(pageTab).toHaveFocus();
     }
     await user.keyboard('{Enter}');

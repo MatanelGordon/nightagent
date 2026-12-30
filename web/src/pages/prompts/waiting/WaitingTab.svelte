@@ -226,7 +226,7 @@
       await swapPrompts(from, item.name, other.name);
       if (from !== source) return;
       moving = false;
-      message = `${item.name} and ${other.name} changed places.`;
+      notify({ tone: 'success', text: `${item.name} and ${other.name} changed places.` });
       await onrefresh();
       if (from !== source) return;
       await tick();
@@ -268,7 +268,8 @@
       originalContent = next;
       savedOptions = { timeout: submittedTimeout, retries: submittedRetries };
     }
-    message = 'Prompt saved.';
+    // A result is a toast: a line in the page would push the list down.
+    notify({ tone: 'success', text: 'Prompt saved.' });
     await onrefresh();
   });
 
@@ -278,13 +279,15 @@
     originalContent = content();
     closeEditor();
     deleteOpen = false;
-    message = 'Draft deleted.';
+    notify({ tone: 'success', text: 'Draft deleted.' });
     await onrefresh();
   });
 
   const scheduleAll = () => act(async (current) => {
     const count = await onimport();
-    if (current()) message = count ? `${plural(count, 'prompt')} added to the queue by name.` : 'No prompt was added: none here has a name such as 1a-plan.md that is not in the queue yet.';
+    if (!current()) return;
+    if (count) notify({ tone: 'success', text: `${plural(count, 'prompt')} added to the queue by name.` });
+    else message = 'No prompt was added: none here has a name such as 1a-plan.md that is not in the queue yet.';
   });
 
   // runNow starts this file alone, as it was last saved.
@@ -298,7 +301,7 @@
 
   // A deletion that was asked for cannot be called off.
   function closeDelete() { if (!saving) { deleteOpen = false; editorError = ''; } }
-  function discard() { splitContent(originalContent); message = 'Draft discarded.'; }
+  function discard() { splitContent(originalContent); notify({ tone: 'success', text: 'Draft discarded.' }); }
   function beforeUnload(event: BeforeUnloadEvent) { if (dirty) event.preventDefault(); }
   export const isDirty = () => dirty;
   export function requestLeave(action: () => void) {
@@ -333,7 +336,7 @@
 
 <section class="mt-5" aria-labelledby="waiting-heading" aria-busy={loading}>
   <div class="flex flex-wrap items-start gap-3">
-    <div class="min-w-0 flex-1"><h2 id="waiting-heading" class="page-title">Drafts</h2><p class="mt-1 text-sm text-muted">Drafts are prompts that are not queued. Pick one to edit, queue or run.</p></div>
+    <div class="min-w-0 flex-1 basis-64"><h2 id="waiting-heading" class="page-title">Drafts</h2><p class="mt-1 text-sm text-muted">Drafts are prompts that are not queued. Pick one to edit, queue or run.</p></div>
     {#if waiting?.by_name && !block}<div class="flex flex-col items-end gap-1"><button type="button" class="btn" disabled={saving || noRun !== ''} aria-describedby={noRun ? 'schedule-all-reason' : undefined} on:click={scheduleAll}>Add all by name</button>{#if noRun}<p id="schedule-all-reason" class="text-right text-xs text-muted">{noRun}</p>{/if}</div>{/if}
   </div>
   {#if fault && !waiting?.by_name}<p class="mt-3 text-warn">{fault}</p>{/if}

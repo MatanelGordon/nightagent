@@ -215,9 +215,9 @@ func TestModelURLUserInfoFailures(t *testing.T) {
 	chat, _ := chatTestEngine(t, legacyURL, nil)
 	response = chatTestPost(t, chat, chatTestAsk("action", nil))
 	if response.Code != http.StatusBadGateway {
-		t.Fatalf("Logs inquiry = %d: %s", response.Code, response.Body)
+		t.Fatalf("Activity inquiry = %d: %s", response.Code, response.Body)
 	}
-	wantHidden("Logs inquiry", response.Body.String())
+	wantHidden("Activity inquiry", response.Body.String())
 
 	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 	output := captureOutput(t, func() {

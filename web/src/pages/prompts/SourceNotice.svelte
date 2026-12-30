@@ -53,6 +53,8 @@
   $: label = source ? sourceLabel(id, sources) : id;
   $: place = source ? sourcePlace(source, 'inbox') : '';
   $: status = source?.status;
+  // A list read within the last minute is fresh: its age is said only once it is older than that.
+  const old = (at: string) => Date.now() - new Date(at).getTime() >= 60_000;
   $: reason = ((errorCode === 'source_unavailable' && status?.last_error) || error).replace(/\.\s*$/, '');
 
   const files = (count: number) => `${count} ${count === 1 ? 'file' : 'files'}`;
@@ -66,7 +68,7 @@
 {:else}
   <p class="help mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-1">
     {#if place}<span>{place.startsWith('s3://') ? 'Bucket' : 'Folder'} <span class="break-all font-mono text-muted">{place}</span></span>{/if}
-    {#if listed && status?.listed_at}<span>{place ? '· ' : ''}listed {relative(status.listed_at)}</span>{/if}
+    {#if listed && status?.listed_at && old(status.listed_at)}<span>{place ? '· ' : ''}listed {relative(status.listed_at)}</span>{/if}
     {#if !error}<button bind:this={actions[0]} type="button" class="link aria-disabled:opacity-50" aria-disabled={asking === id} on:click={refresh}>{asking === id ? 'Refreshing…' : 'Refresh'}</button>{/if}
     {#if status?.health === 'slow'}<span class="text-warn">· slow{status.last_read_ms !== undefined ? `, the last read took ${duration(status.last_read_ms)}` : ''}</span>{/if}
   </p>

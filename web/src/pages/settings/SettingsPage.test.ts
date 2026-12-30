@@ -37,7 +37,7 @@ describe('SettingsPage', () => {
     if (String(input).includes('/api/models')) return new Response(JSON.stringify({
       etag: '"models"', saved_in: '/srv/nightagent/config/nightagent.yaml',
       kinds: [{ name: 'openai', label: 'OpenAI-compatible endpoint', fields: [] }],
-      uses: [{ name: 'report', label: 'Report generation' }, { name: 'logs', label: 'Logs inquiry' }, { name: 'settings', label: 'Settings assistant' }], items: []
+      uses: [{ name: 'report', label: 'Report generation' }, { name: 'logs', label: 'Activity inquiry' }, { name: 'settings', label: 'Settings assistant' }], items: []
     }), { headers: { 'Content-Type': 'application/json' } });
     if (String(input).includes('/api/sources')) return new Response(JSON.stringify({
       etag: '"sources"', saved_in: '/srv/nightagent/config/nightagent.yaml',
@@ -75,7 +75,7 @@ describe('SettingsPage', () => {
     render(SettingsPage);
     expect(await screen.findByRole('heading', { name: 'Working hours' })).toBeVisible();
     const nav = screen.getByRole('navigation', { name: 'Settings sections' });
-    for (const section of ['Working hours', 'Budget & retries', 'Harness', 'LLM models', 'Logs', 'Schedules', 'Folders & history', 'Server', 'Sources', 'Assistant instructions', 'Connect an AI']) {
+    for (const section of ['Working hours', 'Budget & retries', 'Harness', 'LLM models', 'Activity', 'Schedules', 'Folders & history', 'Server', 'Sources', 'Assistant instructions', 'Connect an AI']) {
       expect(nav).toHaveTextContent(section);
     }
     expect(nav).not.toHaveTextContent('Git');
@@ -99,7 +99,7 @@ describe('SettingsPage', () => {
     }
     expect(within(panel).queryByRole('textbox', { name: 'Server URL' })).toBeNull();
     expect(window.location.hash).toBe('#settings/models');
-    expect(within(panel).getAllByText('Connections used for reports, questions about logs, the Settings assistant and the MCP assistant.')).toHaveLength(1);
+    expect(within(panel).getAllByText('Connections used for reports, questions about activity, the Settings assistant and the MCP assistant.')).toHaveLength(1);
   });
 
   it('keeps unsaved report settings while List, Canvas, Back and Forward follow the address', async () => {
@@ -133,7 +133,7 @@ describe('SettingsPage', () => {
       if (path.endsWith('/api/models') && (!init?.method || init.method === 'GET')) return new Response(JSON.stringify({
         etag: '"models-one"', saved_in: 'nightagent.yaml',
         kinds: [{ name: 'openai', label: 'OpenAI-compatible endpoint', fields: [] }],
-        uses: [{ name: 'report', label: 'Report generation' }, { name: 'logs', label: 'Logs inquiry' }, { name: 'settings', label: 'Settings assistant' }],
+        uses: [{ name: 'report', label: 'Report generation' }, { name: 'logs', label: 'Activity inquiry' }, { name: 'settings', label: 'Settings assistant' }],
         items: [{ id: 'lab', kind: 'openai', name: 'Lab', uses: [], fields: {}, builtin: false, environment: {} }]
       }), { headers: { 'Content-Type': 'application/json' } });
       if (path.endsWith('/api/models/lab') && init?.method === 'PUT') return new Response(JSON.stringify({

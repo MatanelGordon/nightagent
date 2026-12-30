@@ -1,5 +1,6 @@
 <script lang="ts">
   import Empty from '../../lib/ui/Empty.svelte';
+  import Notice from '../../lib/ui/Notice.svelte';
   import Dialog from '../../lib/ui/Dialog.svelte';
   import Field from '../../lib/ui/Field.svelte';
   import { onMount } from 'svelte';
@@ -315,7 +316,7 @@
     <div class="min-w-0 py-5">
       {#if loading}<Empty title="Loading schedule…" state="loading" />
       {:else}
-        {#if error}<p class="mb-4 rounded-panel border border-bad/40 bg-bad/10 px-3 py-2 text-bad" role="alert">{error}</p>{/if}
+        {#if error}<Notice class="mb-4">{error}</Notice>{/if}
         {#if rawSettings}<section class="panel mb-5 p-4"><label class="label" for="schedule-raw">settings.json as stored</label><textarea id="schedule-raw" class="input mt-1 min-h-32 font-mono" bind:value={rawSettings}></textarea><button class="btn mt-3" type="button" on:click={readRaw}>Read into form</button></section>{/if}
         <Field id="schedule-name" label="Name" value={name} onchange={nameInput} maxlength={120} required error={nameTouched && nameInvalid ? 'Enter a name of 1 to 120 characters.' : ''} on:blur={() => nameTouched = true} />
         <label class="mt-4 flex min-h-11 items-center gap-2"><Switch label="Enabled" checked={enabled} onchange={(next) => enabled = next} /><span>Enabled</span></label>

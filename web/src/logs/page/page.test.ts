@@ -523,7 +523,7 @@ describe('Activity page frame', () => {
       if (url.pathname.endsWith('/api/logs')) {
         infoCalls++;
         if (infoCalls === 1) return oldInfo;
-        return Response.json({ timezone: 'UTC', chat: { ready: false, code: 'no_model', reason: 'Choose a model for Logs inquiry in Settings › LLM models.' } });
+        return Response.json({ timezone: 'UTC', chat: { ready: false, code: 'no_model', reason: 'Choose a model for Activity inquiry in Settings › LLM models.' } });
       }
       if (url.pathname.endsWith('/api/logs/events')) return Response.json({ events: info.events });
       return Response.json({ runs: [] });

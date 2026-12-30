@@ -247,7 +247,7 @@ async function byChat(t, page, width, id) {
   await closeDetails(page, width);
   await openAsk(page);
   const question = 'Why did ' + stepName(FAILED) + ' fail?';
-  await page.locator('.chat-host').getByText('Logs inquiry model at 127.0.0.1:' + t.modelPort, {exact: false}).waitFor();
+  await page.locator('.chat-host').getByText('Activity inquiry model at 127.0.0.1:' + t.modelPort, {exact: false}).waitFor();
   await page.locator('.chat-suggestion', {hasText: question}).click();
   await page.waitForFunction(() => {
     const entry = [...document.querySelectorAll('.chat-entry')].pop();
@@ -374,7 +374,7 @@ async function downloads(t, page, width, run, id) {
 
 async function settingsLevel(page, level) {
   await page.evaluate(() => { location.hash = '#settings'; });
-  await page.getByRole('tab', {name: 'Logs', exact: true}).click();
+  await page.getByRole('tab', {name: 'Activity', exact: true}).click();
   await page.locator('[data-key="logs.level"]').fill(level);
   await page.getByRole('region', {name: 'Unsaved changes'}).getByRole('button', {name: 'Save', exact: true}).click();
   await page.getByText('Settings saved.', {exact: true}).waitFor();

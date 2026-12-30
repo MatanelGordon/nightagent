@@ -10,7 +10,7 @@
 <script lang="ts">
   import { onDestroy, onMount, tick } from 'svelte';
   import { plural } from '../../lib/format';
-  import { overlay } from '../../lib/ui/modal';
+  import Drawer from '../../lib/ui/Drawer.svelte';
   import { NEW_RANGE, QUESTION_CHARS, overviewText, type ChatView } from '../engine';
   import type { ChatQuestion } from '../engine/chat-loop';
   import AskEntry from './AskEntry.svelte';
@@ -42,7 +42,7 @@
   let infoValue = page.info?.chat as ChatInfo | undefined;
   $: info = infoValue || {};
   $: unavailable = info.ready === false;
-  $: host = info.host ? `Your question and excerpts of the loaded rows go to the Logs inquiry model at ${info.host}${info.model ? ` (${info.model})` : ''}. Answers link the rows they used.` : 'Questions go to the Logs inquiry model. Answers link the rows they used.';
+  $: host = info.host ? `Your question and excerpts of the loaded rows go to the Activity inquiry model at ${info.host}${info.model ? ` (${info.model})` : ''}. Answers link the rows they used.` : 'Questions go to the Activity inquiry model. Answers link the rows they used.';
   $: if (open) void suggest();
 
   const update = () => { entries = [...entries]; };
@@ -167,7 +167,7 @@
 </script>
 
 {#if open}
-  <div use:overlay={{ onescape: close }} id="logs-panel-ask" role="dialog" aria-modal="false" aria-labelledby="ask-title" aria-busy={current !== null} class="chat fixed inset-x-3 bottom-5 top-5 z-50 flex min-w-0 flex-col rounded-float border border-line-strong bg-ink-800 pb-[env(safe-area-inset-bottom)] shadow-float tab:static tab:mb-3 tab:h-[min(420px,50dvh)] tab:pb-0 desk:fixed desk:inset-auto desk:bottom-6 desk:right-6 desk:top-[76px] desk:mb-0 desk:h-auto desk:w-[440px]">
+  <Drawer open docked id="logs-panel-ask" aria-modal="false" aria-labelledby="ask-title" aria-busy={current !== null} class="chat fixed inset-x-3 bottom-5 top-5 z-50 flex min-w-0 flex-col rounded-float border border-line-strong bg-ink-800 pb-[env(safe-area-inset-bottom)] shadow-float tab:static tab:mb-3 tab:h-[min(420px,50dvh)] tab:pb-0 desk:fixed desk:inset-auto desk:bottom-6 desk:right-6 desk:top-[76px] desk:mb-0 desk:h-auto desk:w-[440px]" onclose={close}>
     <header class="flex h-12 flex-none items-center gap-2 border-b border-line pl-4 pr-2">
       <span class="text-muted" aria-hidden="true">✦</span><h2 id="ask-title" class="heading">Ask</h2>
       {#if info.model}<span class="truncate font-mono text-xs text-faint">{info.model}</span>{/if}
@@ -176,7 +176,7 @@
     </header>
     <div class="chat-scroll min-h-0 flex-1 overflow-y-auto px-4 py-4" data-chat-scroll use:follow>
       {#if unavailable}
-        <p class="chat-off text-bad">{info.code === 'no_model' ? 'Ask is off.' : info.reason || 'Ask is not available.'} <a class="link" href="#settings/models">Choose a model for Logs inquiry</a></p>
+        <p class="chat-off text-bad">{info.code === 'no_model' ? 'Ask is off.' : info.reason || 'Ask is not available.'} <a class="link" href="#settings/models">Choose a model for Activity inquiry</a></p>
       {:else}
         <p class="chat-host text-xs leading-snug text-faint">{host}</p>
         {#if suggestions.length}<div class="chat-suggest mt-3 flex flex-wrap gap-1.5" aria-label="Suggested questions">{#each suggestions as suggestion}<button type="button" class="chat-suggestion chip max-w-full" data-chat="suggestion" title={suggestion} on:click={() => ask(suggestion)}><span class="truncate">{suggestion}</span></button>{/each}</div>{/if}
@@ -194,5 +194,5 @@
       </form>
     {/if}
     {#if alert}<p class="absolute bottom-20 left-3 right-3 rounded-ctl border border-bad/40 bg-ink-850 p-2 text-bad" role="alert">{alert}</p>{/if}
-  </div>
+  </Drawer>
 {/if}

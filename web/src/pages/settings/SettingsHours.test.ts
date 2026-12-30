@@ -88,8 +88,8 @@ describe('Working hours', () => {
     expect(pressed(1)).toEqual(sunToThu);
     expect(time(1, 'Start')).toHaveValue('17:00');
     expect(time(1, 'End')).toHaveValue('07:30');
-    expect(root).toContainElement(screen.getByLabelText('Time zone'));
-    expect(screen.getByLabelText('Time zone')).toHaveValue('UTC');
+    expect(root).toContainElement(screen.getByLabelText('Time zone', { selector: 'select' }));
+    expect(screen.getByLabelText('Time zone', { selector: 'select' })).toHaveValue('UTC');
     // The four settings and the time zone have no field of their own below, and no label or info button.
     for (const gone of ['Hours by day', 'Weekdays', 'Start', 'End', 'Time zone', 'Hours', 'Locked']) expect(screen.queryByText(gone)).toBeNull();
     expect(document.querySelectorAll('[data-key^="schedule."]')).toHaveLength(5);

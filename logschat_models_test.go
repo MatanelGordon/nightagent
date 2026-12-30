@@ -145,7 +145,7 @@ models:
     uses: [report]
 `)
 	info := logChatStatus(e.s)
-	const reason = "Choose a model for Logs inquiry in Settings › LLM models."
+	const reason = "Choose a model for Activity inquiry in Settings › LLM models."
 	if info.Ready || info.Code != "no_model" || info.Reason != reason || info.Context != 0 || info.Reply != 0 || info.Limit != 0 {
 		t.Fatalf("chat status = %+v", info)
 	}

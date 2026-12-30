@@ -4,6 +4,7 @@
   // and several are the rows of schedule.windows.
   import { tick } from 'svelte';
   import Icon from '../../lib/ui/Icon.svelte';
+  import TimeZone from '../../lib/ui/TimeZone.svelte';
   import HoursLine from './HoursLine.svelte';
   import { zones } from '../schedules/api';
   import { formatWindow, maxRows, nextRow, parseWindow, rowFromSimple, rowProblem, simpleFromRow, windowsOf, type Row } from './hours-windows';
@@ -79,13 +80,10 @@
     {#if others.length}<p class="pb-3 text-xs text-warn" data-others>Not a weekday: {others.map(String).join(', ')}. A change of the days removes it.</p>{/if}
     <div class="flex min-h-12 items-center justify-between gap-x-4 border-t border-line text-sm text-muted max-tab:flex-col max-tab:items-start max-tab:py-1">
       {#if canAdd}<button type="button" data-add class="-ml-2 inline-flex h-control items-center gap-2 rounded-ctl px-2 hover:bg-ink-700 hover:text-fg max-tab:min-h-11" on:click={add}><Icon name="plus" />Other days, other hours</button>{/if}
-      <label class="ml-auto inline-flex items-center gap-0.5 max-tab:ml-0"><Icon name="globe" />
-        <input id="setting-schedule-timezone" data-key={zoneKey} aria-label="Time zone" type="text" list="setting-schedule-timezone-zones" autocomplete="off" spellcheck="false" size={Math.max(String(schedule.timezone ?? '').length, 3)} style="field-sizing: content"
-          class="-mr-1.5 h-control min-w-[4ch] rounded-ctl border border-transparent bg-transparent px-1.5 text-sm text-muted hover:border-line-strong focus:border-focus focus:bg-ink-950 focus:text-fg focus:outline-none aria-invalid:border-bad max-tab:mr-0 max-tab:h-11"
-          value={String(schedule.timezone ?? '')} readonly={!!environment[zoneKey]} aria-readonly={!!environment[zoneKey]} aria-invalid={error?.key === zoneKey ? 'true' : undefined} aria-describedby={error?.key === zoneKey ? 'setting-schedule-timezone-error' : undefined}
-          on:input={(event) => onset(zoneKey, event.currentTarget.value)}>
-        <datalist id="setting-schedule-timezone-zones">{#each zones() as zone}<option value={zone}></option>{/each}</datalist>
-      </label>
+      <span class="ml-auto max-tab:self-end">
+        <TimeZone id="setting-schedule-timezone" mode="rule" key={zoneKey} hideLabel free value={String(schedule.timezone || 'UTC')} zones={zones()} disabled={!!environment[zoneKey]} invalid={error?.key === zoneKey}
+          describedby={error?.key === zoneKey ? 'setting-schedule-timezone-error' : undefined} onchange={(value) => onset(zoneKey, value)} />
+      </span>
     </div>
     {#if error?.key === zoneKey}<p id="setting-schedule-timezone-error" class="break-words pb-2 text-xs text-bad" role="alert">{error.text}</p>{/if}
     {#each [...new Set([...hoursKeys, zoneKey].map((key) => environment[key]).filter(Boolean))] as variable}<p class="help mt-1">Set by <span class="break-all font-mono">{variable}</span></p>{/each}

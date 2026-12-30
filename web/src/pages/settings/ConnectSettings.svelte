@@ -3,7 +3,7 @@
   import { APIError, requestJSON } from '../../lib/api';
   import { notify, resolve } from '../../lib/notices';
   import Empty from '../../lib/ui/Empty.svelte';
-  import Button from '../../lib/ui/Button.svelte';
+  import Notice from '../../lib/ui/Notice.svelte';
   import Dialog from '../../lib/ui/Dialog.svelte';
   import Switch from '../../lib/ui/Switch.svelte';
   import CopyText from './CopyText.svelte';
@@ -74,7 +74,7 @@
   $: titleOf = (scope: Scope) => scopes.find((item) => item.id === scope)?.title ?? scope;
 </script>
 
-{#if error}<div class="mt-5 rounded-panel border border-bad/40 bg-bad/10 p-4" role="alert"><p class="break-words text-bad">{error}</p><div class="mt-3"><Button label="Try again" onclick={load} /></div></div>
+{#if error}<Notice class="mt-5" action="Try again" onclick={load}><p class="break-words">{error}</p></Notice>
 {:else if !info}<Empty title="Loading…" state="loading" />
 {:else}
   <div id="setting-mcp-enabled" data-key="mcp.enabled" role="group" aria-labelledby="mcp-enabled-name" tabindex="-1" class="mt-5 flex items-center gap-3 rounded-panel border border-line p-4"><span class="min-w-0 flex-1"><span id="mcp-enabled-name" class="block font-semibold">Let AI sessions connect</span><span class="help block break-all">{on ? 'Sessions with a token can use' : 'When on, sessions with a token can use'} <span class="font-mono">{url}</span></span></span><Switch label="Let AI sessions connect" checked={on} disabled={!!environment['mcp.enabled']} onchange={(next) => onchange('mcp.enabled', next)} /></div>

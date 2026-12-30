@@ -25,23 +25,23 @@ describe('Settings on a phone', () => {
     service();
     window.location.hash = '#settings';
     render(SettingsPage);
-    await screen.findByRole('tab', { name: 'Logs' });
+    await screen.findByRole('tab', { name: 'Activity' });
     expect(offPhone(list())).toBe(false);
     expect(offPhone(page())).toBe(true);
 
-    await fireEvent.click(screen.getByRole('tab', { name: 'Logs' }));
+    await fireEvent.click(screen.getByRole('tab', { name: 'Activity' }));
 
     expect(offPhone(list())).toBe(true);
     expect(offPhone(page())).toBe(false);
     expect(window.location.hash).toBe('#settings/logs');
-    expect(screen.getByRole('heading', { name: 'Logs', level: 2 })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Activity', level: 2 })).toBeInTheDocument();
   });
 
   it('goes back to the list with All settings, and keeps what was typed', async () => {
     service();
     window.location.hash = '#settings/logs';
     render(SettingsPage);
-    await screen.findByRole('tab', { name: 'Logs' });
+    await screen.findByRole('tab', { name: 'Activity' });
     expect(offPhone(list())).toBe(true);
     await fireEvent.input(document.querySelector('[data-key="logs.keep_days"]')!, { target: { value: '31' } });
 
@@ -53,7 +53,7 @@ describe('Settings on a phone', () => {
     expect(offPhone(page())).toBe(true);
     expect(window.location.hash).toBe('#settings');
     expect(screen.getByRole('region', { name: 'Unsaved changes' })).toBeInTheDocument();
-    await fireEvent.click(screen.getByRole('tab', { name: 'Logs' }));
+    await fireEvent.click(screen.getByRole('tab', { name: 'Activity' }));
     expect(document.querySelector('[data-key="logs.keep_days"]')).toHaveValue(31);
   });
 
@@ -61,7 +61,7 @@ describe('Settings on a phone', () => {
     service();
     window.location.hash = '#settings/logs';
     render(SettingsPage);
-    await screen.findByRole('tab', { name: 'Logs' });
+    await screen.findByRole('tab', { name: 'Activity' });
     window.location.hash = '#settings';
     window.dispatchEvent(new HashChangeEvent('hashchange'));
     await vi.waitFor(() => expect(offPhone(list())).toBe(false));
@@ -76,7 +76,7 @@ describe('Settings on a phone', () => {
     window.location.hash = '#settings';
     render(SettingsPage);
     const entries = window.history.length;
-    await fireEvent.click(await screen.findByRole('tab', { name: 'Logs' }));
+    await fireEvent.click(await screen.findByRole('tab', { name: 'Activity' }));
     await vi.waitFor(() => expect(screen.getByRole('button', { name: 'All settings' })).toHaveFocus());
     expect(window.history.length).toBe(entries + 1);
 

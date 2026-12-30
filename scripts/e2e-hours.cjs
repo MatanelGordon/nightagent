@@ -115,7 +115,7 @@ const controls = (page, count) => [
       : []),
   ]),
   ['the add line', addLine(page)],
-  ['Time zone', field(page, 'Time zone')],
+  ['Time zone', page.locator('summary[aria-label="Time zone"]')],
 ];
 
 // On a phone every control of the form is as high as a finger needs.

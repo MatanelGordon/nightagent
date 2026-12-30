@@ -479,7 +479,7 @@ sources:
 		t.Fatalf("delete answered %d: %s", status, raw)
 	}
 	if _, ok := e.s.modelFor("logs"); ok {
-		t.Fatal("deleted Logs inquiry model remains assigned")
+		t.Fatal("deleted Activity inquiry model remains assigned")
 	}
 
 	records := gotEvents.named("settings.changed")

@@ -28,7 +28,7 @@ export function modelList(items: Model[] = [night, lab]): ModelList {
   return {
     etag: '"models-one"', saved_in: '/srv/nightagent/config/nightagent.yaml',
     kinds: [{ name: 'openai', label: 'OpenAI-compatible endpoint', fields }],
-    uses: [{ name: 'report', label: 'Report generation' }, { name: 'logs', label: 'Logs inquiry' }, { name: 'settings', label: 'Settings assistant' }], items
+    uses: [{ name: 'report', label: 'Report generation' }, { name: 'logs', label: 'Activity inquiry' }, { name: 'settings', label: 'Settings assistant' }], items
   };
 }
 

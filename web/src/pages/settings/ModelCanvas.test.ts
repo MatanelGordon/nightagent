@@ -69,14 +69,14 @@ describe('the LLM model canvas component', () => {
     server.state.list.items = [{ ...night, uses: ['report'] }, lab];
     await canvas();
 
-    await connect('Lab', 'Logs inquiry');
+    await connect('Lab', 'Activity inquiry');
 
     await waitFor(() => expect(server.state.requests.filter(({ method }) => method === 'PUT')).toHaveLength(1));
     const request = server.state.requests.find(({ method }) => method === 'PUT')!;
     expect(request).toMatchObject({ path: 'models/lab', etag: '"models-one"' });
     expect(request.body).toEqual({ ...modelDraft(lab), uses: ['logs'], fields: { ...lab.fields, token: '••••••••' } });
     expect(get(notices)).toEqual(expect.arrayContaining([
-      expect.objectContaining({ tone: 'success', text: 'Logs inquiry now goes to Lab.' })
+      expect.objectContaining({ tone: 'success', text: 'Activity inquiry now goes to Lab.' })
     ]));
   });
 
@@ -87,7 +87,7 @@ describe('the LLM model canvas component', () => {
     server.state.list.items = [{ ...night, uses: ['report'] }, lab];
     await canvas();
 
-    await connect('Lab', 'Logs inquiry');
+    await connect('Lab', 'Activity inquiry');
     const pending = await waitFor(() => {
       const edge = document.querySelector<SVGGElement>('[data-id="use:lab:logs"]');
       expect(edge).toBeInTheDocument();
@@ -95,7 +95,7 @@ describe('the LLM model canvas component', () => {
     });
     expect(pending).toHaveClass('model-edge-pending');
     expect(pending).not.toHaveAttribute('tabindex');
-    await connect('Night Qwen', 'Logs inquiry');
+    await connect('Night Qwen', 'Activity inquiry');
     expect(server.state.requests.filter(({ method }) => method === 'PUT')).toHaveLength(1);
     release();
   });
@@ -109,7 +109,7 @@ describe('the LLM model canvas component', () => {
     server.state.list.items = [{ ...night, uses: ['report'] }, lab];
     const view = await canvas();
 
-    await connect('Lab', 'Logs inquiry');
+    await connect('Lab', 'Activity inquiry');
     view.unmount();
     release();
 
@@ -174,7 +174,7 @@ describe('the LLM model canvas component', () => {
     server = modelService();
     vi.stubGlobal('fetch', server.fetcher);
     await canvas();
-    const logs = await screen.findByRole('group', { name: 'Logs inquiry from Night Qwen' });
+    const logs = await screen.findByRole('group', { name: 'Activity inquiry from Night Qwen' });
     await fireEvent.click(logs);
     await fireEvent.keyDown(logs, { key: 'Delete' });
     await waitFor(() => expect(server.state.requests.find(({ method }) => method === 'PUT')?.body.uses).toEqual(['report', 'settings']));
@@ -200,10 +200,10 @@ describe('the LLM model canvas component', () => {
     ];
     await canvas();
 
-    await connect('Lab', 'Logs inquiry');
+    await connect('Lab', 'Activity inquiry');
     expect(get(notices)[0]).toMatchObject({ tone: 'info', text: 'Set by NIGHTAGENT_MODEL_LAB_USES.' });
-    expect(screen.queryByRole('group', { name: 'Logs inquiry from Lab' })).toBeNull();
-    await connect('Night Qwen', 'Logs inquiry');
+    expect(screen.queryByRole('group', { name: 'Activity inquiry from Lab' })).toBeNull();
+    await connect('Night Qwen', 'Activity inquiry');
     expect(get(notices)[0]).toMatchObject({ tone: 'info', text: 'Set by VLLM_URL.' });
     expect(server.state.requests.some(({ method }) => method === 'PUT')).toBe(false);
     expect(document.querySelectorAll('.svelte-flow__edge')).toHaveLength(1);
@@ -227,7 +227,7 @@ describe('the LLM model canvas component', () => {
     server.state.list.items = [{ ...night, uses: ['report'] }, lab];
     await canvas();
 
-    await connect('Lab', 'Logs inquiry');
+    await connect('Lab', 'Activity inquiry');
 
     const saved = screen.getByRole('group', { name: 'Report generation from Night Qwen' });
     expect(saved).not.toHaveAttribute('tabindex');
@@ -240,7 +240,7 @@ describe('the LLM model canvas component', () => {
     server.state.list.items = [{ ...night, uses: ['report'] }, lab];
     server.state.once['PUT models/lab'] = [() => json({ error: 'The settings file is not writable.', code: 'save_failed' }, 500)];
     const view = await canvas();
-    await connect('Lab', 'Logs inquiry');
+    await connect('Lab', 'Activity inquiry');
     await waitFor(() => expect(get(notices).some(({ key }) => key === 'action:model-canvas')).toBe(true));
 
     await view.rerender({ view: 'list' });
@@ -261,7 +261,7 @@ describe('the LLM model canvas component', () => {
     server.state.list.items = [{ ...night, uses: ['report'] }, lab];
     notify({ tone: 'error', text: 'Old canvas error.', key: 'action:model-canvas' });
     const view = await canvas();
-    await connect('Lab', 'Logs inquiry');
+    await connect('Lab', 'Activity inquiry');
 
     view.unmount();
     release();

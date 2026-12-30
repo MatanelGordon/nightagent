@@ -2,7 +2,7 @@
   import { onDestroy, onMount, tick } from 'svelte';
   import { requestJSON } from '../../../lib/api';
   import Empty from '../../../lib/ui/Empty.svelte';
-  import Button from '../../../lib/ui/Button.svelte';
+  import Notice from '../../../lib/ui/Notice.svelte';
   import type { SettingsValues } from '../metadata';
   import ContainerNote from './ContainerNote.svelte';
   import FolderPicker from './FolderPicker.svelte';
@@ -137,7 +137,7 @@
 
 {#if view}
   <p class="mt-1 text-sm text-muted">NightAgent runs as <span class="font-mono text-fg">{view.account}</span>, so that account needs access to every folder.</p>
-  {#if error}<div class="mt-3 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3" role="alert"><p class="text-bad">The folders could not be checked. {error}</p><div class="mt-3"><Button label="Try again" onclick={() => check(wanted)} /></div></div>{/if}
+  {#if error}<Notice class="mt-3" action="Try again" onclick={() => check(wanted)}><p>The folders could not be checked. {error}</p></Notice>{/if}
   <div class="mt-5 space-y-3">
     {#if container}<ContainerNote {container} {data} {onVolume} />{/if}
     <section class="panel px-4 py-3 outline-none" aria-labelledby="folder-name-share" data-key="folders.share" tabindex="-1" on:focus={focusField}>{@render row(dataFolder, reports.get('share')!)}</section>
@@ -161,5 +161,5 @@
   {#if planned}<SavePlan {view} checking={wanted !== checked} />{/if}
   {#if waiting && !paths && view.restart}<p class="mt-6 text-sm text-warn">The new paths are used after a restart: <code class="break-all rounded-tight bg-ink-950 px-1.5 py-0.5 font-mono text-fg">{view.restart}</code></p>{/if}
   {#if picking}<FolderPicker name={nameOf(picking.key)} path={reports.get(picking.key)?.path || data} onuse={use} onclose={() => picking = null} />{/if}
-{:else if error}<div class="mt-5 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3" role="alert"><p class="text-bad">The folders could not be read. {error}</p><div class="mt-3"><Button label="Try again" onclick={() => check(wanted)} /></div></div>
+{:else if error}<Notice class="mt-5" action="Try again" onclick={() => check(wanted)}><p>The folders could not be read. {error}</p></Notice>
 {:else}<Empty title="Loading folders…" state="loading" />{/if}
