@@ -11,6 +11,8 @@
 - While you add a prompt, neither Queue nor Drafts is shown as the open tab, and the form has one way out: Cancel.
 - The harness of a step links to Settings, Harness.
 - On a step and a report page the breadcrumb of the top bar names the run by its id; it said "Run". Runs has a heading for the view that is open, By run or By prompt, for screen readers.
+- The top bar of a step, its report and its page ends in the step's name instead of "Step", "Report" or "Page".
+- Step details name the harness as Settings does (Claude Code, Codex, Copilot, Pi); a command of your own keeps its id.
 - **Time zone** is one control in Working hours, the schedule editor and Activity: a list with a search field that filters as you type. Working hours also takes a zone name typed in full and shows UTC when no zone is set.
 - A filter with more than five choices is a list, first for where a prompt came from in **By prompt**, and a filter always shows its current value.
 - On a phone the links, buttons and fields of the Queue, Runs, By prompt, a run, Schedules and Working hours are at least 44 pixels to press; the browser test measures them at 390 pixels.
