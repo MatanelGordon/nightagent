@@ -164,7 +164,9 @@ describe('an SFTP source', () => {
   };
 
   it('draws its seven fields, the answers folder under more options, and no masked key', async () => {
-    await add('SFTP');
+    render(SourcesSettings);
+    await user.click(await screen.findByRole('button', { name: 'Add source' }));
+    await press('SFTP A folder on a server you reach over SSH, with a private key.');
     const sheet = screen.getByRole('dialog');
     for (const name of ['Host', 'User', 'Folder', 'Host key', 'Private key file', 'Private key variable']) expect(box(name)).toBeVisible();
     expect(within(sheet).getByLabelText('Port')).toHaveValue(22);

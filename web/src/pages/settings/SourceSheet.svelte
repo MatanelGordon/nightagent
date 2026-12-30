@@ -32,7 +32,8 @@
   const rare = ['inbox', 'outputs', 'session_token', 'addressing', 'refresh_interval', 'ca_file'];
   const kindNotes: Record<string, string> = {
     folder: 'A folder on this machine, such as a mounted network share.',
-    s3: 'AWS S3, MinIO, R2 and other stores that speak S3.'
+    s3: 'AWS S3, MinIO, R2 and other stores that speak S3.',
+    sftp: 'A folder on a server you reach over SSH, with a private key.'
   };
   // The service writes one minute as 1m0s, so durations are compared by their length.
   const usual = (field: SourceField, value: unknown) => field.type === 'duration'
