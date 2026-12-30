@@ -32,7 +32,7 @@
 <div role="group" aria-label={words || (row.days.length ? 'Hours without a time' : 'Hours without a day')} aria-describedby={error?.key === 'row' ? note : undefined} aria-invalid={error?.key === 'row' ? 'true' : undefined} data-row={index} data-key={error?.key === 'row' ? hoursKeys[0] : undefined} tabindex="-1" class="border-t border-line">
   <div class="flex h-[52px] items-center gap-5 @max-[520px]:h-auto @max-[520px]:flex-wrap @max-[520px]:gap-x-2.5 @max-[520px]:gap-y-2 @max-[520px]:py-2.5">
     <WeekdayPicker key={keys.days} value={row.days} disabled={locked} invalid={error?.key === keys.days} {note} {onpick} />
-    <div class="flex h-control flex-none items-center rounded-ctl border border-line-strong bg-ink-950 px-1 focus-within:border-focus has-[[aria-invalid]]:border-bad max-tab:h-11">
+    <div class="flex h-control flex-none items-center rounded-ctl border border-line-strong bg-ink-950 px-1 focus-within:border-focus has-[[aria-invalid]]:border-bad max-tab:box-content max-tab:h-11">
       <ClockField bare id={`hours-${index}-start`} key={keys.start} label="Start" {note} value={row.start} {locked} invalid={error?.key === keys.start} bind:problem={startSaid} onfocus={() => whole = !!row.start && row.stop === row.start} oninput={(text) => ontime('start', text, whole)} />
       <span class="text-faint" aria-hidden="true">–</span>
       <ClockField bare optional id={`hours-${index}-stop`} key={keys.stop} label="End" {note} value={row.stop} {locked} invalid={error?.key === keys.stop} bind:problem={stopSaid} oninput={(text) => ontime('stop', text, false)} />
