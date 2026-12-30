@@ -37,7 +37,7 @@ describe('StepPage', () => {
     expect(answer.querySelector('pre')).toHaveTextContent('# Answer title');
   });
 
-  it('links the harness of a step to its settings, and shows a dash for a step without one', async () => {
+  it('links the harness of a step to its settings', async () => {
     await showStep({ harness: 'claude' });
     expect(screen.getByRole('link', { name: 'claude' })).toHaveAttribute('href', '#settings/harness');
   });

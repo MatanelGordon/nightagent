@@ -470,6 +470,11 @@ func TestZoneLabel(t *testing.T) {
 		{"Europe/Dublin", summer, "GMT+1"},
 		{"Asia/Shanghai", winter, "GMT+8"},
 		{"America/New_York", summer, "EDT"},
+		{"America/Phoenix", winter, "MST"},
+		{"America/Regina", winter, "CST"},
+		{"America/Mazatlan", winter, "GMT-7"},
+		{"America/Hermosillo", winter, "GMT-7"},
+		{"America/Whitehorse", winter, "GMT-7"},
 	} {
 		zone, err := time.LoadLocation(test.zone)
 		if err != nil {
