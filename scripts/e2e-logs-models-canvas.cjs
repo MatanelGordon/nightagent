@@ -81,7 +81,8 @@ module.exports = {
     await page
       .getByRole('status')
       .filter({
-        hasText: 'Activity inquiry now goes to Local model. Moved Activity inquiry from Default model.',
+        hasText:
+          'Activity inquiry now goes to Local model. Moved Activity inquiry from Default model.',
       })
       .waitFor();
     let saved = await modelList(t);

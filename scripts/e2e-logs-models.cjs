@@ -61,9 +61,12 @@ module.exports = {
     await builtIn.waitFor();
     await builtIn.getByText('default', {exact: true}).waitFor();
     await builtIn
-      .getByText('Used for: Report generation, Activity inquiry, Settings assistant, MCP assistant', {
-        exact: true,
-      })
+      .getByText(
+        'Used for: Report generation, Activity inquiry, Settings assistant, MCP assistant',
+        {
+          exact: true,
+        },
+      )
       .waitFor();
     await t.sideways(page);
 
@@ -160,7 +163,9 @@ module.exports = {
       .waitFor();
     await remove.getByRole('button', {name: 'Remove model', exact: true}).click();
     await page.getByRole('status').filter({hasText: 'Logs model local was removed.'}).waitFor();
-    await page.getByText('No model is used for Activity inquiry. Ask is off.', {exact: true}).waitFor();
+    await page
+      .getByText('No model is used for Activity inquiry. Ask is off.', {exact: true})
+      .waitFor();
     saved = await modelList(t);
     assert.equal(
       saved.items.some((model) => model.uses.includes('logs')),

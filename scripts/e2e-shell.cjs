@@ -120,8 +120,12 @@ async function smallTargets(page) {
         // A link that covers its row or its card with ::after is pressed anywhere on it: its size is the size of what it covers.
         const cover = getComputedStyle(element, '::after');
         const covers =
-          cover.position === 'absolute' && [cover.top, cover.right, cover.bottom, cover.left].every((side) => side === '0px');
-        const held = covers && getComputedStyle(element).position === 'static' ? element.offsetParent : element;
+          cover.position === 'absolute' &&
+          [cover.top, cover.right, cover.bottom, cover.left].every((side) => side === '0px');
+        const held =
+          covers && getComputedStyle(element).position === 'static'
+            ? element.offsetParent
+            : element;
         const box = (held || element).getBoundingClientRect();
         const text = element.getAttribute('aria-label') || element.textContent || '';
         return {

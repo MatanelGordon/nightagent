@@ -667,10 +667,16 @@ async function main() {
           return {
             cut: title.scrollWidth > title.clientWidth,
             under: links.getBoundingClientRect().top >= title.getBoundingClientRect().bottom,
-            inside: [...links.children].every((link) => link.getBoundingClientRect().right <= innerWidth),
+            inside: [...links.children].every(
+              (link) => link.getBoundingClientRect().right <= innerWidth,
+            ),
           };
         });
-        assert.deepEqual(header, {cut: false, under: true, inside: true}, 'report header at 390 px');
+        assert.deepEqual(
+          header,
+          {cut: false, under: true, inside: true},
+          'report header at 390 px',
+        );
       }
       await shot(name + '-phone');
     }
