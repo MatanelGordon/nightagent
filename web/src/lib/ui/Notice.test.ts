@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import Notice from './Notice.svelte';
 import NoticeHarness from './NoticeHarness.svelte';
 
 // The pages whose error banners are the shared Notice. A page joins the list when its banners are moved.
@@ -28,7 +29,6 @@ const moved = [
 // Red panels of these pages that are no error banner and stay their own.
 const own: Record<string, number> = {
   'pages/run/RunPage.svelte': 1, // The list of the failed steps, a region.
-  'pages/settings/SourcesSettings.svelte': 1, // A source that is down: a lasting state with its own button and no alert role, so it is not a Notice.
 };
 
 describe('Notice', () => {
@@ -45,6 +45,12 @@ describe('Notice', () => {
     render(NoticeHarness, { text: 'The runs could not be read.', action: 'Try again', onclick });
     await userEvent.setup().click(within(screen.getByRole('alert')).getByRole('button', { name: 'Try again' }));
     expect(onclick).toHaveBeenCalledTimes(1);
+  });
+
+  it('is a status and no alert when the page says so', () => {
+    render(Notice, { role: 'status' });
+    expect(screen.getByRole('status')).toHaveClass('rounded-panel', 'border-bad/40');
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('is the only error banner of the moved pages', () => {
