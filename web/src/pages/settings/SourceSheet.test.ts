@@ -154,6 +154,42 @@ describe('the source sheet', () => {
   });
 });
 
+describe('an SFTP source', () => {
+  const fill = async () => {
+    await add('SFTP');
+    await user.type(box('Name'), 'Depot');
+    await user.type(box('Host'), 'sftp.example.org');
+    await user.type(box('User'), 'night');
+    await user.type(box('Folder'), '/prompts');
+  };
+
+  it('draws its seven fields, the answers folder under more options, and no masked key', async () => {
+    await add('SFTP');
+    const sheet = screen.getByRole('dialog');
+    for (const name of ['Host', 'User', 'Folder', 'Host key', 'Private key file', 'Private key variable']) expect(box(name)).toBeVisible();
+    expect(within(sheet).getByLabelText('Port')).toHaveValue(22);
+    expect(screen.getByText('More options').closest('details')).toContainElement(box('Answers folder'));
+    expect(within(sheet).queryByRole('button', { name: /^(Replace|Clear) / })).toBeNull();
+    expect(sheet.querySelector('input[type="password"]')).toBeNull();
+  });
+
+  it('needs the host key before it asks the service', async () => {
+    await fill();
+    await press('Test connection');
+    expect(box('Host key')).toHaveAccessibleDescription(/Host key is needed\./);
+    expect(server.bodies('POST', 'sources/test')).toHaveLength(0);
+  });
+
+  it('shows at the key file that one of the two keys is needed', async () => {
+    await fill();
+    await user.type(box('Host key'), 'ssh-ed25519 AAAAexample');
+    server.state.once['POST sources/test'] = [() => json({ error: 'sources.depot.key_file or key_env must be set', code: 'invalid_request' }, 400)];
+    await press('Test connection');
+    await waitFor(() => expect(box('Private key file')).toHaveAttribute('aria-invalid', 'true'));
+    expect(box('Private key file')).toHaveAccessibleDescription(/Private key file or key_env must be set\./);
+  });
+});
+
 describe('what happens to a file taken by name', () => {
   const removed = () => screen.getByRole('radio', { name: /^Remove it from the source/ });
   const kept = () => screen.getByRole('radio', { name: /^Keep it there/ });
