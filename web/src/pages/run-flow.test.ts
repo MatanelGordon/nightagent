@@ -466,6 +466,7 @@ describe('run-flow pages', () => {
     await waitFor(() => expect(pollCall).toBe(1));
     resolvePoll(Response.json({ ...status, runs: [doneRun] }));
     await Promise.all([firstPoll, secondPoll]);
+    expect(pollCall).toBe(1);
     if (name === 'Viewer') await screen.findByRole('heading', { name: step.name });
     else if (name === 'Step') await screen.findByRole('button', { name: 'Retry' });
     else await waitFor(() => expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument());
