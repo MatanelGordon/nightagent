@@ -108,6 +108,10 @@ func reportTemplateFunctions() template.FuncMap {
 // with the hours each is from UTC. Go knows more names, and some of them twice.
 var usZones = map[string]int{"EST": -5, "EDT": -4, "CST": -6, "CDT": -5, "MST": -7, "MDT": -6, "PST": -8, "PDT": -7, "AKST": -9, "AKDT": -8, "HST": -10, "HDT": -9, "AST": -4, "ADT": -3}
 
+// unnamedZones are zones that Go calls MST and for which the app has no short
+// name: it prints the offset.
+var unnamedZones = map[string]bool{"America/Mazatlan": true, "America/Hermosillo": true, "America/Whitehorse": true, "America/Dawson": true}
+
 // zoneLabel names the zone of a time as the app does (Intl, en-US, short):
 // UTC, GMT, GMT+2, GMT-5 or GMT+5:30, and EST and its like in North America.
 func zoneLabel(t time.Time) string {
@@ -115,7 +119,7 @@ func zoneLabel(t time.Time) string {
 	if name == "UTC" && offset == 0 {
 		return "UTC"
 	}
-	if hours, known := usZones[name]; known && offset == hours*3600 {
+	if hours, known := usZones[name]; known && offset == hours*3600 && !unnamedZones[t.Location().String()] {
 		return name
 	}
 	if offset == 0 {

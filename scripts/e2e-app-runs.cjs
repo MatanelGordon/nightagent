@@ -490,7 +490,7 @@ async function main() {
     await page
       .getByText(
         new RegExp(
-          'ended ' + localClock(reportStep.finished).replace(' JST', '') + ' (?:JST|GMT\\+9) after',
+          'ended ' + localClock(reportStep.finished).replace(' JST', '') + ' GMT\\+9 after',
         ),
       )
       .waitFor();

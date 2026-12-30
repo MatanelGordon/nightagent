@@ -180,7 +180,8 @@ func (c *mcpCall) ask(args askArgs) (any, error) {
 
 func (a *asking) run(ctx context.Context) (any, error) {
 	writes := a.c.caller.writes()
-	first := map[string]any{"request": a.args.Request, "now": time.Now().In(a.c.settings().zone).Format("Monday 2006-01-02 15:04 MST")}
+	now := time.Now().In(a.c.settings().zone)
+	first := map[string]any{"request": a.args.Request, "now": now.Format("Monday 2006-01-02 15:04 ") + zoneLabel(now)}
 	if a.args.Content != nil {
 		first["attached_prompt"] = map[string]any{"name": a.args.Name, "characters": utf8.RuneCountInString(*a.args.Content), "files": len(a.args.Files)}
 	}

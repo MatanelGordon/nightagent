@@ -166,7 +166,8 @@ func (e *engine) startsWhen(when queueWhen) (text string, alone bool) {
 	const sooner = " To run sooner, plan action=start."
 	at := ""
 	if when.At != nil {
-		at = when.At.In(zone).Format("Mon 2006-01-02 15:04 MST")
+		local := when.At.In(zone)
+		at = local.Format("Mon 2006-01-02 15:04 ") + zoneLabel(local)
 	}
 	switch when.Code {
 	case "next":
