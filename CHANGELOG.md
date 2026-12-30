@@ -5,8 +5,12 @@
 - The model use **Logs inquiry** is now **Activity inquiry** and the Settings section **Logs** is **Activity** (its address `#settings/logs` stays); the hints and the guides say Activity too. A wait for the usage limit reads "usage-limit wait" in the timeline of a step, in reports and in the MCP feed; it said "waiting for budget".
 - A report made before answers were included says so above the report and offers **Generate report**; nothing is generated without a click. The title of a report page is the file name of the prompt, and on a phone the links of its header wrap instead of being cut.
 - A start of the chain makes no run when the working hours closed while it collected the prompts, because the settings changed or because the hours ended by the clock: the prompts stay where they are and start when the hours hold again.
-- Activity says why such a start made no run: "The chain did not start, because the working hours closed while it collected the prompts." (`run.not_started` with `reason=hours_closed`).
-- A report and a run summary name the time zone as the app does, for example "GMT+2"; they printed another abbreviation for the same zone, such as "IST" or "CEST".
+- Activity says why such a start made no run: "The chain did not start, because the working hours closed while it collected the prompts. The prompts stay and start when the hours hold again." (`run.not_started` with `reason=hours_closed`).
+- A report and a run summary name the time zone as the app does, for example "GMT+2"; they printed another abbreviation for the same zone, such as "IST" or "CEST". The MCP answers about when a prompt starts and what time it is, and `nightagent schedule list`, use the same label.
+- Notices now appear at the bottom centre of the page, so they no longer cover the zoom controls of a flow; in Activity they stand above the button for newer rows.
+- While you add a prompt, neither Queue nor Drafts is shown as the open tab, and the form has one way out: Cancel.
+- The harness of a step links to Settings, Harness.
+- On a step and a report page the breadcrumb of the top bar names the run by its id; it said "Run". Runs has a heading for the view that is open, By run or By prompt, for screen readers.
 - **Time zone** is one control in Working hours, the schedule editor and Activity: a list with a search field that filters as you type. Working hours also takes a zone name typed in full and shows UTC when no zone is set.
 - A filter with more than five choices is a list, first for where a prompt came from in **By prompt**, and a filter always shows its current value.
 - On a phone the links, buttons and fields of the Queue, Runs, By prompt, a run, Schedules and Working hours are at least 44 pixels to press; the browser test measures them at 390 pixels.
