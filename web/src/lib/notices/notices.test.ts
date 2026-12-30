@@ -66,9 +66,12 @@ describe('notices', () => {
       'flex-col',
       'overflow-y-auto',
       'tab:bottom-4',
-      'tab:left-20',
-      'desk:left-[248px]'
+      'tab:left-[calc(50%+2rem)]',
+      'tab:-translate-x-1/2',
+      'desk:left-[calc(50%+116px)]'
     );
+    // Bottom left belongs to the zoom controls of a flow: a notice never stands over them.
+    expect(screen.getByRole('region', { name: 'Notices' })).not.toHaveClass('tab:left-20', 'desk:left-[248px]');
     expect(screen.getByRole('region', { name: 'Notices' })).not.toHaveClass('justify-end');
     expect(screen.getByRole('alert')).toHaveTextContent('Could not start');
     expect(screen.getByRole('alert')).toHaveTextContent('Choose a prompt first.');

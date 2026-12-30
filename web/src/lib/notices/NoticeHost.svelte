@@ -22,9 +22,10 @@
 </script>
 
 <svelte:window on:keydown={keydown} />
-<!-- The host follows the content edge, above phone navigation. Its z-index keeps sheets and Ask in front.
+<!-- The host stands at the bottom centre of the content, clear of the controls in its corners (the zoom of a
+     flow is bottom left), and above phone navigation. Its z-index keeps sheets and Ask in front.
      A question covers it, so a question says itself why its answer failed (the error of Dialog). -->
-<section bind:this={host} style:--notice-lift={`${$noticeLift}px`} class="pointer-events-none fixed mb-[var(--notice-lift)] bottom-[calc(5rem+env(safe-area-inset-bottom))] left-4 z-50 flex max-h-[calc(100dvh-9rem-env(safe-area-inset-bottom)-var(--notice-lift))] w-[calc(100vw-2rem)] flex-col gap-2 overflow-y-auto overscroll-contain tab:bottom-4 tab:left-20 tab:max-h-[calc(100dvh-5rem-var(--notice-lift))] tab:w-[min(360px,calc(100vw-6rem))] desk:left-[248px] desk:w-[360px]" aria-label="Notices">
+<section bind:this={host} style:--notice-lift={`${$noticeLift}px`} class="pointer-events-none fixed mb-[var(--notice-lift)] bottom-[calc(5rem+env(safe-area-inset-bottom))] left-4 z-50 flex max-h-[calc(100dvh-9rem-env(safe-area-inset-bottom)-var(--notice-lift))] w-[calc(100vw-2rem)] flex-col gap-2 overflow-y-auto overscroll-contain tab:bottom-4 tab:left-[calc(50%+2rem)] tab:-translate-x-1/2 tab:max-h-[calc(100dvh-5rem-var(--notice-lift))] tab:w-[min(360px,calc(100vw-6rem))] desk:left-[calc(50%+116px)] desk:w-[360px]" aria-label="Notices">
   {#each $notices as notice (notice.id)}
     <div
       class="float pointer-events-auto flex items-start gap-3 px-3 py-2"
