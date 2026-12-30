@@ -4,7 +4,7 @@ import { get } from 'svelte/store';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { APIError } from '../api';
 import NoticeHost from './NoticeHost.svelte';
-import { actionErrorDetail, dismiss, notices, notify, resolve } from './index';
+import { actionErrorDetail, dismiss, noticeClear, noticeLift, notices, notify, resolve } from './index';
 
 const logUI = vi.hoisted(() => vi.fn());
 vi.mock('../uilog', () => ({ logUI, installUILog: () => () => undefined }));
@@ -127,5 +127,14 @@ describe('notices', () => {
     await fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.getByRole('alert')).toHaveTextContent('Older');
     expect(screen.queryByText('Newer')).not.toBeInTheDocument();
+  });
+
+  it('stands above a control that floats at the bottom of the page while it shows', () => {
+    const button = document.createElement('button');
+    button.getBoundingClientRect = () => ({ top: window.innerHeight - 76 }) as DOMRect;
+    const lift = noticeClear(button);
+    expect(get(noticeLift)).toBe(76);
+    lift.destroy();
+    expect(get(noticeLift)).toBe(0);
   });
 });
