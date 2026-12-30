@@ -6,6 +6,9 @@
   export let value: string;
   export let onchange: (value: string) => void = () => undefined;
 
+  // With no tab chosen (value names none of them) the first one that works takes the keyboard.
+  $: entry = tabs.some((tab) => tab.value === value) ? value : tabs.find((tab) => !tab.disabled)?.value;
+
   function choose(next: Tab, button?: HTMLButtonElement) {
     if (next.disabled) return;
     onchange(next.value);
@@ -21,6 +24,7 @@
     else if (event.key === 'Home') target = 0;
     else if (event.key === 'End') target = enabled.length - 1;
     else return;
+    if (!enabled.length) return;
     event.preventDefault();
     const next = enabled[target];
     const buttons = (event.currentTarget as HTMLElement).parentElement?.querySelectorAll<HTMLButtonElement>('[role=tab]');
@@ -35,7 +39,7 @@
       class="tab"
       role="tab"
       aria-selected={tab.value === value}
-      tabindex={tab.value === value ? 0 : -1}
+      tabindex={tab.value === entry ? 0 : -1}
       disabled={tab.disabled}
       on:click={(event) => choose(tab, event.currentTarget)}
       on:keydown={(event) => keydown(event, index)}

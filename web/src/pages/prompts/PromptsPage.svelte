@@ -88,8 +88,8 @@
   // Every few seconds the source on screen is read, and the Inbox on every tab. Add a prompt reads them all itself.
   $: polled = !source || tab === 'waiting';
   $: picking = tab === 'add' && !routeParams.run;
-  // While a prompt is added the tabs show where it goes: the chain. A waiting file is added from its own tab.
-  $: shownTab = tab !== 'add' ? tab : routeParams.name ? 'waiting' : 'chain';
+  // While a prompt is added no tab is chosen: the person is in neither list, and each tab leads back to one.
+  $: shownTab = tab !== 'add' ? tab : '';
   // Run now is for a start outside the working hours: inside them the chain starts by itself. With nothing to
   // start the empty chain says so, and where nothing will run the prompts the banner offers it.
   $: offersRunNow = tab === 'chain' && next.read && !activeRun && !noRun && !next.hours?.open && start?.code !== 'nothing_scheduled';
