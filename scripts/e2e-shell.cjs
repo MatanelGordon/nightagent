@@ -107,7 +107,14 @@ async function smallTargets(page) {
       [...element.parentElement.childNodes].some(
         (node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim() !== '',
       );
-    return [...document.querySelectorAll('a, button')]
+    // A field counts as well: a checkbox or a radio button is pressed on its label, so it has the size of that.
+    // A file field is left out: it is hidden, and the button that opens it is measured.
+    const pressed = (element) =>
+      (element.matches('[type="checkbox"], [type="radio"]') &&
+        (element.closest('label') || element.labels?.[0])) ||
+      element;
+    return [...document.querySelectorAll('a, button, input:not([type="file"]), select, textarea')]
+      .map(pressed)
       .filter((element) => element.checkVisibility({visibilityProperty: true}) && !inText(element))
       .map((element) => {
         // A link that covers its row or its card with ::after is pressed anywhere on it: its size is the size of what it covers.
@@ -509,6 +516,8 @@ async function checkBase(browser, temp, port, basePath) {
             ['#runs/prompts', 'runs'],
             ['#schedules', 'schedules'],
             ['#settings/folders', 'settings'],
+            ['#settings/schedule', 'settings'],
+            ['#prompts', 'prompts'],
           ]) {
             await page.goto(address + hash, {waitUntil: 'networkidle'});
             await page
