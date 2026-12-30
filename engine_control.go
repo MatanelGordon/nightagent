@@ -68,6 +68,7 @@ func (e *engine) copyNow(runID, stepName string, now time.Time) (*publishState, 
 func resetStep(p *step, now time.Time) {
 	p.Session = ""
 	p.Harness = ""
+	p.OutputDir = ""
 	p.Attempts = 0
 	p.Waits = 0
 	p.Failures = 0
