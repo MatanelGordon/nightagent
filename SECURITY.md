@@ -18,6 +18,16 @@ Only the latest release gets security fixes.
 
 Every pull request to `main` runs the **Lint (secrets)** job with gitleaks. GitHub's secret scanning and push protection are also enabled for this repository. Dependabot proposes updates to actions and dependencies every week.
 
+## SFTP sources
+
+An SFTP source lets a remote folder start work on this machine. Know these points before you add one:
+
+- **The host key is pinned.** NightAgent connects only to a server that shows the saved `host_key`. A changed key stops the source until you check the new key with the server's owner and save it. There is no trust on first use.
+- **The private key stays outside the configuration.** The configuration holds only the path of a key file or the name of an environment variable. The key is never written to the file, the API, the logs or the UI. Protect the key file with the file permissions of the service user.
+- **Use a key that can do only SFTP in one folder.** On the server, limit the account with `ForceCommand internal-sftp` and `ChrootDirectory`, so a stolen key gives no shell and no other files.
+- **Whoever can write to that folder can run prompts on this machine.** Give write access to the folder only to people you would let run commands here.
+- **Answers are written back.** Everyone who can read the answers folder on the server sees them. Leave `outputs` empty when that is not wanted.
+
 ## If you find a secret in the repository
 
 Treat it as leaked. Revoke it with its provider first, then report it as above.

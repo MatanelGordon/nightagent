@@ -241,6 +241,21 @@ history:
 #     schedule_by_name: true
 #     snapshot: move
 #     timeout: 30s
+#   - id: team-sftp
+#     kind: sftp
+#     name: Team SFTP
+#     host: sftp.example.org
+#     port: 22
+#     user: night
+#     path: /prompts
+#     # One line from `ssh-keyscan -t ed25519 sftp.example.org`, compared with the server's own fingerprint.
+#     host_key: ssh-ed25519 AAAA...
+#     # Exactly one of key_file and key_env. The key itself never goes into this file.
+#     key_file: /home/night/.ssh/nightagent_ed25519
+#     key_env: ''
+#     outputs: /answers
+#     read_only: false
+#     timeout: 30s
 
 folders:
   # The Data folder. Everything below is inside it. A relative path starts at the config directory.
