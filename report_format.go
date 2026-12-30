@@ -101,7 +101,35 @@ func statusHeadline(status string) string {
 }
 
 func reportTemplateFunctions() template.FuncMap {
-	return template.FuncMap{"duration": humanDuration, "headline": statusHeadline, "label": statusLabel}
+	return template.FuncMap{"duration": humanDuration, "headline": statusHeadline, "label": statusLabel, "zone": zoneLabel}
+}
+
+// usZones are the abbreviations that the app prints for a zone of North America,
+// with the hours each is from UTC. Go knows more names, and some of them twice.
+var usZones = map[string]int{"EST": -5, "EDT": -4, "CST": -6, "CDT": -5, "MST": -7, "MDT": -6, "PST": -8, "PDT": -7, "AKST": -9, "AKDT": -8, "HST": -10, "HDT": -9, "AST": -4, "ADT": -3}
+
+// zoneLabel names the zone of a time as the app does (Intl, en-US, short):
+// UTC, GMT, GMT+2, GMT-5 or GMT+5:30, and EST and its like in North America.
+func zoneLabel(t time.Time) string {
+	name, offset := t.Zone()
+	if name == "UTC" && offset == 0 {
+		return "UTC"
+	}
+	if hours, known := usZones[name]; known && offset == hours*3600 {
+		return name
+	}
+	if offset == 0 {
+		return "GMT"
+	}
+	sign := "+"
+	if offset < 0 {
+		sign, offset = "-", -offset
+	}
+	label := fmt.Sprintf("GMT%s%d", sign, offset/3600)
+	if minutes := offset % 3600 / 60; minutes != 0 {
+		label += fmt.Sprintf(":%02d", minutes)
+	}
+	return label
 }
 
 // parseReportTemplate supplies functions before parsing. Templates installed by

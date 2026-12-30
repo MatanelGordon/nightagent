@@ -105,7 +105,7 @@ func TestReportStatusOverridesHarnessWarning(t *testing.T) {
 	if strings.Contains(html, "Needs review") || strings.Contains(html, "Model error") || !strings.Contains(html, `<h1 class="mono">1a-work.md</h1>`) || !strings.Contains(html, "The work is complete.") || !strings.Contains(html, "Completed work") || !strings.Contains(html, "The step finished successfully.") || !strings.Contains(html, ">done<") || !strings.Contains(html, "1 m 12 s") {
 		t.Fatalf("done report was flagged or lost its facts: %s", html)
 	}
-	for _, want := range []string{"23:40:12 CET", "21 Dec · 23:39 CET", "21 Dec · 23:40 CET"} {
+	for _, want := range []string{"23:40:12 GMT&#43;1", "21 Dec · 23:39 GMT&#43;1", "21 Dec · 23:40 GMT&#43;1"} {
 		if !strings.Contains(html, want) {
 			t.Errorf("report is missing local time %q", want)
 		}
@@ -114,7 +114,7 @@ func TestReportStatusOverridesHarnessWarning(t *testing.T) {
 	r := &run{ID: runID, Started: p.Started, Finished: p.Finished, Steps: []*step{&p}}
 	e.updateIndex(r)
 	index := string(mustRead(t, e.indexPath(r)))
-	if !strings.Contains(index, "23:39 CET") || !strings.Contains(index, "23:40 CET") {
+	if !strings.Contains(index, "23:39 GMT&#43;1") || !strings.Contains(index, "23:40 GMT&#43;1") {
 		t.Errorf("run summary is missing local times: %s", index)
 	}
 	if p.Started.Location() != time.UTC || r.Started.Location() != time.UTC {
@@ -448,6 +448,35 @@ func TestNightOverviewMatchesSite(t *testing.T) {
 	for _, want := range []string{"color-scheme:dark", "#090b18", "#0e1022", "#2b3055", "#ecedf6", "font-family:Space Grotesk", "font-family:JetBrains Mono", "usage-limit wait", "not started", "1 m 12 s", "small{display:block;font-size:12px;"} {
 		if !strings.Contains(html, want) {
 			t.Errorf("night overview is missing %q", want)
+		}
+	}
+}
+
+// TestZoneLabel: a report names the zone of a time as the app does.
+func TestZoneLabel(t *testing.T) {
+	winter := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
+	summer := time.Date(2026, 7, 1, 12, 0, 0, 0, time.UTC)
+	for _, test := range []struct {
+		zone string
+		at   time.Time
+		want string
+	}{
+		{"UTC", winter, "UTC"},
+		{"Europe/London", winter, "GMT"},
+		{"Europe/Helsinki", winter, "GMT+2"},
+		{"America/Bogota", winter, "GMT-5"},
+		{"Asia/Kolkata", winter, "GMT+5:30"},
+		{"Europe/Berlin", summer, "GMT+2"},
+		{"Europe/Dublin", summer, "GMT+1"},
+		{"Asia/Shanghai", winter, "GMT+8"},
+		{"America/New_York", summer, "EDT"},
+	} {
+		zone, err := time.LoadLocation(test.zone)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := zoneLabel(test.at.In(zone)); got != test.want {
+			t.Errorf("%s is %q, want %q", test.zone, got, test.want)
 		}
 	}
 }
