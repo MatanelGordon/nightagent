@@ -108,7 +108,7 @@ var retiredEventAreas = []string{"worktree", "git"}
 
 // causeHints are the events whose hint depends on one field, with every value of it.
 var causeHints = map[string][]string{
-	"run.not_started":      {"reason=run_active", "reason=invalid_prompt", "reason=error"},
+	"run.not_started":      {"reason=run_active", "reason=hours_closed", "reason=invalid_prompt", "reason=error"},
 	"step.failed":          {"cause=attempt", "cause=stop_time", "cause=cutoff", "cause=result_not_saved"},
 	"schedule.eval_failed": {"code=script_timeout", "code=script_limit", "code=script_error", "code=script_syntax", "code=script_output", "code=no_occurrence", "code=runtime_unavailable", "code=calculation_failed"},
 }
