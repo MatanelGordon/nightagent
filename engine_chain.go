@@ -174,6 +174,10 @@ func (e *engine) dispatchChain(now time.Time) {
 	case err == nil, failed != nil && (failed.Reason == "nothing" || failed.Stays):
 		e.chain.failed = chainTry{}
 		e.settleOpening(current)
+	// The hours closed under the start. It is due again when they open, and
+	// it took nothing, so the opening is not settled.
+	case failed != nil && failed.Reason == "hours_closed":
+		e.chain.failed = chainTry{}
 	default:
 		seen.err = err.Error()
 		e.chain.failed = seen
