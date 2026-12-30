@@ -78,29 +78,81 @@ func validateOutputDir(s *settings) error {
 	if len(value) > outputDirBytes {
 		return fmt.Errorf("harness.output_dir is longer than %d bytes", outputDirBytes)
 	}
-	if strings.ContainsFunc(value, unicode.IsControl) {
-		return errors.New("harness.output_dir must not contain control characters")
+	if strings.ContainsFunc(value, unsafeOutputRune) {
+		return errors.New("harness.output_dir must not contain control characters, line separators, invisible format characters, { or }")
 	}
 	for _, element := range strings.FieldsFunc(value, func(r rune) bool { return r == '/' || r == '\\' }) {
 		if element == ".." {
 			return errors.New("harness.output_dir must not contain \"..\"")
 		}
 	}
-	dir := absolutePath(outputDir(s))
-	if !filepath.IsAbs(value) && !contains(absolutePath(filepath.Dir(s.file)), dir) {
+	dir := resolvedPath(outputDir(s))
+	home := resolvedPath(filepath.Dir(s.file))
+	if !filepath.IsAbs(value) && !containsFold(home, dir) {
 		return errors.New("harness.output_dir must stay inside the folder of the configuration file, or be an absolute path")
 	}
+	if strings.EqualFold(home, dir) {
+		return errors.New("harness.output_dir must not be the folder of the configuration file: name a folder inside it")
+	}
 	for _, key := range checkedFolders {
-		if folder := folderPath(s, key); folder != "" && contains(folder, dir) {
+		if folder := folderPath(s, key); folder != "" && containsFold(resolvedPath(folder), dir) {
 			return fmt.Errorf("harness.output_dir must not be folders.%s or a folder inside it: NightAgent reads and writes there itself", key)
+		}
+	}
+	for _, name := range templateSettings {
+		section, key, _ := strings.Cut(name, ".")
+		file, _ := s.values[section][key].(string)
+		if file == "" {
+			continue
+		}
+		// A template beside the configuration file does not close the whole folder.
+		if folder := resolvedPath(filepath.Dir(s.path(file))); !strings.EqualFold(folder, home) && containsFold(folder, dir) {
+			return fmt.Errorf("harness.output_dir must not be the folder of %s or a folder inside it: NightAgent keeps its templates there", name)
 		}
 	}
 	return nil
 }
 
+// templateSettings are the settings that name a template file.
+var templateSettings = []string{
+	"harness.night_note", "harness.continue_prompt", "harness.join_note", "harness.files_note",
+	"claude.settings_wanted", "claude.settings_prompt",
+	"report.map_template", "report.reduce_template", "report.final_template", "report.html_template",
+	"logs.chat_template", "assistant.template",
+}
+
+// unsafeOutputRune reports a character that could break the one-line note into
+// several lines, hide text in it, or be read as a placeholder of a prompt.
+func unsafeOutputRune(r rune) bool {
+	return unicode.IsControl(r) || unicode.In(r, unicode.Zl, unicode.Zp, unicode.Cf) || r == '{' || r == '}'
+}
+
+// resolvedPath is a full path with the symbolic links of its existing part
+// followed, so that a link into a folder is seen as that folder.
+func resolvedPath(path string) string {
+	path = absolutePath(path)
+	rest := ""
+	for existing := path; ; existing = filepath.Dir(existing) {
+		if real, err := filepath.EvalSymlinks(existing); err == nil {
+			return filepath.Join(real, rest)
+		}
+		if filepath.Dir(existing) == existing {
+			return path
+		}
+		rest = filepath.Join(filepath.Base(existing), rest)
+	}
+}
+
+// containsFold is contains without regard to letter case: on a disk that
+// ignores case Share/Inbox is share/inbox.
+func containsFold(parent, path string) bool {
+	return contains(strings.ToLower(parent), strings.ToLower(path))
+}
+
 // recordOutputDir keeps on the step the folder its new session was told to put
-// new files in, for the report, and nothing when no note was added.
-func (e *engine) recordOutputDir(s *settings, j job, input prompt, in attemptInput) {
+// new files in, for the report, and nothing when no note was added. A state that cannot be
+// saved is an error: the harness is not started.
+func (e *engine) recordOutputDir(s *settings, j job, input prompt, in attemptInput) error {
 	dir := promptOutputDir(s, input)
 	if strings.Contains(input.Body, "{output_dir}") {
 		dir = ""
@@ -109,10 +161,14 @@ func (e *engine) recordOutputDir(s *settings, j job, input prompt, in attemptInp
 	defer e.mu.Unlock()
 	r := e.getRun(j.run)
 	if r == nil || r.getStep(j.step) == nil || r.getStep(j.step).OutputDir == dir {
-		return
+		return nil
 	}
+	before := r.getStep(j.step).OutputDir
 	r.getStep(j.step).OutputDir = dir
-	if e.persist(r) != nil {
+	if err := e.persist(r); err != nil {
+		r.getStep(j.step).OutputDir = before
 		in.cancel(errStateNotSaved)
+		return fmt.Errorf("save the output folder of the step: %w", err)
 	}
+	return nil
 }

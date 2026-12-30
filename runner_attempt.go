@@ -123,7 +123,9 @@ func (e *engine) attempt(ctx context.Context, j job, s *settings, in attemptInpu
 		if input.Preamble, err = newSessionPreamble(s, j, input, in); err != nil {
 			return outcome{err: err}, end
 		}
-		e.recordOutputDir(s, j, input, in)
+		if err := e.recordOutputDir(s, j, input, in); err != nil {
+			return outcome{err: err}, end
+		}
 	}
 	timeout := s.duration("harness", "timeout")
 	if in.options.Timeout != "" {
@@ -256,7 +258,9 @@ func (e *engine) runHarness(ctx context.Context, s *settings, j job, input promp
 		if input.Preamble, err = newSessionPreamble(s, j, input, in); err != nil {
 			return outcome{err: err}
 		}
-		e.recordOutputDir(s, j, input, in)
+		if err := e.recordOutputDir(s, j, input, in); err != nil {
+			return outcome{err: err}
+		}
 		o = run("")
 	}
 	return o
