@@ -120,12 +120,10 @@ func (e *engine) attempt(ctx context.Context, j job, s *settings, in attemptInpu
 	}
 	input.ContextPath = availableContext(s)
 	if in.session == "" {
-		if input.Preamble, err = joinPreamble(s, j, in); err != nil {
+		if input.Preamble, err = newSessionPreamble(s, j, input, in); err != nil {
 			return outcome{err: err}, end
 		}
-		if input.Preamble, err = filesPreamble(s, input, input.Preamble); err != nil {
-			return outcome{err: err}, end
-		}
+		e.recordOutputDir(s, j, input, in)
 	}
 	timeout := s.duration("harness", "timeout")
 	if in.options.Timeout != "" {
@@ -242,7 +240,7 @@ func (e *engine) runHarness(ctx context.Context, s *settings, j job, input promp
 		}
 	}
 	run := func(session string) outcome {
-		args, err := commandArgs(s, input, session)
+		args, err := commandArgs(s, withOutputDir(s, input), session)
 		if err != nil {
 			return outcome{err: err}
 		}
@@ -254,14 +252,11 @@ func (e *engine) runHarness(ctx context.Context, s *settings, j job, input promp
 		events.emit(stepSessionLost, where{Run: j.run, Step: j.step}, outputName(j.step, "")+" lost its saved session and starts over", withSource(fields{"harness": harnessName(s), "err": attemptError(o)}, in.source))
 		save("")
 		// The fresh session of a join must be given its parents' answers too.
-		preamble, err := joinPreamble(s, j, in)
-		if err != nil {
+		var err error
+		if input.Preamble, err = newSessionPreamble(s, j, input, in); err != nil {
 			return outcome{err: err}
 		}
-		input.Preamble, err = filesPreamble(s, input, preamble)
-		if err != nil {
-			return outcome{err: err}
-		}
+		e.recordOutputDir(s, j, input, in)
 		o = run("")
 	}
 	return o
