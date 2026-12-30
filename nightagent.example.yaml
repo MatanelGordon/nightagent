@@ -76,6 +76,9 @@ harness:
   dir_args: []
   # Working directory of the harness. A prompt can set its own workdir.
   workdir: .
+  # Where a prompt without a workdir of its own puts new files: a note before the
+  # prompt names this folder. Empty adds no note. Not a folder NightAgent uses itself.
+  # output_dir: /tmp
   # Optional model passed via --model.
   model: ''
   # Maximum time for each attempt.
