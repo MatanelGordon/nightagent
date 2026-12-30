@@ -25,7 +25,7 @@ describe('LLM models settings', () => {
     expect(within(list).getByText('qwen/qwen3')).toBeVisible();
     expect(within(list).getByText(/vllm\.example:8000/)).toBeVisible();
     expect(within(list).getByText('Used for: Report generation')).toBeVisible();
-    expect(screen.getByText('No model is used for Logs inquiry. Ask is off.')).toBeVisible();
+    expect(screen.getByText('No model is used for Activity inquiry. Ask is off.')).toBeVisible();
     expect(screen.queryByText('Connections used to write reports and answer questions about logs.')).toBeNull();
   });
 
@@ -64,7 +64,7 @@ describe('LLM models settings', () => {
     server.state.list.items = [{ ...lab, uses: [] }];
     render(ModelsSettings);
     expect(await screen.findByText('No model is used for Report generation. No reports are made.')).toBeVisible();
-    expect(screen.getByText('No model is used for Logs inquiry. Ask is off.')).toBeVisible();
+    expect(screen.getByText('No model is used for Activity inquiry. Ask is off.')).toBeVisible();
     expect(screen.getByText('No model is used for Settings assistant. The assistant is off.')).toBeVisible();
   });
 });

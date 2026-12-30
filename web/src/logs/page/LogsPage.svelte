@@ -32,6 +32,8 @@
   import { parseHash } from '../../lib/router';
   import { getSources } from '../../lib/sources';
   import type { OutputState, Run, StatusResponse } from '../../lib/timeline/run-data';
+  import Dialog from '../../lib/ui/Dialog.svelte';
+  import Notice from '../../lib/ui/Notice.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
   import AskPanel from '../ask/AskPanel.svelte';
   import type { ChatLoop } from '../ask';
@@ -730,8 +732,8 @@
 
   {#if info && !db.supported}<section class="panel mb-3 p-5"><h2 class="heading">This browser cannot show Activity</h2><p class="mt-1 text-muted">It has no WebAssembly or no web workers. NightAgent can still make files for you.</p><div class="mt-3 flex flex-wrap gap-2" data-log-downloads><a class="btn" download href={apiURL(`logs/download?format=jsonl&from=${encodeURIComponent(new Date(Date.now() - DAY).toISOString())}&app=1&ui=1`)}>The last 24 hours as JSON lines</a><a class="btn" download href={apiURL(`logs/download?format=text&from=${encodeURIComponent(new Date(Date.now() - DAY).toISOString())}&app=1&ui=1`)}>The last 24 hours as plain text</a>{#if lastRunID}<a class="btn" download href={apiURL(`logs/download?run=${encodeURIComponent(lastRunID)}`)}>Run {lastRunID} as ZIP</a>{/if}</div></section>{/if}
   <div data-area="banner" class="mb-3 space-y-2 [overflow-wrap:anywhere]" aria-live="polite">
-    {#if infoError}<div class="flex flex-wrap items-center gap-2 rounded-ctl border border-bad/30 bg-bad/10 px-3 py-2" role="alert"><span class="text-bad">{infoError}</span><button type="button" class="btn ml-auto" on:click={readInfo}>Try again</button></div>{/if}
-    {#if error}<div class="flex flex-wrap items-center gap-2 rounded-ctl border border-bad/30 bg-bad/10 px-3 py-2" role="alert"><span class="text-bad">{error}</span><button type="button" class="btn ml-auto" on:click={() => initial(false)}>Try again</button></div>{/if}{#if note}<div class="flex flex-wrap items-center gap-2 rounded-ctl border border-warn/30 bg-warn/10 px-3 py-2 text-warn" role="status"><span>{note}</span>{#if pending}<button type="button" class="btn ml-auto" on:click={() => load(pending!.range, pending!.filter, true)}>Load</button>{:else if dbState.reason === 'stopped' || dbState.reason === 'cut'}<button type="button" class="btn ml-auto" on:click={() => continueRange('continue')}>Continue</button>{:else if dbState.reason === 'limit' && dbState.moreFrom}<button type="button" class="btn ml-auto" on:click={() => continueRange('from')}>Load from {shortTime(dbState.moreFrom, zone)}</button><button type="button" class="btn-quiet" on:click={focusShorterRange}>Choose a shorter range</button>{/if}</div>{/if}</div>
+    {#if infoError}<Notice action="Try again" onclick={readInfo}><span>{infoError}</span></Notice>{/if}
+    {#if error}<Notice action="Try again" onclick={() => initial(false)}><span>{error}</span></Notice>{/if}{#if note}<div class="flex flex-wrap items-center gap-2 rounded-ctl border border-warn/30 bg-warn/10 px-3 py-2 text-warn" role="status"><span>{note}</span>{#if pending}<button type="button" class="btn ml-auto" on:click={() => load(pending!.range, pending!.filter, true)}>Load</button>{:else if dbState.reason === 'stopped' || dbState.reason === 'cut'}<button type="button" class="btn ml-auto" on:click={() => continueRange('continue')}>Continue</button>{:else if dbState.reason === 'limit' && dbState.moreFrom}<button type="button" class="btn ml-auto" on:click={() => continueRange('from')}>Load from {shortTime(dbState.moreFrom, zone)}</button><button type="button" class="btn-quiet" on:click={focusShorterRange}>Choose a shorter range</button>{/if}</div>{/if}</div>
   </div>
   <div data-area="list" role="tabpanel" aria-labelledby="logs-tab-list" hidden={Boolean(info && !db.supported) || view !== 'list'} class="min-w-0 space-y-3 desk:flex desk:flex-1 desk:flex-col">
     {#if actionNote}<p data-log="said" class="text-xs text-muted" role="status" aria-live="polite">{actionNote}</p>{/if}
@@ -748,6 +750,6 @@
   <div bind:this={askSlot} data-testid="logs-ask-slot" data-slot="ask" data-area="ask" class="tab:max-desk:-order-1">
     <AskPanel {db} {page} {chat} open={askOpen} onclose={closeAsk} onopenrow={() => view = 'list'} onshowlist={() => view = 'list'} onopensql={() => view = 'sql'} />
   </div>
-  {#if rawTitle}<div class="logs-raw fixed inset-0 z-50 grid place-items-center bg-ink-950/70 p-4" role="dialog" aria-modal="true" aria-label={rawTitle}><section class="float flex max-h-[80dvh] w-full max-w-4xl flex-col"><header class="flex h-12 items-center border-b border-line px-4"><h2 class="heading">{rawTitle}</h2><button type="button" class="btn-icon ml-auto" aria-label="Close raw text" on:click={() => rawTitle = ''}><Icon name="x" /></button></header><pre class="min-h-0 overflow-auto whitespace-pre-wrap p-4 font-mono text-xs text-muted">{rawText}</pre>{#if rawNext}<footer class="border-t border-line p-3"><button type="button" class="btn" on:click={moreRaw}>More</button></footer>{/if}</section></div>{/if}
+  {#if rawTitle}<Dialog role="dialog" class="logs-raw" title={rawTitle} closeLabel="Close raw text" width="max-w-4xl" onclose={() => rawTitle = ''}><pre class="mt-3 max-h-[70dvh] min-h-0 overflow-auto whitespace-pre-wrap rounded-ctl border border-line bg-ink-950 p-3 font-mono text-xs text-muted">{rawText}</pre>{#if rawNext}<p class="mt-3"><button type="button" class="btn" on:click={moreRaw}>More</button></p>{/if}</Dialog>{/if}
   <p class="sr-only" id="logs-summary">{summary}</p>
 </section>

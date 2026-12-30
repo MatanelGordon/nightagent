@@ -15,6 +15,7 @@
   import { isMissing } from '../../lib/api';
   import { createSerialLoader } from '../../lib/serial-loader';
   import Button from '../../lib/ui/Button.svelte';
+  import Notice from '../../lib/ui/Notice.svelte';
   import Empty from '../../lib/ui/Empty.svelte';
   import HintedAction from '../../lib/ui/HintedAction.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
@@ -172,7 +173,7 @@
     <h1 class="sr-only">{title}</h1><p class="py-12 text-center text-muted" role="status">Loading run</p>
   {:else if !run}
     <h1 class="sr-only">{title}</h1>
-    {#if error}<div class="panel p-5" role="alert"><p class="text-bad">{error}</p><Button label="Try again" onclick={load} /></div>{:else}<Empty title="This run does not exist or was deleted."><a class="btn-quiet" href="#runs">Back to Runs</a></Empty>{/if}
+    {#if error}<Notice action="Try again" onclick={load}><p>{error}</p></Notice>{:else}<Empty title="This run does not exist or was deleted."><a class="btn-quiet" href="#runs">Back to Runs</a></Empty>{/if}
   {:else}
     <header class="flex flex-wrap items-start gap-x-8 gap-y-4 border-b border-line pb-5">
       <div data-run-summary class="w-full min-w-0 [overflow-wrap:anywhere] desk:w-auto desk:flex-1">
@@ -202,7 +203,7 @@
 
     {#if tab !== 'summary'}<section aria-labelledby="run-chains" class="mt-6 min-w-0">
       <div class="mb-2 flex flex-wrap items-baseline gap-x-3"><h2 id="run-chains" class="eyebrow">Chains</h2><p class="text-xs text-faint">Steps run in order</p></div>
-      <ChainGraph label={`Run ${run.id}`} nodes={graph.nodes} edges={graph.edges} lanes={graph.lanes} minZoom={1} initialView={steps.length > 4 ? 'list' : 'flow'} />
+      <ChainGraph label={`Run ${run.id}`} nodes={graph.nodes} edges={graph.edges} lanes={graph.lanes} minZoom={1} viewKey="run" initialView={steps.length > 4 ? 'list' : 'flow'} />
       <ul class="mt-2.5 flex flex-wrap gap-x-5 gap-y-1 text-xs text-faint" aria-label="Legend">{#each states as state}<li><Status {state} live="off" /></li>{/each}<li><i class="dot bg-bad"></i> Blocked</li><li><i class="dot border border-muted"></i> Dependency</li></ul>
     </section>{/if}
 

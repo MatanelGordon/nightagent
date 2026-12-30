@@ -98,7 +98,7 @@ Settings tests a connection before it saves it. What you write into the file by 
 
 ## LLM models
 
-The optional top-level `models` list adds OpenAI-compatible endpoints. Manage them in **Settings › LLM models**, whose app address is `#settings/models`. A section shows its everyday settings first and the others under a closed **Advanced**; a list, such as `budget.patterns` or `budget.exit_codes`, is typed there with one entry per line. Every section of Settings has its own address, such as `#settings/logs`; `#settings` is Working hours. Each model can be used for any combination of **Report generation**, **Logs inquiry**, **Settings assistant** and **MCP assistant**, or for none. One use belongs to at most one model. Assigning it to another model moves only that use, names the model it moved from and leaves every other use where it was.
+The optional top-level `models` list adds OpenAI-compatible endpoints. Manage them in **Settings › LLM models**, whose app address is `#settings/models`. A section shows its everyday settings first and the others under a closed **Advanced**; a list, such as `budget.patterns` or `budget.exit_codes`, is typed there with one entry per line. Every section of Settings has its own address, such as `#settings/logs`; `#settings` is Working hours. Each model can be used for any combination of **Report generation**, **Activity inquiry**, **Settings assistant** and **MCP assistant**, or for none. One use belongs to at most one model. Assigning it to another model moves only that use, names the model it moved from and leaves every other use where it was.
 
 Press **Show as a canvas** to see models and their uses together. Drawing or removing an arrow saves that assignment at once.
 
@@ -139,7 +139,7 @@ Override a field with `NIGHTAGENT_MODEL_<ID>_<FIELD>`, uppercasing the ID and ch
 
 The built-in model has the ID `default`. Its endpoint and limits remain under `report.url`, `report.model`, `report.token`, `report.context_window`, `report.reserved_output`, `report.reasoning_effort`, `report.temperature`, `report.request_timeout` and `report.chars_per_token`. `VLLM_URL`, `VLLM_MODEL`, `VLLM_TOKEN` and the corresponding `NIGHTAGENT_REPORT_*` variables still override them. It appears in **LLM models** only when `report.url` is set.
 
-An optional entry for `default` may contain only `id`, `name` and `uses`. When it has no `uses`, the built-in model takes every use that no other model names. `uses: []` assigns it none. This is the compatibility rule: a settings file with the old `report.*` fields and no `models` list keeps using that endpoint for Report generation, Logs inquiry and the Settings assistant without edits. When Settings moves a use away from that implicit default, it saves the remaining uses so removing the new model does not silently assign the use back.
+An optional entry for `default` may contain only `id`, `name` and `uses`. When it has no `uses`, the built-in model takes every use that no other model names. `uses: []` assigns it none. This is the compatibility rule: a settings file with the old `report.*` fields and no `models` list keeps using that endpoint for Report generation, Activity inquiry and the Settings assistant without edits. When Settings moves a use away from that implicit default, it saves the remaining uses so removing the new model does not silently assign the use back.
 
 Settings tests a new or changed URL, model ID or token before saving it. Limits and uses can change without another connection test. Changing to a non-empty URL requires the token again or an explicit empty token; clearing the URL keeps the saved token but sends nothing. A token from the environment can go only to an unchanged or environment-set URL. Settings refuses any user information inside a URL. An older configuration with it still starts and uses it, but API answers show the fixed form `https://…@host`; startup and `doctor` tell you to move the credential to the model's token field.
 
@@ -492,7 +492,7 @@ The command edits the folders directly, so it needs no password and also works w
 ### When runs start
 
 - One run works at a time. A schedule that is due during another run waits. If several are waiting, the one that has waited longest goes first; the chain counts as one of them, from the moment its oldest prompt could have started. A schedule runs at its own time, also outside the working hours.
-- A schedule never overlaps or queues behind itself. If its own run is still unfinished when its next date arrives, that date is skipped. A run that is paused, retrying or waiting for budget is unfinished too.
+- A schedule never overlaps or queues behind itself. If its own run is still unfinished when its next date arrives, that date is skipped. A run that is paused, retrying or in a usage-limit wait is unfinished too.
 - Other missed dates are combined. After downtime, or after waiting for other runs, a schedule runs once and then continues from its next future date.
 - A run keeps a private copy of the prompt. Later edits apply to the next run. Editing only the prompt or the name keeps a waiting date. Editing the timetable replaces it.
 - `schedule.stop_after` and `budget.cutoff` apply to recurring runs too, from the moment they start. With rows in `schedule.windows` a recurring run stops when the working hours close: those open at its start, or else the next ones. Retries, reports and the controls on the run pages work as they do for inbox prompts. A schedule holds one prompt, not a chain.
@@ -522,7 +522,7 @@ NightAgent uses the `node` on the `PATH` of the service. If none works there, th
 
 The Settings page has the button **Ask the assistant**, which opens the panel of the Settings assistant. The owner writes in plain words what the settings should do, for example "Run every weekday from 10pm to 6am and retry 3 times", and the assistant proposes values. **Apply to form** puts the chosen ones into the form as unsaved edits, and **Save** is still the owner's. The assistant never saves anything. Its API is described in [API](API.md#settings-assistant).
 
-It calls the model that **Settings assistant** names in [LLM models](#llm-models). That use belongs to the built-in model when no other model takes it, so it works with the model of the reports and the Logs inquiry and needs no more setup. It uses that model's address, token, timeout, reasoning effort and context window, and asks for at most `min(reserved_output, 4096)` tokens. The assistant is off, and says so, while no model has the use.
+It calls the model that **Settings assistant** names in [LLM models](#llm-models). That use belongs to the built-in model when no other model takes it, so it works with the model of the reports and the Activity inquiry and needs no more setup. It uses that model's address, token, timeout, reasoning effort and context window, and asks for at most `min(reserved_output, 4096)` tokens. The assistant is off, and says so, while no model has the use.
 
 The section `assistant` holds its instructions:
 
@@ -563,11 +563,11 @@ The section `logs` sets how much NightAgent records about its own work and how l
 | `total_mb` | `200` | at least twice `file_mb`, at most 1,048,576 (1 TB) | When all log files together are larger, the oldest are removed. |
 | `step_max_mb` | `200` | 0 to 10000 | The most that is kept of the output of one attempt. The step goes on after that. `0` means no limit. |
 | `step_keep_days` | `7` | 0 to 3650 | Removes the output of steps this many days after their run. Answers and reports stay. `0` keeps it. |
-| `chat_context` | `16000` | 8000 to 32000 | The most tokens one call to the Logs inquiry model may use, including the reply. Never more than that model's context window; below 8,000 the chat is off and says why. |
+| `chat_context` | `16000` | 8000 to 32000 | The most tokens one call to the Activity inquiry model may use, including the reply. Never more than that model's context window; below 8,000 the chat is off and says why. |
 | `chat_rounds` | `8` | 1 to 12 | How many lookups the model may do for one question before it must answer. One question never makes more than 16 calls. |
 | `chat_template` | `templates/logs-chat.txt` | path | The instructions for the chat. A relative path starts at the folder of the configuration file. Keep the words in braces; without one of them the chat is off and says which. |
 
-The chat setting is compared with the Logs inquiry model's context window only when the chat is used, so a settings file that was valid before stays valid.
+The chat setting is compared with the Activity inquiry model's context window only when the chat is used, so a settings file that was valid before stays valid.
 
 Releases before the log, such as 0.1.1, do not know the section `logs` or the setting `folders.logs`, and refuse a settings file that has either. Saving from Settings writes both, and also the section `recurring` and `folders.scheduled`, which those releases refuse too. Remove all four before you go back to such a release.
 

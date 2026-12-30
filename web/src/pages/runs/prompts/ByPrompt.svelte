@@ -11,6 +11,7 @@
   import { navigateHash, parseHash, runsHash } from '../../../lib/router';
   import { scheduleOf, triggerOf } from '../../../lib/runs/trigger';
   import type { Source } from '../../../lib/sources';
+  import FilterChoice from '../../../lib/ui/FilterChoice.svelte';
   import Button from '../../../lib/ui/Button.svelte';
   import Empty from '../../../lib/ui/Empty.svelte';
   import Icon from '../../../lib/ui/Icon.svelte';
@@ -335,10 +336,8 @@
       {/if}
     </div>
     {#if sourceChoices.length > 1 || sourceFilter !== null}
-      <div class="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="Filter by where it came from">
-        <button type="button" class="chip" aria-pressed={sourceFilter === null} on:click={() => filterSource(null)}>From anywhere</button>
-        {#each sourceChoices as id (id)}<button type="button" class="chip max-w-full" aria-pressed={sourceFilter === id} on:click={() => filterSource(id)}><span class="truncate">{sourceLabel(id, sources)}</span></button>{/each}
-      </div>
+      <FilterChoice class="mt-3" label="Filter by where it came from" value={sourceFilter} onchange={filterSource}
+        options={[{ value: null, label: 'From anywhere' }, ...sourceChoices.map((id) => ({ value: id, label: sourceLabel(id, sources) }))]} />
     {/if}
     </div>
     <!-- In the gap above the table, which is as high as this line. -->
@@ -369,7 +368,7 @@
               <tr role="row" class="max-tab:grid max-tab:grid-cols-[44px_minmax(0,1fr)_auto] max-tab:items-start max-tab:gap-x-2 max-tab:border-b max-tab:border-line/60 max-tab:py-1 max-tab:[&>td]:h-auto max-tab:[&>td]:border-0 max-tab:[&>td]:px-0" aria-selected={selected.has(historyKey(entry))}>
                 <td role="cell" class="max-tab:row-span-2"><label class="grid size-11 cursor-pointer place-items-center"><input class="size-4 accent-accent" type="checkbox" checked={selected.has(historyKey(entry))} disabled={entry.prompt !== 'kept'} aria-label={`Select ${entry.step} from ${entry.run}`} on:change={() => toggle(entry)} /></label></td>
                 <td role="cell" class="min-w-0 py-2 tab:min-w-44"><button type="button" class="block max-w-full text-left tab:max-w-[28ch]" on:click={() => openDetails(entry)}><span class="block truncate font-mono link">{entry.step}</span><span class="block truncate text-xs text-muted">{entry.title}</span></button>{#if entry.prompt !== 'kept'}<span class="mt-1 block text-xs text-bad">Its copy is missing, so it cannot run again.</span>{/if}</td>
-                <td role="cell" class="min-w-0 whitespace-nowrap max-tab:col-span-2 max-tab:col-start-2 max-tab:row-start-2 max-tab:whitespace-normal max-tab:pb-2 max-tab:[overflow-wrap:anywhere]"><a class="whitespace-nowrap font-mono link" href={`#run/${encodeURIComponent(entry.run)}`}>{entry.run}</a><span class="mt-1 block text-xs text-faint">{relative(entry.run_finished) || 'Not finished'}</span><span class="mt-1 block text-xs text-muted tab:hidden">{triggerOf(entry)}{#if scheduleOf(entry)}{' · '}{scheduleOf(entry)}{/if}{#if showFrom}{' · '}{from(entry, sources)}{/if}</span><span class="mt-1 block text-xs text-faint tab:hidden">{removesIn(entry.removes_at)}</span></td>
+                <td role="cell" class="min-w-0 whitespace-nowrap max-tab:col-span-2 max-tab:col-start-2 max-tab:row-start-2 max-tab:whitespace-normal max-tab:pb-2 max-tab:[overflow-wrap:anywhere]"><a class="whitespace-nowrap font-mono link max-tab:inline-flex max-tab:min-h-11 max-tab:items-center" href={`#run/${encodeURIComponent(entry.run)}`}>{entry.run}</a><span class="mt-1 block text-xs text-faint">{relative(entry.run_finished) || 'Not finished'}</span><span class="mt-1 block text-xs text-muted tab:hidden">{triggerOf(entry)}{#if scheduleOf(entry)}{' · '}{scheduleOf(entry)}{/if}{#if showFrom}{' · '}{from(entry, sources)}{/if}</span><span class="mt-1 block text-xs text-faint tab:hidden">{removesIn(entry.removes_at)}</span></td>
                 <td role="cell" class="max-tab:col-start-3 max-tab:row-start-1 max-tab:py-2 max-tab:pr-1"><HistoryState state={entry.status} /></td>
                 <td role="cell" class="hidden tab:table-cell"><span class="block whitespace-nowrap">{triggerOf(entry)}</span>{#if triggerDetail(entry)}<span class="mt-1 block max-w-28 truncate text-xs text-faint" title={triggerDetail(entry)}>{triggerDetail(entry)}</span>{/if}</td>
                 {#if showFrom}<td role="cell" class="hidden tab:table-cell"><span class="block max-w-28 truncate" title={from(entry, sources)}>{from(entry, sources)}</span></td>{/if}

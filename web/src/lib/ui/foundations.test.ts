@@ -130,9 +130,20 @@ describe('design foundations', () => {
 
   it('shows a page that is loading with the shared Empty state', () => {
     // These belong to other work in progress and move over later.
-    const later = /(RunPage|StepPage|ViewerPage|ByPrompt|HistoryDetails|SettingsPage|SourceNotice|ChainTab|ModelsSettings|ChainGraph|RerunFiles|RemoveSource)\.svelte$/;
+    const later = /(RunPage|StepPage|ViewerPage|ByPrompt|HistoryDetails|SourceNotice|ChainTab|ChainGraph|RerunFiles|RemoveSource)\.svelte$/;
     for (const path of [...sources('src/pages'), ...sources('src/lib/flow')].filter(path => !later.test(path))) {
       expect(readFileSync(path, 'utf8'), path).not.toMatch(/role="status"[^>]*>\s*(Loading|Reading)/);
+    }
+  });
+
+  it('draws every dialog with the shared Drawer, Dialog or Popover', () => {
+    for (const path of sources('src').filter(path => path.endsWith('.svelte') && !path.replaceAll('\\', '/').includes('src/lib/ui/'))) {
+      const content = readFileSync(path, 'utf8');
+      // The role that the shared Dialog is given is its own; any other, in any way of writing it, is a dialog drawn here.
+      const drawn = content.replace(/<Dialog\b[^>]*>/g, '').match(/\srole=(?:["'](?:alert)?dialog["']|\{[^}]*dialog)|<svelte:element\b[^>]*\srole=/g) ?? [];
+      expect(drawn, path).toEqual([]);
+      // A drawer has a name: its title, its label or the heading it points to.
+      for (const [tag] of content.matchAll(/<Drawer\b[^>]*>/g)) expect(tag, path).toMatch(/\s(title|label|aria-labelledby)=|\{title\}|\{label\}/);
     }
   });
 

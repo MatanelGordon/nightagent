@@ -10,7 +10,8 @@
   import NoWeekdayLeft from './NoWeekdayLeft.svelte';
   import SettingsConflict from './SettingsConflict.svelte';
   import { clone, hoursKeys, same, saveSettings, valueIn, withValues, type SaveQuestion } from './settings-save';
-  import Button from '../../lib/ui/Button.svelte';
+  import Empty from '../../lib/ui/Empty.svelte';
+  import Notice from '../../lib/ui/Notice.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
   import { guardLeave } from '../../lib/ui/leave-guard';
   import FoldersSettings from './folders/FoldersSettings.svelte';
@@ -401,8 +402,8 @@
 
 <section data-route="settings" aria-label={title} class="min-w-0 overflow-x-clip pb-32">
   <h1 class="sr-only">{title}</h1>
-  {#if loading}<p class="py-12 text-center text-muted" role="status">Loading settings…</p>
-  {:else if error && !data}<div class="rounded-panel border border-bad/40 bg-bad/10 px-4 py-3" role="alert"><p class="text-bad">{error}</p><div class="mt-3"><Button label="Try again" onclick={load} /></div></div>
+  {#if loading}<Empty title="Loading settings…" state="loading" />
+  {:else if error && !data}<Notice action="Try again" onclick={load}><p>{error}</p></Notice>
   {:else if data}
     <div class="mb-6 max-w-[820px]"><SettingsAssistant info={assist} infoError={assistError} values={draft} environment={data.environment} {section} onapply={applyAssist} onopen={() => void loadAssist()} onprompt={() => { show('assistant'); window.scrollTo?.({ top: 0 }); }} /></div>
     <div class="grid gap-y-6 tab:grid-cols-[184px_minmax(0,1fr)] tab:gap-x-8 desk:grid-cols-[216px_minmax(0,1fr)] desk:gap-x-12">

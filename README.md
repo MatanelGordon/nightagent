@@ -36,7 +36,7 @@ waits out usage limits, resumes the same session, and has a report ready by morn
   </tr>
   <tr>
     <td align="center"><sub><b>Activity</b> · from Problems to the failed command in three clicks</sub></td>
-    <td align="center"><sub><b>Ask</b> · the Logs inquiry model looks through the log and links what it found</sub></td>
+    <td align="center"><sub><b>Ask</b> · the Activity inquiry model looks through the log and links what it found</sub></td>
   </tr>
 </table>
 
@@ -100,7 +100,7 @@ waits out usage limits, resumes the same session, and has a report ready by morn
     </td>
     <td valign="top">
       <h3>🔎 A log you can query and ask</h3>
-      The <b>Activity</b> page puts NightAgent's records and the agents' sessions in one time line, with filters, Follow and downloads. Query it with SQL in the browser, or use Ask with the Logs inquiry model, which looks things up itself and links the rows it found.
+      The <b>Activity</b> page puts NightAgent's records and the agents' sessions in one time line, with filters, Follow and downloads. Query it with SQL in the browser, or use Ask with the Activity inquiry model, which looks things up itself and links the rows it found.
     </td>
   </tr>
 </table>
@@ -270,7 +270,7 @@ To switch to Codex, Copilot or Pi, open Settings and pick it under **Fill in a h
 
 ## Configuration
 
-One YAML file holds every path, time, limit, pattern, command and template. Any key can be overridden with `NIGHTAGENT_<SECTION>_<KEY>`, for example `NIGHTAGENT_SERVER_PORT=9080`. The Settings page edits the same file and shows which values come from the environment. **LLM models** manages the connections for Report generation, Logs inquiry and the two assistants.
+One YAML file holds every path, time, limit, pattern, command and template. Any key can be overridden with `NIGHTAGENT_<SECTION>_<KEY>`, for example `NIGHTAGENT_SERVER_PORT=9080`. The Settings page edits the same file and shows which values come from the environment. **LLM models** manages the connections for Report generation, Activity inquiry and the two assistants.
 
 ```yaml
 schedule:

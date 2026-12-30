@@ -48,6 +48,11 @@ describe('LiveLogViewer', () => {
     render(LiveLogViewer, { run: 'run', step: 'step', connect, reconnect: false });
     const search = screen.getByRole('searchbox', { name: 'Search the log' });
     expect(search).toHaveAttribute('placeholder', 'Search log');
+    // Previous and next are told apart without hovering: the chevron of Previous points up. Each has a tooltip.
+    const [previous, next] = ['Previous match', 'Next match'].map((name) => screen.getByRole('button', { name }));
+    expect(previous.closest('[data-match="previous"]')).toHaveClass('[&_svg]:rotate-180');
+    expect(next.closest('[data-match]')).toBeNull();
+    for (const [button, name] of [[previous, 'Previous match'], [next, 'Next match'], [screen.getByRole('button', { name: 'Download the log' }), 'Download the log']] as const) expect(button).toHaveAttribute('title', name);
     await waitFor(() => expect(screen.getByText('beta alpha')).toBeVisible());
     await userEvent.setup().type(search, 'alpha');
     expect(search).toHaveFocus();

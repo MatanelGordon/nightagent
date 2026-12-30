@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { instant } from '../../lib/format';
-import { notices } from '../../lib/notices';
+import { dismiss, notices } from '../../lib/notices';
 import PromptsPage from './PromptsPage.svelte';
 import { confirmTiming } from './add/test-fixtures';
 import '../../lib/flow/FlowCanvas.svelte';
@@ -97,6 +97,8 @@ beforeEach(async () => {
   }));
 });
 afterEach(async () => { vi.useRealTimers(); await addressAtRest(); vi.unstubAllGlobals(); });
+// A saved or deleted draft says so in a toast: none stays for the next test.
+afterEach(() => { for (const notice of get(notices)) dismiss(notice.id); });
 
 describe('Waiting with several sources', () => {
   it('restores a selected draft from its address', async () => {
@@ -125,7 +127,8 @@ describe('Waiting with several sources', () => {
     expect(location.hash).toBe('#prompts/waiting/lab');
     expect(pick(/Lab/)).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByText('/mnt/lab/inbox')).toBeVisible();
-    expect(screen.getByText(/listed 3\d seconds ago/)).toBeVisible();
+    // Read half a minute ago: a list that fresh does not say its age.
+    expect(screen.queryByText(/listed/)).toBeNull();
 
     expect(calls('GET', '/api/queue/waiting?source=lab')).toHaveLength(1);
     await user.click(screen.getByRole('button', { name: 'Refresh' }));
@@ -297,7 +300,7 @@ describe('Waiting with several sources', () => {
     handlers = [(url) => url.pathname === '/api/queue/import' ? { body: { entries: [entry('1a-lab', { source: 'lab' })], queue: { revision, chains: [], entries: [], by_name: { source: 'lab', waiting: 1 }, issue: null } } } : undefined];
     show({ tab: 'waiting', source: 'lab' });
     await scheduleAll(user);
-    expect(await screen.findByText('1 prompt added to the queue by name.')).toBeVisible();
+    await waitFor(() => expect(get(notices).some((notice) => notice.tone === 'success' && notice.text === '1 prompt added to the queue by name.')).toBe(true));
     expect(JSON.parse(String(calls('POST', '/api/queue/import')[0][1]?.body))).toEqual({ source: 'lab', require_run: true });
     await user.click(pick(/Vault/));
     await screen.findByRole('button', { name: 'Edit vault.md' });
@@ -433,8 +436,8 @@ describe('Waiting with several sources', () => {
     await user.keyboard('{Escape}');
     expect(dialog).toBeVisible();
     release({ body: { ok: true } });
-    expect(await screen.findByText('Draft deleted.')).toBeVisible();
-    expect(screen.queryByRole('alertdialog')).toBeNull();
+    await waitFor(() => expect(get(notices).some((notice) => notice.tone === 'success' && notice.text === 'Draft deleted.')).toBe(true));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
   });
 
   it('opens no prompt while two files change places', async () => {
@@ -448,7 +451,7 @@ describe('Waiting with several sources', () => {
     expect(calls('GET', '/api/sources/lab/prompts/1a-lab.md')).toHaveLength(0);
     expect(screen.getByText('Wait until the new order is saved, then open a prompt.')).toBeVisible();
     release({ body: { ok: true } });
-    expect(await screen.findByText('2a-lab.md and 1a-lab.md changed places.')).toBeVisible();
+    await waitFor(() => expect(get(notices).some((notice) => notice.tone === 'success' && notice.text === '2a-lab.md and 1a-lab.md changed places.')).toBe(true));
   });
 
   it('keeps the share working when the list of sources cannot be read', async () => {

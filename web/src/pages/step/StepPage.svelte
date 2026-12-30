@@ -11,9 +11,11 @@
   } from '../../lib/timeline/run-data';
   import { isMissing, streamSSE } from '../../lib/api';
   import { displayZone, plural } from '../../lib/format';
+  import { words } from '../../lib/words';
   import { parseHash, reportHash } from '../../lib/router';
   import { createSerialLoader } from '../../lib/serial-loader';
   import Button from '../../lib/ui/Button.svelte';
+  import Notice from '../../lib/ui/Notice.svelte';
   import Empty from '../../lib/ui/Empty.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
   import Menu from '../../lib/ui/Menu.svelte';
@@ -187,7 +189,7 @@
 
   $: if (fetcher !== activeFetcher) { activeFetcher = fetcher; loads.reset(); readRoute(); void load(); }
   $: if (tab === 'answer' && step) void loadAnswer();
-  $: timeline = step?.events.map((event) => ({ at: event.at, status: stepState(event.status), title: event.status.replaceAll('_', ' ').replace(/^./, (letter) => letter.toUpperCase()), note: event.note })) ?? [];
+  $: timeline = step?.events.map((event) => ({ at: event.at, status: stepState(event.status), title: event.status === 'waiting_for_budget' ? words.usageLimitWait : event.status.replaceAll('_', ' ').replace(/^./, (letter) => letter.toUpperCase()), note: event.note })) ?? [];
   $: finalReason = step?.events.at(-1)?.note ?? '';
   $: finished = !!step && isTerminal(step.status);
   $: if (step) void moveFocusOnFinish(finished);
@@ -223,7 +225,7 @@
   {#if loading && !step}
     <h1 class="sr-only">{title}</h1><p class="py-12 text-center text-muted" role="status">Loading step</p>
   {:else if !step || !run}
-    <h1 class="sr-only">{title}</h1>{#if error}<div class="panel p-5" role="alert"><p class="text-bad">{error}</p><Button label="Try again" onclick={load} /></div>{:else}<Empty title={run ? 'This step does not exist or was deleted.' : 'This run does not exist or was deleted.'}><a class="btn-quiet" href="#runs">Back to Runs</a></Empty>{/if}
+    <h1 class="sr-only">{title}</h1>{#if error}<Notice action="Try again" onclick={load}><p>{error}</p></Notice>{:else}<Empty title={run ? 'This step does not exist or was deleted.' : 'This run does not exist or was deleted.'}><a class="btn-quiet" href="#runs">Back to Runs</a></Empty>{/if}
   {:else}
     <header class="grid gap-y-2 border-b border-line pb-5 desk:grid-cols-[minmax(0,max-content)_minmax(0,1fr)_auto] desk:items-center desk:gap-x-3">
       <h1 class="page-title min-w-0 break-all" title={step.name}>{step.name}</h1>
@@ -256,7 +258,7 @@
         {#if tab === 'log'}
           <div role="tabpanel" aria-label="Output log" tabindex="0" class="mt-4"><LiveLogViewer run={run.id} step={step.name} finished={isTerminal(step.status)} attempts={Math.max(1, step.attempts)} currentAttempt={Math.max(1, step.attempts)} {connect} /></div>
         {:else if tab === 'answer'}
-          <div role="tabpanel" aria-label="Answer" tabindex="0" class="mt-5 max-w-[68ch]">{#if answerLoading}<p role="status" class="text-muted">Loading answer</p>{:else if answerError}<div role="alert"><p class="text-bad">{answerError}</p><Button label="Try again" variant="quiet" onclick={() => { answerFor = ''; void loadAnswer(); }} /></div>{:else if answer}<div class="mb-3 flex items-center justify-end gap-1 text-xs text-muted">Raw <Switch label="Raw" checked={rawAnswer} onchange={(checked) => rawAnswer = checked} /></div>{#if rawAnswer}<pre class="whitespace-pre-wrap font-mono text-sm [overflow-wrap:anywhere]">{answer}</pre>{:else}<div class="space-y-3 text-sm leading-relaxed [overflow-wrap:anywhere] [&_h1]:text-xl [&_h2]:text-base [&_h3]:font-semibold [&_ul]:list-disc [&_ol]:list-decimal [&_li]:ml-5 [&_code]:font-mono">{@html answerHTML(answer, new Set(), true, new Set(), true)}</div>{/if}{:else}<p role="status" class="text-muted">No final answer was stored.</p>{/if}</div>
+          <div role="tabpanel" aria-label="Answer" tabindex="0" class="mt-5 max-w-[68ch]">{#if answerLoading}<Empty title="Loading answer" state="loading" />{:else if answerError}<div role="alert"><p class="text-bad">{answerError}</p><Button label="Try again" variant="quiet" onclick={() => { answerFor = ''; void loadAnswer(); }} /></div>{:else if answer}<div class="mb-3 flex items-center justify-end gap-1 text-xs text-muted">Raw <Switch label="Raw" checked={rawAnswer} onchange={(checked) => rawAnswer = checked} /></div>{#if rawAnswer}<pre class="whitespace-pre-wrap font-mono text-sm [overflow-wrap:anywhere]">{answer}</pre>{:else}<div class="space-y-3 text-sm leading-relaxed [overflow-wrap:anywhere] [&_h1]:text-xl [&_h2]:text-base [&_h3]:font-semibold [&_ul]:list-disc [&_ol]:list-decimal [&_li]:ml-5 [&_code]:font-mono">{@html answerHTML(answer, new Set(), true, new Set(), true)}</div>{/if}{:else}<p role="status" class="text-muted">No final answer was stored.</p>{/if}</div>
         {:else if tab === 'report'}
           <div role="tabpanel" aria-label="Report" tabindex="0" class="mt-4">{#if step.report === 'ready'}<div class="mb-2 flex items-center justify-between gap-3"><ReportMissing run={run.id} {step} {fetcher} onchanged={refresh} /><a href={reportHash(run.id, step.name)} class="btn-quiet"><Icon name="open" />Open full page</a></div><iframe use:sizeReport src={reportURL} on:load={(event) => stripReportChrome(event.currentTarget as HTMLIFrameElement)} title={`Report for ${step.name}`} class="block w-full rounded-panel border border-line bg-ink-950"></iframe>{:else}<ReportMissing run={run.id} {step} {fetcher} onchanged={refresh} />{/if}</div>
         {/if}

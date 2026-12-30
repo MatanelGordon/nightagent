@@ -7,7 +7,7 @@
 // this load; read parts keep one size, and a read or a load that fails or comes
 // only in part says so;
 // log text cannot close <results>; the
-// LLM models are one click away when the Logs inquiry model cannot be used; and a
+// LLM models are one click away when the Activity inquiry model cannot be used; and a
 // new range clears the old suggestions. Also two tabs that ask at once, and the
 // limits of one question at chat_context 8,000 (A16), at both widths. The model's
 // actions come from Playwright routes; the rest from the service and
@@ -208,7 +208,7 @@ async function escaped(t, night) {
   await page.close();
 }
 
-// page-30: no Logs inquiry model, or one that cannot be reached: links to LLM models.
+// page-30: no Activity inquiry model, or one that cannot be reached: links to LLM models.
 async function modelsLink(t, night) {
   const modelsTab = async page => {
     await page.waitForFunction(() => location.hash === '#settings/models');
@@ -219,7 +219,7 @@ async function modelsLink(t, night) {
   try {
     const page = await chatPage(t, 1440, night, {keys: true});
     await page.locator('[data-log="open-ask"]').click(); // Ask floats, closed, on a wide screen
-    await page.locator('.chat-off').getByRole('link', {name: 'Choose a model for Logs inquiry', exact: true}).click();
+    await page.locator('.chat-off').getByRole('link', {name: 'Choose a model for Activity inquiry', exact: true}).click();
     await modelsTab(page);
     await page.close();
     await t.restart({report: {url: 'http://127.0.0.1:1'}});

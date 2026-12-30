@@ -5,6 +5,7 @@
   import { nightly, relative } from '../../lib/format';
   import { notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
   import Empty from '../../lib/ui/Empty.svelte';
+  import Notice from '../../lib/ui/Notice.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
   import SearchField from '../../lib/ui/SearchField.svelte';
   import Status from '../../lib/ui/Status.svelte';
@@ -99,7 +100,7 @@
     </div>
   {/if}
   {#if loading}<Empty title="Loading schedules…" state="loading" />
-  {:else if error && !data}<div class="mt-4 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3" role="alert"><p class="text-bad">{error}</p><button type="button" class="btn mt-3" on:click={() => load()}>Try again</button></div>
+  {:else if error && !data}<Notice class="mt-4" action="Try again" onclick={() => load()}><p>{error}</p></Notice>
   {:else if first}<Empty title="No schedules yet" description="A schedule runs a prompt on its own timetable."><a class="btn-primary mt-4" href="#schedules/new">New schedule</a></Empty>
   {:else if data && data.items.length === 0}<Empty title="No schedule matches" />
   {:else if data}
@@ -108,7 +109,7 @@
       {#each data.items as item (item.id)}
         <li class="relative py-3">
           <div class="flex min-w-0 items-start gap-3">
-            <a class="min-w-0 flex-1 after:absolute after:inset-0" href={`#schedules/${encodeURIComponent(item.id)}`}><span class="block truncate font-medium">{item.name}</span><span class="block truncate font-mono text-xs text-faint">{item.id}</span></a>
+            <a class="min-h-11 min-w-0 flex-1 after:absolute after:inset-0" href={`#schedules/${encodeURIComponent(item.id)}`}><span class="block truncate font-medium">{item.name}</span><span class="block truncate font-mono text-xs text-faint">{item.id}</span></a>
             <Switch class="relative z-10" label={`${item.name} enabled`} checked={item.enabled} onchange={() => openToggle(item)} />
           </div>
           <p class="mt-1 text-xs text-muted">{item.summary || '—'}{#if item.issue}<span class="ml-2 text-bad">{item.issue.error}</span>{/if}</p>
