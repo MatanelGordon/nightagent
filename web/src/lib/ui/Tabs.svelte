@@ -4,6 +4,8 @@
   export let label: string;
   export let tabs: Tab[] = [];
   export let value: string;
+  /** The id of the panel that shows the chosen tab, which names itself by `<panel>-<value>`. */
+  export let panel: string | undefined = undefined;
   export let onchange: (value: string) => void = () => undefined;
 
   // With no tab chosen (value names none of them) the first one that works takes the keyboard.
@@ -38,6 +40,8 @@
       type="button"
       class="tab"
       role="tab"
+      id={panel && `${panel}-${tab.value}`}
+      aria-controls={panel}
       aria-selected={tab.value === value}
       tabindex={tab.value === entry ? 0 : -1}
       disabled={tab.disabled}

@@ -12,6 +12,7 @@
   import type { Source } from '../../../lib/sources';
   import { controlStep, documentURL, isTerminal, isTime, stem, type Run } from '../../../lib/timeline/run-data';
   import Empty from '../../../lib/ui/Empty.svelte';
+  import PromptEditor from '../../../lib/ui/PromptEditor.svelte';
   import Sheet from '../../../lib/ui/Sheet.svelte';
   import type { ScheduleSummary } from '../../schedules/api';
   import ChainStatus from './ChainStatus.svelte';
@@ -362,7 +363,7 @@
     {/if}
     <label class="field block"><span class="label">File name</span><input class="input mt-1 font-mono" bind:value={name}></label>
     {#if detail.content !== null}
-      <label class="field mt-3 block"><span class="label">Prompt text</span><textarea class="input mt-1 min-h-[300px] resize-y bg-ink-950 py-3 font-mono text-xs leading-[1.65]" bind:value={content}></textarea></label>
+      <div class="mt-3"><PromptEditor {name} {dirty} body={content} onedit={(value) => content = value} /></div>
     {:else}<p class="mt-3 text-muted">This prompt is not UTF-8 or is over 8 MiB, so it can be downloaded but not edited here.</p>{/if}
     {#if conflict}
       <section class="panel mt-4 p-4" aria-labelledby="queue-conflict-title">

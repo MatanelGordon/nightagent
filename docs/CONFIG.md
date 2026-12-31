@@ -294,6 +294,8 @@ Each start takes everything in the chain that can run at that moment into one ru
 
 Open a draft from its list. Its address includes the folder and prompt name, so reloading returns to that draft. In the draft editor, expand **Options** to choose a configured model, set a timeout with its unit, set the maximum number of retries or change the working folder. Deleting a draft requires confirmation, with **Keep draft** selected first.
 
+Every prompt is written in the same editor window: in a draft, in **Add a prompt**, in the Queue and in a schedule. Its title bar names the file and shows a dot while there are unsaved changes, **Write** and **Preview** are tabs, and the status bar shows the line and column of the cursor. A text of more than 5,000 lines or 200,000 characters has no line numbers.
+
 A draft is a waiting file that no start takes. It is never in the chain, and nothing runs it until you press **Run now** or **Add to the queue…** in its editor on **Prompts › Drafts**. Where files run by their names, a draft gets a name that does not fit: `1a-plan.md` becomes `plan.md`. A file whose name fits can run by name. If a start would skip it for now, **Drafts** says so. It is still eligible once the problem clears.
 
 Without a weekday in `schedule.days`, and without a row in `schedule.windows`, there are no working hours, and nothing starts a prompt of the chain by itself. **Add to queue** and **Add all by name** then refuse and say so: choose **Run now** or **Save draft**, or choose a weekday. If NightAgent could not save its state, restart it before starting a run. The Activity page has the details.

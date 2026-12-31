@@ -533,7 +533,7 @@
   {:else if showRename}<label class="mt-3 block max-w-sm"><span class="label">Use another name</span><input class="input mt-1 font-mono" bind:value={name} on:input={() => { error = ''; valid = false; void validateChoice(); }}></label>{/if}
 
   {#if rerun}
-    <RerunFiles run={historyRun} steps={historySteps} editable={editingHistory} editContent={historyContent} {sources} {stepSources} onedit={(content) => { historyContent = content; checkSoon(); }} />
+    <RerunFiles run={historyRun} steps={historySteps} editable={editingHistory} editContent={historyContent} dirty={historyContent !== historyOriginalContent} {sources} {stepSources} onedit={(content) => { historyContent = content; checkSoon(); }} />
   {:else}
     <PromptFilePicker
       bind:this={picker} {sources} {device} {writtenName} {writtenContent} onwrite={writePrompt}

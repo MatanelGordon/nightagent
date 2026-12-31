@@ -57,7 +57,7 @@ describe('WaitingTab', () => {
     expect(row('plan.md').getByText(/^1 B ·/)).toBeVisible();
     expect(row('long.md').getByText(/^1\.2 KB ·/)).toBeVisible();
     await userEvent.setup().click(screen.getByRole('button', { name: 'Edit plan.md' }));
-    expect(await screen.findByText('Markdown · 1 line')).toBeVisible();
+    expect(await screen.findByText('1 line')).toBeVisible();
   });
 
   it('uses configured defaults and constrained options', async () => {
