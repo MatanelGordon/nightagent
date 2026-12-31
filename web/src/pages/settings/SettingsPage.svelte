@@ -3,7 +3,7 @@
   import { duration } from '../../lib/format';
   import { onMount, tick } from 'svelte';
   import { requestJSON } from '../../lib/api';
-  import { actionBar, notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
+  import { notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
   import { readStatus } from '../../lib/page-reads';
   import { parseHash, settingsAddress, settingsLocation, type ModelsView } from '../../lib/router';
   import type { StartState } from '../../lib/runs';
@@ -448,7 +448,7 @@
         {#if message}<p class="mt-4 text-muted" role="status">{message}</p>{/if}
       </div>
     </div>
-    <div use:actionBar class="float fixed inset-x-4 max-tab:[&_button]:min-h-11 bottom-[calc(72px+env(safe-area-inset-bottom))] z-20 flex items-center gap-2 px-2 py-2 pl-4 tab:bottom-6 tab:left-[304px] tab:right-6 tab:max-w-[600px] desk:left-[520px]" role="region" aria-label={pending.length ? 'Unsaved changes' : 'Save settings'}><p class="min-w-0 flex-1 truncate">{#if pending.length}<span class="inline-flex items-center gap-2 font-medium"><i class="dot bg-muted"></i>{pending.length} {pending.length === 1 ? 'change' : 'changes'}</span>{:else}<span class="text-muted">No changes</span>{/if}</p>{#if folderState.paths}<button type="button" class="btn-quiet" on:click={showSavePlan}>What Save does</button>{/if}<button type="button" class="btn-quiet" disabled={!pending.length} on:click={discard}>Discard</button><button type="button" class="btn-primary" disabled={!pending.length || saving || folderState.blocked} on:click={save}>Save</button></div>
+    <div class="float fixed inset-x-4 max-tab:[&_button]:min-h-11 bottom-[calc(72px+env(safe-area-inset-bottom))] z-20 flex items-center gap-2 px-2 py-2 pl-4 tab:bottom-6 tab:left-[304px] tab:right-6 tab:max-w-[600px] desk:left-[520px]" role="region" aria-label={pending.length ? 'Unsaved changes' : 'Save settings'}><p class="min-w-0 flex-1 truncate">{#if pending.length}<span class="inline-flex items-center gap-2 font-medium"><i class="dot bg-muted"></i>{pending.length} {pending.length === 1 ? 'change' : 'changes'}</span>{:else}<span class="text-muted">No changes</span>{/if}</p>{#if folderState.paths}<button type="button" class="btn-quiet" on:click={showSavePlan}>What Save does</button>{/if}<button type="button" class="btn-quiet" disabled={!pending.length} on:click={discard}>Discard</button><button type="button" class="btn-primary" disabled={!pending.length || saving || folderState.blocked} on:click={save}>Save</button></div>
     {#if leaveOpen}<Dialog title="Discard unsaved settings?" cancel="Keep editing" confirm="Discard and leave" danger onclose={() => leaveOpen = false} onconfirm={leave}><p class="mt-2 text-muted">Changes across the settings sections have not been saved.</p></Dialog>{/if}
     {#if question && 'waiting' in question}<NoWeekdayLeft queue={question.waiting.queue} {start} keep={windowsOf(saved.schedule).length ? 'Keep the saved hours' : undefined} onclose={() => question = null} onkeep={keepSchedule} onsave={save} />
     {:else if question}{@const { latest, mine, changes } = question.conflict}{@const asked = changes.flatMap((change) => change.keys)}<SettingsConflict {changes} latest={latest.values} {mine} onclose={() => question = null} onlatest={() => settle(latest, [...changed].filter((key) => !asked.includes(key)))} onmine={() => settle(latest, [...new Set([...changed, ...asked])])} />{/if}

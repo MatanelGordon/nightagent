@@ -9,6 +9,9 @@ type Layer = Options & { node: HTMLElement; trap: boolean };
 const layers: Layer[] = [];
 const reachable = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [tabindex="0"]';
 
+// anyLayer says whether something is open that Escape would close.
+export const anyLayer = (): boolean => layers.length > 0;
+
 function keydown(event: KeyboardEvent) {
   let top = layers.at(-1);
   if (!top) return;
@@ -31,18 +34,26 @@ function keydown(event: KeyboardEvent) {
   }
   const held = layers.findLast((layer) => layer.trap);
   if (event.key !== 'Tab' || !held) return;
-  const stops = [...held.node.querySelectorAll<HTMLElement>(reachable)].filter(element =>
+  // The messages lie on top of what holds the focus, so Tab goes from it through them and back.
+  const rounds = [held.node, ...document.querySelectorAll<HTMLElement>('[data-notice]')].map((node) => {
+    const stops = stopsIn(node);
+    return { node, first: stops[0] ?? node, last: stops.at(-1) ?? node };
+  });
+  const active = document.activeElement;
+  const at = rounds.findIndex(({ node }) => node.contains(active));
+  const { node, first, last } = rounds[Math.max(at, 0)];
+  if (at >= 0 && (event.shiftKey ? active !== first && active !== node : active !== last)) return;
+  event.preventDefault();
+  const next = at < 0 ? rounds[0] : rounds[(at + (event.shiftKey ? -1 : 1) + rounds.length) % rounds.length];
+  (event.shiftKey ? next.last : next.first).focus();
+}
+
+function stopsIn(node: HTMLElement): HTMLElement[] {
+  return [...node.querySelectorAll<HTMLElement>(reachable)].filter(element =>
     element.tabIndex >= 0 && !element.closest('[hidden], [inert]') &&
     (typeof element.checkVisibility !== 'function' || element.checkVisibility()) &&
     getComputedStyle(element).display !== 'none' && getComputedStyle(element).visibility !== 'hidden' &&
     (!element.closest('details:not([open])') || element.matches('summary')));
-  const first = stops[0] ?? held.node, last = stops.at(-1) ?? held.node;
-  const active = document.activeElement;
-  const outside = !held.node.contains(active);
-  if (event.shiftKey ? outside || active === first || active === held.node : outside || active === last) {
-    event.preventDefault();
-    (event.shiftKey ? last : first).focus();
-  }
 }
 
 // modal keeps the focus inside node while it is shown and gives it back afterwards. The element marked

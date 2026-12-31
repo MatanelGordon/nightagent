@@ -1,0 +1,82 @@
+/*! The message box uses parts of 98.css 0.1.21 (https://github.com/jdan/98.css), changed.
+ * Copyright 2020 Jordan Scales. MIT licence: LICENSES/98css.txt */
+
+/* Taken over: the window, the title bar with its close button, the body, the push button and their bevels.
+ * Changed: every rule is under .nt-win98; system fonts; a lighter end of the title bar that white text can still be
+ * read on (5:1); a visible focus on every control; and what a box that moves over the page needs. */
+.nt-win98 {
+  --text-color: #222;
+  --surface: #c0c0c0;
+  --highlight: #fff;
+  --face: #dfdfdf;
+  --shadow: #808080;
+  --frame: #0a0a0a;
+  --blue: #000080;
+  --raised: inset -1px -1px var(--frame), inset 1px 1px var(--highlight), inset -2px -2px var(--shadow), inset 2px 2px var(--face);
+  --sunken: inset -1px -1px var(--highlight), inset 1px 1px var(--frame), inset -2px -2px var(--face), inset 2px 2px var(--shadow);
+
+  /* --room-x and --room-y: the part of the window that is in sight, from MessageBox. */
+  position: fixed;
+  left: 0;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  width: max-content;
+  min-width: min(260px, calc(var(--room-x, 100vw) - 16px));
+  max-width: min(380px, calc(var(--room-x, 100vw) - 16px));
+  max-height: calc(var(--room-y, 100dvh) - 16px);
+  padding: 3px;
+  color: var(--text-color);
+  color-scheme: light;
+  background: var(--surface);
+  box-shadow: inset -1px -1px var(--frame), inset 1px 1px var(--face), inset -2px -2px var(--shadow), inset 2px 2px var(--highlight);
+  font: 13px/1.4 "MS Sans Serif", Tahoma, Arial, sans-serif;
+}
+.nt-win98 .title-bar {
+  display: flex;
+  flex: none;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 26px;
+  padding: 3px 4px 3px 6px;
+  background: linear-gradient(90deg, var(--blue), #0f70b7);
+  cursor: move;
+  touch-action: none;
+  user-select: none;
+}
+.nt-win98 .title-bar-text { color: #fff; font-weight: bold; }
+/* The space around the text scrolls with it: in a very low window the text gives way, not the buttons. */
+.nt-win98 .window-body { display: flex; flex: 0 1 auto; gap: 12px; min-height: 0; margin: 0 10px; overflow-y: auto; overscroll-behavior: contain; }
+.nt-win98 .window-body > * { margin-block: 12px; }
+.nt-win98 .window-body > svg { flex: none; width: 32px; height: 32px; }
+.nt-win98 .window-text { min-width: 0; align-self: center; overflow-wrap: anywhere; }
+.nt-win98 .window-text * + * { margin-top: 4px; }
+.nt-win98 a { display: inline-flex; align-items: center; color: var(--blue); text-decoration: underline; }
+.nt-win98 .window-buttons { display: flex; flex: none; flex-wrap: wrap; justify-content: center; gap: 6px; padding: 0 10px 10px; }
+.nt-win98 button {
+  min-width: 75px;
+  min-height: 25px;
+  padding: 0 12px;
+  color: inherit;
+  background: var(--surface);
+  border-radius: 0;
+  box-shadow: var(--raised);
+}
+.nt-win98 button.default { box-shadow: inset 0 0 0 1px var(--frame), inset -2px -2px var(--frame), inset 2px 2px var(--highlight), inset -3px -3px var(--shadow), inset 3px 3px var(--face); }
+.nt-win98 button:active { box-shadow: var(--sunken); padding: 1px 11px 0 13px; }
+.nt-win98 .title-bar button { position: relative; display: grid; flex: none; place-items: center; min-width: 18px; min-height: 16px; padding: 0; cursor: default; }
+.nt-win98 :focus-visible { outline: 1px dotted #000; outline-offset: -4px; border-radius: 0; }
+.nt-win98 a:focus-visible { outline-offset: 1px; }
+.nt-win98 .title-bar button:focus-visible { outline: 2px solid #fff; outline-offset: 0; }
+.nt-win98 .title-bar:focus-visible { outline: 1px dotted #fff; outline-offset: -3px; }
+
+/* A finger hits 44 px, as in the rest of the page. The close button keeps its look; its touch area is larger. */
+@media (width < 800px) {
+  .nt-win98 .window-buttons button { min-height: 44px; }
+  .nt-win98 a { min-height: 44px; }
+  .nt-win98 .title-bar button::after { content: ""; position: absolute; inset: -14px -13px; }
+}
+/* High contrast draws no shadows, so no bevels. */
+@media (forced-colors: active) {
+  .nt-win98, .nt-win98 button { border: 1px solid; }
+}

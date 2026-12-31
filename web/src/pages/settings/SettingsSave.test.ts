@@ -3,7 +3,6 @@ import userEvent from '@testing-library/user-event';
 import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dismiss, notices } from '../../lib/notices';
-import NoticeHost from '../../lib/notices/NoticeHost.svelte';
 import type { SettingsValues } from './metadata';
 import SettingsPage from './SettingsPage.svelte';
 
@@ -85,37 +84,6 @@ afterEach(() => { vi.unstubAllGlobals(); window.location.hash = ''; });
 
 describe('Settings saved in two tabs', () => {
   const conflict = () => screen.findByRole('alertdialog', { name: 'These settings changed in another tab or program' });
-
-  it('raises notices while the Save bar is present and follows its height', async () => {
-    service();
-    let resize!: (height: number) => void;
-    vi.stubGlobal('ResizeObserver', class {
-      constructor(private update: () => void) {}
-      observe(node: HTMLElement) {
-        if (node.getAttribute('aria-label') !== 'Save settings') return;
-        resize = (height) => {
-          Object.defineProperty(node, 'offsetHeight', { configurable: true, value: height });
-          this.update();
-        };
-      }
-      disconnect() {}
-    });
-    render(NoticeHost);
-    render(SettingsPage);
-    const host = screen.getByRole('region', { name: 'Notices' });
-    expect(host).toHaveClass('mb-[var(--notice-lift)]');
-    const lift = () => host.style.getPropertyValue('--notice-lift');
-    expect(lift()).toBe('0px');
-    await type('Start', '21:00');
-    resize(62);
-    await waitFor(() => expect(lift()).toBe('78px'));
-    resize(50);
-    await waitFor(() => expect(lift()).toBe('66px'));
-    // The bar stays after the save, so the notices stay above it.
-    await save();
-    await saved();
-    expect(lift()).toBe('66px');
-  });
 
   it('sends the tag it read and only the changed settings, and goes on with the new tag', async () => {
     const { puts } = service();

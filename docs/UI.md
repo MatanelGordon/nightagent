@@ -49,7 +49,12 @@ Import components from `web/src/lib/ui/<Name>.svelte`.
 - `Empty`: `title`, `description`, `state="empty|loading|error"`, optional action slot.
 - `Breadcrumb`: `items` of `{ label, href }`, plus `current`.
 - `TimeZone`: `mode="rule|display"`, `id`, `value`, `zones`, `onchange`.
-- Toasts use `notify` from `lib/notices`; the app's `NoticeHost` displays them.
+- Messages use `notify` from `lib/notices` with a `tone`: `success`, `info`, `warning` or `error`. The app's `NoticeHost`
+  shows each as a Windows 98 message box (`MessageBox`) at the end of the body, over drawers and dialogs, and blocks nothing.
+  Success and info close after six seconds, but not under the pointer, during a drag or with the focus inside; warnings and
+  errors stay until **OK** or Esc. A box moves by its title bar (pointer, or the arrow keys, 32 px with Shift) and never out
+  of sight; the next one opens where it was left. Its look is `lib/notices/win98.css`, a small part of
+  [98.css](https://github.com/jdan/98.css), the same in every theme.
 
 ## Formatters
 
@@ -69,4 +74,4 @@ test the same examples in `testdata/display-format.json`.
 
 The Queue progress bar fills as steps finish and pulses over part of the track while a step is running.
 
-Finished Queue steps show the first line of the saved answer and the state of their report. A newly finished step offers **View answer** in a toast.
+Finished Queue steps show the first line of the saved answer and the state of their report. A newly finished step offers **View answer** in a message box.

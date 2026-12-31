@@ -138,7 +138,7 @@ describe('WaitingTab', () => {
     const save = screen.getByRole('button', { name: 'Save' });
     expect(save).toBeEnabled();
     await user.click(save);
-    // The result is a toast, not a line that moves the page.
+    // The result is a message box, not a line that moves the page.
     await waitFor(() => expect(get(notices).some((notice) => notice.tone === 'success' && notice.text === 'Prompt saved.')).toBe(true));
     expect(screen.queryByText('Prompt saved.')).toBeNull();
     const put = vi.mocked(fetch).mock.calls.find(([, init]) => init?.method === 'PUT');

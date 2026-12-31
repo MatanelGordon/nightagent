@@ -7,6 +7,7 @@ const {tmpdir} = require('node:os');
 const path = require('node:path');
 const {launch} = require('./e2e-browser.cjs');
 const {expectCount, until} = require('./e2e-locator.cjs');
+const {dragTo, liesOverDrawer, movesToEveryCorner} = require('./e2e-message-box-support.cjs');
 const {printPageState} = require('./e2e-page-diagnostics.cjs');
 const {capture} = require('./e2e-screenshot-support.cjs');
 const {moreAction} = require('./e2e-step-actions.cjs');
@@ -287,10 +288,17 @@ async function main() {
     );
     await successfulPolls;
     await actionNotice.waitFor();
-    await actionNotice.getByRole('button', {name: 'Dismiss message', exact: true}).click();
-    await actionNotice.waitFor({state: 'detached'});
+    await movesToEveryCorner(page, actionNotice);
+    await page.setViewportSize({width: 1440, height: 1000});
+    await dragTo(page, actionNotice, 1439, 999);
 
     await goto('settings/models');
+    await page.getByRole('button', {name: 'Edit Night model', exact: true}).click();
+    await liesOverDrawer(
+      page,
+      actionNotice,
+      page.getByRole('dialog', {name: 'Edit Night model', exact: true}),
+    );
     await heading('LLM models').waitFor();
     await page.getByRole('list', {name: 'LLM models', exact: true}).waitFor();
     await shotPair('models');
@@ -300,7 +308,9 @@ async function main() {
 
     assert.deepEqual(errors, []);
     await context.close();
-    console.log('Notice persistence, stable layout and documentation screenshot workflows passed.');
+    console.log(
+      'Notice persistence, the moving message box, stable layout and documentation screenshot workflows passed.',
+    );
   } catch (error) {
     if (page) await printPageState(page);
     throw error;
