@@ -18,7 +18,8 @@ import (
 )
 
 func TestReportStatusOverridesHarnessWarning(t *testing.T) {
-	s := testSettings(t, func(c config) { c["schedule"]["timezone"] = "Europe/Paris" })
+	// Without a templates folder, so the report also shows that its four built-in files are used.
+	s := templateTestSettings(t, func(c config) { c["schedule"]["timezone"] = "Europe/Paris" })
 	runID, name := "2026-12-21_2239", "1a-work.md"
 	root := filepath.Join(s.folder("results"), runID)
 	must(t, os.MkdirAll(filepath.Join(root, ".state"), 0750))

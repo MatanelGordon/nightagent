@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -82,12 +83,63 @@ func TestTemplatesFallBackToTheShippedText(t *testing.T) {
 }
 
 // TestTemplateThatIsNotReadable: only a missing file has the built-in text in
-// its place. Something else at the default path is an error.
+// its place. Something else at the default path is an error that says what to do.
 func TestTemplateThatIsNotReadable(t *testing.T) {
 	s := templateTestSettings(t, nil)
 	must(t, os.MkdirAll(s.path(s.str("assistant", "template")), 0750))
-	if _, _, err := s.readTemplate("assistant", "template"); err == nil {
-		t.Error("a folder in place of the file was not reported")
+	if _, err := assistTemplate(s); err == nil || !strings.Contains(err.Error(), "Repair the file, or remove it to use the built-in instructions") {
+		t.Errorf("a folder in place of the file: %v", err)
+	}
+}
+
+// TestCallersUseTheShippedTemplates goes through the code that uses each
+// template. The report has its own test, TestReportStatusOverridesHarnessWarning.
+func TestCallersUseTheShippedTemplates(t *testing.T) {
+	s := templateTestSettings(t, nil)
+	shipped := func(name string) string {
+		text, err := os.ReadFile("templates/" + name)
+		must(t, err)
+		return strings.TrimSpace(string(text))
+	}
+	has := func(what, got, want string, err error) {
+		t.Helper()
+		if err != nil || !strings.Contains(got, want) {
+			t.Errorf("%s: %q, %v", what, got, err)
+		}
+	}
+	s.values["harness"]["command"] = []string{"claude", "{night_note}", "{prompt}"}
+	s.values["harness"]["resume_command"] = []string{"claude", "{session_id}", "{prompt}"}
+	args, err := commandArgs(s, prompt{Body: "Work."}, "")
+	has("night note", strings.Join(args, "\n"), shipped("night-note.txt"), err)
+	args, err = commandArgs(s, prompt{Body: "Work."}, "session-1")
+	has("continue prompt", strings.Join(args, "\n"), shipped("continue.txt"), err)
+	files, err := filesPreamble(s, prompt{Body: "Work.", FilesPath: "/f", ContextPath: "/c"}, "")
+	has("files note", files, strings.NewReplacer("{files}", "/f", "{context}", "/c").Replace(shipped("files.txt")), err)
+	join, err := joinNote(s, []stepRef{{"2026-12-24_1700", "1a-plan.md"}}, nil)
+	first, _, _ := strings.Cut(strings.ReplaceAll(shipped("join.txt"), "{count}", "1"), "{answers}")
+	has("join note", join, strings.TrimSpace(first), err)
+	if wanted, err := loadWantedSettings(s); err != nil || len(wanted) == 0 {
+		t.Errorf("wanted settings: %v, %v", wanted, err)
+	}
+
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	s.values["harness"]["files_note"] = ""
+	s.values["logs"]["chat_template"] = "templates/typo.txt"
+	output := captureOutput(t, func() { _ = doctor(context.Background(), s) })
+	for _, name := range templateSettings {
+		want := "OK " + name + "\n"
+		switch name {
+		case "harness.files_note":
+			if strings.Contains(output, name) {
+				t.Errorf("doctor checked an empty %s", name)
+			}
+			continue
+		case "logs.chat_template":
+			want = "FAIL " + name + ": open " + s.path("templates/typo.txt")
+		}
+		if !strings.Contains(output, want) {
+			t.Errorf("doctor does not say %q:\n%s", want, output)
+		}
 	}
 }
 
@@ -151,7 +203,7 @@ func TestSettingsAssistWithoutItsFile(t *testing.T) {
 	})
 	t.Run("a custom path that is missing", func(t *testing.T) {
 		info, e, stand := status(t, func(c config) { c["assistant"]["template"] = "templates/typo.txt" }, nil)
-		want := "The assistant's instructions " + e.s.path("templates/typo.txt") + " cannot be read: no such file or directory. Correct assistant.template, or set it to " + file + " for the built-in instructions."
+		want := "The assistant's instructions " + e.s.path("templates/typo.txt") + " cannot be read: no such file or directory. Correct assistant.template, or set it to " + file + " for the built-in instructions. You can also write instructions on the Settings assistant tab."
 		if info.Ready || info.Code != "no_prompt" || info.Reason != want || info.DefaultPrompt != "" {
 			t.Fatalf("state %+v", info)
 		}

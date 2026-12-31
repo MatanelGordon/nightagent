@@ -24,14 +24,16 @@ func (s *settings) readTemplate(section, key string) (path string, text []byte, 
 	if !errors.Is(err, fs.ErrNotExist) {
 		return path, text, err
 	}
-	shipped, _ := defaults()[section][key].(string)
-	if path != s.path(shipped) {
+	if !s.defaultTemplate(section, key) {
 		return path, nil, err
 	}
-	if text, shippedErr := shippedTemplates.ReadFile(shipped); shippedErr == nil {
-		return path, text, nil
-	}
-	return path, nil, err
+	text, err = shippedTemplates.ReadFile(defaults()[section][key].(string))
+	return path, text, err
+}
+
+// defaultTemplate reports whether a setting of templateSettings names its default file.
+func (s *settings) defaultTemplate(section, key string) bool {
+	return s.path(s.str(section, key)) == s.path(defaults()[section][key].(string))
 }
 
 // templateProblem is why a template cannot be read, without the path that the

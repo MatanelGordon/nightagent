@@ -600,7 +600,7 @@ These settings name a file. A relative path starts at the folder of the configur
 - `report.map_template`, `report.reduce_template`, `report.final_template` and `report.html_template`
 - `logs.chat_template` and `assistant.template`
 
-The shipped files are also built into the program. While a setting keeps its default path and that file is missing, NightAgent uses the built-in text, so it works without the folder. A file that is there always wins, also over a newer built-in text. A path of your own that cannot be read is an error, so a typing mistake does not go unnoticed. To use the built-in text again, set the default path and remove the file.
+The shipped files are also built into the program. While a setting keeps its default path and that file is missing, NightAgent uses the built-in text, so it works without the folder. A file that is there always wins, also over a newer built-in text. A path of your own that cannot be read is an error, so a typing mistake does not go unnoticed. To use the built-in text again, set the default path and remove the file. `nightagent doctor` checks every one of these files.
 
 ## Command and template inputs
 

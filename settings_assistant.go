@@ -167,7 +167,11 @@ func assistPrompt(s *settings) (string, error) {
 func assistTemplate(s *settings) (string, error) {
 	name, b, err := s.readTemplate("assistant", "template")
 	if err != nil {
-		return "", fmt.Errorf("the assistant's instructions %s cannot be read: %w. Correct assistant.template, or set it to %s for the built-in instructions", name, templateProblem(err), defaults()["assistant"]["template"])
+		advice := fmt.Sprintf("Correct assistant.template, or set it to %s for the built-in instructions", defaults()["assistant"]["template"])
+		if s.defaultTemplate("assistant", "template") {
+			advice = "Repair the file, or remove it to use the built-in instructions"
+		}
+		return "", fmt.Errorf("the assistant's instructions %s cannot be read: %w. %s. You can also write instructions on the Settings assistant tab", name, templateProblem(err), advice)
 	}
 	if strings.TrimSpace(string(b)) == "" {
 		return "", fmt.Errorf("the assistant's instructions %s are empty", name)

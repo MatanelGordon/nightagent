@@ -429,7 +429,7 @@ The tab **Activity** in Settings, or the section `logs` of the YAML file. [Confi
 | `logs.step_keep_days` | `7` | The output of a step is removed this many days after its run. `0` keeps it. |
 | `logs.chat_context` | `16000` | The most tokens one call of the chat may use, the reply included. Never more than the assigned model's `context_window`. |
 | `logs.chat_rounds` | `8` | How many lookups the model may do for one question before it must answer. |
-| `logs.chat_template` | `templates/logs-chat.txt` | The instructions for the chat. Keep the words in braces. |
+| `logs.chat_template` | `templates/logs-chat.txt` | The instructions for the chat. Keep the words in braces. When the default file is missing, the [built-in text](CONFIG.md#template-files) is used. |
 
 Apart from the folder, a change applies at once: the level and the size from the next record, the removal settings from the removal that a save starts, `step_max_mb` from the next attempt, and the chat settings from the next call. One MB is 1,048,576 bytes.
 
