@@ -10,6 +10,7 @@
 - A report and a run summary name the time zone as the app does, for example "GMT+2"; they printed another abbreviation for the same zone, such as "IST" or "CEST". The MCP answers about when a prompt starts and what time it is, and `nightagent schedule list`, use the same label.
 - While you add a prompt, neither Queue nor Drafts is shown as the open tab, and the form has one way out: Cancel.
 - The harness of a step links to Settings, Harness.
+- Each tab of a step has its own address (`#step/<run>/<step>/answer`, `/report`, `/log`), so a tab can be linked, reloaded and left with Back; choosing a tab leaves the place on the page alone. Old step links open as before. **Output log** in the history of a schedule opens the output log.
 - On a step and a report page the breadcrumb of the top bar names the run by its id; it said "Run". Runs has a heading for the view that is open, By run or By prompt, for screen readers.
 - The top bar of a step, its report and its page ends in the step's name instead of "Step", "Report" or "Page".
 - Step details name the harness as Settings does (Claude Code, Codex, Copilot, Pi); a command of your own keeps its id.
