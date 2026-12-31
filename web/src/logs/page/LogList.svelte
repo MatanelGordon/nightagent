@@ -1,7 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount, tick } from 'svelte';
   import { plural } from '../../lib/format';
-  import { noticeClear } from '../../lib/notices';
   import type { LogRow, LogsDB } from '../engine';
   import { clockTime } from './time';
   import { virtualWindowTop } from './virtualizer';
@@ -224,7 +223,7 @@
             {/each}
           </div>
         </div>{/if}
-        {#if unseen}<button type="button" use:noticeClear class="logs-newest sticky bottom-3 left-1/2 z-10 -translate-x-1/2 rounded-full border border-line-strong bg-ink-700 px-3 py-1.5 text-xs text-fg shadow-float" on:click={() => { unseen = 0; void go(0); }}>{unseen} newer {unseen === 1 ? 'row' : 'rows'} ↑</button>{/if}
+        {#if unseen}<button type="button" class="logs-newest sticky bottom-3 left-1/2 z-10 -translate-x-1/2 rounded-full border border-line-strong bg-ink-700 px-3 py-1.5 text-xs text-fg shadow-float" on:click={() => { unseen = 0; void go(0); }}>{unseen} newer {unseen === 1 ? 'row' : 'rows'} ↑</button>{/if}
       </div>
     {/if}
   </div>
