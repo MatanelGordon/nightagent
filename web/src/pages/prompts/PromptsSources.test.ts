@@ -97,7 +97,7 @@ beforeEach(async () => {
   }));
 });
 afterEach(async () => { vi.useRealTimers(); await addressAtRest(); vi.unstubAllGlobals(); });
-// A saved or deleted draft says so in a toast: none stays for the next test.
+// A saved or deleted draft says so in a message box: none stays for the next test.
 afterEach(() => { for (const notice of get(notices)) dismiss(notice.id); });
 
 describe('Waiting with several sources', () => {

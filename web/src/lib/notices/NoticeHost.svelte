@@ -1,51 +1,39 @@
 <script lang="ts">
-  import IconButton from '../ui/IconButton.svelte';
-  import { dismiss, noticeLift, notices, pause, resume } from './index';
+  import { anyLayer } from '../ui/modal';
+  import { notices } from './index';
+  import MessageBox from './MessageBox.svelte';
 
   let host: HTMLElement;
+  let boxes: Record<string, MessageBox | null> = {};
+  // What answers Escape itself or may hold a text: the messages wait until the focus has left it.
+  const own = 'input, textarea, select, [contenteditable], [role="textbox"], [role="menu"], [role="listbox"], details[open], [aria-modal="true"]';
 
+  // Escape closes the message that has the focus, or the newest one when nothing else is open. The app mounts this
+  // before its pages, so in capture it is asked before a page or a drawer that would close as well.
   function keydown(event: KeyboardEvent) {
-    if (event.key !== 'Escape' || !host?.contains(document.activeElement)) return;
-    const newest = $notices[0];
-    if (newest) dismiss(newest.id);
+    if (event.key !== 'Escape') return;
+    const target = event.target instanceof Element ? event.target : null;
+    const inside = !!target && host.contains(target);
+    if (!inside && (anyLayer() || target?.closest(own))) return;
+    const id = inside ? target.closest<HTMLElement>('[data-notice]')?.dataset.notice : $notices[0]?.id;
+    const box = id && boxes[id];
+    if (!box) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    box.close();
   }
 
-  function focusIn(id: string, event: FocusEvent) {
-    if (!event.currentTarget || (event.currentTarget as HTMLElement).contains(event.relatedTarget as Node)) return;
-    pause(id);
-  }
-
-  function focusOut(id: string, event: FocusEvent) {
-    if (!event.currentTarget || (event.currentTarget as HTMLElement).contains(event.relatedTarget as Node)) return;
-    resume(id);
+  // The end of the body: nothing of the page can hold the messages, cut them off or lie on them.
+  function portal(node: HTMLElement) {
+    document.body.append(node);
+    return { destroy() { node.remove(); } };
   }
 </script>
 
-<svelte:window on:keydown={keydown} />
-<!-- The host follows the content edge, above phone navigation. Its z-index keeps sheets and Ask in front.
-     A question covers it, so a question says itself why its answer failed (the error of Dialog). -->
-<section bind:this={host} style:--notice-lift={`${$noticeLift}px`} class="pointer-events-none fixed mb-[var(--notice-lift)] bottom-[calc(5rem+env(safe-area-inset-bottom))] left-4 z-50 flex max-h-[calc(100dvh-9rem-env(safe-area-inset-bottom)-var(--notice-lift))] w-[calc(100vw-2rem)] flex-col gap-2 overflow-y-auto overscroll-contain tab:bottom-4 tab:left-20 tab:max-h-[calc(100dvh-5rem-var(--notice-lift))] tab:w-[min(360px,calc(100vw-6rem))] desk:left-[248px] desk:w-[360px]" aria-label="Notices">
-  {#each $notices as notice (notice.id)}
-    <div
-      class="float pointer-events-auto flex items-start gap-3 px-3 py-2"
-      role={notice.tone === 'error' ? 'alert' : 'status'}
-      on:mouseenter={() => pause(notice.id)}
-      on:mouseleave={() => resume(notice.id)}
-      on:focusin={(event) => focusIn(notice.id, event)}
-      on:focusout={(event) => focusOut(notice.id, event)}
-    >
-      <i class={`dot mt-1.5 ${notice.tone === 'error' ? 'bg-bad' : notice.tone === 'success' ? 'bg-ok' : 'bg-faint'}`} aria-hidden="true"></i>
-      <div class="min-w-0 flex-1">
-        <p>{notice.text}</p>
-        {#if notice.detail}<p class="mt-0.5 text-xs text-muted">{notice.detail}</p>{/if}
-        {#if notice.link || notice.action}
-          <div class="mt-1.5 flex flex-wrap gap-3 text-xs">
-            {#if notice.link}<a class="link" href={notice.link.href}>{notice.link.label}</a>{/if}
-            {#if notice.action}<button class="link" type="button" on:click={notice.action.run}>{notice.action.label}</button>{/if}
-          </div>
-        {/if}
-      </div>
-      <IconButton label="Dismiss message" icon="x" onclick={() => dismiss(notice.id)} />
-    </div>
+<svelte:window on:keydown|capture={keydown} />
+<!-- No size of its own, so it covers nothing. The newest message is the last one and lies on top. -->
+<section bind:this={host} use:portal class="fixed left-0 top-0 z-[1000]" aria-label="Notices">
+  {#each [...$notices].reverse() as notice (notice.id)}
+    <MessageBox bind:this={boxes[notice.id]} {notice} />
   {/each}
 </section>

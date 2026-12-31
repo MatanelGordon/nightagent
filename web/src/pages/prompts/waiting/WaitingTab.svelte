@@ -268,7 +268,7 @@
       originalContent = next;
       savedOptions = { timeout: submittedTimeout, retries: submittedRetries };
     }
-    // A result is a toast: a line in the page would push the list down.
+    // A result is a message box: a line in the page would push the list down.
     notify({ tone: 'success', text: 'Prompt saved.' });
     await onrefresh();
   });
