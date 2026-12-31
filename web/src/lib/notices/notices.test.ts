@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { fireEvent, render, screen, within } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -271,10 +271,54 @@ describe('the message box', () => {
     await user.click(screen.getByRole('button', { name: 'OK' }));
     expect(screen.queryByRole('alert')).toBeNull();
     expect(field).toHaveFocus();
+
+    // Also when the page takes its message back.
+    notify({ tone: 'error', text: 'No connection', key: 'load' });
+    await screen.findByRole('alert');
+    bar('No connection').focus();
+    resolve('load');
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(field).toHaveFocus();
     field.remove();
   });
 
-  it('closes with Escape the message that has the focus, otherwise the newest, and never from a field', async () => {
+  it('counts the focus as inside while the person looks at another window', async () => {
+    vi.useFakeTimers();
+    const field = document.createElement('input');
+    document.body.append(field);
+    notify({ tone: 'info', text: 'Read me' });
+    render(NoticeHost);
+    field.focus();
+    bar('Read me').focus();
+    // The browser says that the focus left, while the element stays the active one.
+    await fireEvent.focusOut(bar('Read me'));
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(screen.getByRole('status')).toBeVisible();
+    await fireEvent.focusIn(bar('Read me'));
+    field.focus();
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(screen.queryByRole('status')).toBeNull();
+    field.remove();
+  });
+
+  it('leaves Escape to the page while only a message that goes by itself is open', async () => {
+    const user = userEvent.setup();
+    const page = vi.fn();
+    window.addEventListener('keydown', page);
+    render(NoticeHost);
+    notify({ tone: 'success', text: 'Saved' });
+    await screen.findByRole('status');
+    await user.keyboard('{Escape}');
+    expect(page).toHaveBeenCalledOnce();
+    expect(screen.getByRole('status')).toBeVisible();
+    bar('Saved').focus();
+    await user.keyboard('{Escape}');
+    expect(page).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('status')).toBeNull();
+    window.removeEventListener('keydown', page);
+  });
+
+  it('closes with Escape the message that has the focus, otherwise the newest error, and never from a field', async () => {
     const user = userEvent.setup();
     const field = document.createElement('input');
     document.body.append(field);

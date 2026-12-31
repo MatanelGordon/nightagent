@@ -24,7 +24,8 @@
   let step = 0;
   // grip: the pointer that drags the box, and where in the box it holds it.
   let grip: (Point & { pointer: number }) | null = null;
-  // before: what had the focus when it came into the box.
+  // inside: the box has the focus. before: what had it when it came into the box.
+  let inside = false;
   let before: HTMLElement | null = null;
 
   $: title = titles[notice.tone];
@@ -90,23 +91,25 @@
   }
 
   function focusIn(event: FocusEvent) {
-    const last = event.relatedTarget;
-    if (last instanceof Node && box.contains(last)) return;
-    before = last instanceof HTMLElement ? last : null;
+    if (inside) return;
+    inside = true;
+    before = event.relatedTarget instanceof HTMLElement ? event.relatedTarget : null;
     raise();
     pause(notice.id);
   }
 
+  // The focus stays when it moves within the box, and when the person looks at another window for a while.
   function focusOut(event: FocusEvent) {
-    if (event.relatedTarget instanceof Node && box.contains(event.relatedTarget)) return;
+    if ([event.relatedTarget, document.activeElement].some((node) => node instanceof Node && box.contains(node))) return;
+    inside = false;
     resume(notice.id);
   }
 
-  // The focus goes back to where the person was, for example the field they typed in.
-  export function close() {
-    const held = box.contains(document.activeElement);
-    dismiss(notice.id);
-    if (held && before?.isConnected) before.focus({ preventScroll: true });
+  const close = () => dismiss(notice.id);
+
+  // Asked before the box goes: the focus returns to where the person was, for example the field they typed in.
+  export function giveFocusBack() {
+    if (box.contains(document.activeElement) && before?.isConnected) before.focus({ preventScroll: true });
   }
 
   onMount(() => {
