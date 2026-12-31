@@ -190,11 +190,15 @@ export function createHashRouter(browser: Window = window, shown: (route: Route)
   async function change() {
     const version = ++changeVersion;
     positions.set(previous, browser.scrollY);
+    const from = parseHash(previous);
     const route = normalize(parseHash(browser.location.hash));
+    // Another tab of the same step is the same page: the reader stays where they are.
+    const sameStep = route.id === 'step' && from.id === 'step' && route.params.run === from.params.run && route.params.step === from.params.step;
     previous = route.hash;
     state.set(route);
     await shown(route);
     if (version !== changeVersion) return;
+    if (sameStep) return;
     browser.scrollTo({ top: positions.get(route.hash) ?? 0, behavior: 'instant' });
   }
 

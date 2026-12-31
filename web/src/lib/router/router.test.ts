@@ -274,6 +274,27 @@ describe('createHashRouter', () => {
     router.stop();
   });
 
+  it('leaves the place on the page alone between the tabs of one step', async () => {
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    window.history.replaceState(null, '', '/#step/r/1a-work.md/answer');
+    const router = createHashRouter(window);
+    router.start();
+    for (const hash of ['#step/r/1a-work.md/log', '#step/r/1a-work.md/answer']) {
+      window.history.replaceState(null, '', `/${hash}`);
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+      await tick();
+      await tick();
+    }
+    expect(scrollTo).not.toHaveBeenCalled();
+    window.history.replaceState(null, '', '/#step/r/1b-other.md/log');
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    await tick();
+    await tick();
+    expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'instant' });
+    router.stop();
+    scrollTo.mockRestore();
+  });
+
   it('sets the place on the page only once the page is shown, and tells the first route too', async () => {
     const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
     window.history.replaceState(null, '', '/#runs');
