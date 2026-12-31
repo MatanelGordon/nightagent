@@ -64,6 +64,21 @@ describe('StepPage', () => {
     await vi.waitFor(() => expect(screen.getByRole('tab', { name: 'Answer' })).toHaveAttribute('aria-selected', 'true'));
   });
 
+  it.each([
+    ['/answer', 'Retry', '#step/2026-12-21_2239/1a-work.md/log'],
+    ['/rerun/report', 'Rerun chain from here', '#step/2026-12-21_2239/1a-work.md/rerun/log']
+  ])('corrects the address "%s" to the output log in place after %s', async (address, action, expected) => {
+    const header = await showStep({}, address);
+    const entries = window.history.length;
+    const user = userEvent.setup();
+    await user.click(header.getByRole('button', { name: action }));
+    const question = screen.queryByRole('alertdialog');
+    if (question) await user.click(within(question).getByRole('button', { name: 'Rerun chain' }));
+    await vi.waitFor(() => expect(window.location.hash).toBe(expected));
+    expect(screen.getByRole('tab', { name: 'Output log' })).toHaveAttribute('aria-selected', 'true');
+    expect(window.history.length).toBe(entries);
+  });
+
   it('opens a done step on its answer when the address names no tab, and keeps the rerun address with a tab', async () => {
     await showStep({}, '/rerun');
     expect(screen.getByRole('tab', { name: 'Answer' })).toHaveAttribute('aria-selected', 'true');
