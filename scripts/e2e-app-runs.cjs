@@ -80,7 +80,10 @@ async function checkStepActions(page, header, width) {
     );
   assert.equal(
     await entry.getAttribute('href'),
-    new URL(page.url()).hash.replace('#step/', '#activity/step/'),
+    // The address of a step may name its open tab; the one of its Activity does not.
+    new URL(page.url()).hash
+      .replace('#step/', '#activity/step/')
+      .replace(/\/(answer|report|log)$/, ''),
   );
   await page.keyboard.press('Escape');
   await menu.waitFor({state: 'detached'});
@@ -295,6 +298,31 @@ async function main() {
     await budgetLink.click();
     await heading('1a-budget.md').waitFor();
     await page.getByRole('tab', {name: 'Output log'}).click();
+    // The tab has an address: a reload keeps it, and another tab leaves the place on the page alone.
+    // The tab a step opens on has no address of its own until another one was chosen.
+    await page.getByRole('tab', {name: 'Answer'}).click();
+    await page.waitForFunction(() => location.hash.endsWith('/answer'));
+    await page.getByRole('tab', {name: 'Output log'}).click();
+    await page.waitForFunction(() => location.hash.endsWith('/log'));
+    await page.reload();
+    await heading('1a-budget.md').waitFor();
+    assert.equal(
+      await page.getByRole('tab', {name: 'Output log'}).getAttribute('aria-selected'),
+      'true',
+      'a reload lost the tab',
+    );
+    const wide = page.viewportSize();
+    await page.setViewportSize({width: wide.width, height: 240});
+    await page.evaluate(() => window.scrollTo(0, 120));
+    const place = await page.evaluate(() => window.scrollY);
+    assert.ok(place > 0, 'the step page did not scroll');
+    await page.getByRole('tab', {name: 'Answer'}).click();
+    await page.waitForFunction(() => location.hash.endsWith('/answer'));
+    await page.waitForTimeout(limit(300));
+    assert.equal(await page.evaluate(() => window.scrollY), place, 'a tab change moved the page');
+    await page.getByRole('tab', {name: 'Output log'}).click();
+    await page.waitForFunction(() => location.hash.endsWith('/log'));
+    await page.setViewportSize(wide);
     const log = page.getByRole('log', {name: 'Log lines'});
     await log
       .getByText(/Fake Claude started/)
