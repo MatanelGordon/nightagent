@@ -153,6 +153,7 @@ describe('PromptsPage', () => {
     const user = userEvent.setup();
     render(PromptsPage, { props: { poll: false } });
     expect(await screen.findByRole('heading', { name: 'Queue' })).toBeInTheDocument();
+    expect(screen.getAllByRole('heading', { level: 2, name: 'Queue' })).toHaveLength(1);
     expect(await details('2a follow-up.md')).toBeVisible();
     // What ran is on the Runs page, By prompt.
     expect(screen.getAllByRole('tab').map((tab) => tab.textContent?.replace(/\s*\d+$/, '').trim())).toEqual(['Queue', 'Drafts']);
@@ -207,15 +208,20 @@ describe('PromptsPage', () => {
     expect(screen.queryByText(/Run now starts/)).toBeNull();
   });
 
-  it('shows the Queue tab while a prompt is added, and the Waiting tab for a waiting file', async () => {
+  it('chooses no tab while a prompt is added, also for a waiting file', async () => {
     const view = render(PromptsPage, { props: { params: { tab: 'add' }, poll: false } });
     expect(await screen.findByRole('heading', { name: 'Add a prompt' })).toBeVisible();
-    expect(screen.getByRole('tab', { name: /^Queue/ })).toHaveAttribute('aria-selected', 'true');
+    const chosen = () => screen.getAllByRole('tab').filter((tab) => tab.getAttribute('aria-selected') === 'true');
+    expect(chosen()).toEqual([]);
+    // The keyboard still reaches the tabs, at the first one.
+    expect(screen.getByRole('tab', { name: /^Queue/ })).toHaveAttribute('tabindex', '0');
+    // The panel is named by one heading of the second level, as Queue and Drafts are.
+    expect(screen.getAllByRole('heading', { level: 2, name: 'Add a prompt' })).toHaveLength(1);
     // Add a prompt is open already, and nothing starts from here.
     expect(document.querySelector('[data-page-actions]')).toBeNull();
 
     await view.rerender({ params: { tab: 'add', source: 'inbox', name: 'merge.md' } });
-    await waitFor(() => expect(screen.getByRole('tab', { name: /^Drafts/ })).toHaveAttribute('aria-selected', 'true'));
+    await waitFor(() => expect(chosen()).toEqual([]));
   });
 
   it('explains how to recover when the queue is unavailable', async () => {

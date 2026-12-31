@@ -522,13 +522,9 @@
 <svelte:window on:keydown={keydown} on:beforeunload={beforeUnload} on:click|capture={interceptNavigation} />
 
 <section class="mt-5 min-w-0" aria-labelledby="add-heading">
-  <div class="flex flex-wrap items-start gap-3">
-    <div class="min-w-0 flex-1">
-      <h2 id="add-heading" class="page-title">{rerun ? 'Run again' : 'Add a prompt'}</h2>
-      {#if rerun}<p class="mt-1 max-w-[70ch] text-sm text-muted">The prompt goes back into the queue.</p>{/if}
-    </div>
-    <button type="button" class="btn-quiet" on:click={cancel} disabled={busy}>Close</button>
-  </div>
+  <!-- Cancel in the footer is the one way out: a second one up here said the same in another word. -->
+  <h2 id="add-heading" class="page-title">{rerun ? 'Run again' : 'Add a prompt'}</h2>
+  {#if rerun}<p class="mt-1 max-w-[70ch] text-sm text-muted">The prompt goes back into the queue.</p>{/if}
   {#if error}<p class="mt-4 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3 text-bad" role="alert">{error}</p>{/if}
   {#if inboxOffered && timing === 'draft'}<button type="button" class="btn mt-3" disabled={busy} on:click={() => { retryUsesInbox = true; void act(keepDraft); }}>Save it in Drafts instead</button>{/if}
   <fieldset disabled={busy} class="min-w-0">

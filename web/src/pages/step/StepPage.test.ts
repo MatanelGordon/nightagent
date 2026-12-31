@@ -37,6 +37,55 @@ describe('StepPage', () => {
     expect(answer.querySelector('pre')).toHaveTextContent('# Answer title');
   });
 
+  it('links the harness of a step to its settings, and shows a dash for a step without one', async () => {
+    await showStep({ harness: 'claude' });
+    expect(screen.getByRole('link', { name: 'Claude Code' })).toHaveAttribute('href', '#settings/harness');
+  });
+
+  it('names a harness of the user by its id', async () => {
+    await showStep({ harness: 'my-agent' });
+    expect(screen.getByRole('link', { name: 'my-agent' })).toHaveAttribute('href', '#settings/harness');
+  });
+
+  it('shows a dash for a step without a harness', async () => {
+    await showStep();
+    const details = within(screen.getByRole('complementary', { name: 'Step details' }));
+    expect(details.getByText('Harness').nextElementSibling).toHaveTextContent('—');
+    expect(details.queryByRole('link', { name: /claude|agent/i })).toBeNull();
+  });
+
+  it('opens the tab its address names, and gives a chosen tab its address', async () => {
+    await showStep({}, '/log');
+    expect(screen.getByRole('tab', { name: 'Output log' })).toHaveAttribute('aria-selected', 'true');
+    await userEvent.setup().click(screen.getByRole('tab', { name: 'Report' }));
+    expect(screen.getByRole('tab', { name: 'Report' })).toHaveAttribute('aria-selected', 'true');
+    await vi.waitFor(() => expect(window.location.hash).toBe('#step/2026-12-21_2239/1a-work.md/report'));
+    window.location.hash = '#step/2026-12-21_2239/1a-work.md/answer';
+    await vi.waitFor(() => expect(screen.getByRole('tab', { name: 'Answer' })).toHaveAttribute('aria-selected', 'true'));
+  });
+
+  it.each([
+    ['/answer', 'Retry', '#step/2026-12-21_2239/1a-work.md/log'],
+    ['/rerun/report', 'Rerun chain from here', '#step/2026-12-21_2239/1a-work.md/rerun/log']
+  ])('corrects the address "%s" to the output log in place after %s', async (address, action, expected) => {
+    const header = await showStep({}, address);
+    const entries = window.history.length;
+    const user = userEvent.setup();
+    await user.click(header.getByRole('button', { name: action }));
+    const question = screen.queryByRole('alertdialog');
+    if (question) await user.click(within(question).getByRole('button', { name: 'Rerun chain' }));
+    await vi.waitFor(() => expect(window.location.hash).toBe(expected));
+    expect(screen.getByRole('tab', { name: 'Output log' })).toHaveAttribute('aria-selected', 'true');
+    expect(window.history.length).toBe(entries);
+  });
+
+  it('opens a done step on its answer when the address names no tab, and keeps the rerun address with a tab', async () => {
+    await showStep({}, '/rerun');
+    expect(screen.getByRole('tab', { name: 'Answer' })).toHaveAttribute('aria-selected', 'true');
+    await userEvent.setup().click(screen.getByRole('tab', { name: 'Output log' }));
+    await vi.waitFor(() => expect(window.location.hash).toBe('#step/2026-12-21_2239/1a-work.md/rerun/log'));
+  });
+
   it('reads a missing answer once, and again when asked', async () => {
     const run = { id: 'r', started: step.started, finished: step.finished, steps: [step] };
     window.location.hash = '#step/r/1a-work.md';

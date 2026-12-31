@@ -415,6 +415,7 @@ var indexTemplate = template.Must(template.New("index").Funcs(template.FuncMap{
 	"rawName":    func(name string) string { return outputName(name, ".md") },
 	"label":      statusLabel,
 	"duration":   humanDuration,
+	"zone":       zoneLabel,
 }).Parse(`<!doctype html>
 <html lang="en">
 <head>
@@ -434,7 +435,7 @@ a{border:1px solid #2b3055;border-radius:6px;padding:7px 11px;color:#9b9fff;font
 </head>
 <body>
 <main>
-<header><p>NightAgent · Run summary</p><h1>{{.ID}}</h1>{{if not .Started.IsZero}}<small>Started {{.Started.Format "02 Jan · 15:04 MST"}}{{if not .Finished.IsZero}} · Finished {{.Finished.Format "02 Jan · 15:04 MST"}}{{end}}</small>{{end}}</header>
+<header><p>NightAgent · Run summary</p><h1>{{.ID}}</h1>{{if not .Started.IsZero}}<small>Started {{.Started.Format "02 Jan · 15:04"}} {{zone .Started}}{{if not .Finished.IsZero}} · Finished {{.Finished.Format "02 Jan · 15:04"}} {{zone .Finished}}{{end}}</small>{{end}}</header>
 {{range .Steps}}<article><div><strong>{{.Slug}}</strong><small>Chain {{.Chain}} · {{.Attempts}} {{if eq .Attempts 1}}attempt{{else}}attempts{{end}} · {{.Waits}} {{if eq .Waits 1}}usage-limit wait{{else}}usage-limit waits{{end}}{{if and (not .Started.IsZero) (not .Finished.IsZero)}} · {{duration (.Finished.Sub .Started)}}{{end}}</small></div>
 <nav aria-label="{{.Slug}}"><span class="state {{.Status}}">{{label .Status}}</span>{{if eq .Report "ready"}}<a href="{{reportName .Name}}">Report</a>{{end}}{{if .Page}}<a href="../../pages/{{$.ID}}/{{reportName .Name}}">Page</a>{{end}}{{if eq .Status "done"}}<a href="../../results/{{$.ID}}/{{rawName .Name}}">Answer</a>{{end}}</nav></article>
 {{end}}</main>

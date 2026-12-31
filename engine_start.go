@@ -42,7 +42,7 @@ func (e *engine) unfinishedInbox() *run {
 
 // startError says why a start did not happen. trigger and createRun return it.
 type startError struct {
-	Reason   string   // run_active, nothing, invalid_prompt or error
+	Reason   string   // run_active, hours_closed, nothing, invalid_prompt or error
 	File     string   // the prompt with the mistake, for invalid_prompt
 	Leftover []string // folders of the failed start that could not be removed
 	Waiting  int      // waiting Markdown files, when by-name scheduling is off
@@ -123,6 +123,8 @@ func (e *engine) noteStartError(by string, err error) {
 		message = "The run was not started: " + err.Error()
 	} else if failed.Reason == "run_active" {
 		message = "The run was not started, because another run is active"
+	} else if failed.Reason == "hours_closed" {
+		message = "The chain did not start, because the working hours closed while it collected the prompts. The prompts stay and start when the hours hold again."
 	}
 	events.emit(runNotStarted, where{}, message, refused)
 }
@@ -135,6 +137,9 @@ func (e *engine) snapshotInbox(now time.Time, by string) (*run, error) {
 // queue is copying it, since it would then run twice.
 const beingScheduled = "a prompt is being scheduled right now"
 
+// collectingFor says how long a start has been collecting its prompts. Tests replace it.
+var collectingFor = time.Since
+
 func (e *engine) startInbox(now time.Time, by string, releaseLock, recheckSlot, regardless bool, agree func([]prompt) error) (*run, error) {
 	if e.fault != nil { // Collecting would settle claims against runs that the restart may know better.
 		return nil, &startError{Reason: "error", Err: e.fault}
@@ -142,6 +147,7 @@ func (e *engine) startInbox(now time.Time, by string, releaseLock, recheckSlot, 
 	if e.queueStaging != 0 && !regardless && e.byNameSources() { // Before any source is asked.
 		return nil, busyError(beingScheduled)
 	}
+	began := time.Now()
 	_, inHours := e.s.hoursAt(now)
 	byHours := by == "schedule" && !regardless && inHours
 	collected, err := e.collectStart(by, releaseLock, e.takesKept(by, now))
@@ -163,13 +169,14 @@ func (e *engine) startInbox(now time.Time, by string, releaseLock, recheckSlot, 
 			return nil, &startError{Reason: "run_active", Err: errors.New("a run became active while prompts were being collected")}
 		}
 	}
-	// The settings can change while the lock is released for the collection. A
-	// start of the chain that the working hours made due is theirs no more when
-	// they closed meanwhile: its prompts stay where they are.
+	// The settings can change while the lock is released for the collection, and
+	// the hours can end by the clock. A start of the chain that the working hours
+	// made due is theirs no more when they closed meanwhile: its prompts stay
+	// where they are. now stays the time of the run.
 	if byHours {
-		if _, still := e.s.hoursAt(now); !still {
+		if _, still := e.s.hoursAt(now.Add(collectingFor(began))); !still {
 			e.finishStart(collected, false, releaseLock)
-			return nil, &startError{Reason: "run_active", Busy: true, Err: errors.New("the working hours closed while prompts were being collected")}
+			return nil, &startError{Reason: "hours_closed", Err: errors.New("the working hours closed while prompts were being collected")}
 		}
 	}
 	var named []prompt

@@ -316,7 +316,10 @@ async function checkBase(browser, temp, port, basePath) {
         if (heading) await page.getByRole('heading', {name: heading, exact: true}).waitFor();
         assert.equal(
           await page.locator('[data-page-title]').innerText(),
-          title,
+          // The bar names a step, its report and its page by the step; the others by the route table.
+          ['step', 'report', 'page'].includes(route)
+            ? decodeURIComponent(hash.split('/')[2])
+            : title,
           `${basePath || '/'} ${hash || '(empty)'}`,
         );
         assert.equal(

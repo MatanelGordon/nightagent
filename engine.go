@@ -26,6 +26,7 @@ type step struct {
 	Slug        string    `json:"slug"`
 	Status      string    `json:"status"`
 	Session     string    `json:"session,omitempty"`
+	OutputDir   string    `json:"output_dir,omitempty"`
 	Harness     string    `json:"harness,omitempty"`
 	Attempts    int       `json:"attempts"`
 	Failures    int       `json:"failures"`

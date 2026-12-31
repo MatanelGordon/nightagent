@@ -236,12 +236,13 @@ var (
 		Meaning: "A run was triggered and could not start",
 		Hints: map[string]string{
 			"reason=run_active":     "Wait for the active run or cancel it, then start again.",
+			"reason=hours_closed":   "Nothing to do. The prompts start when the working hours hold again.",
 			"reason=invalid_prompt": "Fix the prompt that the error names.",
 			"reason=error":          "Read the error. Check the free space and the permissions of the share.",
 		},
 		Fields: []fieldDef{
 			field("trigger", "What started it: schedule, manual, recurring, immediate for one new prompt, or rerun for prompts run again from Runs"),
-			field("reason", "run_active: another run is working; invalid_prompt: a prompt has a mistake; error: the inbox or the share failed"),
+			field("reason", "run_active: another run is working; hours_closed: the working hours closed while the chain collected its prompts; invalid_prompt: a prompt has a mistake; error: the inbox or the share failed"),
 			field("file?", "The prompt with the mistake, for invalid_prompt"),
 			field("leftover?", "Folders of the failed start that could not be removed"),
 		}})

@@ -517,12 +517,14 @@ describe('AddPrompt', () => {
     const oncancel = vi.fn();
     render(AddPrompt, { props: props({ params, oncancel }) });
     await waitFor(() => expect(button('Add to queue')).toBeEnabled());
-    await user.click(button('Close'));
+    // One way out, in the footer.
+    expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
+    await user.click(button('Cancel'));
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(oncancel).toHaveBeenCalledOnce();
 
     await user.click(screen.getAllByRole('button', { name: /^Run after / }).at(-1)!);
-    await user.click(button('Close'));
+    await user.click(button('Cancel'));
     expect(screen.getByRole('alertdialog', { name: 'Discard unsaved prompt changes?' })).toBeVisible();
     expect(oncancel).toHaveBeenCalledOnce();
   });
