@@ -28,12 +28,10 @@ type joinAnswer struct {
 // answers, each from the results of its own run. lanes has the line of each
 // parent by its name.
 func joinNote(s *settings, parents []stepRef, lanes map[string]string) (string, error) {
-	name := s.str("harness", "join_note")
-	if name == "" {
+	if s.str("harness", "join_note") == "" {
 		return "", nil
 	}
-	templatePath := s.path(name)
-	template, err := os.ReadFile(templatePath)
+	templatePath, template, err := s.readTemplate("harness", "join_note")
 	if err != nil {
 		return "", err
 	}

@@ -156,6 +156,8 @@ base=http://127.0.0.1:${port##*:}
 healthy() { get /healthz >/dev/null 2>&1; }
 wait_until "NightAgent answers" healthy
 pass "NightAgent started with the image's own configuration"
+in_app sh -c 'cd /config/templates && [ -s settings_assistant.txt ] && [ -s logs-chat.txt ]' || die "a new /config volume has no templates"
+pass "a new /config volume has the templates of the image"
 
 test_answer=$(api POST /api/test/harness)
 contains "$test_answer" E2E-FINAL-ANSWER || die "Test harness answered: $test_answer"

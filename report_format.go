@@ -138,6 +138,6 @@ func zoneLabel(t time.Time) string {
 
 // parseReportTemplate supplies functions before parsing. Templates installed by
 // older releases do not use them, but continue to parse and render unchanged.
-func parseReportTemplate(path string) (*template.Template, error) {
-	return template.New(filepath.Base(path)).Funcs(reportTemplateFunctions()).ParseFiles(path)
+func parseReportTemplate(path string, text []byte) (*template.Template, error) {
+	return template.New(filepath.Base(path)).Funcs(reportTemplateFunctions()).Parse(string(text))
 }

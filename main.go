@@ -274,14 +274,13 @@ func doctor(ctx context.Context, s *settings) error {
 		check("schedule scripts", checkScripts(ctx))
 	}
 	fmt.Printf("OK timezone: %s\n", s.zone)
-	for _, group := range []struct {
-		section string
-		keys    []string
-	}{{"harness", []string{"night_note", "continue_prompt"}}, {"claude", []string{"settings_wanted", "settings_prompt"}}, {"report", []string{"map_template", "reduce_template", "final_template", "html_template"}}} {
-		for _, key := range group.keys {
-			_, err := os.ReadFile(s.path(s.str(group.section, key)))
-			check(key, err)
+	for _, name := range templateSettings {
+		section, key, _ := strings.Cut(name, ".")
+		if s.str(section, key) == "" { // An empty note is no note.
+			continue
 		}
+		_, _, err := s.readTemplate(section, key)
+		check(name, err)
 	}
 	if model, ok := s.modelFor("report"); ok {
 		start := time.Now()

@@ -131,7 +131,7 @@ func harnessArgs(template []string, body, note, session string) []string {
 // continue prompt in place of the original one.
 func commandArgs(s *settings, p prompt, session string) ([]string, error) {
 	read := func(key string) (string, error) {
-		b, err := os.ReadFile(s.path(s.str("harness", key)))
+		_, b, err := s.readTemplate("harness", key)
 		return strings.TrimSpace(string(b)), err
 	}
 	model := p.Options.Model
@@ -196,7 +196,7 @@ func filesPreamble(s *settings, p prompt, after string) (string, error) {
 	if p.FilesPath == "" && p.ContextPath == "" || strings.Contains(p.Body, "{files}") || strings.Contains(p.Body, "{context}") || s.str("harness", "files_note") == "" {
 		return after, nil
 	}
-	b, err := os.ReadFile(s.path(s.str("harness", "files_note")))
+	_, b, err := s.readTemplate("harness", "files_note")
 	if err != nil {
 		return "", err
 	}

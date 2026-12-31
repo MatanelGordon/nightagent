@@ -11,6 +11,7 @@ ENV GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local
 COPY go.mod go.sum ./
 COPY vendor/ vendor/
 COPY *.go ./
+COPY templates/ templates/
 COPY web/ web/
 RUN CGO_ENABLED=0 go build -mod=vendor -trimpath -buildvcs=false -ldflags='-s -w' -o /out/nightagent .
 
@@ -29,7 +30,10 @@ COPY themes/ /opt/nightagent/themes/
 COPY docker/nightagent.yaml /opt/nightagent/nightagent.yaml
 COPY docker/night-note.txt /opt/nightagent/templates/night-note-ssh.txt
 # --chmod would also take the search bit off the folders, so set modes here.
-RUN chmod -R u=rwX,go=rX /opt/nightagent
+# A setting that keeps its default templates/... path reads it beside the
+# configuration. The link brings the files of the image there, also after an update.
+RUN chmod -R u=rwX,go=rX /opt/nightagent \
+ && ln -s /opt/nightagent/templates /config/templates
 # Settings then says that paths are inside the container.
 ENV NIGHTAGENT_CONTAINER=docker
 USER 10001:10001

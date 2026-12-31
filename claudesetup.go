@@ -150,8 +150,7 @@ func loadClaudeSettings(target string) (claudeSettingsFile, error) {
 }
 
 func loadWantedSettings(s *settings) (map[string]any, error) {
-	path := s.path(s.str("claude", "settings_wanted"))
-	raw, err := os.ReadFile(path)
+	path, raw, err := s.readTemplate("claude", "settings_wanted")
 	if err != nil {
 		return nil, fmt.Errorf("read claude.settings_wanted: %w", err)
 	}
@@ -175,7 +174,7 @@ func hasMissing(list []gap) bool {
 // returns its proposal and the merged object with the secrets restored.
 func proposeMerge(ctx context.Context, s *settings, current claudeSettingsFile, wanted map[string]any) (mergeProposal, map[string]any, error) {
 	hidden, secrets := redact(current.tree)
-	template, err := os.ReadFile(s.path(s.str("claude", "settings_prompt")))
+	_, template, err := s.readTemplate("claude", "settings_prompt")
 	if err != nil {
 		return mergeProposal{}, nil, fmt.Errorf("read claude.settings_prompt: %w", err)
 	}
