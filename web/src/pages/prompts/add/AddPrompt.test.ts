@@ -50,6 +50,8 @@ describe('AddPrompt', () => {
     expect(within(screen.getByRole('group', { name: 'Prompt source' })).getByRole('button', { name: 'Write' })).toHaveAttribute('aria-pressed', 'true');
     await fireEvent.input(screen.getByLabelText('Name'), { target: { value: 'Release notes' } });
     await fireEvent.input(screen.getByLabelText('Prompt text'), { target: { value: '# Review the release' } });
+    // The editor names the file as it will be saved.
+    expect(screen.getByTitle('Release notes.md')).toBeVisible();
     await confirmTiming(user, 'Save draft');
     expect(await screen.findByRole('alert')).toHaveTextContent('A prompt with this name already exists.');
     expect(screen.getByLabelText('Prompt text')).toHaveValue('# Review the release');

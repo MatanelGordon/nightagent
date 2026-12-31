@@ -7,7 +7,9 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 
 const LONG = 'word '.repeat(120).trim();
-const TEXT = ['# Budget', '', LONG, '\ttab  and  spaces   ', 'x'.repeat(400), '- last', ''].join('\n');
+const TEXT = ['# Budget', '', LONG, '\ttab  and  spaces   ', 'x'.repeat(400), '- last', ''].join(
+  '\n',
+);
 
 const measure = (field) => {
   const frame = field.closest('.editor');
@@ -30,7 +32,9 @@ async function checkEditorFrame(page, field) {
   const name = page.locator('.editor-name');
   const unsaved = name.getByRole('img', {name: 'Unsaved changes'});
   assert.equal(await unsaved.count(), 0, 'a saved prompt has a dot');
-  for (const [width, text] of [1414, 390].flatMap((w) => [TEXT, TEXT.repeat(12)].map((t) => [w, t]))) {
+  for (const [width, text] of [1414, 390].flatMap((w) =>
+    [TEXT, TEXT.repeat(12)].map((t) => [w, t]),
+  )) {
     await page.setViewportSize({width, height: 1000});
     await field.fill(text);
     await unsaved.waitFor();
@@ -46,7 +50,22 @@ async function checkEditorFrame(page, field) {
     assert.ok(size.inside, `leaves its container, ${where}`);
     assert.equal(size.numbers, width === 1414, `line numbers, ${where}`);
     // The unseen lines wrap and scroll as the text does, or a number stands beside a wrong line.
-    if (size.numbers) assert.deepEqual(size.lines, size.field, `line numbers out of step, ${where}`);
+    if (size.numbers)
+      assert.deepEqual(size.lines, size.field, `line numbers out of step, ${where}`);
+  }
+  // The text is still long. A window that changes its width while the text is scrolled wraps it anew.
+  await page.setViewportSize({width: 1414, height: 1000});
+  await field.evaluate((element) => {
+    element.scrollTop = element.scrollHeight / 2;
+  });
+  for (const width of [900, 1414]) {
+    await page.setViewportSize({width, height: 1000});
+    await field.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+    );
+    const size = await field.evaluate(measure);
+    assert.ok(size.field[1] > 0, 'the text is not scrolled');
+    assert.deepEqual(size.lines, size.field, `line numbers out of step after a resize to ${width}`);
   }
   await field.fill(before);
   await unsaved.waitFor({state: 'detached'});

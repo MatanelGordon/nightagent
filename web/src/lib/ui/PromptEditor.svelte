@@ -70,7 +70,7 @@
   <div class="editor-tabs"><Tabs label="Editor view" {tabs} value={view} {panel} onchange={(next) => view = next as typeof view} /></div>
   {#if view === 'write'}
     <div class="editor-body" role="tabpanel" id={panel} aria-labelledby={`${panel}-write`}>
-      <textarea {id} bind:this={field} class="editor-text editor-field" value={body} {required} readonly={readOnly} aria-label={label} aria-invalid={invalid ? 'true' : undefined} aria-describedby={describedby} spellcheck="false" on:input={(event) => { onedit(event.currentTarget.value); follow(); }} on:scroll={align}></textarea>
+      <textarea {id} bind:this={field} class="editor-text editor-field" value={body} {required} readonly={readOnly} aria-label={label} aria-invalid={invalid ? 'true' : undefined} aria-describedby={describedby} on:input={(event) => { onedit(event.currentTarget.value); follow(); }} on:scroll={align}></textarea>
       <!-- A line lies here a second time, unseen and in an attribute, so that its number is as high as the line when it wraps. -->
       <div class="editor-text editor-lines" bind:this={gutter} aria-hidden="true">{#each numbered as line}<div data-line={line}></div>{/each}</div>
     </div>
@@ -78,11 +78,11 @@
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <div class="editor-preview" role="tabpanel" id={panel} aria-labelledby={`${panel}-preview`} tabindex="0">{@html markdown(body)}</div>
   {/if}
-  <div class="editor-status"><span class="editor-extra">Markdown</span><span class="ml-auto">Ln {cursor.line}, Col {cursor.column}</span><span class="editor-extra">{plural(count, 'line')}</span><span class="editor-extra">UTF-8</span></div>
+  <div class="editor-status"><span class="editor-extra">Markdown</span><span class="ml-auto">{#if view === 'write'}Ln {cursor.line}, Col {cursor.column}{/if}</span><span class:editor-extra={view === 'write'}>{plural(count, 'line')}</span><span class="editor-extra">UTF-8</span></div>
 </div>
 
 <style>
-  .editor { min-width: 0; overflow: hidden; border: 1px solid var(--color-line-strong); border-radius: 10px; background: var(--color-ink-950); box-shadow: 0 10px 28px #0006; }
+  .editor { min-width: 0; overflow: hidden; border: 1px solid var(--color-line-strong); border-radius: 10px; background: var(--color-ink-950); box-shadow: 0 10px 28px color-mix(in srgb, var(--color-ink-950) 60%, transparent); }
   .editor-invalid { border-color: var(--color-bad); }
   /* Equal sides keep the name in the middle of the bar, whatever the lights take. */
   .editor-title { display: grid; grid-template-columns: 1fr minmax(0, auto) 1fr; align-items: center; gap: 12px; height: 36px; padding: 0 12px; background: var(--color-ink-700); }
@@ -97,9 +97,9 @@
   .editor-body { position: relative; }
   /* The field and the lines behind the numbers share all that decides where a line wraps. */
   .editor-text { box-sizing: border-box; margin: 0; border: 0; padding: 12px 16px 12px 64px; overflow-y: auto; scrollbar-gutter: stable; font-family: var(--font-mono); font-size: var(--text-xs); line-height: 21px; letter-spacing: normal; tab-size: 4; white-space: pre-wrap; overflow-wrap: break-word; }
-  .editor-field { display: block; width: 100%; min-height: 360px; resize: vertical; border-radius: 0; background: transparent; color: var(--color-fg); }
+  .editor-field { overflow-anchor: none; display: block; width: 100%; min-height: 360px; resize: vertical; border-radius: 0; background: transparent; color: var(--color-fg); }
   .editor-field[readonly] { color: var(--color-muted); }
-  .editor-lines { position: absolute; inset: 0; overflow: hidden; pointer-events: none; counter-reset: line; }
+  .editor-lines { overflow-anchor: none; position: absolute; inset: 0; overflow: hidden; pointer-events: none; counter-reset: line; }
   .editor-lines div { position: relative; min-height: 21px; counter-increment: line; }
   .editor-lines div::before { content: counter(line); position: absolute; left: -64px; width: 44px; text-align: right; color: var(--color-faint); }
   .editor-lines div::after { content: attr(data-line); visibility: hidden; }

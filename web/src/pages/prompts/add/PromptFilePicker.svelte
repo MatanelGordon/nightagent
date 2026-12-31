@@ -105,6 +105,12 @@
     if (mode === 'write' && (writtenName || writtenContent)) onwrite(writtenName, writtenContent);
   }
 
+  // The page adds the .md that a typed name lacks, so the editor names the file as it will be saved.
+  function savedName(value: string) {
+    const trimmed = value.trim();
+    return trimmed && !/\.md$/i.test(trimmed) ? `${trimmed}.md` : trimmed;
+  }
+
   function chooseDevice(file?: File) {
     if (!file) return;
     mode = 'device';
@@ -144,7 +150,7 @@
   {:else if mode === 'write'}
     <div class="space-y-3 p-4">
       <Field id="written-name" label="Name" value={writtenName} required onchange={(value) => onwrite(value, writtenContent)} />
-      <PromptEditor name={writtenName} dirty={!!writtenName || !!writtenContent} body={writtenContent} onedit={(content) => onwrite(writtenName, content)} />
+      <PromptEditor name={savedName(writtenName)} dirty={!!writtenName || !!writtenContent} body={writtenContent} onedit={(content) => onwrite(writtenName, content)} />
     </div>
   {:else if mode === 'device'}
     <div class="p-4">

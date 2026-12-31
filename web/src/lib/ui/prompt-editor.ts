@@ -9,9 +9,7 @@ export function cursorAt(text: string, offset: number): { line: number; column: 
   return { line: lineCount(before), column: before.length - before.lastIndexOf('\n') };
 }
 
-/** The file name in the title bar: a new prompt has none yet, and a typed name gets its .md when it is saved. */
+/** The file name in the title bar: a new prompt has none yet. */
 export function fileTitle(name: string): string {
-  const trimmed = name.trim();
-  if (!trimmed) return 'untitled.md';
-  return /\.md$/i.test(trimmed) ? trimmed : `${trimmed}.md`;
+  return name.trim() || 'untitled.md';
 }

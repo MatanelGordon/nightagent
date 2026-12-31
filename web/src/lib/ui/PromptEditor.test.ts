@@ -25,6 +25,9 @@ describe('PromptEditor', () => {
     expect(preview).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tabpanel', { name: 'Preview' })).toContainElement(screen.getByRole('heading', { name: 'Plan' }));
     expect(screen.queryByRole('textbox')).toBeNull();
+    // There is no cursor in the preview.
+    expect(screen.queryByText(/^Ln /)).toBeNull();
+    expect(screen.getByText('1 line')).toBeVisible();
     await user.keyboard('{Home}');
     expect(write).toHaveFocus();
     expect(field()).toHaveValue('# Plan');
@@ -98,9 +101,8 @@ describe('prompt editor values', () => {
     expect(lineCount('a\r\nb\n')).toBe(3);
   });
 
-  it('names the file as it will be saved', () => {
+  it('names the file as it is, and a new one untitled.md', () => {
     expect(fileTitle(' ')).toBe('untitled.md');
-    expect(fileTitle('review')).toBe('review.md');
-    expect(fileTitle('Plan.MD')).toBe('Plan.MD');
+    expect(fileTitle(' review ')).toBe('review');
   });
 });
