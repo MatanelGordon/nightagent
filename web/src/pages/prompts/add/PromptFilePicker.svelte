@@ -6,7 +6,7 @@
   import { waitingLoaders } from '../waiting-loader';
   import Field from '../../../lib/ui/Field.svelte';
   import SourceNotice from '../SourceNotice.svelte';
-  import PromptText from '../PromptText.svelte';
+  import PromptEditor from '../../../lib/ui/PromptEditor.svelte';
   import SearchField from '../../../lib/ui/SearchField.svelte';
   import Segmented from '../../../lib/ui/Segmented.svelte';
   import type { DeviceChoice, PromptSourceGroup } from './form';
@@ -144,7 +144,7 @@
   {:else if mode === 'write'}
     <div class="space-y-3 p-4">
       <Field id="written-name" label="Name" value={writtenName} required onchange={(value) => onwrite(value, writtenContent)} />
-      <PromptText body={writtenContent} onedit={(content) => onwrite(writtenName, content)} />
+      <PromptEditor name={writtenName} dirty={!!writtenName || !!writtenContent} body={writtenContent} onedit={(content) => onwrite(writtenName, content)} />
     </div>
   {:else if mode === 'device'}
     <div class="p-4">

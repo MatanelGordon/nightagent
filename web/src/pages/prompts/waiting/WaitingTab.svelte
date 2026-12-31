@@ -14,7 +14,7 @@
   import { openRun } from '../../../lib/runs/open';
   import Empty from '../../../lib/ui/Empty.svelte';
   import Segmented from '../../../lib/ui/Segmented.svelte';
-  import PromptText from '../PromptText.svelte';
+  import PromptEditor from '../../../lib/ui/PromptEditor.svelte';
   import SourceNotice from '../SourceNotice.svelte';
   import SourcePicker from '../SourcePicker.svelte';
   import WaitingRow from './WaitingRow.svelte';
@@ -379,7 +379,7 @@
           {/if}<button type="button" class="btn-danger" disabled={readOnly || saving} on:click={() => deleteOpen = true}>Delete</button><button type="button" class="btn-primary" disabled={!dirty || saving || readOnly || !!timeoutError || !!retriesError} on:click={save}>Save</button></header>
           <div class="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 tab:px-6">
             {#key selected}<DraftOptions bind:model bind:maxRetries bind:timeout bind:workdir {readOnly} {timeoutError} {retriesError} ontimeout={() => refusedTimeout = ''} onretries={() => refusedRetries = ''} />{/key}
-            <PromptText {body} {readOnly} bind:view onedit={(value) => body = value} />
+            <PromptEditor name={selected} {dirty} {body} {readOnly} bind:view onedit={(value) => body = value} />
             {#if dirty}<button type="button" class="btn-quiet" on:click={discard}>Discard changes</button>{/if}
           </div>
         </section>

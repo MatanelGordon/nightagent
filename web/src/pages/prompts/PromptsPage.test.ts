@@ -211,7 +211,8 @@ describe('PromptsPage', () => {
   it('chooses no tab while a prompt is added, also for a waiting file', async () => {
     const view = render(PromptsPage, { props: { params: { tab: 'add' }, poll: false } });
     expect(await screen.findByRole('heading', { name: 'Add a prompt' })).toBeVisible();
-    const chosen = () => screen.getAllByRole('tab').filter((tab) => tab.getAttribute('aria-selected') === 'true');
+    // The tabs of the page; Write and Preview belong to the prompt's own editor.
+    const chosen = () => within(screen.getByRole('tab', { name: /^Queue/ }).parentElement!).getAllByRole('tab').filter((tab) => tab.getAttribute('aria-selected') === 'true');
     expect(chosen()).toEqual([]);
     // The keyboard still reaches the tabs, at the first one.
     expect(screen.getByRole('tab', { name: /^Queue/ })).toHaveAttribute('tabindex', '0');
