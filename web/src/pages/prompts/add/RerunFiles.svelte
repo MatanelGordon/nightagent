@@ -2,6 +2,7 @@
   import { apiURL } from '../../../lib/api';
   import { resolveLoadsOnDestroy } from '../../../lib/notices';
   import { sourceLabel } from '../../../lib/queue';
+  import PromptEditor from '../../../lib/ui/PromptEditor.svelte';
   import type { Source } from '../../../lib/sources';
   import { bytes } from '../../../lib/format';
   import { historyPath, historyProblem, readHistory, type HistoryDetail } from '../../runs/prompts/api';
@@ -11,6 +12,7 @@
   export let steps: string[] = [];
   export let editable = false;
   export let editContent = '';
+  export let dirty = false;
   export let sources: Source[] = [];
   export let stepSources: Record<string, StepSource> | null = null;
   export let onedit: (content: string) => void = () => undefined;
@@ -92,13 +94,6 @@
     {/each}
   </ul>
   {#if editable}
-    <label class="block border-t border-line p-4">
-      <span class="label">Prompt text</span>
-      <textarea
-        class="input mt-1 min-h-[300px] resize-y bg-ink-950 py-3 font-mono text-xs leading-[1.65]"
-        value={editContent}
-        on:input={(event) => onedit(event.currentTarget.value)}
-      ></textarea>
-    </label>
+    <div class="border-t border-line p-4"><PromptEditor name={steps[0]} {dirty} body={editContent} {onedit} /></div>
   {/if}
 </section>

@@ -6,6 +6,7 @@ const {cp, mkdir, mkdtemp, readFile, rm, writeFile} = require('node:fs/promises'
 const {homedir, tmpdir} = require('node:os');
 const path = require('node:path');
 const {launch} = require('./e2e-browser.cjs');
+const {checkEditorFrame} = require('./e2e-editor-support.cjs');
 const {expectCount} = require('./e2e-locator.cjs');
 const {desktopSchedules, phoneSchedules} = require('./e2e-schedules.cjs');
 const {inputsSchedules, inputsEditor, inputsSettings} = require('./e2e-inputs.cjs');
@@ -186,13 +187,14 @@ async function main() {
     await editor.getByRole('button', {name: 'Add to the queue…', exact: true}).waitFor();
     await page.getByText('Options', {exact: true}).click();
     await waitForValue(page.getByLabel('Working folder'), '/home/night/work');
-    await page.getByRole('button', {name: 'Preview'}).click();
+    await page.getByRole('tab', {name: 'Preview', exact: true}).click();
     await page
-      .getByRole('region', {name: 'Markdown preview'})
+      .getByRole('tabpanel', {name: 'Preview', exact: true})
       .getByRole('heading', {name: 'Budget'})
       .waitFor();
-    await page.getByRole('button', {name: 'Write'}).click();
+    await page.getByRole('tab', {name: 'Write', exact: true}).click();
     const prompt = page.getByLabel('Prompt text');
+    await checkEditorFrame(page, prompt);
     await prompt.fill('# Budget\n\nA draft that survives refresh.');
     await prompt.focus();
     await writeFile(path.join(inbox, '1c-dropped.md'), 'Dropped into the Inbox.');
