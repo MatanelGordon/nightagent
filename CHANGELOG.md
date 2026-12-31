@@ -8,7 +8,6 @@
 - A start of the chain makes no run when the working hours closed while it collected the prompts, because the settings changed or because the hours ended by the clock: the prompts stay where they are and start when the hours hold again.
 - Activity says why such a start made no run: "The chain did not start, because the working hours closed while it collected the prompts. The prompts stay and start when the hours hold again." (`run.not_started` with `reason=hours_closed`).
 - A report and a run summary name the time zone as the app does, for example "GMT+2"; they printed another abbreviation for the same zone, such as "IST" or "CEST". The MCP answers about when a prompt starts and what time it is, and `nightagent schedule list`, use the same label.
-- Notices now appear at the bottom centre of the page, so they no longer cover the zoom controls of a flow; in Activity they stand above the button for newer rows.
 - While you add a prompt, neither Queue nor Drafts is shown as the open tab, and the form has one way out: Cancel.
 - The harness of a step links to Settings, Harness.
 - On a step and a report page the breadcrumb of the top bar names the run by its id; it said "Run". Runs has a heading for the view that is open, By run or By prompt, for screen readers.
