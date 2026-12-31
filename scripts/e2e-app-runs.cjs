@@ -80,7 +80,10 @@ async function checkStepActions(page, header, width) {
     );
   assert.equal(
     await entry.getAttribute('href'),
-    new URL(page.url()).hash.replace('#step/', '#activity/step/'),
+    // The address of a step may name its open tab; the one of its Activity does not.
+    new URL(page.url()).hash
+      .replace('#step/', '#activity/step/')
+      .replace(/\/(answer|report|log)$/, ''),
   );
   await page.keyboard.press('Escape');
   await menu.waitFor({state: 'detached'});
@@ -295,6 +298,31 @@ async function main() {
     await budgetLink.click();
     await heading('1a-budget.md').waitFor();
     await page.getByRole('tab', {name: 'Output log'}).click();
+    // The tab has an address: a reload keeps it, and another tab leaves the place on the page alone.
+    // The tab a step opens on has no address of its own until another one was chosen.
+    await page.getByRole('tab', {name: 'Answer'}).click();
+    await page.waitForFunction(() => location.hash.endsWith('/answer'));
+    await page.getByRole('tab', {name: 'Output log'}).click();
+    await page.waitForFunction(() => location.hash.endsWith('/log'));
+    await page.reload();
+    await heading('1a-budget.md').waitFor();
+    assert.equal(
+      await page.getByRole('tab', {name: 'Output log'}).getAttribute('aria-selected'),
+      'true',
+      'a reload lost the tab',
+    );
+    const wide = page.viewportSize();
+    await page.setViewportSize({width: wide.width, height: 240});
+    await page.evaluate(() => window.scrollTo(0, 120));
+    const place = await page.evaluate(() => window.scrollY);
+    assert.ok(place > 0, 'the step page did not scroll');
+    await page.getByRole('tab', {name: 'Answer'}).click();
+    await page.waitForFunction(() => location.hash.endsWith('/answer'));
+    await page.waitForTimeout(limit(300));
+    assert.equal(await page.evaluate(() => window.scrollY), place, 'a tab change moved the page');
+    await page.getByRole('tab', {name: 'Output log'}).click();
+    await page.waitForFunction(() => location.hash.endsWith('/log'));
+    await page.setViewportSize(wide);
     const log = page.getByRole('log', {name: 'Log lines'});
     await log
       .getByText(/Fake Claude started/)
@@ -483,14 +511,14 @@ async function main() {
         minute: '2-digit',
         hourCycle: 'h23',
         timeZone: 'Asia/Tokyo',
-      }).format(new Date(time)) + ' JST';
+      }).format(new Date(time)) + ' GMT+9';
     await goto('step/' + runID + '/1a-budget.md');
     await heading('1a-budget.md').waitFor();
     // The app shows the clock of the configured zone, as the report does below; the browser names the zone.
     await page
       .getByText(
         new RegExp(
-          'ended ' + localClock(reportStep.finished).replace(' JST', '') + ' (?:JST|GMT\\+9) after',
+          'ended ' + localClock(reportStep.finished).replace(' GMT+9', '') + ' GMT\\+9 after',
         ),
       )
       .waitFor();
@@ -588,7 +616,7 @@ async function main() {
     assert.equal(new URL(page.url()).hash, `#run/${runID}/summary`);
     await page
       .locator('[data-run-summary]')
-      .getByText(localClock(reportRun.started).replace(' JST', ''), {exact: false})
+      .getByText(localClock(reportRun.started).replace(' GMT+9', ''), {exact: false})
       .first()
       .waitFor();
     await summary.getByRole('link', {name: 'Page', exact: true}).first().click();

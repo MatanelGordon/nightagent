@@ -6,7 +6,7 @@
   import { APIError, requestJSON } from '../../lib/api';
   import { instant, nightly } from '../../lib/format';
   import { notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
-  import { reportHash } from '../../lib/router';
+  import { reportHash, stepHash } from '../../lib/router';
   import Empty from '../../lib/ui/Empty.svelte';
   import Notice from '../../lib/ui/Notice.svelte';
   import Status from '../../lib/ui/Status.svelte';
@@ -99,7 +99,7 @@
       <svelte:fragment slot="empty"><Empty title="No runs yet" description="This schedule has not started a run." /></svelte:fragment>
       <svelte:fragment slot="cell" let:cell let:column let:index>
         {#if column === 2}<Status state={uiState(history[index].status)} />
-        {:else if column === 3}{@const entry = history[index]}<a class="link" href={`#run/${encodeURIComponent(entry.id)}`}>Run</a> · <a class="link" href={`#step/${encodeURIComponent(entry.id)}/${encodeURIComponent(entry.step)}`}>{words.outputLog}</a>{#if entry.report === 'ready'}{' · '}<a class="link" href={reportHash(entry.id, entry.step)}>Report</a>{/if}
+        {:else if column === 3}{@const entry = history[index]}<a class="link" href={`#run/${encodeURIComponent(entry.id)}`}>Run</a> · <a class="link" href={stepHash(entry.id, entry.step, 'log')}>{words.outputLog}</a>{#if entry.report === 'ready'}{' · '}<a class="link" href={reportHash(entry.id, entry.step)}>Report</a>{/if}
         {:else}{cell}{/if}
       </svelte:fragment>
     </Table></div></section>

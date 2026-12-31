@@ -142,6 +142,7 @@ describe('schedule pages', () => {
 
     const report = await screen.findByRole('link', { name: 'Report' });
     expect(report.closest('td')?.textContent).toBe('Run · Output log · Report');
+    expect(report.closest('td')?.querySelectorAll('a')[1].getAttribute('href')).toMatch(/^#step\/.+\/log$/);
   });
 
   it('creates a schedule with accessible rule controls and a five-date preview', async () => {

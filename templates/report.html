@@ -91,7 +91,7 @@ p,li,dd,a{overflow-wrap:anywhere}
       <div class="nav-actions"><a class="button" href="{{.Detail}}">Step details</a><a class="button" href="{{.Raw}}">Answer</a></div>
     </nav>
     <div class="hero">
-      <div class="stamp mono">Report<strong>{{.Step.Finished.Format "02 Jan"}}</strong><strong>{{.Step.Finished.Format "15:04:05 MST"}}</strong></div>
+      <div class="stamp mono">Report<strong>{{.Step.Finished.Format "02 Jan"}}</strong><strong>{{.Step.Finished.Format "15:04:05"}} {{zone .Step.Finished}}</strong></div>
       <div class="hero-copy">
         <p class="state {{.Step.Status}} mono"><i class="dot" aria-hidden="true"></i><span class="state-word">{{label .Step.Status}}</span><span>· {{.Step.Attempts}} {{if eq .Step.Attempts 1}}attempt{{else}}attempts{{end}} · {{.Step.Waits}} {{if eq .Step.Waits 1}}usage-limit wait{{else}}usage-limit waits{{end}}</span></p>
         <h1 class="mono">{{.Step.Name}}</h1>
@@ -148,7 +148,7 @@ p,li,dd,a{overflow-wrap:anywhere}
   <section class="section" aria-labelledby="source">
     <h2 class="section-title mono" id="source">Source</h2>
     <div class="section-content">
-      <dl class="details"><dt>Prompt</dt><dd><strong class="mono">{{.Step.Name}}</strong></dd><dt>Status</dt><dd>{{label .Step.Status}}</dd><dt>Started</dt><dd class="mono">{{.Step.Started.Format "02 Jan · 15:04 MST"}}</dd><dt>Finished</dt><dd class="mono">{{.Step.Finished.Format "02 Jan · 15:04 MST"}}</dd>{{if .Step.Branch}}<dt>Legacy branch</dt><dd class="mono">{{.Step.Branch}}</dd>{{end}}{{if .Step.Harness}}<dt>Harness</dt><dd class="mono">{{.Step.Harness}}</dd>{{end}}{{if .Step.Session}}<dt>Session</dt><dd class="mono">{{.Step.Session}}</dd>{{end}}</dl>
+      <dl class="details"><dt>Prompt</dt><dd><strong class="mono">{{.Step.Name}}</strong></dd><dt>Status</dt><dd>{{label .Step.Status}}</dd><dt>Started</dt><dd class="mono">{{.Step.Started.Format "02 Jan · 15:04"}} {{zone .Step.Started}}</dd><dt>Finished</dt><dd class="mono">{{.Step.Finished.Format "02 Jan · 15:04"}} {{zone .Step.Finished}}</dd>{{if .Step.Branch}}<dt>Legacy branch</dt><dd class="mono">{{.Step.Branch}}</dd>{{end}}{{if .Step.Harness}}<dt>Harness</dt><dd class="mono">{{.Step.Harness}}</dd>{{end}}{{if .Step.OutputDir}}<dt>New files</dt><dd class="mono">{{.Step.OutputDir}}</dd>{{end}}{{if .Step.Session}}<dt>Session</dt><dd class="mono">{{.Step.Session}}</dd>{{end}}</dl>
       <p class="source-note">A local model wrote this report from the step output and log. Check anything you act on against the source.</p>
       <div class="actions"><a class="button" href="{{.Detail}}">Step details</a><a class="button" href="{{.Raw}}">Answer</a>{{if .Patch}}<a class="button" href="{{.Patch}}">Working diff</a>{{end}}<a class="button" href="{{.Rerun}}">Rerun this step</a></div>
     </div>

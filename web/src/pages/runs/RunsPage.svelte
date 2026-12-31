@@ -149,6 +149,7 @@
 
 <section data-route="runs" aria-label={title} aria-busy={view === 'runs' && loading} class="min-w-0">
   <h1 class="sr-only">{title}</h1>
+  <h2 class="sr-only">{view === 'prompts' ? words.byPrompt : words.byRun}</h2>
   <div class="flex flex-wrap items-center gap-x-4 gap-y-3">
     <Segmented label="Runs view" value={view} options={[{ value: 'runs', label: words.byRun }, { value: 'prompts', label: words.byPrompt }]} onchange={(next) => go(runsHash(next === 'prompts' ? { view: 'prompts' } : {}))} />
     {#if view === 'runs'}

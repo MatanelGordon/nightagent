@@ -77,9 +77,7 @@ func TestStartHoursChangedWhileCollecting(t *testing.T) {
 	if !waits {
 		t.Fatal("the prompt left its source without a run")
 	}
-	if refused := got.named("run.not_started"); len(refused) != 0 {
-		t.Fatalf("the start that the hours ended wrote %d records", len(refused))
-	}
+	wantHoursClosed(t, got)
 
 	// Inside the hours again, the same prompt starts.
 	e.mu.Lock()
@@ -87,4 +85,63 @@ func TestStartHoursChangedWhileCollecting(t *testing.T) {
 	e.mu.Unlock()
 	chainTick(e, now.Add(time.Minute))
 	wantChainRuns(t, e, 1, "slow.1a-work.md")
+}
+
+// wantHoursClosed: Activity says once why the start made no run.
+func wantHoursClosed(t *testing.T, got *capturedEvents) {
+	t.Helper()
+	refused := got.named("run.not_started")
+	if len(refused) != 1 || !is(refused[0], "reason", "hours_closed") || !is(refused[0], "trigger", "schedule") {
+		t.Fatalf("the start that the hours ended wrote %d records, want one with reason=hours_closed: %v", len(refused), refused)
+	}
+}
+
+// TestStartHoursEndedWhileCollecting: the settings stay, and the working hours
+// end by the clock while a start of the chain collects its prompts. It makes
+// no run and its prompts stay in their source, and they start when the hours
+// hold again. A collection that ends inside the hours starts its run.
+func TestStartHoursEndedWhileCollecting(t *testing.T) {
+	s := quietSettings(t, func(c config) {
+		c["folders"]["schedule_by_name"] = false
+		c["schedule"]["days"] = everyDay
+		c["schedule"]["start"] = "00:00"
+		c["schedule"]["stop_after"] = "07:30"
+		c["schedule"]["windows"] = []string{"Sat 08:00-14:00", "Sun 08:00-14:00"}
+	})
+	now := saturday(s, "13:59:00")
+	if _, open := s.hoursAt(now); !open {
+		t.Fatal("the hours of the test are closed at its start")
+	}
+	if _, open := s.hoursAt(now.Add(time.Minute)); open {
+		t.Fatal("the hours of the test are still open at their end")
+	}
+	slow := namedMemorySource("slow", 5*time.Second)
+	slow.prompts["1a-work.md"] = []byte("Work")
+	e := withSources(t, s, slow)
+	got := captureEvents(t)
+	took := time.Minute // The collection ends at 14:00, when the hours are over.
+	previous := collectingFor
+	collectingFor = func(time.Time) time.Duration { return took }
+	t.Cleanup(func() { collectingFor = previous })
+
+	chainTick(e, now)
+	wantChainRuns(t, e, 0)
+	slow.mu.Lock()
+	_, waits := slow.prompts["1a-work.md"]
+	slow.mu.Unlock()
+	if !waits {
+		t.Fatal("the prompt left its source without a run")
+	}
+	wantHoursClosed(t, got)
+
+	// Outside the hours nothing is tried and nothing more is written.
+	chainTick(e, now.Add(time.Minute))
+	wantChainRuns(t, e, 0)
+	wantHoursClosed(t, got)
+
+	// Inside the hours again, a collection that ends before their end starts the prompt.
+	took = 30 * time.Second
+	chainTick(e, saturday(s, "13:59:00").AddDate(0, 0, 1))
+	wantChainRuns(t, e, 1, "slow.1a-work.md")
+	wantHoursClosed(t, got)
 }

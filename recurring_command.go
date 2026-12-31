@@ -18,7 +18,7 @@ import (
 
 const (
 	recurringOffNote = "Schedules are off. Set recurring.enabled to true to run them."
-	listedDateLayout = "Mon 2 Jan 2006 15:04 MST"
+	listedDateLayout = "Mon 2 Jan 2006 15:04 "
 )
 
 // runSchedule handles `nightagent schedule`. It edits the schedule folders, as a
@@ -265,7 +265,8 @@ func printSchedule(s *settings, verb string, d definition, first time.Time) {
 }
 
 func listedDate(t time.Time, d definition) string {
-	return inZone(t, d.Settings.Timezone).Format(listedDateLayout)
+	local := inZone(t, d.Settings.Timezone)
+	return local.Format(listedDateLayout) + zoneLabel(local)
 }
 
 // listSchedules prints one line per schedule, and then every folder that cannot
