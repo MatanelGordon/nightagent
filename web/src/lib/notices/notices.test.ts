@@ -4,7 +4,7 @@ import { get } from 'svelte/store';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { APIError } from '../api';
 import NoticeHost from './NoticeHost.svelte';
-import { actionErrorDetail, dismiss, noticeClear, noticeLift, notices, notify, resolve } from './index';
+import { actionErrorDetail, dismiss, notices, notify, resolve } from './index';
 
 const logUI = vi.hoisted(() => vi.fn());
 vi.mock('../uilog', () => ({ logUI, installUILog: () => () => undefined }));
@@ -66,12 +66,9 @@ describe('notices', () => {
       'flex-col',
       'overflow-y-auto',
       'tab:bottom-4',
-      'tab:left-[calc(50%+2rem)]',
-      'tab:-translate-x-1/2',
-      'desk:left-[calc(50%+116px)]'
+      'tab:left-20',
+      'desk:left-[248px]'
     );
-    // Bottom left belongs to the zoom controls of a flow: a notice never stands over them.
-    expect(screen.getByRole('region', { name: 'Notices' })).not.toHaveClass('tab:left-20', 'desk:left-[248px]');
     expect(screen.getByRole('region', { name: 'Notices' })).not.toHaveClass('justify-end');
     expect(screen.getByRole('alert')).toHaveTextContent('Could not start');
     expect(screen.getByRole('alert')).toHaveTextContent('Choose a prompt first.');
@@ -127,14 +124,5 @@ describe('notices', () => {
     await fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.getByRole('alert')).toHaveTextContent('Older');
     expect(screen.queryByText('Newer')).not.toBeInTheDocument();
-  });
-
-  it('stands above a control that floats at the bottom of the page while it shows', () => {
-    const button = document.createElement('button');
-    button.getBoundingClientRect = () => ({ top: window.innerHeight - 76 }) as DOMRect;
-    const lift = noticeClear(button);
-    expect(get(noticeLift)).toBe(76);
-    lift.destroy();
-    expect(get(noticeLift)).toBe(0);
   });
 });

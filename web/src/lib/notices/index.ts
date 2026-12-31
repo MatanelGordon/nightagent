@@ -39,14 +39,6 @@ export function actionBar(node: HTMLElement) {
   return { destroy() { observer.disconnect(); noticeLift.set(0); } };
 }
 
-// A control that floats at the bottom of a page: notices stand above its top edge while it shows.
-export function noticeClear(node: HTMLElement) {
-  const measure = () => noticeLift.set(Math.max(0, window.innerHeight - node.getBoundingClientRect().top));
-  measure();
-  window.addEventListener('resize', measure);
-  return { destroy() { window.removeEventListener('resize', measure); noticeLift.set(0); } };
-}
-
 export function actionErrorDetail(caught: unknown): string | undefined {
   if (!(caught instanceof Error)) return undefined;
   const status = caught instanceof APIError
