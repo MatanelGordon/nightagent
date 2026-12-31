@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { render } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
-import { createHashRouter, parseHash, runsHash, settingsAddress, settingsLocation, settingsSections } from './index';
+import { createHashRouter, parseHash, runsHash, stepHash, settingsAddress, settingsLocation, settingsSections } from './index';
 import RouterHarness from './RouterHarness.svelte';
 import { goBack, goForward, visit } from '../ui/test-history';
 
@@ -112,6 +112,21 @@ describe('parseHash', () => {
     expect(parseHash('#report/run/p.md').hash).toBe('#run/run/p.md/report');
     expect(parseHash('#raw/run/p%20q.md').hash).toBe('#step/run/p%20q.md');
     expect(parseHash('#raw/run').unknown).toBe(true);
+  });
+
+  it('gives each tab of a step an address, next to the report page and the rerun address', () => {
+    expect(stepHash('r 1', 'p q.md')).toBe('#step/r%201/p%20q.md');
+    expect(stepHash('run', 'p.md', 'report')).toBe('#step/run/p.md/report');
+    expect(stepHash('run', 'p.md', 'log', true)).toBe('#step/run/p.md/rerun/log');
+    for (const tab of ['answer', 'report', 'log'] as const) {
+      expect(parseHash(stepHash('run', 'p q.md', tab))).toMatchObject({ id: 'step', hash: `#step/run/p%20q.md/${tab}`, params: { run: 'run', step: 'p q.md', tab } });
+    }
+    expect(parseHash('#step/run/p.md').params).toEqual({ run: 'run', step: 'p.md' });
+    expect(parseHash('#step/run/p.md/rerun').params).toEqual({ run: 'run', step: 'p.md', rerun: 'rerun' });
+    expect(parseHash('#step/run/p.md/rerun/answer').params).toEqual({ run: 'run', step: 'p.md', rerun: 'rerun', tab: 'answer' });
+    expect(parseHash('#raw/run/p.md').params).toEqual({ run: 'run', step: 'p.md' });
+    expect(parseHash('#run/run/p.md/report')).toMatchObject({ id: 'report', params: { run: 'run', step: 'p.md' } });
+    for (const hash of ['#step/run/p.md/other', '#step/run/p.md/answer/rerun', '#step/run/p.md/log/log']) expect(parseHash(hash).unknown).toBe(true);
   });
 
   it('redirects old run summary addresses', () => {

@@ -54,6 +54,23 @@ describe('StepPage', () => {
     expect(details.queryByRole('link', { name: /claude|agent/i })).toBeNull();
   });
 
+  it('opens the tab its address names, and gives a chosen tab its address', async () => {
+    await showStep({}, '/log');
+    expect(screen.getByRole('tab', { name: 'Output log' })).toHaveAttribute('aria-selected', 'true');
+    await userEvent.setup().click(screen.getByRole('tab', { name: 'Report' }));
+    expect(screen.getByRole('tab', { name: 'Report' })).toHaveAttribute('aria-selected', 'true');
+    await vi.waitFor(() => expect(window.location.hash).toBe('#step/2026-12-21_2239/1a-work.md/report'));
+    window.location.hash = '#step/2026-12-21_2239/1a-work.md/answer';
+    await vi.waitFor(() => expect(screen.getByRole('tab', { name: 'Answer' })).toHaveAttribute('aria-selected', 'true'));
+  });
+
+  it('opens a done step on its answer when the address names no tab, and keeps the rerun address with a tab', async () => {
+    await showStep({}, '/rerun');
+    expect(screen.getByRole('tab', { name: 'Answer' })).toHaveAttribute('aria-selected', 'true');
+    await userEvent.setup().click(screen.getByRole('tab', { name: 'Output log' }));
+    await vi.waitFor(() => expect(window.location.hash).toBe('#step/2026-12-21_2239/1a-work.md/rerun/log'));
+  });
+
   it('reads a missing answer once, and again when asked', async () => {
     const run = { id: 'r', started: step.started, finished: step.finished, steps: [step] };
     window.location.hash = '#step/r/1a-work.md';

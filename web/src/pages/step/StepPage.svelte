@@ -12,7 +12,7 @@
   import { isMissing, streamSSE } from '../../lib/api';
   import { displayZone, plural } from '../../lib/format';
   import { words } from '../../lib/words';
-  import { parseHash, reportHash } from '../../lib/router';
+  import { navigateHash, parseHash, reportHash, stepHash, type StepTab } from '../../lib/router';
   import { createSerialLoader } from '../../lib/serial-loader';
   import Button from '../../lib/ui/Button.svelte';
   import Notice from '../../lib/ui/Notice.svelte';
@@ -44,7 +44,9 @@
   let loading = true;
   let error = '';
   let busy = '';
-  let tab: 'log' | 'answer' | 'report' = 'log';
+  let tab: StepTab = 'log';
+  // The tab the address names; without one a done step opens on its answer and any other on its output log.
+  let routeTab: StepTab | undefined;
   let rawAnswer = false;
   let confirmAction: 'cancel' | 'rerun' | '' = '';
   let confirmError = '';
@@ -68,10 +70,23 @@
     if (route.id !== 'step') return;
     const nextRun = route.params.run ?? '';
     const nextStep = route.params.step ?? '';
+    routeTab = route.params.tab as StepTab | undefined;
     if (nextRun !== runID || nextStep !== stepName) {
       loads.reset();
       runID = nextRun; stepName = nextStep; rerunIntent = route.params.rerun === 'rerun'; run = null; step = null; answer = ''; answerFor = ''; answerVersion++; previousFinished = undefined; void load();
-    } else rerunIntent = route.params.rerun === 'rerun';
+    } else {
+      rerunIntent = route.params.rerun === 'rerun';
+      if (step) tab = routeTab ?? firstTab(step);
+    }
+  }
+
+  const firstTab = (of: RunStep | null): StepTab => of?.status === 'done' ? 'answer' : 'log';
+
+  // A chosen tab has an address, so it can be linked, reloaded and left with Back.
+  function openTab(next: StepTab) {
+    if (next === tab) return;
+    tab = next;
+    navigateHash(stepHash(runID, stepName, next, rerunIntent));
   }
 
   function load(): Promise<void> {
@@ -88,7 +103,7 @@
         appliedVersion = request;
         run = next;
         const candidate = next?.steps.find((item) => item.name === name) ?? null;
-        if (!step) tab = candidate?.status === 'done' ? 'answer' : 'log';
+        if (!step) tab = routeTab ?? firstTab(candidate);
         step = candidate;
         error = ''; loading = false; resolve('load:step');
       } catch (caught) {
@@ -137,7 +152,7 @@
         : 'The step could not be retried. Try again or check the Activity page.';
     busy = action;
     confirmError = '';
-    try { await controlStep(runID, step.name, action, fetcher); if (action !== 'cancel') tab = 'log'; resolve(noticeKey); confirmAction = ''; await refresh(); }
+    try { await controlStep(runID, step.name, action, fetcher); if (action !== 'cancel') showLog(); resolve(noticeKey); confirmAction = ''; await refresh(); }
     catch (caught) {
       // An open question covers the notices, so it says itself why it failed.
       const detail = actionErrorDetail(caught);
@@ -145,6 +160,14 @@
       else notify({ tone: 'error', text, detail, key: noticeKey });
     }
     finally { busy = ''; }
+  }
+
+  // A new attempt is watched in the output log; an address that named another tab is corrected in place.
+  function showLog() {
+    tab = 'log';
+    if (!routeTab || routeTab === 'log') return;
+    routeTab = 'log';
+    window.history.replaceState(window.history.state, '', `${window.location.pathname}${window.location.search}${stepHash(runID, stepName, 'log', rerunIntent)}`);
   }
 
   function choose(action: string) {
@@ -255,7 +278,7 @@
 
     <div class="mt-4 grid min-w-0 gap-8 desk:grid-cols-[minmax(0,1fr)_300px] desk:gap-10">
       <div class="min-w-0">
-        <Tabs label="Step views" value={tab} tabs={[{ value: 'answer', label: 'Answer' }, { value: 'report', label: 'Report' }, { value: 'log', label: 'Output log' }]} onchange={(next) => tab = next as typeof tab} />
+        <Tabs label="Step views" value={tab} tabs={[{ value: 'answer', label: 'Answer' }, { value: 'report', label: 'Report' }, { value: 'log', label: 'Output log' }]} onchange={(next) => openTab(next as StepTab)} />
         {#if tab === 'log'}
           <div role="tabpanel" aria-label="Output log" tabindex="0" class="mt-4"><LiveLogViewer run={run.id} step={step.name} finished={isTerminal(step.status)} attempts={Math.max(1, step.attempts)} currentAttempt={Math.max(1, step.attempts)} {connect} /></div>
         {:else if tab === 'answer'}

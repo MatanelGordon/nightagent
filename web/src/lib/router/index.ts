@@ -31,7 +31,8 @@ const definitions: RouteDefinition[] = [
   { id: 'runs', title: words.runs, section: 'runs', pattern: /^runs\/(prompts)$/, params: ['view'] },
   { id: 'runs', title: words.runs, section: 'runs', pattern: /^runs\/(prompts)\/([^/]+)\/([^/]+)$/, params: ['view', 'run', 'step'] },
   { id: 'run', title: words.run, section: 'runs', pattern: /^run\/([^/]+)$/, params: ['run'] },
-  { id: 'step', title: words.step, section: 'runs', pattern: /^step\/([^/]+)\/([^/]+)(?:\/(rerun))?$/, params: ['run', 'step', 'rerun'] },
+  // A last segment names the open tab of the step. #run/<run>/<step>/report is the report's own page.
+  { id: 'step', title: words.step, section: 'runs', pattern: /^step\/([^/]+)\/([^/]+)(?:\/(rerun))?(?:\/(answer|report|log))?$/, params: ['run', 'step', 'rerun', 'tab'] },
   { id: 'report', title: words.report, section: 'runs', pattern: /^run\/([^/]+)\/([^/]+)\/report$/, params: ['run', 'step'] },
   { id: 'report', title: words.report, section: 'runs', pattern: /^report\/([^/]+)\/([^/]+)$/, params: ['run', 'step'] },
   { id: 'page', title: 'Page', section: 'runs', pattern: /^page\/([^/]+)\/([^/]+)$/, params: ['run', 'step'] },
@@ -73,6 +74,13 @@ function notFound(hash: string): Route {
 }
 
 export const reportHash = (run: string, step: string) => `#run/${encodeURIComponent(run)}/${encodeURIComponent(step)}/report`;
+
+export type StepTab = 'answer' | 'report' | 'log';
+
+// The address of a step, with the open tab when one is named.
+export function stepHash(run: string, step: string, tab?: StepTab, rerun = false): string {
+  return `#step/${encodeURIComponent(run)}/${encodeURIComponent(step)}${rerun ? '/rerun' : ''}${tab ? `/${tab}` : ''}`;
+}
 
 export type RunsAddress = { view?: 'prompts'; run?: string; step?: string; q?: string; status?: string; source?: string; in?: string; filter?: string };
 

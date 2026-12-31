@@ -80,7 +80,10 @@ async function checkStepActions(page, header, width) {
     );
   assert.equal(
     await entry.getAttribute('href'),
-    new URL(page.url()).hash.replace('#step/', '#activity/step/'),
+    // The address of a step may name its open tab; the one of its Activity does not.
+    new URL(page.url()).hash
+      .replace('#step/', '#activity/step/')
+      .replace(/\/(answer|report|log)$/, ''),
   );
   await page.keyboard.press('Escape');
   await menu.waitFor({state: 'detached'});
@@ -483,14 +486,14 @@ async function main() {
         minute: '2-digit',
         hourCycle: 'h23',
         timeZone: 'Asia/Tokyo',
-      }).format(new Date(time)) + ' JST';
+      }).format(new Date(time)) + ' GMT+9';
     await goto('step/' + runID + '/1a-budget.md');
     await heading('1a-budget.md').waitFor();
     // The app shows the clock of the configured zone, as the report does below; the browser names the zone.
     await page
       .getByText(
         new RegExp(
-          'ended ' + localClock(reportStep.finished).replace(' JST', '') + ' GMT\\+9 after',
+          'ended ' + localClock(reportStep.finished).replace(' GMT+9', '') + ' GMT\\+9 after',
         ),
       )
       .waitFor();
@@ -588,7 +591,7 @@ async function main() {
     assert.equal(new URL(page.url()).hash, `#run/${runID}/summary`);
     await page
       .locator('[data-run-summary]')
-      .getByText(localClock(reportRun.started).replace(' JST', ''), {exact: false})
+      .getByText(localClock(reportRun.started).replace(' GMT+9', ''), {exact: false})
       .first()
       .waitFor();
     await summary.getByRole('link', {name: 'Page', exact: true}).first().click();
