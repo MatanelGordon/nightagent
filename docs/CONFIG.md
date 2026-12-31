@@ -532,7 +532,7 @@ The section `assistant` holds its instructions:
 
 | Setting | Default | Allowed | Effect |
 | --- | --- | --- | --- |
-| `template` | `templates/settings_assistant.txt` | path | The shipped instructions. A relative path starts at the folder of the configuration file. |
+| `template` | `templates/settings_assistant.txt` | path | The shipped instructions. A relative path starts at the folder of the configuration file. When the default file is missing, the [built-in text](#template-files) is used. |
 | `prompt` | empty | up to 20,000 characters | The owner's own instructions. When it is not empty, it is used instead of the file. Empty means the file. |
 
 Edit them in **Settings › Assistant instructions**, where **Reset to default** empties `prompt`. The shipped instructions say that the model only proposes changes, must answer with one JSON object `{"changes":[{"key":…,"value":…,"reason":…}],"note":…}`, may use only the keys of the schema it is given, must keep each value in its stored form (the weekday names of `schedule.days`, the 24-hour `HH:MM` of `schedule.start` and `schedule.stop_after`, where an earlier `stop_after` means the next day, and the rows of `schedule.windows`), must ask in `note` when the request is ambiguous, and must never write a secret. Keep the JSON form in your own instructions, or the assistant cannot read the answer.
@@ -569,7 +569,7 @@ The section `logs` sets how much NightAgent records about its own work and how l
 | `step_keep_days` | `7` | 0 to 3650 | Removes the output of steps this many days after their run. Answers and reports stay. `0` keeps it. |
 | `chat_context` | `16000` | 8000 to 32000 | The most tokens one call to the Activity inquiry model may use, including the reply. Never more than that model's context window; below 8,000 the chat is off and says why. |
 | `chat_rounds` | `8` | 1 to 12 | How many lookups the model may do for one question before it must answer. One question never makes more than 16 calls. |
-| `chat_template` | `templates/logs-chat.txt` | path | The instructions for the chat. A relative path starts at the folder of the configuration file. Keep the words in braces; without one of them the chat is off and says which. |
+| `chat_template` | `templates/logs-chat.txt` | path | The instructions for the chat. A relative path starts at the folder of the configuration file. When the default file is missing, the [built-in text](#template-files) is used. Keep the words in braces; without one of them the chat is off and says which. |
 
 The chat setting is compared with the Activity inquiry model's context window only when the chat is used, so a settings file that was valid before stays valid.
 
@@ -590,6 +590,17 @@ Once the copies of a run are gone, **Retry** and **Rerun** on its run page answe
 The first time this release looks at the copies, at its first start, it writes that moment to `results/.history-since`. A run that ended before it keeps its copies for `keep_days` from then, so the update removes nothing at once. To keep every copy, set `keep_days: 0`, or add `NIGHTAGENT_HISTORY_KEEP_DAYS=0` to `nightagent.env` before you update.
 
 Releases before history do not know the section `history` and refuse a settings file that has it, and saving from Settings writes it. Remove the section before you go back to such a release; see [Operations](OPERATIONS.md#go-back-to-an-earlier-release).
+
+## Template files
+
+These settings name a file. A relative path starts at the folder of the configuration file, and the defaults are in `templates/` there:
+
+- `harness.night_note`, `harness.continue_prompt`, `harness.join_note` and `harness.files_note`
+- `claude.settings_wanted` and `claude.settings_prompt`
+- `report.map_template`, `report.reduce_template`, `report.final_template` and `report.html_template`
+- `logs.chat_template` and `assistant.template`
+
+The shipped files are also built into the program. While a setting keeps its default path and that file is missing, NightAgent uses the built-in text, so it works without the folder. A file that is there always wins, also over a newer built-in text. A path of your own that cannot be read is an error, so a typing mistake does not go unnoticed. To use the built-in text again, set the default path and remove the file.
 
 ## Command and template inputs
 

@@ -5,10 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"net/http"
 	"net/url"
-	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -157,14 +155,9 @@ func logChatProblem(s *settings, hasModel bool, context int) string {
 		return fmt.Sprintf("The chat needs at least %s tokens for one call, and the limit is %s, the smaller of logs.chat_context and the model's context window.",
 			logChatNumber(logChatSmallest), logChatNumber(context))
 	}
-	name := s.path(s.str("logs", "chat_template"))
-	b, err := os.ReadFile(name)
+	name, b, err := s.readTemplate("logs", "chat_template")
 	if err != nil {
-		var path *fs.PathError
-		if errors.As(err, &path) {
-			err = path.Err
-		}
-		return "The chat template " + name + " cannot be read: " + err.Error() + ". Set logs.chat_template in Settings › Activity."
+		return "The chat template " + name + " cannot be read: " + templateProblem(err).Error() + ". Set logs.chat_template in Settings › Activity."
 	}
 	for _, word := range logChatWords {
 		if !strings.Contains(string(b), word) {
@@ -282,8 +275,7 @@ func (a logChatAsk) check() error {
 // logChatPrompt fills the template with the parts of the call, with known
 // secrets hidden. A notes call leaves out overview, history and work so far.
 func logChatPrompt(s *settings, ask logChatAsk) (string, error) {
-	name := s.path(s.str("logs", "chat_template"))
-	template, err := os.ReadFile(name)
+	name, template, err := s.readTemplate("logs", "chat_template")
 	if err != nil {
 		return "", fmt.Errorf("The chat template %s cannot be read: %v", name, err)
 	}

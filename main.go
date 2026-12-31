@@ -279,7 +279,7 @@ func doctor(ctx context.Context, s *settings) error {
 		keys    []string
 	}{{"harness", []string{"night_note", "continue_prompt"}}, {"claude", []string{"settings_wanted", "settings_prompt"}}, {"report", []string{"map_template", "reduce_template", "final_template", "html_template"}}} {
 		for _, key := range group.keys {
-			_, err := os.ReadFile(s.path(s.str(group.section, key)))
+			_, _, err := s.readTemplate(group.section, key)
 			check(key, err)
 		}
 	}

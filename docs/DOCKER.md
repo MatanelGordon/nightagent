@@ -84,6 +84,8 @@ docker run -d --name nightagent -p 127.0.0.1:8080:8080 \
 
 The image's default configuration already runs every prompt through `nightagent-ssh`. An empty `/config` volume gets it as `nightagent.yaml`, and the Settings page edits it there. `NIGHTAGENT_*` variables override it, as on any install, and Settings shows them as read-only. Set the schedule's time zone, LLM models and Basic Auth there or in `docker-compose.yml`. The [themes](THEMES.md) of the image are copied to `/config/themes` at every start; a file that is already there stays as it is.
 
+The [templates](CONFIG.md#template-files) stay in the image, in `/opt/nightagent/templates`, so a new image brings new ones. In a new `config` volume `/config/templates` is a link to that folder. A volume from an earlier image has no link and needs none, because the same texts are built into NightAgent. To change a template, put your own file in the volume, such as `/config/my-assistant.txt`, and name it in Settings.
+
 `docker compose exec nightagent nightagent -config /config/nightagent.yaml doctor` checks the setup. It passes without Git: NightAgent runs no Git, and the prompts run on the remote machine.
 
 ## Change where the files are

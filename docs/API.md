@@ -185,7 +185,7 @@ A request with different hours for different days, such as `"on sunday-thursday 
 
 The model gets the instructions (`assistant.prompt`, or else the file `assistant.template`), the request, and a schema of the settings it may change: key, type and what is accepted, with their current values. It never gets a secret, a setting that an environment variable holds, or any setting that is not in that list. A call asks for at most `min(reserved_output, 4096)` tokens and gives up after the model's `request_timeout`. Only one call runs at a time.
 
-`GET /api/settings/assist` returns `ready`, and when it is false a `code` and a `reason`; `model` and `host` of the model that would be asked; `default_prompt`, the text of the file `assistant.template`, which **Reset to default** on the Settings assistant tab brings back; and the limits `request_chars`, `prompt_chars` and `reply`.
+`GET /api/settings/assist` returns `ready`, and when it is false a `code` and a `reason`; `model` and `host` of the model that would be asked; `default_prompt`, the text of the file `assistant.template` or, when that is the default file and it is missing, the built-in text, which **Reset to default** on the Settings assistant tab brings back; and the limits `request_chars`, `prompt_chars` and `reply`.
 
 | HTTP | When |
 | --- | --- |
@@ -193,7 +193,7 @@ The model gets the instructions (`assistant.prompt`, or else the file `assistant
 | 409 | `busy`: another call is being answered. |
 | 413 | `too_large` (the body) or `too_long`: the instructions and the request need more tokens than the model can take. |
 | 502 | `model_error`, `timeout` or `bad_answer`: the model server failed (the message has its words), did not answer in time, or did not answer with the JSON that the instructions ask for. |
-| 503 | `no_model`: no model is assigned to **Settings assistant**. `no_prompt`: the instructions cannot be read. |
+| 503 | `no_model`: no model is assigned to **Settings assistant**. `no_prompt`: the file that `assistant.template` names cannot be read or is empty, and `assistant.prompt` is empty. |
 
 Errors are `{"error":"…","code":"…"}`. The log records `settings.assist_asked` and `settings.assist_failed` with lengths, the use and the keys, never the request, the instructions or the answer.
 

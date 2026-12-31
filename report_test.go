@@ -223,7 +223,7 @@ func TestReportDurationRequiresBothTimes(t *testing.T) {
 	if strings.Contains(overview.String(), "usage-limit waits ·") {
 		t.Fatalf("overview shows a duration without a start:\n%s", overview.String())
 	}
-	template, err := parseReportTemplate("templates/report.html")
+	template, err := readReportTemplate("templates/report.html")
 	must(t, err)
 	var report bytes.Buffer
 	err = template.Execute(&report, reportData{Run: "night", Step: *p, Summary: summary{Title: "Not started", TLDR: "No work began."}})
@@ -352,8 +352,17 @@ func TestReportSessionReportsEitherPassErrorOnce(t *testing.T) {
 	}
 }
 
+// readReportTemplate parses a report template from its file.
+func readReportTemplate(path string) (*template.Template, error) {
+	text, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return parseReportTemplate(path, text)
+}
+
 func TestReportTemplateIsDarkOfflineAndComplete(t *testing.T) {
-	parsed, err := parseReportTemplate(filepath.Join("templates", "report.html"))
+	parsed, err := readReportTemplate(filepath.Join("templates", "report.html"))
 	must(t, err)
 	started := time.Date(2026, 12, 21, 22, 39, 0, 0, time.UTC)
 	finished := started.Add(4*time.Minute + 12*time.Second)
@@ -427,7 +436,7 @@ func TestReportTemplateIsDarkOfflineAndComplete(t *testing.T) {
 
 	old := filepath.Join(t.TempDir(), "report.html")
 	write(t, old, `<!doctype html><title>{{.Step.Status}}</title>`)
-	legacy, err := parseReportTemplate(old)
+	legacy, err := readReportTemplate(old)
 	must(t, err)
 	output.Reset()
 	must(t, legacy.Execute(&output, data))

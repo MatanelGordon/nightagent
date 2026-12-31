@@ -153,7 +153,11 @@ func makeReport(ctx context.Context, s *settings, j job, p step, model *reportMo
 	if _, statErr := os.Stat(filepath.Join(root, outputName(j.step, ".diff"))); statErr == nil {
 		report.Patch = "../../results/" + url.PathEscape(j.run) + "/" + url.PathEscape(outputName(j.step, ".diff"))
 	}
-	t, err := parseReportTemplate(s.path(s.str("report", "html_template")))
+	name, page, err := s.readTemplate("report", "html_template")
+	if err != nil {
+		return gaps, err
+	}
+	t, err := parseReportTemplate(name, page)
 	if err != nil {
 		return gaps, err
 	}

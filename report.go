@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"html/template"
 	"io"
-	"os"
 	"strings"
 	"unicode/utf8"
 )
@@ -106,7 +105,7 @@ func (m *reportModel) summarizeStep(ctx context.Context, p step, source string) 
 func (m *reportModel) summarizeWithFacts(ctx context.Context, facts, source string) (summary, error) {
 	templates := map[string]string{}
 	for _, key := range []string{"map", "reduce", "final"} {
-		b, err := os.ReadFile(m.s.path(m.s.str("report", key+"_template")))
+		_, b, err := m.s.readTemplate("report", key+"_template")
 		if err != nil {
 			return summary{}, err
 		}

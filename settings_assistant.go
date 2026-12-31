@@ -8,7 +8,6 @@ import (
 	"math"
 	"net/http"
 	"net/url"
-	"os"
 	"regexp"
 	"slices"
 	"sort"
@@ -156,7 +155,7 @@ func assistLocked(s *settings) []string {
 }
 
 // assistPrompt is the instructions of the model: assistant.prompt, or else the
-// file that assistant.template names.
+// file that assistant.template names, or its built-in copy.
 func assistPrompt(s *settings) (string, error) {
 	if text := strings.TrimSpace(s.str("assistant", "prompt")); text != "" {
 		return text, nil
@@ -166,10 +165,9 @@ func assistPrompt(s *settings) (string, error) {
 
 // assistTemplate is the shipped or chosen file, which Reset to default brings back.
 func assistTemplate(s *settings) (string, error) {
-	name := s.path(s.str("assistant", "template"))
-	b, err := os.ReadFile(name)
+	name, b, err := s.readTemplate("assistant", "template")
 	if err != nil {
-		return "", fmt.Errorf("the assistant's instructions %s cannot be read. Set assistant.template, or write the instructions on the Settings assistant tab", name)
+		return "", fmt.Errorf("the assistant's instructions %s cannot be read: %w. Correct assistant.template, or set it to %s for the built-in instructions", name, templateProblem(err), defaults()["assistant"]["template"])
 	}
 	if strings.TrimSpace(string(b)) == "" {
 		return "", fmt.Errorf("the assistant's instructions %s are empty", name)

@@ -212,7 +212,7 @@ func TestResetStepOutputDir(t *testing.T) {
 }
 
 func TestOutputDirReport(t *testing.T) {
-	template, err := parseReportTemplate("templates/report.html")
+	template, err := readReportTemplate("templates/report.html")
 	must(t, err)
 	render := func(p step) string {
 		var report bytes.Buffer
