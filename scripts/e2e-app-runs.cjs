@@ -299,6 +299,10 @@ async function main() {
     await heading('1a-budget.md').waitFor();
     await page.getByRole('tab', {name: 'Output log'}).click();
     // The tab has an address: a reload keeps it, and another tab leaves the place on the page alone.
+    // The tab a step opens on has no address of its own until another one was chosen.
+    await page.getByRole('tab', {name: 'Answer'}).click();
+    await page.waitForFunction(() => location.hash.endsWith('/answer'));
+    await page.getByRole('tab', {name: 'Output log'}).click();
     await page.waitForFunction(() => location.hash.endsWith('/log'));
     await page.reload();
     await heading('1a-budget.md').waitFor();
