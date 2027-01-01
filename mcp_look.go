@@ -64,7 +64,7 @@ type lookArgs struct {
 
 var lookTool = &mcpTool{
 	name: "night_look", title: "Look at NightAgent",
-	about: `Read one thing. status: is a run active, what is queued, whether the working hours are open or when they open next. runs, run, step: progress and results; a failed step says why. queue: the prompts of the chain, each with when it starts. sources, waiting: where prompts wait. history: search past prompts. prompt, answer, report: the text of one step, paged with offset. run may be "latest". Changes nothing.`,
+	about: `Read one thing. status: is a run active, what is queued, whether the working hours are open or when they open next. runs, run, step: progress and results; a failed step says why, and waits_for lane means that only a free lane is missing. queue: the prompts of the chain, each with when it starts. sources, waiting: where prompts wait. history: search past prompts. prompt, answer, report: the text of one step, paged with offset. run may be "latest". Changes nothing.`,
 	args: map[string]any{
 		"what":      choiceArg("Default: status", lookNames()...),
 		"run":       textArg(`Run ID, or "latest"`),
@@ -160,6 +160,8 @@ type stepLook struct {
 	Cursor   string     `json:"cursor,omitempty"`
 	// RequiresSuccess says that it runs only if every step it waits for succeeded.
 	RequiresSuccess bool `json:"requires_success,omitempty"`
+	// WaitsFor is "lane" when only a free lane is missing for it to start.
+	WaitsFor string `json:"waits_for,omitempty"`
 }
 
 // stepState names a state as the tools do.
@@ -316,8 +318,11 @@ func (e *engine) lookRun(id string) (any, error) {
 	}
 	view := e.runLookOf(r)
 	view.Cursor = events.feed.cursor()
+	waits := e.laneWaits(r)
 	for _, p := range r.Steps {
-		view.Steps = append(view.Steps, stepLookOf(p))
+		item := stepLookOf(p)
+		item.WaitsFor = waitWord(waits, p)
+		view.Steps = append(view.Steps, item)
 	}
 	return view, nil
 }
@@ -331,7 +336,7 @@ func (e *engine) lookStep(runID, name string) (any, error) {
 	}
 	view := stepLookOf(p)
 	view.Run, view.Branch, view.Cursor = r.ID, p.Branch, events.feed.cursor()
-	view.Answer = terminal(p.Status) && p.Attempts > 0
+	view.Answer, view.WaitsFor = terminal(p.Status) && p.Attempts > 0, waitWord(e.laneWaits(r), p)
 	if p.Status == "failed" {
 		view.Lines = events.feed.failure(r.ID, p.Name)
 	}

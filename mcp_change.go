@@ -79,7 +79,7 @@ func (e *engine) planAdd(ctx context.Context, args planArgs) (*plannedChange, er
 		for _, id := range planned.After {
 			after = append(after, labels[id])
 		}
-		text += ", after " + strings.Join(after, " and ") + "."
+		text += ", after " + strings.Join(after, " and ") + "." + besideText(preview.queue, planned)
 	}
 	change := &plannedChange{bytes: size, steps: []string{text}}
 	view, _ := e.queueEntryViewOf(preview.s, preview.queue, planned.ID)
@@ -103,6 +103,26 @@ func (e *engine) planAdd(ctx context.Context, args planArgs) (*plannedChange, er
 		return map[string]any{"entry": entry.ID, "label": queueLabels(done.queue)[entry.ID], "name": entry.Name}, nil
 	}
 	return change, nil
+}
+
+// besideText names the prompts of q that wait for the same one as entry, and so
+// can run at the same time. One that entry waits for itself is not among them.
+func besideText(q *queueState, entry queueEntry) string {
+	before, _ := queueBehind(q, entry.After)
+	labels := queueLabels(q)
+	var names []string
+	for _, other := range q.Entries {
+		if other.ID != entry.ID && !before[other.ID] && slices.ContainsFunc(other.After, func(parent string) bool { return slices.Contains(entry.After, parent) }) {
+			names = append(names, fmt.Sprintf("%q", labels[other.ID]+" "+other.Name))
+		}
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	if len(names) > 3 {
+		names = append(names[:2], fmt.Sprintf("%d more", len(names)-2))
+	}
+	return " It runs beside " + strings.Join(names, " and ") + ", when a lane is free."
 }
 
 // addInput is the request of the queue API for the arguments of an add, and
