@@ -3,18 +3,18 @@ package main
 import (
 	"cmp"
 	"fmt"
-	"slices"
 )
 
 // How a run asks the one rule of requires_success.go about its steps.
 
 // stepVerdict asks afterParents for step i of a run. parents are the steps it
 // waits for, and verdicts what was decided for the steps before it. What holds
-// a step holds those behind it: behind a step that finished, done or failed,
-// and that waits, because a step before it runs again, they wait too, and
-// behind a done step that should not have run they are skipped. A step that
-// has not ended, did not start or went on in the chain keeps its own status:
-// those behind it wait. decider is the step that decided a skip and end what
+// a step holds those behind it: behind a step that waits, because a step
+// before it runs again, they wait too where its end would let them run (done,
+// or failed for a step that does not require success), and behind a done step
+// that should not have run they are skipped. A step that has not ended, did
+// not start or went on in the chain keeps its own status: those behind it
+// wait. decider is the step that decided a skip and end what
 // it counts as, else -1.
 func stepVerdict(r *run, i int, parents []int, verdicts []parentsVerdict) (verdict parentsVerdict, decider int, end string) {
 	ends := make([]string, len(parents))
@@ -23,7 +23,7 @@ func stepVerdict(r *run, i int, parents []int, verdicts []parentsVerdict) (verdi
 		switch {
 		case verdicts[parent] == verdictSkip && ends[at] == "done":
 			ends[at] = "skipped"
-		case verdicts[parent] == verdictWait && slices.Contains([]string{"done", "failed"}, ends[at]):
+		case verdicts[parent] == verdictWait && (ends[at] == "done" || ends[at] == "failed" && !r.Steps[i].requiresSuccess()):
 			ends[at] = ""
 		}
 	}
