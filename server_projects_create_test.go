@@ -117,3 +117,77 @@ func TestProjectsAPINestedFolderWarns(t *testing.T) {
 		t.Errorf("%d projects, want 4", len(got.Items))
 	}
 }
+
+// refusedFolder posts a folder and wants it refused with these words.
+func refusedFolder(t *testing.T, e *engine, folder, says string) {
+	t.Helper()
+	response := send(e, "POST", "/api/projects", projectBody("no", "No", folder), nil)
+	if response.Code != 422 || !strings.Contains(response.Body.String(), says) {
+		t.Errorf("%s: %d %s, want 422 with %q", folder, response.Code, response.Body, says)
+	}
+}
+
+// A folder in the Data folder that is in none of NightAgent's own folders can
+// be a project. The Data folder itself cannot, because the others are in it.
+func TestProjectsAPIFolderInDataFolder(t *testing.T) {
+	data := resolvedFolder(t.TempDir())
+	s := quietSettings(t, func(c config) { c["folders"]["share"] = data })
+	e := idleEngine(t, s)
+	code := filepath.Join(data, "code", "shop")
+	must(t, os.MkdirAll(code, 0700))
+	added := addedProject(t, send(e, "POST", "/api/projects", projectBody("shop", "Shop", code), nil), 201)
+	if added.Path != code || len(added.Warnings) != 0 {
+		t.Errorf("a project in the Data folder: %+v", added)
+	}
+	inbox := resolvedFolder(s.folder("inbox"))
+	refusedFolder(t, e, data, "This folder contains "+filepath.Dir(projectsPath(s))+", which NightAgent uses itself.")
+	site := filepath.Join(inbox, "site")
+	must(t, os.Mkdir(site, 0700))
+	refusedFolder(t, e, site, "This folder is inside "+inbox+", which NightAgent uses itself.")
+	if got := projectsList(t, e); len(got.Items) != 1 {
+		t.Errorf("%d projects, want 1", len(got.Items))
+	}
+}
+
+// The folders of settings that wait for a restart are NightAgent's own too.
+func TestProjectsAPIFolderOfPendingSettings(t *testing.T) {
+	s := quietSettings(t, nil)
+	e := idleEngine(t, s)
+	inbox := filepath.Join(resolvedFolder(t.TempDir()), "inbox")
+	pending := quietSettings(t, func(c config) { c["folders"]["inbox"] = inbox })
+	site := filepath.Join(inbox, "site")
+	must(t, os.Mkdir(site, 0700))
+	e.mu.Lock()
+	e.pending = pending
+	e.mu.Unlock()
+	refusedFolder(t, e, inbox, "NightAgent uses this folder itself.")
+	refusedFolder(t, e, site, "This folder is inside "+inbox+", which NightAgent uses itself.")
+	e.mu.Lock()
+	e.pending = s
+	e.mu.Unlock()
+	addedProject(t, send(e, "POST", "/api/projects", projectBody("site", "Site", site), nil), 201)
+}
+
+// A path that was stored as a link is compared where it leads: the folder it
+// leads to cannot be the folder of a second project.
+func TestProjectsAPIStoredLinkTakesFolder(t *testing.T) {
+	s := quietSettings(t, nil)
+	e := idleEngine(t, s)
+	shop := projectFolderIn(t, s, "shop")
+	link := filepath.Join(filepath.Dir(shop), "link")
+	if err := os.Symlink(shop, link); err != nil {
+		t.Skip("this machine cannot make a link")
+	}
+	old := `{"version":1,"projects":[{"id":"shop","name":"Shop site","folder":` + quotedJSON(t, link) + `,"created":"2026-05-04T03:02:01Z"}]}`
+	must(t, os.MkdirAll(filepath.Dir(projectsPath(s)), 0700))
+	write(t, projectsPath(s), old)
+	for _, sent := range []string{shop, link} {
+		response := send(e, "POST", "/api/projects", projectBody("second", "Second", sent), nil)
+		if response.Code != 409 || !strings.Contains(response.Body.String(), `"code":"folder_taken"`) {
+			t.Errorf("the folder that a stored link leads to, sent as %s: %d %s", sent, response.Code, response.Body)
+		}
+	}
+	if projectsFile(t, s) != old {
+		t.Error("the file changed")
+	}
+}

@@ -171,10 +171,12 @@ func checkProject(ctx context.Context, s, pending *settings, have []project, p p
 
 // ownFolders are the folders that NightAgent itself works in or keeps keys
 // in. A project can be neither one of them, nor inside one, nor around one.
+// The Data folder is not one of them: a folder in it beside the others can be
+// a project, and the Data folder itself is refused through the folders in it.
 func ownFolders(s *settings) []string {
 	folders := []string{configFolder(s), absolutePath(filepath.Dir(projectsPath(s)))}
 	for _, key := range checkedFolders {
-		if path := folderPath(s, key); path != "" {
+		if path := folderPath(s, key); path != "" && key != "share" {
 			folders = append(folders, path)
 		}
 	}
@@ -213,10 +215,8 @@ func projectFolder(s, pending *settings, sent string) (string, string, error) {
 	if pending != nil && pending != s {
 		own = append(own, ownFolders(pending)...)
 	}
-	for _, path := range own {
-		if path = resolvedFolder(path); containsFold(path, real) || containsFold(real, path) {
-			return refuse("This is one of NightAgent's own folders, or contains one.")
-		}
+	if message := overlapsOwn(own, real); message != "" {
+		return refuse(message)
 	}
 	found := lookAtFolder(real)
 	switch found.state {
@@ -228,6 +228,30 @@ func projectFolder(s, pending *settings, sent string) (string, string, error) {
 		return "", "", newScheduleError(http.StatusForbidden, "denied", "NightAgent runs as "+serviceAccount()+" and may not open this folder.")
 	}
 	return real, found.state, nil
+}
+
+// overlapsOwn says which of NightAgent's own folders the folder real overlaps
+// and in which direction, or "" when it is apart from all of them. Of the
+// folders around real it names the nearest one.
+func overlapsOwn(own []string, real string) string {
+	inside, around := "", ""
+	for _, path := range own {
+		switch path = resolvedFolder(path); {
+		case strings.EqualFold(path, real):
+			return "NightAgent uses this folder itself."
+		case containsFold(path, real) && len(path) > len(inside):
+			inside = path
+		case containsFold(real, path) && around == "":
+			around = path
+		}
+	}
+	switch {
+	case inside != "":
+		return "This folder is inside " + inside + ", which NightAgent uses itself."
+	case around != "":
+		return "This folder contains " + around + ", which NightAgent uses itself."
+	}
+	return ""
 }
 
 // projectIDOf makes an ID from a name: small letters and digits stay, and

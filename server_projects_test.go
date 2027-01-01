@@ -181,7 +181,8 @@ func TestProjectsAPIRefusals(t *testing.T) {
 	with := func(key string, value any) string {
 		return projectBodyWith("a", "A", free, map[string]any{key: value})
 	}
-	const own = "NightAgent's own folders"
+	const own = "NightAgent uses"
+	config := resolvedFolder(filepath.Dir(s.file))
 
 	cases := []struct {
 		name, method, target, body string
@@ -216,10 +217,11 @@ func TestProjectsAPIRefusals(t *testing.T) {
 		{name: "a link to nothing", body: projectBody("a", "A", filepath.Join(dir, "dangling")), status: 422, code: "invalid_project", field: "path", says: "dangling is a link to nothing", skip: !links},
 		{name: "the whole disk", body: projectBody("a", "A", "/"), status: 422, code: "invalid_project", field: "path", says: "The whole disk cannot be a project."},
 		{name: "the Data folder", body: projectBody("a", "A", folderPath(s, "share")), status: 422, code: "invalid_project", field: "path", says: own},
-		{name: "a folder in the inbox", body: projectBody("a", "A", folder(filepath.Join(s.folder("inbox"), "site"))), status: 422, code: "invalid_project", field: "path", says: own},
+		{name: "a folder in the inbox", body: projectBody("a", "A", folder(filepath.Join(s.folder("inbox"), "site"))), status: 422, code: "invalid_project", field: "path", says: "This folder is inside " + resolvedFolder(s.folder("inbox")) + ", which NightAgent uses itself."},
 		{name: "a link into the inbox", body: projectBody("a", "A", filepath.Join(dir, "in")), status: 422, code: "invalid_project", field: "path", says: own, skip: !links},
-		{name: "the configuration folder", body: projectBody("a", "A", filepath.Dir(s.file)), status: 422, code: "invalid_project", field: "path", says: own},
-		{name: "a folder around the configuration folder", body: projectBody("a", "A", filepath.Dir(filepath.Dir(s.file))), status: 422, code: "invalid_project", field: "path", says: own},
+		{name: "the configuration folder", body: projectBody("a", "A", filepath.Dir(s.file)), status: 422, code: "invalid_project", field: "path", says: "NightAgent uses this folder itself."},
+		{name: "a folder in the configuration folder beside the Data folder", body: projectBody("a", "A", folder(filepath.Join(filepath.Dir(s.file), "templates"))), status: 422, code: "invalid_project", field: "path", says: "This folder is inside " + config + ", which NightAgent uses itself."},
+		{name: "a folder around the configuration folder", body: projectBody("a", "A", filepath.Dir(filepath.Dir(s.file))), status: 422, code: "invalid_project", field: "path", says: "This folder contains " + config + ", which NightAgent uses itself."},
 		{name: "a folder that holds keys", body: projectBody("a", "A", keys), status: 422, code: "invalid_project", field: "path", says: own},
 		{name: "a folder in one that holds keys", body: projectBody("a", "A", folder(filepath.Join(keys, "site"))), status: 422, code: "invalid_project", field: "path", says: own},
 		{name: "the folder of the projects", body: projectBody("a", "A", filepath.Dir(projectsPath(s))), status: 422, code: "invalid_project", field: "path", says: own},
@@ -483,12 +485,15 @@ func TestProjectsLeaveSettingsAndRunsAlone(t *testing.T) {
 func TestProjectsConcurrentAdds(t *testing.T) {
 	const writers = 8
 	for _, c := range []struct {
-		name  string
-		id    func(int) string
-		added int
+		name      string
+		id        func(int) string
+		oneFolder bool
+		added     int
+		code      string
 	}{
-		{"different IDs", func(i int) string { return fmt.Sprintf("p%d", i) }, writers},
-		{"one ID", func(int) string { return "same" }, 1},
+		{"different IDs", func(i int) string { return fmt.Sprintf("p%d", i) }, false, writers, "id_exists"},
+		{"one ID", func(int) string { return "same" }, false, 1, "id_exists"},
+		{"one folder", func(i int) string { return fmt.Sprintf("p%d", i) }, true, 1, "folder_taken"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s := quietSettings(t, nil)
@@ -496,6 +501,9 @@ func TestProjectsConcurrentAdds(t *testing.T) {
 			folders := make([]string, writers)
 			for i := range folders {
 				folders[i] = projectFolderIn(t, s, fmt.Sprintf("p%d", i))
+				if c.oneFolder {
+					folders[i] = folders[0]
+				}
 			}
 			answers := make([]*httptest.ResponseRecorder, writers)
 			var wait sync.WaitGroup
@@ -512,7 +520,7 @@ func TestProjectsConcurrentAdds(t *testing.T) {
 				switch {
 				case answer.Code == 201:
 					added++
-				case answer.Code == 409 && strings.Contains(answer.Body.String(), `"code":"id_exists"`):
+				case answer.Code == 409 && strings.Contains(answer.Body.String(), `"code":"`+c.code+`"`):
 					refused++
 				default:
 					t.Errorf("an answer: %d %s", answer.Code, answer.Body)
