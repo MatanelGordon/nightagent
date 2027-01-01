@@ -115,6 +115,10 @@ func (e *engine) advance(r *run, owner bool, now time.Time) bool {
 		verdict, decider, end := stepVerdict(r, i, parents[i], verdicts)
 		because[i] = skipCause(r, decider, because)
 		verdict, earlier[i] = e.overRuns(r, p, verdict, decider, end, earlier, known)
+		if earlier[i] != nil {
+			// The cause lies outside the run, so what is behind p names p.
+			because[i] = ""
+		}
 		verdicts[i] = verdict
 		idle := !terminal(p.Status) && e.workers[job{r.ID, p.Name}] == nil
 		stopped := !r.Stop.IsZero() && !now.Before(r.Stop)

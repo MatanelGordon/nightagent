@@ -254,38 +254,59 @@ func TestAdvanceAcrossRuns(t *testing.T) {
 			})
 		}
 	}
-	for _, restart := range []bool{false, true} {
-		name := "queued again by the Retry of a step before it"
-		if restart {
-			name += ", after a restart"
-		}
-		t.Run(name, func(t *testing.T) {
-			got := captureEvents(t)
-			s := quietSettings(t, nil)
-			e := idleEngine(t, s)
-			e.mu.Lock()
-			earlier := earlierRun(t, e, []string{"canceled", "done"})
-			later := closedRun(t, e, []prompt{{Name: "x.md"}, {Name: "c.md", After: []string{"x.md"}, AfterSteps: []stepRef{{earlier, "b.md"}}}}, []string{"failed", "not_started"})
-			must(t, e.control(later, later.getStep("x.md"), "retry"))
-			if states := fmt.Sprint(runStatuses(later)); states != "[queued queued]" {
-				t.Fatalf("after Retry: %s", states)
-			}
-			e.mu.Unlock()
+	// Rerun of a step queues a done step behind it again, as inside one run, and
+	// the run then skips it: the person asked for the step to run again.
+	for _, again := range [][3]string{{"Retry", "failed", "not_started"}, {"Rerun", "done", "done"}} {
+		for _, restart := range []bool{false, true} {
+			name := "queued again by the " + again[0] + " of a step before it"
 			if restart {
-				e.close()
-				e = idleEngine(t, s)
+				name += ", after a restart"
 			}
-			e.mu.Lock()
-			t.Cleanup(e.mu.Unlock)
-			r := e.getRun(later.ID)
-			fanTick(e, r)
-			fanTick(e, r)
-			if states := fmt.Sprint(runStatuses(r)); states != "[running skipped]" {
-				t.Fatalf("after the tick: %s", states)
-			}
-			skippedFor(t, got, "c.md", "parent_skipped", earlier, canceled)
-		})
+			t.Run(name, func(t *testing.T) {
+				got := captureEvents(t)
+				s := quietSettings(t, nil)
+				e := idleEngine(t, s)
+				e.mu.Lock()
+				earlier := earlierRun(t, e, []string{"canceled", "done"})
+				later := closedRun(t, e, []prompt{{Name: "x.md"}, {Name: "c.md", After: []string{"x.md"}, AfterSteps: []stepRef{{earlier, "b.md"}}}}, []string{again[1], again[2]})
+				must(t, e.control(later, later.getStep("x.md"), strings.ToLower(again[0])))
+				if states := fmt.Sprint(runStatuses(later)); states != "[queued queued]" {
+					t.Fatalf("after Retry: %s", states)
+				}
+				e.mu.Unlock()
+				if restart {
+					e.close()
+					e = idleEngine(t, s)
+				}
+				e.mu.Lock()
+				t.Cleanup(e.mu.Unlock)
+				r := e.getRun(later.ID)
+				fanTick(e, r)
+				fanTick(e, r)
+				if states := fmt.Sprint(runStatuses(r)); states != "[running skipped]" {
+					t.Fatalf("after the tick: %s", states)
+				}
+				skippedFor(t, got, "c.md", "parent_skipped", earlier, canceled)
+			})
+		}
 	}
+	t.Run("the second step behind names the skipped step before it", func(t *testing.T) {
+		got := captureEvents(t)
+		e := fanEngine(t, 2)
+		earlier := earlierRun(t, e, []string{"canceled", "done"})
+		later := closedRun(t, e, []prompt{{Name: "x.md"}, {Name: "c.md", Chain: "c", AfterSteps: []stepRef{{earlier, "b.md"}}}, {Name: "d.md", After: []string{"x.md", "c.md"}}, {Name: "f.md", After: []string{"d.md"}}}, []string{"failed", "done", "skipped", "skipped"})
+		must(t, e.control(later, later.getStep("x.md"), "retry"))
+		fanTick(e, later)
+		fanTick(e, later)
+		if states := fmt.Sprint(runStatuses(later)); states != "[running done skipped skipped]" {
+			t.Fatalf("after the tick: %s", states)
+		}
+		skippedFor(t, got, "d.md", "parent_skipped", earlier, canceled)
+		// c.md is done and only passes on what holds it, so f.md names d.md.
+		if behind := oneAbout(t, got, "step.skipped", "f.md"); !is(behind, "reason", "parent_skipped") || !is(behind, "because", "d.md") {
+			t.Fatalf("step.skipped of f.md: %+v, want because d.md", behind)
+		}
+	})
 	t.Run("a step at work is not stopped, and what is behind it is skipped", func(t *testing.T) {
 		got := captureEvents(t)
 		e := fanEngine(t, 2)

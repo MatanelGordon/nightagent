@@ -368,7 +368,7 @@ What to do:
 | Field | Meaning |
 |---|---|
 | `chain` | The chain of the step. |
-| `because` | The first step before it that failed, was canceled or was skipped. |
+| `because` | The first step before it that failed, was canceled or was skipped. For a step that a step of an earlier run holds, that step: the message names its run. |
 | `reason` (optional) | parent_failed, parent_canceled or parent_skipped: how the step it waits for ended. Records from before requires_success have none. |
 | `requires_success` (optional) | Whether the step runs only if every step it waits for succeeded. Records from before requires_success have none. |
 | `source` (optional) | The source the prompt came from. Left out for NightAgent's own inbox. |
