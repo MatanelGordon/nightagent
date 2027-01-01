@@ -4,6 +4,7 @@
   import FlowFrame from './FlowFrame.svelte';
   import { CHAIN_NODE_SIZE } from './dimensions';
   import { layoutChainGraph } from './layout';
+  import { waitsFor } from './sentences';
   import type { ChainEdge, ChainLane, ChainNode } from './types';
 
   export let label: string;
@@ -27,7 +28,7 @@
     position: node.position,
     initialWidth: CHAIN_NODE_SIZE.width,
     initialHeight: CHAIN_NODE_SIZE.height,
-    data: { node, selectable, onselect, onopen },
+    data: { node, waits: waitsFor(node, nodes, edges), selectable, onselect, onopen },
     selected: node.selected,
     draggable: false,
     // Picking goes through each node's own button; xyflow's click-to-select would drift from it.

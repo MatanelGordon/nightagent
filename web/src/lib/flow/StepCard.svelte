@@ -1,0 +1,48 @@
+<script lang="ts">
+  // The one card of a step: the Flow node, the List card and the phone card all draw it, so the status, the
+  // sentence about what the step waits for and the links Answer, Report and Output log sit in the same place.
+  import NodeLabel from './NodeLabel.svelte';
+  import PickButton from './PickButton.svelte';
+  import Status from '../ui/Status.svelte';
+  import { words } from '../words';
+  import type { ChainNode } from './types';
+
+  export let node: ChainNode;
+  // waits: what the step waits for, in words (see sentences.ts).
+  export let waits = '';
+  // name: the accessible name of the step's own link where the label alone says too little.
+  export let name: string | undefined = undefined;
+  // dense: the fixed size of a Flow node; a list card has room and makes the whole card open the step.
+  export let dense = false;
+  export let selectable = false;
+  export let chosen = false;
+  export let onopen: (id: string) => void = () => undefined;
+  export let onpick: (id: string) => void = () => undefined;
+
+  // In a pickable graph a step is a pick (selectable true), unavailable (false) or neither (unset, such as the new prompt).
+  $: picks = selectable && node.selectable !== undefined;
+  // A Flow node with a Pick button has room for its name and one line: where it stands, or else its summary.
+  $: tight = dense && picks;
+  $: preview = node.answerPreview || node.summary;
+  $: links = [
+    { href: node.answerHref, text: words.answer },
+    { href: node.reportHref, text: words.report },
+    { href: node.logHref && node.logHref !== node.href ? node.logHref : undefined, text: words.outputLog }
+  ].filter((link) => link.href);
+</script>
+
+<div data-step-card class="flex min-h-0 min-w-0 flex-1 flex-col">
+  <div class="flex items-center justify-between gap-2">
+    <NodeLabel {node} {name} {onopen} class={`nodrag nopan min-w-0 truncate font-mono font-semibold ${dense ? 'text-xs' : 'after:absolute after:inset-0'}`} />
+    {#if !node.standing}<Status live="off" state={node.state} />{/if}
+  </div>
+  {#if node.standing}<Status live="off" state={node.state} label={node.standing} class="mt-1 max-w-full self-start" />{/if}
+  {#if !node.standing || (preview && !tight)}<p class={`truncate text-xs ${node.standing ? 'mt-0.5 leading-4' : 'mt-1'} ${node.state === 'waiting' ? 'font-mono text-warn' : 'text-faint'}`}>{preview || '—'}</p>{/if}
+  {#if node.reportState && !tight}<p class="truncate text-xs text-muted">{node.reportState}</p>{/if}
+  {#if !node.standing && waits && !tight}<p class="truncate text-xs text-faint" data-step-waits>{waits}</p>{/if}
+  <div class="mt-auto flex flex-wrap items-center justify-between gap-x-2 pt-1 font-mono text-xs text-faint">
+    <span class="flex min-w-0 items-center gap-2">{#if node.attempts !== undefined && node.attempts > 1}<span>{`Attempt ${node.attempts}${node.maxAttempts === undefined ? '' : ` (max ${node.maxAttempts})`}`}</span>{/if}{#if node.chip}<span class="min-w-0 truncate rounded-full border border-line px-1.5 font-sans text-xs text-muted">{node.chip}</span>{/if}</span>
+    <span class="flex items-center gap-2">{#each links as link (link.text)}<a href={link.href} class="link nodrag nopan relative z-10 font-sans">{link.text}</a>{/each}<span class="text-right"><span class="whitespace-nowrap">{node.duration ?? ''}</span>{#if node.wait}{' '}<span class="whitespace-nowrap" title="Usage-limit wait">· {node.wait}</span>{/if}</span></span>
+  </div>
+  {#if picks}<PickButton {node} {chosen} {onpick} />{/if}
+</div>
