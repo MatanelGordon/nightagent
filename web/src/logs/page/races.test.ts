@@ -19,6 +19,41 @@ afterEach(() => {
 });
 
 describe('Activity page races', () => {
+  it('keeps one Follow loop across a change to another running run', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(Date.parse('2026-12-24T12:00:00Z'));
+    const running = (id: string) => ({ id, started: '2026-12-24T11:00:00Z', finished: '0001-01-01T00:00:00Z', steps: [] });
+    const db = database([]);
+    const page = hooks(db);
+    let finish!: (result: { rows: number; damaged: number; reason: null }) => void;
+    const firstPoll = new Promise<{ rows: number; damaged: number; reason: null }>((resolve) => { finish = resolve; });
+    vi.mocked(page.more).mockReturnValueOnce(firstPoll).mockResolvedValue({ rows: 0, damaged: 0, reason: null });
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => Response.json(
+      String(input).includes('/logs/size?') ? { rows: 0, bytes: 0 } : { events: [], runs: [running('r1'), running('r2')], timezone: 'UTC' }
+    ));
+    window.history.replaceState(null, '', '#activity/run/r1');
+    const view = render(LogsPage, { controlsOpen: true, scope: 'run', engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
+    await waitFor(() => expect(frame()).toHaveAttribute('data-scope-loaded', 'true'));
+    const follow = screen.getByRole('button', { name: 'Follow' });
+    await fireEvent.click(follow);
+    expect(page.more).toHaveBeenCalledOnce();
+
+    // The read of the first run is still open when the address names the second run.
+    window.history.replaceState(null, '', '#activity/run/r2');
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    await waitFor(() => expect(page.load).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(frame()).toHaveAttribute('data-scope-loaded', 'true'));
+    finish({ rows: 0, damaged: 0, reason: null });
+    await firstPoll;
+
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(follow).toHaveAttribute('aria-pressed', 'true');
+    expect(page.more).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(page.more).toHaveBeenCalledTimes(4);
+    view.unmount();
+  });
+
   it('keeps the note of Failed commands when a range that was loading ends after it', async () => {
     window.history.replaceState(null, '', '#activity');
     const db = database([row(2)], {
