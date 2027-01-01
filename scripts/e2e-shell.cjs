@@ -328,8 +328,9 @@ async function checkBase(browser, temp, port, basePath) {
           ['run', 'night'].includes(route)
             ? `${hash.split('/')[1]} · Runs · NightAgent`
             : ['step', 'report', 'page'].includes(route)
-              ? [hash.split('/')[2], ...(route === 'step' ? [] : [title]), hash.split('/')[1]].join(' · ') +
-                ' · Runs · NightAgent'
+              ? [hash.split('/')[2], ...(route === 'step' ? [] : [title]), hash.split('/')[1]].join(
+                  ' · ',
+                ) + ' · Runs · NightAgent'
               : `${title} · NightAgent`,
         );
         const layout = await page.locator('main').evaluate((main) => {

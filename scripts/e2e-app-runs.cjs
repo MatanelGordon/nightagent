@@ -719,7 +719,9 @@ async function main() {
       );
       if (name === 'runs') {
         // The name of a run's row is a target of 44 px on a phone.
-        const link = await page.getByRole('link', {name: '1a-budget.md +3', exact: true}).boundingBox();
+        const link = await page
+          .getByRole('link', {name: '1a-budget.md +3', exact: true})
+          .boundingBox();
         assert.ok(link.height >= 44, 'the link of a run is ' + link.height + ' px high at 390 px');
       }
       if (name === 'run') {
@@ -747,7 +749,10 @@ async function main() {
         );
         for (const card of cards) {
           assert.ok(card.name >= 44, card.step + ': the name is ' + card.name + ' px high');
-          assert.ok(card.links >= 44, card.step + ': a link of the foot is ' + card.links + ' px high');
+          assert.ok(
+            card.links >= 44,
+            card.step + ': a link of the foot is ' + card.links + ' px high',
+          );
           assert.ok(card.inside, card.step + ': the foot runs past the card at 390 px');
         }
         // A phone keeps the list of steps alone: the switch between Flow and List is off the screen.
