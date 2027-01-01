@@ -454,7 +454,7 @@ Where to set it:
 - On the **Queue**, in the List view: the switch **Last run must succeed** on each prompt that waits for something. In the Flow view such a prompt has a thicker arrow with a closed head and the badge **✓ must succeed**; the legend above the flow names both arrows, and hovering the arrow says "Runs only if the previous step succeeded".
 - In **Add a prompt**, the same switch appears once something is picked under **What it waits for**.
 - Through the API: `requires_success` of `POST /api/queue` and `PUT /api/queue/{id}` ([API](API.md#run-after-a-failure)).
-- In the front matter, `requires_success: true`. A file that runs by its name has only this. For a prompt of the Queue the front matter gives the value when the prompt is added, unless the switch of **Add a prompt** is on, and again when a text that states the key is saved. The switch changes it afterwards without rewriting the text. A prompt that is moved to the drafts keeps only what its text says.
+- In the front matter, `requires_success: true`. A file that runs by its name has only this. For a prompt of the Queue the front matter gives the value when the prompt is added, and the switch of **Add a prompt** then shows it on; what you choose there wins. Saving a text that states the key sets the value again. The switch changes it afterwards without rewriting the text. A prompt that is moved to the drafts keeps only what its text says.
 
 A prompt of the Queue that waits for a step of a run cannot be skipped, because it is in no run yet. With the switch on and the step failed it stays in the Queue and says **Skipped: the previous step failed**, until **Retry**, **Run anyway** or the switch off.
 
