@@ -127,13 +127,21 @@ export function maxAttempts(step: RunStep): number | undefined {
   return retries === undefined ? undefined : Math.max(step.attempts, retries + 1);
 }
 
+// laneSummary is the line of a chain of a run. A chain "stopped" only when the failure held it: a later step was
+// skipped, or no later step ran or can still run. A chain that went on after a failed step shows its count.
+export function laneSummary(steps: RunStep[]): string {
+  const at = steps.findIndex((step) => step.status === 'failed');
+  const later = at < 0 ? [] : steps.slice(at + 1);
+  const held = (step: RunStep) => ['skipped', 'not_started', 'canceled'].includes(step.status);
+  if (at >= 0 && (later.some((step) => step.status === 'skipped') || later.every(held))) return `stopped after ${steps[at].name} failed`;
+  return `${steps.filter((step) => step.status === 'done').length} of ${steps.length} done`;
+}
+
 export function graphFor(run: Run): { nodes: ChainNode[]; edges: ChainEdge[]; lanes: ChainLane[] } {
   const laneNames = [...new Set(run.steps.map((step) => step.chain || 'default'))];
   const lanes = laneNames.map((lane, order) => {
     const steps = run.steps.filter((step) => (step.chain || 'default') === lane);
-    const done = steps.filter((step) => step.status === 'done').length;
-    const failed = steps.find((step) => step.status === 'failed');
-    return { id: lane, label: `Chain ${lane}`, order, summary: failed ? `stopped after ${failed.name} failed` : `${done} of ${steps.length} done` };
+    return { id: lane, label: `Chain ${lane}`, order, summary: laneSummary(steps) };
   });
   const nodes: ChainNode[] = [];
   const edges: ChainEdge[] = [];

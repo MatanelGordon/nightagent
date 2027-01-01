@@ -2,7 +2,7 @@ import { skipNote } from '../../lib/flow/requires';
 import type { ChainEdge, ChainLane, ChainNode } from '../../lib/flow/types';
 import { reportHash, stepHash } from '../../lib/router';
 import {
-  duration, elapsed, isTime, maxAttempts, stepState, waitMilliseconds, type Run
+  duration, elapsed, isTime, laneSummary, maxAttempts, stepState, waitMilliseconds, type Run
 } from '../../lib/timeline/run-data';
 import { failureReason, type HistoryStep } from './presentation';
 
@@ -17,9 +17,7 @@ export function graphForRun(run: Run, chipFor?: (step: HistoryStep) => string): 
   const laneNames = [...new Set(steps.map((step) => step.chain || 'default'))];
   const lanes = laneNames.map((lane, order) => {
     const laneSteps = steps.filter((step) => (step.chain || 'default') === lane);
-    const done = laneSteps.filter((step) => step.status === 'done').length;
-    const failed = laneSteps.find((step) => step.status === 'failed');
-    return { id: lane, label: `Chain · ${laneSteps[0].name}`, order, summary: failed ? `stopped after ${failed.name} failed` : `${done} of ${laneSteps.length} done` };
+    return { id: lane, label: `Chain · ${laneSteps[0].name}`, order, summary: laneSummary(laneSteps) };
   });
 
   const usesDependencies = steps.some((step) => (step.after?.length ?? 0) > 0);

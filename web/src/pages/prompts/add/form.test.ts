@@ -44,9 +44,11 @@ describe('add prompt form inputs', () => {
     expect(queueInput({ ...choice('upload'), afterSteps: [] })).toEqual({ name: 'one.md', content: '# Device', new_chain: true });
   });
 
-  it('sends requires_success only when it is on and the prompt waits for something', () => {
+  it('sends requires_success only when it was chosen, on or off, and the prompt waits for something', () => {
     expect(queueInput({ ...choice('upload'), after: ['tail'], requiresSuccess: true })).toEqual({ name: 'one.md', content: '# Device', after: ['tail'], requires_success: true });
-    expect(queueInput({ ...choice('upload'), after: ['tail'], requiresSuccess: false })).not.toHaveProperty('requires_success');
+    // Off is a choice too: it wins over a front matter that says true.
+    expect(queueInput({ ...choice('upload'), after: ['tail'], requiresSuccess: false })).toEqual({ name: 'one.md', content: '# Device', after: ['tail'], requires_success: false });
+    expect(queueInput({ ...choice('upload'), after: ['tail'] })).not.toHaveProperty('requires_success');
     expect(queueInput({ ...choice('upload'), requiresSuccess: true })).toEqual({ name: 'one.md', content: '# Device', new_chain: true });
   });
 

@@ -2,7 +2,7 @@
   import Dialog from '../../../lib/ui/Dialog.svelte';
   import { onMount, tick } from 'svelte';
   import ChainGraph from '../../../lib/flow/ChainGraph.svelte';
-  import { skipReason } from '../../../lib/flow/requires';
+  import { requiresWords, skipReason } from '../../../lib/flow/requires';
   import { displayZone, instant, bytes, plural } from '../../../lib/format';
   import { actionErrorDetail, notify, resolve, resolveLoadsOnDestroy } from '../../../lib/notices';
   import { hasNextRun, noNextRun, noRunReason, standing, stepTitle, type NextRun } from '../../../lib/runs/hours';
@@ -308,7 +308,7 @@
     } catch (caught) {
       notify({
         tone: 'error', key: 'queue:requires',
-        text: caught instanceof QueueClientError ? messageFor(caught) : ['The setting could not be saved. Try again or check the Activity page.', actionErrorDetail(caught)].filter(Boolean).join(' ')
+        text: caught instanceof QueueClientError ? (caught.code === 'queue_changed' ? requiresWords.changed : messageFor(caught)) : ['The setting could not be saved. Try again or check the Activity page.', actionErrorDetail(caught)].filter(Boolean).join(' ')
       });
     } finally {
       await onrefresh();

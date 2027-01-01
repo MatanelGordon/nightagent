@@ -20,7 +20,8 @@ const nodes = [first, reader, joined, waiting];
 const edges: ChainEdge[] = [
   { id: 'a', source: 'facts', target: 'fails' }, { id: 'b', source: 'reader', target: 'fails' }, { id: 'c', source: 'fails', target: 'last' }
 ];
-const lanes: ChainLane[] = [{ id: 'b', label: 'Chain B', summary: 'stopped after 5-moon-fails-on-purpose.md failed' }];
+// The last step is still to run behind the failed one, so the chain did not stop: it shows its count.
+const lanes: ChainLane[] = [{ id: 'b', label: 'Chain B', summary: '2 of 4 done' }];
 const sentence = 'After 1-moon-facts.md and 1-moon-reader.md';
 
 // The three renderings of one step: the Flow node, the List card and the phone card.
@@ -85,11 +86,11 @@ describe('the step card', () => {
 
   it('says why a chain stopped above the Flow canvas and in both lists', () => {
     const flow = render(ChainGraph, { label: 'Run', nodes, edges, lanes, initialView: 'flow' });
-    expect(within(flow.container).getByRole('list', { name: 'Run chains' })).toHaveTextContent('Chain B · stopped after 5-moon-fails-on-purpose.md failed');
-    expect(within(flow.container).getByRole('list', { name: 'Run as a vertical flow' })).toHaveTextContent('stopped after 5-moon-fails-on-purpose.md failed');
+    expect(within(flow.container).getByRole('list', { name: 'Run chains' })).toHaveTextContent('Chain B · 2 of 4 done');
+    expect(within(flow.container).getByRole('list', { name: 'Run as a vertical flow' })).toHaveTextContent('2 of 4 done');
     cleanup();
     render(ChainGraph, { label: 'Run', nodes, edges, lanes, initialView: 'list' });
-    expect(screen.getByRole('list', { name: 'Run as a list' })).toHaveTextContent('stopped after 5-moon-fails-on-purpose.md failed');
+    expect(screen.getByRole('list', { name: 'Run as a list' })).toHaveTextContent('2 of 4 done');
   });
 
   it('shows the switch Last run must succeed on a prompt that waits for something, in the List and on the phone', async () => {

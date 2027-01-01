@@ -9,7 +9,10 @@ export const requiresWords = {
   check: '✓',
   badge: '✓ must succeed',
   legendPlain: 'Thin arrow: runs when the previous step ends, also after a failure',
-  legendRequires: 'Thick arrow with ✓: runs only if the previous step succeeded'
+  legendRequires: 'Thick arrow with ✓: runs only if the previous step succeeded',
+  // changed: the notice after the queue changed under the switch. Nothing that was typed is kept there, so it
+  // does not use the sentence of the forms.
+  changed: 'The queue changed meanwhile. The switch shows what is stored; try again.'
 };
 
 // Why a prompt of the queue is held by a step, as NightAgent's reason code says it (docs/API.md). The words are

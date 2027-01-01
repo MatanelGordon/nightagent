@@ -74,15 +74,15 @@ export function immediateInput(choice: OriginChoice): RunInput | null {
 }
 
 // A prompt that waits for nothing starts a chain of its own: the API calls that new_chain.
-// requiresSuccess is sent only with something to wait for, and only when it is on: without it NightAgent takes the
-// value of the prompt's own front matter, else off.
+// requiresSuccess is sent only with something to wait for, and only when the person chose it, on or off: without
+// it NightAgent takes the value of the prompt's own front matter or of the step of the old run, else off.
 export function queueInput(choice: OriginChoice & { after: string[]; afterSteps?: StepRef[]; requiresSuccess?: boolean }): QueueAddInput | null {
   const input = originInput(choice);
   if (!input) return null;
   if (!choice.after.length && !choice.afterSteps?.length) return { ...input, new_chain: true };
   return {
     ...input, after: choice.after, ...(choice.afterSteps?.length ? { after_steps: choice.afterSteps } : {}),
-    ...(choice.requiresSuccess ? { requires_success: true } : {})
+    ...(choice.requiresSuccess === undefined ? {} : { requires_success: choice.requiresSuccess })
   };
 }
 

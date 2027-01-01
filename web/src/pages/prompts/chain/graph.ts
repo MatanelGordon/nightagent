@@ -41,13 +41,16 @@ function runPart(run: Run, next: NextRun, now?: number): Part {
   const rows = new Map(graph.lanes.map((lane, row) => [lane.id, row]));
   const finished = run.steps.filter((step) => isTerminal(step.status)).length;
   const lane = `run:${run.id}`;
+  const failed = new Set(run.steps.filter((step) => step.status === 'failed').map((step) => step.name));
   return {
     lane: {
       id: lane, label: isTime(run.finished) ? 'Finished' : run.paused ? 'Paused' : flowStates[runState(run)].word,
       summary: `${run.id} · ${finished} of ${plural(run.steps.length, 'step')} finished`
     },
     nodes: graph.nodes.map((node, index) => {
-      const waitsFor = graph.edges.filter((edge) => edge.target === node.id && edge.state !== 'done').map((edge) => edge.source);
+      // A failed step is over for a step that does not need its success, as NightAgent's own reason leaves it out.
+      const over = (edge: ChainEdge) => edge.state === 'done' || !edge.requires && failed.has(edge.source);
+      const waitsFor = graph.edges.filter((edge) => edge.target === node.id && !over(edge)).map((edge) => edge.source);
       const step = run.steps[index];
       const reportState = !isTerminal(step.status) ? undefined
         : step.report === 'ready' ? 'Report ready'
