@@ -81,4 +81,34 @@ async function flowCardsFit(page, where) {
   }
 }
 
-module.exports = {flowCardsFit};
+// The step cards of a list at 390 px: the foot of a card with a usage-limit wait has its times whole, inside the
+// card, and the name of each step and each link of the foot is a target of 44 px.
+async function phoneCardsFit(page) {
+  const cards = await page.locator('[data-step-card]:visible').evaluateAll((all) =>
+    all.map((card) => {
+      const edge = card.getBoundingClientRect().right;
+      const height = (element) => Math.round(element.getBoundingClientRect().height);
+      return {
+        step: card.querySelector('a').textContent,
+        name: height(card.querySelector('a')),
+        links: Math.max(...[...card.querySelectorAll('[data-step-links] a')].map(height)),
+        inside: [...card.querySelectorAll('[data-step-links] *')].every(
+          (part) => part.getBoundingClientRect().right <= edge + 0.5,
+        ),
+        times: card.querySelector('[data-step-times]').textContent,
+      };
+    }),
+  );
+  console.log('step cards at 390 px: ' + JSON.stringify(cards));
+  assert.ok(
+    cards.some((card) => /usage-limit wait/.test(card.times)),
+    'no card with a usage-limit wait at 390 px',
+  );
+  for (const card of cards) {
+    assert.ok(card.name >= 44, card.step + ': the name is ' + card.name + ' px high');
+    assert.ok(card.links >= 44, card.step + ': a link of the foot is ' + card.links + ' px high');
+    assert.ok(card.inside, card.step + ': the foot runs past the card at 390 px');
+  }
+}
+
+module.exports = {flowCardsFit, phoneCardsFit};
