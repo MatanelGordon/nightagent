@@ -344,7 +344,8 @@ describe('chain flow components', () => {
     expect(line(plain).getAttribute('style')).not.toContain('stroke-width');
     expect(line(strict).getAttribute('marker-end')).toContain('arrowclosed');
     expect(line(plain).getAttribute('marker-end')).toMatch(/arrow(?!closed)/);
-    const badge = screen.getByText('✓ must succeed');
+    const badge = document.querySelector<HTMLElement>('[data-requires-badge]')!;
+    expect(badge.textContent).toBe('✓ must succeed');
     expect(badge).toHaveAttribute('title', 'Runs only if the previous step succeeded');
     expect(plain.querySelector('title')).toBeNull();
     // Both lines have the same colour: only the shape and the words differ.

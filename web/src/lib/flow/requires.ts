@@ -5,6 +5,8 @@ export const requiresWords = {
   helper: 'On: skipped if the step before it fails. Off: it runs anyway.',
   // tooltip: the hover text and the accessible name of the arrow, and the plain text on a step of a run.
   tooltip: 'Runs only if the previous step succeeded',
+  // check and badge: the mark and the words on the arrow and on the chip of a card.
+  check: '✓',
   badge: '✓ must succeed',
   legendPlain: 'Thin arrow: runs when the previous step ends, also after a failure',
   legendRequires: 'Thick arrow with ✓: runs only if the previous step succeeded'

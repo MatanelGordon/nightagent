@@ -51,7 +51,9 @@
     id: edge.id,
     source: edge.source,
     target: edge.target,
-    type: edge.requires ? 'requires' : 'smoothstep',
+    // An arrow that says why a step was skipped is drawn by the same component, which breaks the words into lines.
+    type: edge.requires || edge.reason ? 'requires' : 'smoothstep',
+    data: { requires: !!edge.requires },
     label: edge.label,
     ariaLabel: edge.requires ? requiresWords.tooltip : undefined,
     animated: edge.animated,
