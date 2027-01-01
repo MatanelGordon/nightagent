@@ -20,7 +20,7 @@ func stepVerdict(r *run, i int, parents []int, verdicts []parentsVerdict) (verdi
 	ends := make([]string, len(parents))
 	for at, parent := range parents {
 		ends[at] = r.Steps[parent].Status
-		if ends[at] != "done" && (ends[at] != "failed" || r.Steps[i].requiresSuccess()) {
+		if !letsRun(r.Steps[i].requiresSuccess(), ends[at]) {
 			continue
 		}
 		switch verdicts[parent] {
@@ -44,6 +44,22 @@ func runVerdicts(r *run) []parentsVerdict {
 		verdicts[i], _, _ = stepVerdict(r, i, parents[i], verdicts)
 	}
 	return verdicts
+}
+
+// verdictNow is the verdict for step at of a run as it stands now, and for a
+// skip the step that it is told with and how that one ended (skipRoot).
+func verdictNow(r *run, at int) (verdict parentsVerdict, root *step, end string) {
+	parents, verdicts, because := runParents(r), make([]parentsVerdict, at+1), make([]string, at+1)
+	decider := -1
+	for i := range verdicts {
+		verdicts[i], decider, end = stepVerdict(r, i, parents[i], verdicts)
+		because[i] = skipCause(r, decider, because)
+	}
+	if decider < 0 {
+		return verdicts[at], nil, ""
+	}
+	root, end = skipRoot(r, decider, end, because[at])
+	return verdicts[at], root, end
 }
 
 // skipCause names the first step that did not end well, for the step that
