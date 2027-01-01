@@ -1,5 +1,5 @@
 import type { ChainEdge, ChainLane, ChainNode } from '../../lib/flow/types';
-import { reportHash } from '../../lib/router';
+import { reportHash, stepHash } from '../../lib/router';
 import {
   duration, elapsed, isTime, maxAttempts, stepState, waitMilliseconds, type Run
 } from '../../lib/timeline/run-data';
@@ -57,8 +57,10 @@ export function graphForRun(run: Run, chipFor?: (step: HistoryStep) => string): 
       maxAttempts: maxAttempts(step),
       duration: elapsed(step.started, step.finished),
       wait: step.waits ? duration(waitMilliseconds(step)) : undefined,
-      href: `#step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`,
-      logHref: `#step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`,
+      href: stepHash(run.id, step.name),
+      // A done step has an answer; a step that made an attempt has an output log.
+      answerHref: step.status === 'done' ? stepHash(run.id, step.name, 'answer') : undefined,
+      logHref: step.attempts > 0 || isTime(step.started) ? stepHash(run.id, step.name, 'log') : undefined,
       reportHref: step.report === 'ready' ? reportHash(run.id, step.name) : undefined
     };
   });

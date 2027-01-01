@@ -2,9 +2,8 @@
   import { onMount } from 'svelte';
   import Empty from '../ui/Empty.svelte';
   import Segmented from '../ui/Segmented.svelte';
-  import NodeLabel from './NodeLabel.svelte';
-  import Status from '../ui/Status.svelte';
-  import PickButton from './PickButton.svelte';
+  import StepCard from './StepCard.svelte';
+  import { waitsFor } from './sentences';
   import { flowStates } from './states';
   import type { ChainEdge, ChainLane, ChainNode } from './types';
 
@@ -50,16 +49,9 @@
 
   onMount(() => { void loadCanvas(); });
 
-  // What a step waits for, in words: where it stands, or the steps before it.
-  const waitsFor = (node: ChainNode) => {
-    if (node.standing) return node.standing;
-    const labels = edges
-      .filter((edge) => edge.target === node.id)
-      .map((edge) => nodes.find((candidate) => candidate.id === edge.source)?.label)
-      .filter((candidate): candidate is string => !!candidate);
-    return labels.length ? `After ${labels.join(' and ')}` : '';
-  };
-  const spoken = (node: ChainNode) => [node.label, ...(node.standing ? [] : [flowStates[node.state].word]), waitsFor(node)].filter(Boolean).join(', ');
+  // What a step waits for, in words: the one sentence of the Flow node and of both lists.
+  const waits = (node: ChainNode) => waitsFor(node, nodes, edges);
+  const spoken = (node: ChainNode) => [node.label, ...(node.standing ? [] : [flowStates[node.state].word]), waits(node)].filter(Boolean).join(', ');
   $: orderedLanes = [...lanes].sort((a, b) => (a.order ?? lanes.indexOf(a)) - (b.order ?? lanes.indexOf(b)));
 </script>
 
@@ -72,6 +64,10 @@
   </div>
   {#if view === 'flow'}
     <div class="mt-3 hidden tab:block" aria-label={`${label} flow canvas`}>
+      <!-- The canvas draws no words about a chain, so they stand above it: the same summary the List shows. -->
+      <ul class="mb-2 flex flex-wrap gap-x-5 gap-y-1 text-xs text-faint" aria-label={`${label} chains`}>
+        {#each orderedLanes as lane}<li><span class="text-muted">{lane.label}</span>{#if lane.summary}{' · '}{lane.summary}{/if}</li>{/each}
+      </ul>
       {#if loadError}
         <div class="p-4" role="alert">
           <p class="text-bad">{loadError}</p>
@@ -90,16 +86,7 @@
           <ol class="mt-2 space-y-2" aria-label={`${lane.label} steps, in order`}>
             {#each nodes.filter((node) => node.lane === lane.id).sort((a, b) => a.order - b.order) as node (node.id)}
               <li class="relative rounded-panel border border-line bg-ink-800 p-3" class:border-dashed={selectable && node.selectable === false} aria-label={spoken(node)}>
-                <div class="flex items-center justify-between gap-3">
-                  <NodeLabel {node} {onopen} class="min-w-0 truncate font-mono font-semibold after:absolute after:inset-0" />
-                  {#if !node.standing}<Status live="off" state={node.state} />{/if}
-                </div>
-                {#if node.standing}<Status live="off" state={node.state} label={node.standing} class="mt-1 max-w-full" />{/if}
-                {#if node.answerPreview || node.summary}<p class="mt-1 truncate text-xs text-faint">{node.answerPreview || node.summary}</p>{/if}
-                {#if node.reportState}<p class="mt-1 text-xs text-muted">{node.reportState}</p>{/if}
-                {#if !node.standing && waitsFor(node)}<p class="mt-1 text-xs text-faint">{waitsFor(node)}</p>{/if}
-                {#if node.chip}<p class="mt-1 text-xs text-faint [overflow-wrap:anywhere]">{node.chip}</p>{/if}
-                {#if selectable && node.selectable !== undefined}<PickButton {node} onpick={onselect} />{/if}
+                <StepCard {node} waits={waits(node)} {selectable} {onopen} onpick={onselect} />
               </li>
             {/each}
           </ol>
@@ -115,17 +102,7 @@
             {#each nodes.filter((node) => node.lane === lane.id).sort((a, b) => a.order - b.order) as node (node.id)}
               <li class="relative min-w-0 bg-ink-800 px-3 py-3 hover:bg-ink-700" class:bg-ink-850={selectable && node.selectable === false} aria-label={spoken(node)}>
                 <span class={`absolute inset-y-0 left-0 w-[3px] ${flowStates[node.state].dot}`} aria-hidden="true"></span>
-                <div class="flex items-center justify-between gap-3">
-                  <NodeLabel {node} {onopen} class="min-w-0 truncate font-mono after:absolute after:inset-0" />
-                  {#if !node.standing}<Status live="off" state={node.state} />{/if}
-                </div>
-                {#if node.standing}<Status live="off" state={node.state} label={node.standing} class="mt-1 max-w-full" />{/if}
-                <p class="mt-1 truncate text-xs text-faint">{node.answerPreview || node.summary || '—'}</p>
-                {#if node.reportState}<p class="mt-1 text-xs text-muted">{node.reportState}</p>{/if}
-                {#if !node.standing && waitsFor(node)}<p class="mt-1 text-xs text-faint">{waitsFor(node)}</p>{/if}
-                <p class="mt-1 font-mono text-xs text-faint">{#if node.attempts !== undefined}{`Attempt ${node.attempts}${node.maxAttempts === undefined ? '' : ` (max ${node.maxAttempts})`}`}{/if}{#if node.duration}{' · '}{node.duration}{/if}{#if node.wait}{' · usage-limit wait '}{node.wait}{/if}</p>
-                {#if node.chip}<p class="mt-1 text-xs text-faint [overflow-wrap:anywhere]">{node.chip}</p>{/if}
-                {#if selectable && node.selectable !== undefined}<PickButton {node} onpick={onselect} />{/if}
+                <StepCard {node} waits={waits(node)} {selectable} {onopen} onpick={onselect} />
               </li>
             {/each}
           </ol>

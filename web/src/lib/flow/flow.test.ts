@@ -112,8 +112,11 @@ describe('chain flow components', () => {
   });
 
   it('uses that Pick button in the graph and in both lists', () => {
-    expect(graphSource.match(/<PickButton /g)).toHaveLength(2);
-    expect(readFileSync(resolve(process.cwd(), 'src/lib/flow/ChainNode.svelte'), 'utf8').match(/<PickButton /g)).toHaveLength(1);
+    // The one step card holds it; the graph node and both lists draw that card.
+    expect(readFileSync(resolve(process.cwd(), 'src/lib/flow/StepCard.svelte'), 'utf8').match(/<PickButton /g)).toHaveLength(1);
+    expect(graphSource.match(/<StepCard /g)).toHaveLength(2);
+    expect(readFileSync(resolve(process.cwd(), 'src/lib/flow/ChainNode.svelte'), 'utf8').match(/<StepCard /g)).toHaveLength(1);
+    expect(graphSource).not.toContain('<PickButton');
     expect(graphSource).not.toMatch(/aria-pressed=\{node\.selected/);
   });
 
@@ -245,7 +248,9 @@ describe('chain flow components', () => {
     expect(list).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('list', { name: 'Run graph as a list' })).toBeVisible();
     const first = within(screen.getByRole('list', { name: 'Chain a steps, in order' })).getAllByRole('listitem')[0];
-    expect(within(first).getByText('Attempt 1 (max 3) · 6 m 48 s · usage-limit wait 20 s')).toHaveClass('font-mono', 'text-xs');
+    // The card of the list is the card of the graph: a first attempt is not worth a line, the times are.
+    expect(within(first).queryByText(/^Attempt/)).toBeNull();
+    expect(within(first).getByTitle('Usage-limit wait').parentElement?.textContent).toBe('6 m 48 s · 20 s');
   });
 
   it('keeps a focused node visible across fresh status data', async () => {
