@@ -278,3 +278,33 @@ func TestChainLinksSwitch(t *testing.T) {
 	chainTick(e, saturday(s, "00:04:00"))
 	wantChainRuns(t, e, 2, "second.md")
 }
+
+// TestQueueContentChangesRequire: a saved text whose front matter changes
+// requires_success says so in queue.changed, and only when the value changed.
+func TestQueueContentChangesRequire(t *testing.T) {
+	got := captureEvents(t)
+	e := idleEngine(t, quietSettings(t, nil))
+	parent, parentBody := queuePost(t, e, queueUpload("parent.md", "Parent", `"new_chain":true`))
+	parentID := queuePostedID(t, parent, parentBody)
+	child, childBody := queuePost(t, e, queueUpload("child.md", "Child", `"after":["`+parentID+`"]`))
+	childID := queuePostedID(t, child, childBody)
+
+	for _, content := range []string{`---\nrequires_success: true\n---\nChild`, `---\nrequires_success: true\n---\nChild again`, `Child without the key`, `---\nrequires_success: false\n---\nChild`} {
+		queueWant(t, queuePutTagged(t, e, childID, "", `{"content":"`+content+`"}`), http.StatusOK, "")
+	}
+	if requiresOf(t, e, childID) != false {
+		t.Fatal("the last text did not set requires_success to false")
+	}
+	changed := got.named("queue.changed")
+	if len(changed) != 4 {
+		t.Fatalf("queue.changed: %+v", changed)
+	}
+	if !is(changed[0], "requires_success", true) || !is(changed[3], "requires_success", false) {
+		t.Fatalf("queue.changed of a text that changed the value: %+v, %+v", changed[0], changed[3])
+	}
+	for _, same := range changed[1:3] {
+		if is(same, "requires_success", true) || is(same, "requires_success", false) {
+			t.Fatalf("queue.changed of a text that left the value: %+v", same)
+		}
+	}
+}
