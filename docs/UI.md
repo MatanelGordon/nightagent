@@ -2,8 +2,8 @@
 
 The Svelte UI uses the terms in `web/src/lib/words.ts`. Import `words` from
 `lib/words`, for example `words.queue`, `words.answer`, `words.report`,
-`words.outputLog`, `words.runSummary`, `words.activity`, `words.byPrompt`
-and `words.usageLimitWait`. Route identifiers and addresses are independent of labels.
+`words.outputLog`, `words.runSummary`, `words.activity`, `words.byPrompt`,
+`words.usageLimitWait`, `words.project` and `words.projects`. Route identifiers and addresses are independent of labels.
 
 ## Tokens
 
@@ -100,3 +100,13 @@ One step can have several next steps. They start together when it ends, as far a
 - **Waiting for a free lane.** A step that is ready while **Prompts at once** (Settings › Harness) steps already work says this in the place of "Next", on the Queue, the run page and in **Add a prompt**. It keeps the clock and the look of a step that is ahead, because nothing is wrong with it. Its hover text is "It is ready. Prompts at once (Settings, Harness) are all in use." The API says it with `waits_for: "lane"`. A step behind another one says "After …" and a step of a paused run "Paused", whatever the lanes. The words are in `web/src/lib/flow/states.ts`.
 - **Add a prompt.** Every prompt of the queue and every step of an unfinished run that has not ended can be picked. Behind a pick that already has a next step a note (`data-add-split`) says so: "1a plan.md already has a next step: 2a build.md. Both start when it ends, side by side if a lane is free." Behind a step of a run it says that the prompt starts in the next run, and for a join that it runs once everything it waits for has ended. It names two next steps at most and counts the others, and leaves out those that the new prompt waits for itself, because they are picked or a pick waits for them; with none left there is no note. Whether the prompt goes on with the chain of a pick or starts one of its own is what NightAgent does: behind steps of runs it goes on with the first pick without `line_goes_on`. The arrows inside a run come from `after` of its steps, and `requires_success` makes them the special ones. The list of a phone shows `next: 2a build.md` in the place of `last`.
 - **A pick** is dropped only when its step is gone, not when the step gets a next step meanwhile.
+
+## Projects page
+
+**Projects** (`#projects`, `web/src/pages/projects/ProjectsPage.svelte`) lists the projects of `GET /api/projects`. It only reads: a project is added and removed with the [API](API.md#projects).
+
+- **Navigation.** The link stands at the foot of the desktop rail, above **Settings**, and on a phone under **More**. Both come from `moreNavigation` in `web/src/shell/navigation.ts`.
+- **List.** The shared `Table` named **Projects** with the columns **Name** (with the ID under it), **Folder** and **State**, and the number of projects above it. Below 640 px each row is a card and a long path wraps.
+- **State.** A dot and a word, as for the folders in Settings: Ready, Missing, Read-only, Not a folder, No access, No answer. The word says it, not the colour alone.
+- **Saved in.** The line under the list names the file that holds the projects.
+- **Empty, loading and errors.** "No projects yet" with one sentence on what a project is; "Loading projects…"; an error from the API in a `Notice` with **Try again**. The page loads once when it opens and does not ask again by itself.

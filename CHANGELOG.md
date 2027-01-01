@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Projects.** A project is a named folder of the machine. The new **Projects** page (at the foot of the rail, on a phone under **More**) lists them with the state of each folder. They are added and removed with `GET`, `POST` and `DELETE /api/projects` and saved in `.projects/projects.json` in the results folder, not in `nightagent.yaml`. A project does not yet change where a prompt runs, NightAgent never creates or deletes its folder, and an earlier release ignores the file.
 - **One step can have several next steps.** They start together when it ends, side by side while lanes are free ("Prompts at once"), and the others follow in queue order as **Waiting for a free lane**. A failed step affects only the steps behind it.
 - API: 409 `not_last_step` is gone; steps of `GET /api/queue` have `followed_by`, and a step that only waits for a lane has `waits_for: "lane"`, also in `GET /api/runs` and in `night_look`. Before going back to an older release, let prompts that share a parent run, or move the queue to drafts.
 - API: steps of `GET /api/queue` also have `after` (the steps of their own run they wait for), `requires_success`, and `line_goes_on` when a further prompt behind them starts a line of its own.

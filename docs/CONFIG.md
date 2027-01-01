@@ -479,6 +479,17 @@ A prompt of the Queue that waits for a step of a run cannot be skipped, because 
 `{branch}` is filled in the prompt, in the night note and in the continue prompt of every step, with the `chains.branch_pattern` of its chain, for example `night/2026-12-22_1700/chain-a`. A chain that grows over several runs keeps that name: a prompt that waits for a step of an earlier run, one that stayed in the chain behind a prompt of its chain that a run took, and a step that went back to the chain when the hours closed all get the `{branch}` of the run and chain where their line began. A prompt that waits for steps of two lines goes on in the first, as a join inside a run goes on in one parent chain. Of several prompts behind the same step only the first goes on in its line; the others start a new name. A prompt that takes the chain letter of another line after a removal takes the name of that line too. A prompt that waits for nothing starts a new name with its own run. Nothing else passes from one step of a chain to the next, inside a run or over several: the working folder, the prompt files, the session and the `NIGHTAGENT_*` variables belong to each step alone, and a join reads its parents' answers from the results of their own runs. A text outside a run, such as the harness test, keeps `{branch}` as it is. The default night note asks the agent to use that branch if it commits, and not to push it.
 
 These settings were removed: `chains.repo`, `chains.base_branch`, `chains.git_command`, `chains.never_push`, `chains.cleanup_days` and `folders.worktrees`. A configuration file, an environment variable such as `NIGHTAGENT_CHAINS_REPO`, or a prompt that still sets one loads and logs `settings.key_removed` as a warning that names it. Saving from Settings drops the keys from the file.
+## Projects
+
+A project is a named folder of this machine, such as **Shop site** for `/srv/shop`. The **Projects** page lists them with the state of each folder.
+
+Projects are not settings. They are saved in `.projects/projects.json` in the results folder (`folders.results`), and `nightagent.yaml` has no key for them. Add and remove them with the [API](API.md#projects); do not edit the file by hand while NightAgent runs.
+
+- The folder must exist. NightAgent does not create the folder of a project and never deletes it or a file in it: removing a project removes only its entry.
+- The folder must be in the Data folder, beside the settings file, in the home folder of the service account, or in another top folder that does not belong to the system; in a container, in the Data folder or on a volume. Hidden folders are refused.
+- In this release a project does not change how a prompt runs. A prompt still works in `harness.workdir`, or in the `workdir` of its front matter.
+- An earlier release does not read the file and does not take `.projects` for a run, so going back needs no step.
+
 ## Schedules
 
 A schedule is a folder in `folders.scheduled`. The folder name is its permanent ID, so use lowercase letters, digits and dashes.
