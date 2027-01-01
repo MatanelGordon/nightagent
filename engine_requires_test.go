@@ -167,3 +167,43 @@ func TestAdvanceAfterFailureRetry(t *testing.T) {
 		t.Fatalf("the step behind waits for the retry: %v", got)
 	}
 }
+
+// TestAdvanceAfterFailureRetryCanceled: a step that ran after a failure does
+// not pass the chain on once the retry of the step before it is canceled.
+func TestAdvanceAfterFailureRetryCanceled(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		requires bool   // of the last step
+		second   string // how the step between them ended, after the first failure
+		reason   string
+		root     string // the step the skip is told with
+	}{
+		{"behind a failed step", false, "failed", "parent_canceled", "a was"},
+		{"behind a done step", false, "done", "parent_canceled", "a was"},
+		{"behind a failed step, requires success", true, "failed", "parent_failed", "b failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := idleEngine(t, quietSettings(t, func(c config) { c["report"]["url"] = "" }))
+			items := []prompt{{Name: "a.md"}, {Name: "b.md", After: []string{"a.md"}}, {Name: "c.md", After: []string{"b.md"}, RequiresSuccess: tc.requires}, {Name: "d.md", After: []string{"c.md"}}}
+			r := requiresRun(t, e, items, []string{"failed", tc.second, "not_started", "not_started"})
+			r.Finished = time.Now()
+			must(t, e.persist(r))
+			must(t, e.control(r, r.Steps[0], "retry"))
+			must(t, e.control(r, r.Steps[0], "cancel"))
+			got := captureEvents(t)
+			for range 2 { // a launch or a skip at the first look, the finish at the latest at the second
+				e.advance(r, true, time.Now())
+			}
+			if want := []string{"canceled", tc.second, "skipped", "skipped"}; !slices.Equal(runStatuses(r), want) {
+				t.Fatalf("after the canceled retry: %v, want %v", runStatuses(r), want)
+			}
+			skipped := got.named("step.skipped")
+			if len(skipped) != 2 || !is(skipped[0], "reason", tc.reason) || !is(skipped[0], "because", "a.md") || !strings.Contains(skipped[0].Message, "because "+tc.root) {
+				t.Fatalf("step.skipped: %+v", skipped)
+			}
+			if _, err := e.requeues(r, r.Steps[2], "retry"); err == nil {
+				t.Fatal("a step behind a canceled one can be retried past it")
+			}
+		})
+	}
+}
