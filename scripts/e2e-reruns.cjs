@@ -278,7 +278,10 @@ async function main() {
       // The message of the retry before stays on the page and can lie over this button, since the Queue's canvas
       // is only as high as its rows: a person closes it first.
       const dismiss = page.getByRole('button', {name: 'Dismiss message', exact: true});
-      for (let open = await dismiss.count(); open > 0; open -= 1) await dismiss.first().click();
+      await page.evaluate(() => {
+        const open = document.querySelectorAll('button[aria-label="Dismiss message"]');
+        for (const button of open) button.click();
+      });
       await expectCount(dismiss, 0);
       await buttons.click();
       assert.equal((await (await response).json()).id, original.id, comment);
