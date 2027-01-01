@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 )
 
@@ -10,10 +11,12 @@ import (
 // put a text of any length into it.
 const sftpDetailLimit = 300
 
+// sftpDetail is the text of an error in a health check: one line of valid
+// UTF-8, sftpDetailLimit bytes at most with the "…" of a cut.
 func sftpDetail(err error) string {
 	text := oneLine(err.Error())
 	if len(text) > sftpDetailLimit {
-		text = text[:sftpDetailLimit] + "…"
+		text = strings.ToValidUTF8(text[:sftpDetailLimit-len("…")], "") + "…"
 	}
 	return text
 }
