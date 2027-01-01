@@ -227,6 +227,15 @@ func (e *engine) reopenSources(s *settings) error {
 			e.sourceStates[id] = state
 		}
 	}
+	// A source whose connection did not change keeps what the one before it
+	// has open, so that a save of something else ends no call that runs and
+	// forgets no waiting time after a refused sign-in.
+	for id, current := range next.byID {
+		old, existed := previous.byID[id]
+		if keeper, ok := baseSource(current).(sourceKeeper); ok && existed && !changedConnections[id] {
+			keeper.keepFrom(baseSource(old))
+		}
+	}
 	e.sources.Store(next)
 	// Not under e.mu and not in the way of the save: a server that hangs must
 	// hold neither. Every close has a time limit of its own.

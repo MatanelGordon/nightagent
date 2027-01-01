@@ -94,6 +94,7 @@ func (c *sftpConn) Ping(ctx context.Context) error {
 
 // startPool returns the pool and starts it at the first use.
 func (s *sftpSource) startPool() (sftpPooler, error) {
+	s = s.holder()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
@@ -111,6 +112,7 @@ func (s *sftpSource) startPool() (sftpPooler, error) {
 
 // startedPool returns the pool, or nil when the source was not used yet.
 func (s *sftpSource) startedPool() sftpPooler {
+	s = s.holder()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.pool
@@ -118,6 +120,7 @@ func (s *sftpSource) startedPool() sftpPooler {
 
 // isClosed says whether Close was called: such a source opens nothing.
 func (s *sftpSource) isClosed() bool {
+	s = s.holder()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.closed
@@ -152,6 +155,7 @@ func (s *sftpSource) PoolState() sftpPoolState {
 // Close ends the pool and with it every connection of the source. Calls that
 // run end with an error, and the source opens nothing afterwards.
 func (s *sftpSource) Close(ctx context.Context) error {
+	s = s.holder()
 	s.mu.Lock()
 	pool := s.pool
 	s.closed = true

@@ -42,7 +42,18 @@ func replacedSources(previous, next *sourceSet) []sourceCloser {
 	return replaced
 }
 
+// sourceCloseSharer is a source that may share what its Close ends with the
+// source it replaced: two with the same closeOwner close the same thing.
+type sourceCloseSharer interface {
+	closeOwner() any
+}
+
 func sameSourceCloser(a, b sourceCloser) bool {
+	if first, ok := a.(sourceCloseSharer); ok {
+		if second, ok := b.(sourceCloseSharer); ok {
+			return first.closeOwner() == second.closeOwner()
+		}
+	}
 	kind := reflect.TypeOf(a)
 	return kind == reflect.TypeOf(b) && kind.Comparable() && a == b
 }
