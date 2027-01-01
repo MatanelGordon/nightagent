@@ -76,7 +76,7 @@ func TestSFTPLongServerErrorIsCut(t *testing.T) {
 	short("List", err)
 	_, _, err = src.Read(context.Background(), sourceEntry{Name: "a.md"})
 	short("Read", err)
-	sftpTestClosed(t, server)
+	sftpTestLeft(t, server, src)
 }
 
 type sftpEndless struct{ listed *syncatomic.Int64 }
@@ -134,7 +134,7 @@ func TestSFTPEndlessListingIsCut(t *testing.T) {
 	if took := time.Since(started); took > 10*time.Second {
 		t.Fatalf("the listing took %s: it was not cut by its size", took)
 	}
-	sftpTestClosed(t, server)
+	sftpTestLeft(t, server, src)
 	// Every entry takes some 80 bytes, so the limit of 4 MiB is far below this.
 	if sent := listed.Load(); sent > 40*sftpMaxEntries {
 		t.Fatalf("the server could send %d entries before the listing was cut", sent)
@@ -152,7 +152,10 @@ func TestSFTPSilentAfterSignInEndsWithTheTimeout(t *testing.T) {
 		if took := time.Since(started); took > 5*time.Second {
 			t.Fatalf("%s took %s", what, took)
 		}
-		sftpTestClosed(t, server)
+		// A source that keeps its connections is closed before they are
+		// counted, and the next operation takes a new one.
+		sftpTestLeft(t, server, src)
+		src = sftpTestSource(t, server, keyFile, "/hang", time.Second)
 	}
 
 	started := time.Now()
@@ -179,7 +182,7 @@ func TestSFTPSilentAfterSignInEndsWithTheTimeout(t *testing.T) {
 }
 
 // TestSFTPCheckLeavesNothing: after Check, List and Read no connection and no
-// goroutine is left.
+// goroutine is left, once a source that keeps its connections is closed.
 func TestSFTPCheckLeavesNothing(t *testing.T) {
 	public, private := sftpTestKey(t)
 	server := startSFTPTestServer(t, public)
@@ -191,8 +194,9 @@ func TestSFTPCheckLeavesNothing(t *testing.T) {
 	must(t, setup.Close())
 	sftpTestClosed(t, server)
 
-	src := sftpTestSource(t, server, keyFile, "/prompts", 5*time.Second)
 	use := func() {
+		src := sftpTestSource(t, server, keyFile, "/prompts", 5*time.Second)
+		defer sftpTestLeft(t, server, src)
 		if health := src.Check(context.Background()); !health.OK || len(health.Warnings) != 0 {
 			t.Fatalf("Check = %+v", health)
 		}
@@ -296,5 +300,5 @@ func TestSFTPAccountWithoutSFTP(t *testing.T) {
 	if _, err := src.List(context.Background()); err == nil {
 		t.Fatal("a listing worked without SFTP")
 	}
-	sftpTestClosed(t, server)
+	sftpTestLeft(t, server, src)
 }

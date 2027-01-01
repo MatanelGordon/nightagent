@@ -247,15 +247,23 @@ history:
 #   - id: team-sftp
 #     kind: sftp
 #     name: Team SFTP
-#     host: sftp.example.org
+#     host: sftp.example.com
 #     port: 22
 #     user: night
 #     path: /prompts
-#     # One line from `ssh-keyscan -t ed25519 sftp.example.org`, compared with the server's own fingerprint.
+#     # One line from `ssh-keyscan -t ed25519 sftp.example.com`, compared with the server's own fingerprint.
 #     host_key: ssh-ed25519 AAAA...
 #     # Exactly one of key_file and key_env. The key itself never goes into this file.
 #     key_file: /home/night/.ssh/nightagent_ed25519
 #     key_env: ''
+#     # To sign in with a password instead: auth: password, no key field, and the password in the
+#     # environment variable NIGHTAGENT_SOURCE_TEAM_SFTP_PASSWORD, so that it is not in this file.
+#     auth: key
+#     # Connections to the server: read 1 to 8, write 1 to 4. Nothing uses the write connections yet.
+#     read_connections: 3
+#     write_connections: 2
+#     # How long a list of waiting prompts is reused, from 10s to 1h.
+#     refresh_interval: 1m
 #     # An SFTP source only reads for now: read_only must be true and outputs empty.
 #     outputs: ''
 #     read_only: true

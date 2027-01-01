@@ -180,6 +180,10 @@ Run `doctor` as the same user and with the same environment as the service to te
 | The **Settings assistant** says it is off, or fails | No model has the use **Settings assistant** in Settings › LLM models, or the file that `assistant.template` names cannot be read or is empty. Correct the path or the file, or set `templates/settings_assistant.txt`: when that file is missing, the text built into NightAgent is used. Look for `settings.assist_failed` in the log: its `kind` says whether the model server failed, did not answer in time, or did not answer in the JSON form that the instructions ask for. |
 | **Ask** on the Activity page is off | The panel says why: no Activity inquiry model, an effective context window below 8,000, or a `logs.chat_template` that lacks a word in braces or names a file of your own that is missing. Choose or test the model in Settings › LLM models. The rest of the page works without it. |
 
+### An SFTP source that is down or slow
+
+The row of the source in **Settings › Sources** shows the state of its connections and the last error. A changed host key, a refused sign-in, a server that allows fewer connections (`MaxSessions`, `MaxStartups` on OpenSSH) and a slow link each have their own sign there. See [SFTP troubleshooting](SOURCES.md#sftp-troubleshooting).
+
 ## Run artifacts and offline smoke test
 
 - `history/<run-id>/`, or `archive/<run-id>/` in an installation from before that name, contains the exact prompts the run took, byte for byte, until `history.keep_days` after the run ended, 7 days by default. [History](API.md#history) lists them, reads or downloads one, adds a kept copy to the chain, or puts one back in the inbox as a waiting file. `run.json` then says when they were removed.
