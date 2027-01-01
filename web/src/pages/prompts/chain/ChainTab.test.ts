@@ -390,6 +390,60 @@ describe('ChainTab', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  const earlier = entryOf(1, { last: false });
+  const later = { ...entry, after: [earlier.id], requires_success: false };
+  const toggle = () => within(flow()).getByRole('switch', { name: 'Last run must succeed' });
+
+  it('toggle sends PUT with If-Match, reads the queue again and shows the stored value', async () => {
+    const user = userEvent.setup();
+    const stored = { ...chainOf([earlier, { ...later, requires_success: true }]), revision: 'bbbbbbbbbbbbbbbb' };
+    vi.mocked(fetch).mockImplementation(async () => json({ ...later, requires_success: true }, '"bbbbbbbbbbbbbbbb"'));
+    const onrefresh = vi.fn(async () => stored);
+    const view = render(ChainTab, { props: { queue: chainOf([earlier, later]), next: open, onrefresh } });
+
+    expect(within(flow()).getAllByRole('switch')).toHaveLength(1);
+    expect(toggle()).toHaveAttribute('aria-checked', 'false');
+    await user.click(toggle());
+    await waitFor(() => expect(onrefresh).toHaveBeenCalledOnce());
+    const [address, init] = vi.mocked(fetch).mock.calls.find(([, sent]) => sent?.method === 'PUT')!;
+    expect([new URL(String(address), location.href).pathname, init?.body]).toEqual([`/api/queue/${later.id}`, '{"requires_success":true}']);
+    expect(new Headers(init?.headers).get('If-Match')).toBe('"aaaaaaaaaaaaaaaa"');
+    expect(get(notices)).toEqual([]);
+
+    // The switch and the arrow both read the queue: they turn when the stored value comes back.
+    await view.rerender({ queue: stored });
+    expect(toggle()).toHaveAttribute('aria-checked', 'true');
+    expect(within(flow()).getByText('✓ must succeed')).toBeVisible();
+  });
+
+  it('412 keeps the stored state, says that the queue changed and reads it again', async () => {
+    const user = userEvent.setup();
+    vi.mocked(fetch).mockImplementation(async () => new Response(JSON.stringify({ error: 'The queue changed.', code: 'queue_changed' }), { status: 412, headers: { 'Content-Type': 'application/json' } }));
+    const server = { ...chainOf([earlier, later]), revision: 'bbbbbbbbbbbbbbbb' };
+    const onrefresh = vi.fn(async () => server);
+    const view = render(ChainTab, { props: { queue: chainOf([earlier, later]), next: open, onrefresh } });
+
+    await user.click(toggle());
+    await waitFor(() => expect(get(notices).map((notice) => notice.text)).toEqual(['The queue changed while you were choosing. Your changes are still here; look at the queue and try again.']));
+    await waitFor(() => expect(onrefresh).toHaveBeenCalledOnce());
+    await view.rerender({ queue: server });
+    // Not what was asked for: what the server has.
+    expect(toggle()).toHaveAttribute('aria-checked', 'false');
+  });
+
+  it('says why a prompt is held above the two ways on', async () => {
+    const user = userEvent.setup();
+    const link = { run: working.id, step: '2a-build.md' };
+    const held = { ...entry, after_steps: [link], requires_success: true, when: { code: 'blocked' as const, issue: '2a-build failed', reason: 'parent_failed', step: link, retry: true } };
+    vi.mocked(fetch).mockImplementation(async () => json({ ...held, content: '# Follow up', utf8: true, too_large: false, options: {} }));
+    render(ChainTab, { props: { queue: chainOf([held]), next: open } });
+
+    await user.click(details());
+    const group = await screen.findByRole('group', { name: 'The step it waits for' });
+    expect(within(group).getByText('Skipped: the previous step failed')).toBeVisible();
+    expect(within(group).getByRole('button', { name: 'Run anyway' })).toBeEnabled();
+  });
+
   it('removes a prompt from the queue only after asking', async () => {
     const user = userEvent.setup();
     const onrefresh = vi.fn(async () => empty);
