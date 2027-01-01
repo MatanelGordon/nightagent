@@ -271,7 +271,7 @@ A project is a named folder of the machine that NightAgent runs on. The list is 
 | --- | --- |
 | `name` | 1 to 120 characters, no control character. Two projects may have the same name. |
 | `id` | Optional. It starts with a small letter and has at most 32 small letters, digits and hyphens; without it NightAgent makes one from the name ("Shop site" becomes `shop-site`). `none`, `new` and the Windows device names (`con`, `prn`, `aux`, `nul`, `com1` to `com9`, `lpt1` to `lpt9`) are refused. |
-| `from.path` | A full path to a folder that exists. NightAgent never creates, changes or deletes the folder of a project. The path is stored with its links resolved, so the item's `path` can differ from what was sent. |
+| `from.path` | A full path to a folder that exists, of at most 1024 bytes, without `..`, a brace (`{` or `}`) or a control character. NightAgent never creates, changes or deletes the folder of a project. The path is stored with its links resolved, so the item's `path` can differ from what was sent. |
 | `machine` | `""` or left out: only this machine can have a project in this release. |
 | `description` | Optional, up to 4,000 characters. |
 | `context` | Optional: `""`, a relative path inside the project or a full path, without `..`. `managed` is refused for an existing folder. |
@@ -283,13 +283,13 @@ A project is a named folder of the machine that NightAgent runs on. The list is 
 
 `managed`, `origin`, `state`, `created` and `edited` cannot be sent: they answer 400 `invalid_request`, as any unknown property does.
 
-A project chooses a folder and is not a sandbox, so any folder of the machine can be a project, a hidden one too, with these exceptions. The whole disk (`/`) is refused. So is a folder that is one of NightAgent's own, is inside one or contains one: the Data folder and the folders of Settings, the folder of the settings file, the folder of the projects file and a folder that holds keys of NightAgent. The folders of settings that wait for a restart count too. A folder inside the folder of another project, or around it, is allowed and named in `warnings`.
+A project chooses a folder and is not a sandbox, so any folder of the machine can be a project, a hidden one too, with these exceptions. The whole disk (`/`) is refused. So is a folder that is one of NightAgent's own, is inside one or contains one: the folder of the settings file (the configuration folder), the folders of Settings other than the Data folder (the inbox, the results and the others), the folder of the projects file and a folder that holds keys of NightAgent. The refusal names the folder and says whether the project's folder is inside it or contains it. A folder in the Data folder that is in none of them can be a project; the Data folder itself cannot, because it contains the others, and with the default `folders.share` the Data folder is inside the configuration folder, so nothing in it can. Also refused are a path with a brace (`{` or `}`) or a control character, a path with `..` in it and a path over 1024 bytes. The folders of settings that wait for a restart count too. A folder inside the folder of another project, or around it, is allowed and named in `warnings`.
 
 POST needs no `If-Match`: NightAgent checks the body and appends the project in one step, so two adds at the same time are both kept, and a tag that is sent is not looked at. DELETE requires the current ETag in `If-Match`. A missing tag answers 428 `precondition_required`, and a tag of an earlier list answers 412 `projects_changed`: read the list again and repeat the change. The tag is made from the file, so an edit by hand changes it too.
 
 | Status and code | When |
 | --- | --- |
-| 422 `invalid_project` | A property that breaks the rules above, a folder that does not exist, is a file, is the whole disk or overlaps one of NightAgent's own folders, or a path through a link that leads nowhere. `fields` names the property: `name`, `id`, `from`, `path`, `machine`, `description`, `context`, `decisions`, `defaults.timeout`, `defaults.max_retries` or `temporary`. |
+| 422 `invalid_project` | A property that breaks the rules above, a folder that does not exist, is a file, is the whole disk or overlaps one of NightAgent's own folders, a path with a brace, with `..` or over 1024 bytes, or a path through a link that leads nowhere. `fields` names the property: `name`, `id`, `from`, `path`, `machine`, `description`, `context`, `decisions`, `defaults.timeout`, `defaults.max_retries` or `temporary`. |
 | 403 `denied` | The service account may not open the folder. |
 | 503 `no_answer` | The folder did not answer in time, for example on a network share that is down. |
 | 409 `id_exists` | Another project has this ID. `fields` names `id`. |
