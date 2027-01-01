@@ -190,18 +190,66 @@ describe('Activity page lifecycle', () => {
 
     hidden.mockReturnValue(false);
     document.dispatchEvent(new Event('visibilitychange'));
-    await waitFor(() => expect(asked()).toBe(2));
+    await waitFor(() => expect(page.setInfo).toHaveBeenCalledTimes(2));
+    expect(asked()).toBe(2);
+
+    // One chain of polls goes on: a second one would ask twice in the next minute.
+    await vi.advanceTimersByTimeAsync(60_000);
+    await waitFor(() => expect(page.setInfo).toHaveBeenCalledTimes(3));
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(asked()).toBe(3);
+
+    hidden.mockReturnValue(true);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(asked()).toBe(3);
+    const removed = vi.spyOn(document, 'removeEventListener');
     view.unmount();
+    expect(removed).toHaveBeenCalledWith('visibilitychange', expect.any(Function));
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(asked()).toBe(3);
   });
 
-  it('does not load a range that ends in the future around a record of a moment ago', async () => {
+  it('keeps one chain of polls when Try again is pressed, and none after leaving', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(Date.parse('2026-12-24T12:00:00Z'));
+    const db = database([]);
+    const page = hooks(db);
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => /\/logs$/.test(String(input).split('?')[0])
+      ? Response.json({ timezone: 'UTC', log: { writable: false, error: 'the disk is full' } }) : metadata(input));
+    const asked = () => fetcher.mock.calls.filter(([input]) => String(input).includes('/logs/events')).length;
+    window.history.replaceState(null, '', '#activity');
+    const view = render(LogsPage, { controlsOpen: true, engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: true });
+    const again = await screen.findByRole('button', { name: 'Try again' });
+    expect(asked()).toBe(1);
+    for (const count of [2, 3, 4]) {
+      await fireEvent.click(again);
+      await waitFor(() => expect(page.setInfo).toHaveBeenCalledTimes(count));
+    }
+    expect(asked()).toBe(4);
+
+    await vi.advanceTimersByTimeAsync(5_500);
+    await waitFor(() => expect(page.setInfo).toHaveBeenCalledTimes(5));
+    expect(asked()).toBe(5);
+
+    view.unmount();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(asked()).toBe(5);
+  });
+
+  it.each([
+    ['ends an hour after a record of three days ago', '2026-12-21T11:50:00Z', '2026-12-21T10:50:00Z', '2026-12-21T12:50:00Z'],
+    ['has no end, and none in the future, around a record of a moment ago', '2026-12-24T11:50:00Z', '2026-12-24T10:50:00Z', null],
+    ['has no end and starts in the past when the record is ahead of this clock', '2026-12-24T14:00:00Z', '2026-12-24T11:00:00Z', null]
+  ])('Load around it %s', async (_name, newest, from, to) => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const now = Date.parse('2026-12-24T12:00:00Z');
     vi.setSystemTime(now);
     const db = database([]);
     const page = hooks(db);
     const fetcher = vi.fn(async (input: RequestInfo | URL) => /\/logs$/.test(String(input).split('?')[0])
-      ? Response.json({ timezone: 'UTC', log: { newest: '2026-12-24T11:50:00Z' } }) : metadata(input));
+      ? Response.json({ timezone: 'UTC', log: { newest } }) : metadata(input));
     window.history.replaceState(null, '', '#activity');
     const view = render(LogsPage, { controlsOpen: true, engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
 
@@ -209,9 +257,15 @@ describe('Activity page lifecycle', () => {
     await waitFor(() => expect(page.load).toHaveBeenCalledOnce());
 
     const loaded = vi.mocked(page.load).mock.calls[0][0];
-    expect(Number(loaded.from)).toBe(Date.parse('2026-12-24T10:50:00Z'));
-    expect(Number(loaded.to)).toBeLessThanOrEqual(Date.now());
-    expect(Number(loaded.to)).toBeGreaterThanOrEqual(now);
+    // The address refuses a start or an end after now, and the server an end that is not after the start.
+    expect(Number(loaded.from)).toBeLessThanOrEqual(Math.min(now, Date.parse(newest)));
+    expect(new Date(Number(loaded.from)).toISOString()).toBe(new Date(from).toISOString());
+    if (to === null) expect(loaded.to).toBeNull();
+    else {
+      expect(Number(loaded.to)).toBe(Date.parse(to));
+      expect(Number(loaded.to)).toBeLessThanOrEqual(now);
+    }
+    expect(loaded.preset).toBe('custom');
     view.unmount();
   });
 

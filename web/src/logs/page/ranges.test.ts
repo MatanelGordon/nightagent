@@ -167,6 +167,18 @@ describe('Logs range requests', () => {
     expect(await loaded(6)).toMatchObject({ preset: 'hour', app: false, ui: true, allSteps: false });
   });
 
+  it('ends the fallback Last 24 hours at the moment of the load, not when the page was opened', async () => {
+    const opened = Date.parse('2026-12-22T09:00:00Z');
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(opened);
+    const { loaded } = frame(undefined, 'all', [run], '#activity?range=hour');
+    await loaded(1);
+    const later = opened + 3 * 3_600_000;
+    clock.mockReturnValue(later);
+    window.location.hash = '#activity';
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    expect(await loaded(2)).toMatchObject({ from: later - 86_400_000, to: later, preset: 'day' });
+  });
+
   it('keeps loaded rows on a menu return and restores their address', async () => {
     const first = frame();
     await first.loaded(1);
@@ -179,6 +191,84 @@ describe('Logs range requests', () => {
     await waitFor(() => expect(window.location.hash).toBe('#activity?range=six-hours'));
     expect(first.load).toHaveBeenCalledTimes(2);
     expect(first.db.state.range).toEqual(chosen);
+  });
+
+  it.each([
+    ['the menu link', '#activity'],
+    ['Back or a typed address', '#activity?range=quarter']
+  ])('loads a preset range again after a long time away, by %s', async (_name, address) => {
+    const opened = Date.parse('2026-12-22T09:00:00Z');
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(opened);
+    const first = frame(undefined, 'all', [run], '#activity?range=quarter');
+    await first.loaded(1);
+    first.view.unmount();
+    const later = opened + 2 * 3_600_000;
+    clock.mockReturnValue(later);
+    window.history.replaceState(null, '', '#runs');
+    window.history.replaceState(null, '', address);
+    render(LogsPage, { controlsOpen: true, engineFactory: () => first.engine, fetcher: first.fetcher, poll: false });
+    expect(await first.loaded(2)).toMatchObject({ from: later - 15 * 60_000, to: later, preset: 'quarter', app: true, ui: true, allSteps: true });
+    await waitFor(() => expect(window.location.hash).toBe('#activity?range=quarter'));
+  });
+
+  it('loads a preset range that was followed again after a long time away', async () => {
+    const opened = Date.parse('2026-12-22T09:00:00Z');
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(opened);
+    const first = frame(undefined, 'all', [run], '#activity?range=quarter');
+    await first.loaded(1);
+    first.db.state.range = { ...first.db.state.range!, to: null }; // One Follow poll takes the end away.
+    first.view.unmount();
+    const later = opened + 2 * 3_600_000;
+    clock.mockReturnValue(later);
+    window.history.replaceState(null, '', '#runs');
+    window.history.replaceState(null, '', '#activity?range=quarter');
+    render(LogsPage, { controlsOpen: true, engineFactory: () => first.engine, fetcher: first.fetcher, poll: false });
+    expect(await first.loaded(2)).toMatchObject({ from: later - 15 * 60_000, to: later, preset: 'quarter' });
+  });
+
+  it('keeps the rows and the search on a short visit to another page after a long read', async () => {
+    const opened = Date.parse('2026-12-22T09:00:00Z');
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(opened);
+    const first = frame(undefined, 'all', [run], '#activity?range=hour');
+    const chosen = await first.loaded(1);
+    await userEvent.setup().type(screen.getByRole('searchbox', { name: 'Search the rows' }), 'failed{Enter}');
+    await waitFor(() => expect(first.db.view).toHaveBeenLastCalledWith(expect.objectContaining({ text: 'failed' })));
+    clock.mockReturnValue(opened + 2 * 3_600_000);
+    first.view.unmount();
+    clock.mockReturnValue(opened + 2 * 3_600_000 + 10_000);
+    window.history.replaceState(null, '', '#runs');
+    window.history.replaceState(null, '', '#activity?range=hour');
+    render(LogsPage, { controlsOpen: true, engineFactory: () => first.engine, fetcher: first.fetcher, poll: false });
+    await waitFor(() => expect(document.querySelector('[data-scope-loaded=true]')).not.toBeNull());
+    expect(first.load).toHaveBeenCalledTimes(1);
+    expect(first.db.state.range).toEqual(chosen);
+    expect(screen.getByRole('searchbox', { name: 'Search the rows' })).toHaveValue('failed');
+  });
+
+  it('loads a preset range again when its tab is shown after a long time, and not after a short one', async () => {
+    const opened = Date.parse('2026-12-22T09:00:00Z');
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(opened);
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    const first = frame(undefined, 'all', [run], '#activity?range=quarter');
+    await first.loaded(1);
+    await waitFor(() => expect(document.querySelector('[data-scope-loaded=true]')).not.toBeNull());
+
+    hidden.mockReturnValue(true);
+    document.dispatchEvent(new Event('visibilitychange'));
+    clock.mockReturnValue(opened + 30_000);
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event('visibilitychange'));
+    await Promise.resolve();
+    expect(first.load).toHaveBeenCalledTimes(1);
+
+    hidden.mockReturnValue(true);
+    document.dispatchEvent(new Event('visibilitychange'));
+    const later = opened + 2 * 3_600_000;
+    clock.mockReturnValue(later);
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(await first.loaded(2)).toMatchObject({ from: later - 15 * 60_000, to: later, preset: 'quarter' });
+    expect(window.location.hash).toBe('#activity?range=quarter');
   });
 
   it('keeps a step range and its rows on menu, Back, and Forward at the plain Activity address', async () => {
