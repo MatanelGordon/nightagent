@@ -424,7 +424,8 @@ describe('ChainTab', () => {
     const view = render(ChainTab, { props: { queue: chainOf([earlier, later]), next: open, onrefresh } });
 
     await user.click(toggle());
-    await waitFor(() => expect(get(notices).map((notice) => notice.text)).toEqual(['The queue changed while you were choosing. Your changes are still here; look at the queue and try again.']));
+    // Its own sentence: nothing that was typed is kept here, the switch went back to the stored value.
+    await waitFor(() => expect(get(notices).map((notice) => notice.text)).toEqual(['The queue changed meanwhile. The switch shows what is stored; try again.']));
     await waitFor(() => expect(onrefresh).toHaveBeenCalledOnce());
     await view.rerender({ queue: server });
     // Not what was asked for: what the server has.
