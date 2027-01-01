@@ -200,14 +200,18 @@ func TestOutputDirValidationDanglingLinks(t *testing.T) {
 	linkOrSkip(t, filepath.Join(home, "later"), filepath.Join(home, "out"))
 	linkOrSkip(t, filepath.Join(home, "share", "not-yet"), filepath.Join(home, "real", "deep"))
 	linkOrSkip(t, filepath.Join(home, "circle"), filepath.Join(home, "circle"))
-	for _, value := range []string{"out", "out/new", filepath.Join(home, "out"), "real/deep", "real/deep/a/b", "circle/x"} {
+	// A link to a link whose target is missing cannot be followed either.
+	linkOrSkip(t, filepath.Join(home, "out"), filepath.Join(home, "chain"))
+	// A link that can be followed: what is missing behind it is no link.
+	linkOrSkip(t, filepath.Join(home, "real"), filepath.Join(home, "good"))
+	for _, value := range []string{"out", "out/new", filepath.Join(home, "out"), "real/deep", "real/deep/a/b", "circle/x", "chain", "chain/new"} {
 		s.values["harness"]["output_dir"] = value
 		if err := validateOutputDir(s); err == nil || !strings.HasPrefix(err.Error(), "harness.output_dir") || !strings.Contains(err.Error(), "symbolic link") {
 			t.Errorf("a link without a target, %q, gave %v", value, err)
 		}
 	}
 	// Folders that are simply not there yet, with no link on the way, stay allowed.
-	for _, value := range []string{"real/new", "real/new/deeper", "fresh/a/b"} {
+	for _, value := range []string{"real/new", "real/new/deeper", "fresh/a/b", "good/new", "good/new/deeper"} {
 		s.values["harness"]["output_dir"] = value
 		if err := validateOutputDir(s); err != nil {
 			t.Errorf("%q was refused: %v", value, err)
@@ -283,10 +287,6 @@ func TestOutputDirNotSaved(t *testing.T) {
 }
 
 // The check must run where the settings file is loaded, not only by itself.
-func TestOutputDirRefusedAtLoad(t *testing.T) {
-	file := filepath.Join(t.TempDir(), "nightagent.yaml")
-	write(t, file, "server: {username: op}\nfolders: {share: share}\nharness: {output_dir: share/inbox}\n")
-	t.Setenv("NIGHTAGENT_SERVER_PASSWORD", "x")
 // A folder of NightAgent behind a link that cannot be followed hides where it
 // will be, so the output folder cannot be told apart from it: it is refused,
 // and names the setting to repair.
@@ -321,6 +321,10 @@ func TestOutputDirValidationUnfollowedFolders(t *testing.T) {
 	refused("harness.night_note")
 }
 
+func TestOutputDirRefusedAtLoad(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "nightagent.yaml")
+	write(t, file, "server: {username: op}\nfolders: {share: share}\nharness: {output_dir: share/inbox}\n")
+	t.Setenv("NIGHTAGENT_SERVER_PASSWORD", "x")
 	if _, err := loadSettings(file); err == nil || !strings.HasPrefix(err.Error(), "harness.output_dir") {
 		t.Fatalf("a settings file with the inbox as output folder gave %v", err)
 	}
