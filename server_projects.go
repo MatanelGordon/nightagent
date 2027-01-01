@@ -147,14 +147,14 @@ func (e *engine) addProject(w http.ResponseWriter, r *http.Request, s, pending *
 		respondError(w, r, err)
 		return
 	}
-	from, err := projectSource(in.From)
-	if err != nil {
-		respondError(w, r, err)
-		return
-	}
 	var added project
 	_, tag, err := e.changeProjects(r, s, func(disk projectsDisk) (projectsDisk, error) {
-		var err error
+		// Here and not before, so that the tag and the file are asked first,
+		// as for every other rule of the body.
+		from, err := projectSource(in.From)
+		if err != nil {
+			return disk, err
+		}
 		added, err = inFolderTime(r.Context(), "project "+from, func(ctx context.Context) (project, error) {
 			return checkProject(ctx, pending, disk.Projects, in, from)
 		})

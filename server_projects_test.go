@@ -326,6 +326,10 @@ func TestProjectsAPITags(t *testing.T) {
 	wantCode(send(e, "DELETE", "/api/projects/one", "{}", nil), 428, "precondition_required")
 	wantCode(send(e, "POST", "/api/projects", projectBody("one", "One", one), ifMatch("no quotes")), 400, "invalid_request")
 	wantCode(send(e, "POST", "/api/projects", projectBody("one", "One", one), ifMatch(`"another"`)), 412, "projects_changed")
+	// The tag is asked before the body's from, as before every rule of the body.
+	clone := projectBodyFrom("one", "One", projectFrom{Kind: "clone", URL: "https://example.com/a.git"})
+	wantCode(send(e, "POST", "/api/projects", clone, nil), 428, "precondition_required")
+	wantCode(send(e, "POST", "/api/projects", clone, ifMatch(`"another"`)), 412, "projects_changed")
 	if projectsFile(t, s) != "" {
 		t.Fatal("a refused tag wrote the file")
 	}

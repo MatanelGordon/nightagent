@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"time"
 )
@@ -98,8 +99,10 @@ type projectEntry struct {
 func (entry projectEntry) stored() (project, error) {
 	p := entry.project
 	if entry.Folder != nil {
-		if p.Path != "" {
-			return project{}, errors.New("has both folder and path")
+		// The first shape had nothing else, so an entry with more is a hand
+		// edit whose other fields the defaults would overwrite.
+		if !reflect.DeepEqual(p, project{ID: p.ID, Name: p.Name, Created: p.Created}) {
+			return project{}, errors.New("has folder and fields of the later shape")
 		}
 		return newProject(p.ID, p.Name, *entry.Folder, p.Created), nil
 	}

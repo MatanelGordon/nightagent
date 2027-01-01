@@ -153,6 +153,7 @@ func TestProjectsStoreRefusesUnknownVersionAndKeys(t *testing.T) {
 		"not JSON":                        `projects: []`,
 		"an unknown key in the new shape": `{"version":1,"projects":[{"id":"a",` + projectRest + `,"host":"b"}]}`,
 		"both folder and path":            `{"version":1,"projects":[{"id":"a","folder":"/a",` + projectRest + `}]}`,
+		"folder and a later field":        `{"version":1,"projects":[{"id":"a","name":"A","folder":"/a","created":"2026-05-04T03:02:01Z","description":"ask first","state":"trashed"}]}`,
 		"an unknown state":                `{"version":1,"projects":[{"id":"a",` + strings.Replace(projectRest, `"state":"active"`, `"state":"asleep"`, 1) + `}]}`,
 		"no state":                        `{"version":1,"projects":[{"id":"a",` + strings.Replace(projectRest, `"state":"active",`, ``, 1) + `}]}`,
 		"an unknown decisions":            `{"version":1,"projects":[{"id":"a",` + strings.Replace(projectRest, `"decisions":"normal"`, `"decisions":"bold"`, 1) + `}]}`,
