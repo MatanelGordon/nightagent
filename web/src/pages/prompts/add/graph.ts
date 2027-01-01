@@ -37,26 +37,52 @@ export const nextSteps = (state: QueueState, id: string): string => {
 };
 
 // lineGoesOn is the pick whose chain a new prompt carries on, as NightAgent chooses it: the first prompt of the
-// queue that nothing carries on yet, and behind steps of runs only the first of them. With none, '', the prompt
-// starts a chain of its own.
+// queue that nothing carries on yet, and behind steps of runs only the first without line_goes_on. With none, '',
+// the prompt starts a chain of its own.
 export function lineGoesOn(state: QueueState, picked: Set<string>): string {
   const entries = state.entries.filter((item) => picked.has(item.id));
   if (entries.length) return entries.find((item) => !nextEntries(state, item.id).some((next) => next.chain === item.chain))?.id ?? '';
-  const step = steps(state).find((item) => picked.has(stepKey(item)));
-  return step && !step.followed_by?.length ? stepKey(step) : '';
+  const step = steps(state).find((item) => picked.has(stepKey(item)) && !item.line_goes_on);
+  return step ? stepKey(step) : '';
 }
 
-// splitHints says, for every pick that already has next steps, what one more means.
+const parentKeys = (step: QueueStep) => (step.after ?? []).map((name) => stepKey({ run: step.run, step: name }));
+
+// awaited are the picks and everything they wait for, directly or through others: the new prompt waits for it all.
+function awaited(state: QueueState, picked: Set<string>): Set<string> {
+  const parents = new Map([
+    ...steps(state).map((step) => [stepKey(step), parentKeys(step)] as const),
+    ...state.entries.map((entry) => [entry.id, [...(entry.after ?? []), ...(entry.after_steps ?? []).map(stepKey)]] as const)
+  ]);
+  const found = new Set(picked);
+  // A set that grows while it is walked hands out what was added too.
+  for (const id of found) for (const parent of parents.get(id) ?? []) found.add(parent);
+  return found;
+}
+
+// splitHints says, for every pick that already has next steps, what one more means. It leaves out the next steps
+// that the new prompt waits for itself, because it does not run beside them.
 export function splitHints(state: QueueState, picked: Set<string>): string[] {
-  const hint = (id: string, name: string, count: number, run?: string) => {
-    const has = `${name} already has ${count === 1 ? 'a next step' : 'next steps'}: ${nextSteps(state, id)}.`;
-    if (run) return `${has} This prompt starts in the next run, after run ${run}.`;
-    if (picked.size > 1) return `${has} This prompt runs beside ${count === 1 ? 'it' : 'them'}, once everything it waits for has ended.`;
-    return `${has} ${count === 1 ? 'Both start when it ends, side by side if a lane is free.' : 'All start when it ends, side by side while lanes are free.'}`;
+  const waited = awaited(state, picked);
+  const besideStep = (step: QueueStep): string[] => {
+    const names = step.followed_by ?? [];
+    const ahead = state.entries.filter((entry) => entry.after_steps?.some((ref) => stepKey(ref) === stepKey(step)));
+    // followed_by names the steps of the run first and then the prompts of the queue, which can have the same names.
+    const inRun = names.slice(0, Math.max(0, names.length - ahead.length));
+    return [...inRun.filter((name) => !waited.has(stepKey({ run: step.run, step: name }))), ...ahead.filter((entry) => !waited.has(entry.id)).map((entry) => entry.name)];
+  };
+  const besideEntry = (id: string) => nextEntries(state, id).filter((entry) => !waited.has(entry.id)).map(entryName);
+  const hint = (name: string, beside: string[], run?: string): string[] => {
+    const count = beside.length;
+    if (!count) return [];
+    const has = `${name} already has ${count === 1 ? 'a next step' : 'next steps'}: ${listed(beside)}.`;
+    if (run) return [`${has} This prompt starts in the next run, after run ${run}.`];
+    if (picked.size > 1) return [`${has} This prompt runs beside ${count === 1 ? 'it' : 'them'}, once everything it waits for has ended.`];
+    return [`${has} ${count === 1 ? 'Both start when it ends, side by side if a lane is free.' : 'All start when it ends, side by side while lanes are free.'}`];
   };
   return [
-    ...steps(state).filter((step) => picked.has(stepKey(step)) && step.followed_by?.length).map((step) => hint(stepKey(step), step.step, step.followed_by!.length, step.run)),
-    ...state.entries.filter((entry) => picked.has(entry.id) && nextEntries(state, entry.id).length).map((entry) => hint(entry.id, entryName(entry), nextEntries(state, entry.id).length))
+    ...steps(state).filter((step) => picked.has(stepKey(step))).flatMap((step) => hint(step.step, besideStep(step), step.run)),
+    ...state.entries.filter((entry) => picked.has(entry.id)).flatMap((entry) => hint(entryName(entry), besideEntry(entry.id)))
   ];
 }
 
@@ -77,7 +103,8 @@ function onLine(ids: string[]): (id: string) => string[] {
   return (id) => ids.indexOf(id) > 0 ? [ids[ids.indexOf(id) - 1]] : [];
 }
 
-const stepParents = (state: QueueState, step: QueueStep) => steps(state).filter((item) => item.run === step.run && item.followed_by?.includes(step.step));
+// stepParents are the listed steps of its own run that a step waits for, as its after names them.
+const stepParents = (state: QueueState, step: QueueStep) => steps(state).filter((item) => parentKeys(step).includes(stepKey(item)));
 
 function columnsOf(state: QueueState): Map<string, number> {
   const all = steps(state);
@@ -127,7 +154,7 @@ export function graphNodes(state: QueueState, selected: Set<string>, ownChain: b
 // requires: the new prompt runs only if what it waits for succeeded, so its arrows are the special ones.
 export function graphEdges(state: QueueState, selected: Set<string>, connectPrompt: boolean, requires = false): ChainEdge[] {
   const inRuns = steps(state).flatMap((step) => stepParents(state, step).map((parent): ChainEdge => ({
-    id: `${stepKey(parent)}-${stepKey(step)}`, source: stepKey(parent), target: stepKey(step), state: 'queued'
+    id: `${stepKey(parent)}-${stepKey(step)}`, source: stepKey(parent), target: stepKey(step), state: 'queued', ...(step.requires_success ? { requires: true } : {})
   })));
   const listedSteps = new Set(steps(state).map(stepKey));
   const ahead = state.entries.flatMap((entry) => {

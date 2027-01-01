@@ -21,10 +21,13 @@ export type When = {
   reason?: string;
 };
 
-// A step of an unfinished run that a new prompt can wait for. followed_by: the file names of the steps of its run
-// and of the prompts of the queue that wait for it. waits_for: it is ready and waits only for a free lane.
+// A step of an unfinished run that a new prompt can wait for. after: the file names of the steps of its own run that
+// it waits for. followed_by: the file names of the steps of its run and then of the prompts of the queue that wait
+// for it, for words only, because a prompt can have the file name of a step. line_goes_on: something carries on its
+// line already, so a new prompt does not. waits_for: it is ready and waits only for a free lane.
 export type QueueStep = StepRef & {
-  chain: string; number: number; status: string; started?: string; next?: string; followed_by?: string[]; waits_for?: 'lane';
+  chain: string; number: number; status: string; started?: string; next?: string; requires_success: boolean;
+  after?: string[]; followed_by?: string[]; line_goes_on?: true; waits_for?: 'lane';
 };
 
 export type QueueEntry = {
