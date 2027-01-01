@@ -124,9 +124,9 @@ describe('where a prompt stands', () => {
   });
 
   it.each([
-    ['a draft', { queued: false, runs: false }, planned, 'Draft', ''],
-    ['a file from before the server said so', { queued: false }, planned, 'Draft', ''],
-    ['a draft without working hours', { queued: false, runs: false }, noDays, 'Draft', ''],
+    ['a draft', { queued: false, runs: false }, planned, '', ''],
+    ['a file from before the server said so', { queued: false }, planned, '', ''],
+    ['a draft without working hours', { queued: false, runs: false }, noDays, '', ''],
     ['a file that runs by its name', { queued: false, runs: true }, planned, 'Starts Sun 27 Dec 00:00 UTC', ''],
     ['the same without working hours', { queued: false, runs: true }, noDays, 'Nothing starts it', noWeekday],
     ['the same before the status was read', { queued: false, runs: true }, noNextRun, 'The working hours could not be read.', ''],

@@ -16,6 +16,8 @@
   export let selectedSource = '';
   export let selectedFile = '';
   export let device: DeviceChoice | null = null;
+  // fileError names a refused file; it shows where the file was dropped.
+  export let fileError = '';
   export let writtenName = '';
   export let writtenContent = '';
   export let onwrite: (name: string, content: string) => void = () => undefined;
@@ -142,6 +144,7 @@
       </div>
       <button type="button" class="btn shrink-0" on:click={() => mode === 'device' ? fileInput.click() : onclear()}>Change</button>
     </div>
+    {#if fileError}<p class="[overflow-wrap:anywhere] px-4 pb-3 text-sm text-bad" role="alert">{fileError}</p>{/if}
     {#if mode === 'shared' && listing?.error}
       {#if selectedSource}
         <div class="px-4 pb-3"><SourceNotice {sources} id={selectedSource} listed={false} loading={listing.loading} error={listing.error} errorCode={listing.errorCode} onrefresh={refreshSelected} /></div>
@@ -161,7 +164,7 @@
         <span class="text-sm font-medium pointer-coarse:hidden" data-drop-copy>Drop a Markdown file here</span>
         <span class="help">NightAgent copies it to its own machine, never to a share or bucket.</span>
         <button type="button" class="btn mt-1" on:click={() => fileInput.click()}>Choose a file…</button>
-
+        {#if fileError}<p class="[overflow-wrap:anywhere] text-sm text-bad" role="alert">{fileError}</p>{/if}
       </div>
     </div>
   {:else}
