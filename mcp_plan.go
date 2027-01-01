@@ -189,7 +189,7 @@ var planTool = &mcpTool{
 		"run":     textArg(`Run ID, or "latest"`),
 		"step":    textArg("Step name of that run"),
 		"entry":   textArg("Entry ID or label"),
-		"after":   listArg("Entries of the chain (ID or label) that must finish first. Default: none", 26, textArg("")),
+		"after":   listArg("Entries of the chain (ID or label) that must finish first; several prompts may wait for the same one and then run side by side. Default: none", 26, textArg("")),
 		// The words of requires_success are those of docs/MCP.md.
 		"requires_success": map[string]any{"type": "boolean", "description": requiresSuccessArg},
 	},

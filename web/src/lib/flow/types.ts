@@ -58,5 +58,6 @@ export type ChainLane = {
 };
 
 export type PositionedNode = ChainNode & { position: { x: number; y: number } };
-export type PositionedEdge = ChainEdge & { class: string; animated: boolean };
+// name: what the arrow says to a screen reader. path, labelX and labelY: the way it takes (routes.ts).
+export type PositionedEdge = ChainEdge & { class: string; animated: boolean; name: string; path: string; labelX: number; labelY: number };
 export type ChainLayout = { nodes: PositionedNode[]; edges: PositionedEdge[]; width: number; height: number };

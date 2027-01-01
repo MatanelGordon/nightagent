@@ -93,22 +93,17 @@ func (e *engine) dispatch(now time.Time) {
 }
 
 // advance moves the steps of an unfinished run on: it skips those behind a
-// failed step, ends those that ran out of time, launches the next ones, and
-// finishes the run when every step has ended. owner says whether the run may
-// launch steps. Each change is saved before its record; after a save that
-// failed (e.fault), nothing more moves.
+// failed step, ends those that ran out of time, launches the next ones while
+// lanes are free (engine_lanes.go), and finishes the run when every step has
+// ended. owner says whether the run may launch steps. Each change is saved
+// before its record; after a save that failed (e.fault), nothing more moves.
 func (e *engine) advance(r *run, owner bool, now time.Time) bool {
 	changed := false
 	save := func() error { return e.persist(r) }
 	parents := runParents(r)
 	verdicts := make([]parentsVerdict, len(r.Steps))
 	because := make([]string, len(r.Steps))
-	active := map[string]bool{}
-	for _, p := range r.Steps {
-		if p.Status == "running" || p.Status == "waiting_for_budget" || p.Status == "retrying" {
-			active[p.Chain] = true
-		}
-	}
+	held, lanes := e.lanesHeld(r), e.s.integer("chains", "max_parallel_chains")
 	allDone := true
 	var back []int // the steps that go on in the chain
 	for i, p := range r.Steps {
@@ -141,8 +136,10 @@ func (e *engine) advance(r *run, owner bool, now time.Time) bool {
 		case p.Status == "waiting_for_budget" && !r.Cutoff.IsZero() && !now.Before(r.Cutoff):
 			e.queueReport(p)
 			transition(r, p, change{event: stepFailed, state: "failed", note: "Budget retry cutoff reached", message: stepTitle(p) + " failed, because the usage limit did not end before the cutoff", fields: endedByTime(p, "cutoff", "the cutoff came while the step waited for a usage limit", now), save: save}, now)
-		case verdict == verdictRun && owner && !r.Paused && !p.Next.After(now) && (active[p.Chain] || len(active) < e.s.integer("chains", "max_parallel_chains")):
-			active[p.Chain] = true
+		case verdict == verdictRun && owner && !r.Paused && !p.Next.After(now) && (holdsLane(p.Status) || held < lanes):
+			if !holdsLane(p.Status) {
+				held++
+			}
 			e.launch(r, p, now)
 		default:
 			moved = false

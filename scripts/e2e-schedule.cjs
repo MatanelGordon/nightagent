@@ -204,7 +204,9 @@ async function runCase(browser, basePath, port) {
     const renamedDetail = page.getByRole('dialog', {name: `${join.label} join-renamed.md`});
     await renamedDetail.getByRole('button', {name: 'Remove from the queue'}).click();
     const confirmation = renamedDetail.getByRole('alertdialog', {name: 'Remove join-renamed.md?'});
-    await confirmation.getByText(/Its next step will wait for what this one waited for/).waitFor();
+    await confirmation
+      .getByText(/The steps after it will wait for what this one waited for/)
+      .waitFor();
     await confirmation.getByRole('button', {name: 'Remove prompt'}).click();
     await renamedDetail.waitFor({state: 'detached'});
     current = await queueState();

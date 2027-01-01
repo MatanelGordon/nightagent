@@ -108,9 +108,10 @@ type linkHold struct {
 // A prompt that the rule would skip stays in the chain with the issue, and so
 // does one behind a step that will not end by itself.
 func linkHoldOf(entry queueEntry, links map[stepRef]stepLink) linkHold {
-	ends := make([]string, len(entry.AfterSteps))
+	ends, issues := make([]string, len(entry.AfterSteps)), make([]string, len(entry.AfterSteps))
 	for i, ref := range entry.AfterSteps {
-		ends[i] = links[ref].status
+		link := links[ref].as(entry.RequiresSuccess)
+		ends[i], issues[i] = link.status, link.issue
 	}
 	verdict, at := afterParents(entry.RequiresSuccess, ends)
 	switch verdict {
@@ -118,11 +119,11 @@ func linkHoldOf(entry queueEntry, links map[stepRef]stepLink) linkHold {
 		return linkHold{}
 	case verdictSkip:
 		code, _ := skipReason(ends[at])
-		return linkHold{true, links[entry.AfterSteps[at]].issue, code, at}
+		return linkHold{true, issues[at], code, at}
 	}
 	for i, end := range ends {
 		if reason := stuckReason(end); reason != "" {
-			return linkHold{true, links[entry.AfterSteps[i]].issue, reason, i}
+			return linkHold{true, issues[i], reason, i}
 		}
 	}
 	return linkHold{held: true}

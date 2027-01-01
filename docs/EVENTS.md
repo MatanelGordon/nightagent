@@ -683,13 +683,13 @@ What to do: Choose another name, or a step number that is free.
 
 ### `queue.removed`
 
-**info**. A prompt was removed from the chain and its successor was spliced to its parents.
+**info**. A prompt was removed from the chain and its successors were spliced to its parents.
 
 | Field | Meaning |
 |---|---|
 | `entry` | The removed chain entry ID. |
 | `file` | The removed prompt name. |
-| `spliced` | How many parent links were put on its successor. |
+| `spliced` | How many parent links it had to hand on to its successors. |
 
 ### `queue.imported`
 

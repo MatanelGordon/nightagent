@@ -73,8 +73,8 @@ var (
 		Meaning: "The name or copied text of a prompt in the chain changed, or the steps of runs it waits for, or whether it requires their success",
 		Fields:  []fieldDef{field("entry", "The chain entry ID"), field("file", "The current prompt name"), field("bytes", "The current prompt size"), field("was?", "The earlier name, when it changed"), field("after_steps?", "How many steps of runs it waits for now, when that changed"), field("requires_success?", "Whether it runs only if every step it waits for succeeded, when that changed")}})
 	queueRemoved = define(eventDef{Name: "queue.removed", Level: "info",
-		Meaning: "A prompt was removed from the chain and its successor was spliced to its parents",
-		Fields:  []fieldDef{field("entry", "The removed chain entry ID"), field("file", "The removed prompt name"), field("spliced", "How many parent links were put on its successor")}})
+		Meaning: "A prompt was removed from the chain and its successors were spliced to its parents",
+		Fields:  []fieldDef{field("entry", "The removed chain entry ID"), field("file", "The removed prompt name"), field("spliced", "How many parent links it had to hand on to its successors")}})
 	queueImported = define(eventDef{Name: "queue.imported", Level: "info",
 		Meaning: "Waiting files were added to the chain by an upgrade or an explicit import",
 		Fields:  []fieldDef{field("why", "upgrade or api"), field("entries", "How many entries were added"), field("chains", "How many chains were added"), field("left?", "Up to 20 waiting files that stayed waiting, because their chain has an issue or the queue could not take them all")}})
@@ -162,77 +162,7 @@ func queueCheck(q *queueState) error {
 			return fmt.Errorf("entry %s carries on a line of an invalid run", entry.ID)
 		}
 	}
-	// A chain is one lane: two first entries would both start at once.
-	roots := map[string]string{}
-	for _, entry := range q.Entries {
-		if len(entry.After) > 0 {
-			continue
-		}
-		if other := roots[entry.Chain]; other != "" {
-			return fmt.Errorf("entries %s and %s both start chain %q", other, entry.ID, entry.Chain)
-		}
-		roots[entry.Chain] = entry.ID
-	}
-	successor := map[string]string{}
-	for _, entry := range q.Entries {
-		seen := map[string]bool{}
-		parentChains := map[string]bool{}
-		for _, parent := range entry.After {
-			position := ids[parent]
-			if position == 0 || parent == entry.ID || seen[parent] {
-				return fmt.Errorf("entry %s has an invalid parent %q", entry.ID, parent)
-			}
-			seen[parent] = true
-			if successor[parent] != "" {
-				return fmt.Errorf("entries %s and %s both follow %s", successor[parent], entry.ID, parent)
-			}
-			successor[parent] = entry.ID
-			parentChains[q.Entries[position-1].Chain] = true
-		}
-		if len(entry.After) == 1 && !parentChains[entry.Chain] || len(entry.After) > 1 && !parentChains[entry.Chain] {
-			return fmt.Errorf("entry %s is on a chain none of its parents uses", entry.ID)
-		}
-	}
-	visiting, visited := map[string]bool{}, map[string]bool{}
-	var visit func(string) error
-	visit = func(id string) error {
-		if visiting[id] {
-			return fmt.Errorf("queue graph has a cycle at %s", id)
-		}
-		if visited[id] {
-			return nil
-		}
-		visiting[id] = true
-		entry := q.Entries[ids[id]-1]
-		for _, parent := range entry.After {
-			if err := visit(parent); err != nil {
-				return err
-			}
-		}
-		delete(visiting, id)
-		visited[id] = true
-		return nil
-	}
-	for id := range ids {
-		if err := visit(id); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// queueNumbers counts the prompts of each line. The first one of a line that
-// carries on a line of a run starts at its Number.
-func queueNumbers(q *queueState) map[string]int {
-	numbers, positions := map[string]int{}, map[string]int{}
-	for _, entry := range q.Entries {
-		positions[entry.Chain]++
-		if positions[entry.Chain] == 1 && entry.Number > 1 {
-			positions[entry.Chain] = entry.Number
-		}
-		numbers[entry.ID] = positions[entry.Chain]
-	}
-	return numbers
+	return queueCheckLinks(q)
 }
 
 func queueLabels(q *queueState) map[string]string {
@@ -286,18 +216,10 @@ func queueWith(q *queueState, add queueEntry) (*queueState, error) {
 	if len(q.Entries) >= queueMaxEntries {
 		return nil, newScheduleError(http.StatusConflict, "queue_full", "The chain already has 1000 prompts.")
 	}
-	last := queueLast(q)
 	for _, entry := range q.Entries {
 		if foldedName(entry.Name) == foldedName(add.Name) {
 			issue := newScheduleError(http.StatusConflict, "name_taken", "Another prompt in the chain has this name.")
 			issue.Fields = map[string]string{"name": issue.Message}
-			return nil, issue
-		}
-	}
-	for i, parent := range add.After {
-		if !last[parent] {
-			issue := newScheduleError(http.StatusConflict, "not_last_step", fmt.Sprintf("after[%d] is not a last step", i))
-			issue.Fields = map[string]string{fmt.Sprintf("after[%d]", i): issue.Message}
 			return nil, issue
 		}
 	}
@@ -311,80 +233,6 @@ func queueWith(q *queueState, add queueEntry) (*queueState, error) {
 		return nil, err
 	}
 	return next, nil
-}
-
-// queueWithout is q without the prompt id. What waited for it waits for what
-// it waited for, in the chain and in runs, and the one behind it on its line
-// takes its place there.
-func queueWithout(q *queueState, id string) *queueState {
-	next := cloneQueue(q)
-	removed := slices.IndexFunc(next.Entries, func(entry queueEntry) bool { return entry.ID == id })
-	if removed < 0 {
-		return next
-	}
-	gone := next.Entries[removed]
-	next.Entries = slices.Delete(next.Entries, removed, removed+1)
-	for i := range next.Entries {
-		entry := &next.Entries[i]
-		at := slices.Index(entry.After, id)
-		if at < 0 {
-			continue
-		}
-		entry.After = slices.Replace(entry.After, at, at+1, gone.After...)
-		for _, ref := range gone.AfterSteps {
-			if !slices.Contains(entry.AfterSteps, ref) {
-				entry.AfterSteps = append(entry.AfterSteps, ref)
-			}
-		}
-		if entry.Chain == gone.Chain {
-			entry.Number = gone.Number
-			if entry.Line == nil {
-				entry.Line = gone.Line
-			}
-		}
-	}
-	queueSettleLines(next)
-	next.Revision = newQueueRevision()
-	return next
-}
-
-// queueSettleLines puts every prompt that waits for others on the line of one
-// of them, and keeps only the lines in use.
-func queueSettleLines(next *queueState) {
-	byID := map[string]int{}
-	for i, entry := range next.Entries {
-		byID[entry.ID] = i
-	}
-	resolved := map[string]string{}
-	var resolveChain func(string) string
-	resolveChain = func(id string) string {
-		if chain := resolved[id]; chain != "" {
-			return chain
-		}
-		entry := &next.Entries[byID[id]]
-		chain := entry.Chain
-		if len(entry.After) == 1 {
-			chain = resolveChain(entry.After[0])
-		} else if len(entry.After) > 1 {
-			parentChains := map[string]bool{}
-			for _, parent := range entry.After {
-				parentChains[resolveChain(parent)] = true
-			}
-			if !parentChains[chain] {
-				chain = resolveChain(entry.After[0])
-			}
-		}
-		resolved[id] = chain
-		return chain
-	}
-	for i := range next.Entries {
-		next.Entries[i].Chain = resolveChain(next.Entries[i].ID)
-	}
-	used := map[string]bool{}
-	for _, entry := range next.Entries {
-		used[entry.Chain] = true
-	}
-	next.Chains = slices.DeleteFunc(next.Chains, func(chain string) bool { return !used[chain] })
 }
 
 func (q *queueState) holds(source, file, sum string) bool {

@@ -91,12 +91,20 @@ func (e *engine) chainTakesBack(r *run, back []int, now time.Time) (map[string]s
 		ids[p.Name], staged[entry.ID] = entry.ID, folder
 		entry.Name = freePromptName(p.Name, names)
 		names[foldedName(entry.Name)] = true
+		// A step with several parents keeps them all, since it is told of every
+		// answer. The only parent of a step is dropped once it is done.
+		join := len(parents[i])+len(p.AfterSteps) > 1
 		for _, parent := range parents[i] {
 			switch other := r.Steps[parent]; {
 			case slices.Contains(back, parent):
 				entry.After = append(entry.After, "step:"+other.Name)
-			case other.Status != "done":
+			case join || other.Status != "done":
 				entry.AfterSteps = append(entry.AfterSteps, stepRef{r.ID, other.Name})
+			}
+		}
+		for _, ref := range p.AfterSteps {
+			if join && e.stepLink(ref).status != "gone" {
+				entry.AfterSteps = append(entry.AfterSteps, ref)
 			}
 		}
 		// A line keeps its letter unless another line of the chain has it.

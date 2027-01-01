@@ -7,7 +7,7 @@ import type { When } from '../../../lib/queue';
 import { parseHash } from '../../../lib/router';
 import { runAgainHash } from '../../run/presentation';
 import AddPrompt from './AddPrompt.svelte';
-import { api, confirmTiming, empty, history, historyThree, inboxNamedSource, json, lab, nextNight, noDays, noTail, props, sent, share } from './test-fixtures';
+import { api, confirmTiming, empty, history, historyThree, inboxNamedSource, json, lab, nextNight, noDays, props, sent, share } from './test-fixtures';
 
 const button = (name: string) => screen.getByRole('button', { name });
 const whenItStarts = () => screen.getByRole('status', { name: 'When it starts' });
@@ -427,8 +427,8 @@ describe('AddPrompt', () => {
     expect(screen.queryByLabelText(/waits for flow canvas/)).not.toBeInTheDocument();
   });
 
-  it('says so when no chain has a last step to pick', async () => {
-    render(AddPrompt, { props: props({ queue: noTail }) });
+  it('says so when there is nothing to pick', async () => {
+    render(AddPrompt, { props: props({ queue: empty }) });
 
     expect(await screen.findByText('Waits for nothing.')).toBeVisible();
     noSwitch();

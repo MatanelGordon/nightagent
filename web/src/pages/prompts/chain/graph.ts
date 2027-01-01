@@ -1,5 +1,6 @@
 // The chain as one graph: what finished last, what runs, what is ahead, and the next runs of the recurring
 // prompts. It only arranges what NightAgent said; the words about when come from lib/runs/hours.
+import { depths } from '../../../lib/flow/depth';
 import { skipReason } from '../../../lib/flow/requires';
 import { flowStates } from '../../../lib/flow/states';
 import type { ChainEdge, ChainLane, ChainNode } from '../../../lib/flow/types';
@@ -73,12 +74,15 @@ function runPart(run: Run, next: NextRun, now?: number): Part {
 
 function aheadPart(queue: QueueState, sources: Source[], next: NextRun, now?: number): Part {
   const entries = new Map(queue.entries.map((entry) => [entry.id, entry]));
+  // A prompt stands one column right of the last one it waits for, and always right of the one before it on its line.
+  const before = new Map(queue.chains.flatMap((chain) => chain.entries.slice(1).map((id, index) => [id, chain.entries[index]] as const)));
+  const columns = depths(queue.entries.map((entry) => entry.id), (id) => [...(entries.get(id)?.after ?? []), ...(before.has(id) ? [before.get(id)!] : [])]);
   return {
     lane: { id: 'ahead', label: 'Ahead', summary: plural(queue.entries.length, 'prompt') },
-    nodes: queue.chains.flatMap((chain, row) => chain.entries.flatMap((id, order): ChainNode[] => {
+    nodes: queue.chains.flatMap((chain, row) => chain.entries.flatMap((id): ChainNode[] => {
       const entry = entries.get(id);
       return entry ? [{
-        id, lane: 'ahead', row, order, label: `${entry.label} ${entry.name}`, state: entry.when?.code === 'blocked' ? 'failed' : 'queued',
+        id, lane: 'ahead', row, order: columns.get(id) ?? 0, label: `${entry.label} ${entry.name}`, state: entry.when?.code === 'blocked' ? 'failed' : 'queued',
         summary: entry.title || undefined, standing: standing(entry.when, next, now), chip: originChip(entry, sources), opens: true,
         ...(waitsForAny(entry) ? { canToggle: true, requiresSuccess: !!entry.requires_success } : {})
       }] : [];

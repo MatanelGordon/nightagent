@@ -129,11 +129,14 @@ async function exercise({context, app, api}) {
     await storedIs(true);
 
     // 3. In the Flow, the arrow is the special one: a badge in words, the rule as hover text
-    // and accessible name, a thicker line and another head than a plain arrow has.
+    // and in its accessible name, a thicker line and another head than a plain arrow has.
     await view('Flow');
     await special.waitFor({state: 'attached'});
     assert.equal(await arrows.count(), 1);
-    assert.equal(await special.getAttribute('aria-label'), RULE);
+    assert.equal(
+      await special.getAttribute('aria-label'),
+      'From 1a first.md to 2a second.md. ' + RULE,
+    );
     assert.equal(await special.locator('title').textContent(), RULE);
     await badge.waitFor();
     assert.equal(await badge.textContent(), BADGE);

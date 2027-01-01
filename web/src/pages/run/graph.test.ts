@@ -46,4 +46,14 @@ describe('the links of a step in the run graph', () => {
   ])('counts the steps of a chain when %s', (_, steps, text) => {
     expect(summary(...steps)).toBe(text);
   });
+
+  it('says that a ready step waits for a free lane, as a step that is ahead and not as a blocked one', () => {
+    const split = { id: 'night', steps: [
+      step('1a-plan.md', 'done', { chain: 'a' }), step('2a-build.md', 'running', { chain: 'a', after: ['1a-plan.md'] }),
+      step('2b-docs.md', 'queued', { attempts: 0, after: ['1a-plan.md'], waits_for: 'lane', requires_success: false })
+    ] } as unknown as Run;
+    const { nodes, edges } = graphForRun(split);
+    expect(nodes.map(({ standing, state, order }) => [standing, state, order])).toEqual([[undefined, 'done', 0], [undefined, 'running', 1], ['Waiting for a free lane', 'queued', 1]]);
+    expect(edges.map(({ state }) => state)).not.toContain('blocked');
+  });
 });
