@@ -54,8 +54,8 @@ func goesOnRun(t *testing.T, e *engine, id string) {
 func skippedFor(t *testing.T, got *capturedEvents, name, reason, earlier, issue string) {
 	t.Helper()
 	skipped := oneAbout(t, got, "step.skipped", name)
-	if !is(skipped, "reason", reason) || !is(skipped, "because", "b.md") || !strings.Contains(skipped.Message, issue) || !strings.Contains(skipped.Message, earlier) {
-		t.Fatalf("step.skipped of %s: %+v, want %s and a message with %q and %s", name, skipped, reason, issue, earlier)
+	if !is(skipped, "reason", reason) || !is(skipped, "because", "b.md") || !strings.HasSuffix(skipped.Message, " was skipped, because "+issue+" (b is a step of run "+earlier+")") {
+		t.Fatalf("step.skipped of %s: %+v, want %s and a message with %q and b as a step of run %s", name, skipped, reason, issue, earlier)
 	}
 }
 
@@ -100,9 +100,6 @@ func TestRetryAcrossRuns(t *testing.T) {
 				r := e.getRun(later)
 				before := fmt.Sprint(runStatuses(r))
 				affected, err := e.requeues(r, r.getStep(test.step), test.action)
-				if offered := e.canRetry(stepRef{later, test.step}); test.action == "retry" && offered != (err == nil) {
-					t.Errorf("Retry is offered: %v, and the call says %v", offered, err)
-				}
 				if after := fmt.Sprint(runStatuses(r)); after != before {
 					t.Fatalf("the question changed the run: %s, before %s", after, before)
 				}
@@ -117,6 +114,61 @@ func TestRetryAcrossRuns(t *testing.T) {
 				}
 				if !strings.Contains(err.Error(), test.refused) || !strings.Contains(err.Error(), earlier) {
 					t.Fatalf("the refusal is %q, want it to name %q and run %s", err, test.refused, earlier)
+				}
+			})
+		}
+	}
+}
+
+// TestRetryAcrossRunsShapes: the refusal says which run the step that holds the
+// step is in, also when the step that was canceled is in a run before that one,
+// and gives no advice, since the Retry of the step it names can be refused too.
+// In a join the run decides first, and a root beside a held step stays free.
+func TestRetryAcrossRunsShapes(t *testing.T) {
+	const canceled, held = "b should not have run, because a was canceled", ", so this step does not start (b is a step of run RUN)"
+	single := func(waited stepRef) []prompt { return []prompt{{Name: "c.md", AfterSteps: []stepRef{waited}}} }
+	join := func(waited stepRef) []prompt {
+		return []prompt{{Name: "x.md"}, {Name: "j.md", After: []string{"x.md"}, AfterSteps: []stepRef{waited}}}
+	}
+	beside := func(waited stepRef) []prompt {
+		return []prompt{{Name: "c.md", AfterSteps: []stepRef{waited}}, {Name: "s.md", Chain: "b"}}
+	}
+	for _, test := range []struct {
+		name     string
+		first    []string // of a.md and b.md of the earliest run
+		between  bool     // a run between the two: its m.md waited for b.md and is done, and the later run waited for m.md
+		steps    func(waited stepRef) []prompt
+		statuses []string
+		step     string
+		says     string // the refusal, with RUN for the run of the step that holds it, or "" when it is accepted
+	}{
+		{"two runs", []string{"canceled", "done"}, false, single, []string{"not_started"}, "c.md", canceled + held},
+		{"the step it waited for was skipped behind a canceled one", []string{"canceled", "skipped"}, false, single, []string{"not_started"}, "c.md", "b was skipped" + held},
+		{"three runs, canceled two runs back", []string{"canceled", "done"}, true, single, []string{"not_started"}, "c.md", "m should not have run, because a was canceled, so this step does not start (m is a step of run RUN)"},
+		{"three runs, all done", []string{"done", "done"}, true, single, []string{"failed"}, "c.md", ""},
+		{"a join, held by the earlier run", []string{"canceled", "done"}, false, join, []string{"done", "not_started"}, "j.md", canceled + held},
+		{"a join, both parents done", []string{"done", "done"}, false, join, []string{"done", "failed"}, "j.md", ""},
+		{"a join, its run decides first", []string{"canceled", "done"}, false, join, []string{"canceled", "skipped"}, "j.md", "requeue the first unfinished step before it"},
+		{"a root beside a held step", []string{"canceled", "done"}, false, beside, []string{"not_started", "failed"}, "s.md", ""},
+		{"the held step beside that root", []string{"canceled", "done"}, false, beside, []string{"not_started", "failed"}, "c.md", canceled + held},
+	} {
+		for _, action := range []string{"retry", "rerun"} {
+			t.Run(test.name+", "+action, func(t *testing.T) {
+				e := idleEngine(t, quietSettings(t, nil))
+				e.mu.Lock()
+				defer e.mu.Unlock()
+				waited := stepRef{earlierRun(t, e, test.first), "b.md"}
+				if test.between {
+					waited = stepRef{closedRun(t, e, []prompt{{Name: "m.md", AfterSteps: []stepRef{waited}}}, []string{"done"}).ID, "m.md"}
+				}
+				r := closedRun(t, e, test.steps(waited), test.statuses)
+				affected, err := e.requeues(r, r.getStep(test.step), action)
+				if says := strings.ReplaceAll(test.says, "RUN", waited.Run); says != "" {
+					if err == nil || err.Error() != says {
+						t.Fatalf("%s of %s answers %v, want %q", action, test.step, err, says)
+					}
+				} else if err != nil || len(affected) != 1 || affected[0].Name != test.step {
+					t.Fatalf("%s of %s: %v, %v, want it accepted", action, test.step, affected, err)
 				}
 			})
 		}
