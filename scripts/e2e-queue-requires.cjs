@@ -16,8 +16,7 @@ const NAME = 'Last run must succeed';
 const HELPER = 'On: skipped if the step before it fails. Off: it runs anyway.';
 const RULE = 'Runs only if the previous step succeeded';
 const BADGE = '✓ must succeed';
-const CHANGED =
-  'The queue changed while you were choosing. Your changes are still here; look at the queue and try again.';
+const CHANGED = 'The queue changed meanwhile. The switch shows what is stored; try again.';
 
 async function fits(page) {
   const [width, available] = await page.evaluate(async () => {
