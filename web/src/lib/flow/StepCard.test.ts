@@ -123,4 +123,19 @@ describe('the step card', () => {
     expect(within(flow.container).queryByRole('switch')).toBeNull();
     expect(within(flow.container).queryByText('Runs only if the previous step succeeded')).toBeNull();
   });
+
+  it('gives the name of a step a target of 44 px on a phone, in every card', () => {
+    for (const [name, inside] of Object.entries(renderings(first)))
+      expect(within(card(inside)).getByRole('link', { name: new RegExp(first.label) }), name).toHaveClass('max-tab:min-h-11');
+  });
+
+  it('lets the duration and the usage-limit wait go under the links of a list card, whole', () => {
+    const { list, phone } = renderings(first);
+    for (const inside of [list, phone]) {
+      const times = card(inside).querySelector<HTMLElement>('[data-step-times]')!;
+      expect(times.parentElement).toHaveClass('flex-wrap', 'max-w-full');
+      expect(times.querySelector('span')).toHaveClass('whitespace-nowrap');
+      expect(times.textContent).toBe('12 s');
+    }
+  });
 });
