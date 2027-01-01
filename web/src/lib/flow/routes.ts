@@ -1,6 +1,7 @@
 // The way of every arrow of a graph. Each arrow has its own port on a card, its own upright track in the gap
 // between two columns and, where it passes a column, its own slot in the band between two rows. So no two arrows
-// lie on each other, none runs behind a step, and a badge covers neither a badge nor a step.
+// lie on each other, none runs behind a step, and a badge covers neither a badge nor a step. An arrow can point back:
+// the Queue draws a run that finished left of one that a Retry opened again.
 import { CHAIN_NODE_SIZE as CARD } from './dimensions';
 
 export type RouteNode = { id: string; column: number; row: number };
@@ -43,8 +44,12 @@ type Way = {
 type Upright = { way: Way; start: number; end: number; badge: number; x: number };
 type Gap = { width: number; uprights: Map<Way, Upright>; sourceBadge: number; targetBadge: number };
 
+// Gap n is the one after column n, and gap -1 the margin before the first column. An arrow that points back, or to
+// a step of its own column, ends in a gap left of the one it begins in.
 const firstGap = (way: Way) => way.from.column;
 const lastGap = (way: Way) => way.to.column - 1;
+const leftGap = (way: Way) => Math.min(firstGap(way), lastGap(way));
+const rightGap = (way: Way) => Math.max(firstGap(way), lastGap(way));
 
 // stacked gives every item the first free place after all earlier items that it must not share one with.
 function stacked<T>(items: T[], meet: (a: T, b: T) => boolean): number[] {
@@ -75,9 +80,9 @@ function waysOf(nodes: RouteNode[], edges: RouteEdge[]): Way[] {
     const aloneOut = out.get(way.from.id)!.length === 1;
     const aloneIn = into.get(way.to.id)!.length === 1;
     const clear = Array.from({ length: Math.max(0, way.to.column - way.from.column - 1) }, (_, index) => `${way.from.row}:${way.from.column + index + 1}`).every((cell) => !taken.has(cell));
-    way.straight = way.from.row === way.to.row && (aloneOut || aloneIn) && clear;
+    way.straight = way.to.column > way.from.column && way.from.row === way.to.row && (aloneOut || aloneIn) && clear;
     // It runs beside the row of its target, on the side it comes from, and under a row that it does not leave.
-    if (!way.straight && way.to.column - way.from.column > 1) way.band = way.from.row < way.to.row ? way.to.row : way.to.row + 1;
+    if (!way.straight && way.to.column - way.from.column !== 1) way.band = way.from.row < way.to.row ? way.to.row : way.to.row + 1;
     way.split = !aloneOut;
     if (way.edge.badge) way.badgeAt = aloneOut ? 'source' : aloneIn ? 'target' : 'middle';
   }
@@ -93,9 +98,9 @@ function placeInBands(ways: Way[]): Map<number, number> {
   const reach = (way: Way) => firstGap(way) + lastGap(way);
   for (const [band, along] of grouped(ways.filter((way) => way.band !== undefined), (way) => String(way.band))) {
     const ordered = [...along].sort((a, b) => kind(a) - kind(b)
-      || (kind(a) === 0 ? lastGap(a) - firstGap(a) - lastGap(b) + firstGap(b) : kind(a) === 1 ? reach(b) - reach(a) : reach(a) - reach(b))
+      || (kind(a) === 0 ? rightGap(a) - leftGap(a) - rightGap(b) + leftGap(b) : kind(a) === 1 ? reach(b) - reach(a) : reach(a) - reach(b))
       || a.from.row - b.from.row);
-    const places = stacked(ordered, (a, b) => firstGap(a) <= lastGap(b) && firstGap(b) <= lastGap(a));
+    const places = stacked(ordered, (a, b) => leftGap(a) <= rightGap(b) && leftGap(b) <= rightGap(a));
     ordered.forEach((way, index) => { way.slot = places[index]; });
     counts.set(Number(band), Math.max(...places) + 1);
   }
@@ -167,9 +172,7 @@ export function roundedPath(points: Point[]): string {
 }
 
 export function routeEdges(nodes: RouteNode[], edges: RouteEdge[], origin: Point, rows = 1): Routing {
-  const all = waysOf(nodes, edges);
-  // Only a circle, which NightAgent refuses, points back or stays in its column. It gets a plain line.
-  const ways = all.filter((way) => way.to.column > way.from.column);
+  const ways = waysOf(nodes, edges);
   const slots = placeInBands(ways);
   placePorts(ways);
 
@@ -184,7 +187,7 @@ export function routeEdges(nodes: RouteNode[], edges: RouteEdge[], origin: Point
   };
 
   const columns = Math.max(1, ...nodes.map((node) => node.column + 1));
-  const gaps = Array.from({ length: columns }, (_, column): Gap => {
+  const gapAfter = (column: number): Gap => {
     const uprights = ways.filter((way) => !way.straight && (firstGap(way) === column || lastGap(way) === column)).map((way): Upright => ({
       way, x: 0,
       start: firstGap(way) === column ? middle(way.from) + way.leaves : along(way),
@@ -195,23 +198,24 @@ export function routeEdges(nodes: RouteNode[], edges: RouteEdge[], origin: Point
       source: ways.some((way) => way.badgeAt === 'source' && firstGap(way) === column),
       target: ways.some((way) => way.badgeAt === 'target' && lastGap(way) === column)
     }, ways.some((way) => way.split && (firstGap(way) === column || lastGap(way) === column)));
-  });
-  const left = [origin.x];
+  };
+  const gaps = Array.from({ length: columns }, (_, column) => gapAfter(column));
+  const margin = gapAfter(-1);
+  const gapOn = (column: number) => gaps[column] ?? margin;
+  // The margin is as wide as the origin leaves it, and wider where the arrows in it need more.
+  const left = [margin.uprights.size ? Math.max(origin.x, margin.width) : origin.x];
   for (let column = 1; column < columns; column += 1) left.push(left[column - 1] + CARD.width + gaps[column - 1].width);
-  const edgeOf = (column: number) => left[column] + CARD.width;
+  const edgeOf = (column: number) => column < 0 ? left[0] - margin.width : left[column] + CARD.width;
 
-  const routes = new Map(all.map((way): [string, Route] => {
+  const routes = new Map(ways.map((way): [string, Route] => {
     const start = { x: edgeOf(way.from.column), y: middle(way.from) + way.leaves };
     const end = { x: left[way.to.column] - HEAD, y: middle(way.to) + way.arrives };
-    if (way.straight || !ways.includes(way)) {
-      const last = gaps[lastGap(way)];
-      const first = gaps[firstGap(way)];
-      const label = !last ? { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 }
-        : way.badgeAt === 'source' ? { x: start.x + first.sourceBadge, y: start.y } : { x: edgeOf(lastGap(way)) + last.targetBadge, y: end.y };
+    const first = gapOn(firstGap(way));
+    const last = gapOn(lastGap(way));
+    if (way.straight) {
+      const label = way.badgeAt === 'source' ? { x: start.x + first.sourceBadge, y: start.y } : { x: edgeOf(lastGap(way)) + last.targetBadge, y: end.y };
       return [way.edge.id, { points: [start, end], path: roundedPath([start, end]), label }];
     }
-    const first = gaps[firstGap(way)];
-    const last = gaps[lastGap(way)];
     const down = start.x + first.uprights.get(way)!.x;
     const upright = last.uprights.get(way)!;
     const up = edgeOf(lastGap(way)) + upright.x;

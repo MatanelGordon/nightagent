@@ -18,6 +18,12 @@ const share = (a: Segment, b: Segment) => flat(a) === flat(b) && (flat(a)
 const cross = (a: Segment, b: Segment) => flat(a) !== flat(b) && Math.min(a.x2, b.x2) >= Math.max(a.x1, b.x1) && Math.min(a.y2, b.y2) >= Math.max(a.y1, b.y1);
 const hits = (a: Segment, b: Segment) => a.x1 < b.x2 && a.x2 > b.x1 && a.y1 < b.y2 && a.y2 > b.y1;
 
+// An arrow that points back, or to a step of its own column, has to cross others; it must still not lie on them.
+const pointsBack = (nodes: RouteNode[], item: RouteEdge) => {
+  const column = (id: string) => nodes.find((node) => node.id === id)!.column;
+  return column(item.target) <= column(item.source);
+};
+
 // What must hold in every drawing; the answer is what is wrong with this one.
 function faults(nodes: RouteNode[], edges: RouteEdge[], routing: Routing): string[] {
   const found: string[] = [];
@@ -33,10 +39,15 @@ function faults(nodes: RouteNode[], edges: RouteEdge[], routing: Routing): strin
     for (const other of edges.slice(index + 1)) {
       const others = segments(routing.routes.get(other.id)!.points);
       if (lines.some((line) => others.some((item) => share(line, item)))) found.push(`${one.id} lies on ${other.id}`);
-      const related = one.source === other.source || one.target === other.target;
+      const related = (one.source === other.source || one.target === other.target) && !pointsBack(nodes, one) && !pointsBack(nodes, other);
       if (related && lines.some((line) => others.some((item) => cross(line, item)))) found.push(`${one.id} crosses ${other.id}`);
     }
   });
+  for (const item of edges) {
+    const inside = (x: number, y: number) => x > 0 && x < routing.right && y > 0 && y < routing.bottom;
+    if (!routing.routes.get(item.id)!.points.every(({ x, y }) => inside(x, y))) found.push(`${item.id} leaves the drawing`);
+  }
+  for (const badge of badges) if (badge.x1 < 0 || badge.x2 > routing.right) found.push(`the badge of ${badge.id} leaves the drawing`);
   badges.forEach((badge, index) => {
     for (const card of cards) if (hits(badge, card)) found.push(`the badge of ${badge.id} covers ${card.id}`);
     for (const other of badges.slice(index + 1)) if (hits(badge, other)) found.push(`the badge of ${badge.id} covers that of ${other.id}`);
@@ -61,6 +72,15 @@ function randomGraph(seed: number) {
   const edges = nodes.flatMap((from) => nodes.filter((to) => to.column > from.column && next() < (to.column === from.column + 1 ? 0.45 : 0.15))
     .map((to) => edge(from.id, to.id, next() < 0.4 ? (next() < 0.3 ? 96 : 34) : 0)));
   return { nodes, edges };
+}
+
+// The same graph with some arrows that point back or stay in their column.
+function withArrowsBack(seed: number) {
+  const { nodes, edges } = randomGraph(seed);
+  const next = numbers(seed * 104729);
+  const back = nodes.flatMap((from) => nodes.filter((to) => to !== from && to.column <= from.column && next() < 0.08)
+    .map((to) => edge(from.id, to.id, next() < 0.4 ? (next() < 0.3 ? 96 : 34) : 0)));
+  return { nodes, edges: [...edges, ...back], back };
 }
 
 describe('the ways of the arrows', () => {
@@ -143,6 +163,46 @@ describe('the ways of the arrows', () => {
       const { nodes, edges } = randomGraph(seed);
       return faults(nodes, edges, routeEdges(nodes, edges, origin)).map((fault) => `${seed}: ${fault}`);
     }).flat();
+    expect(wrong.slice(0, 20)).toEqual([]);
+  });
+
+  it.each([
+    ['one column back', at('a', 1, 1), at('b', 0, 0), 1],
+    ['one column back in its row', at('a', 1, 0), at('b', 0, 0), 1],
+    ['several columns back', at('a', 3, 1), at('b', 1, 0), 1],
+    ['several columns back in its row', at('a', 3, 0), at('b', 0, 0), 1],
+    ['to a step under it', at('a', 1, 0), at('b', 1, 1), 1],
+    ['to a step above it in the first column', at('a', 0, 2), at('b', 0, 0), 1]
+  ])('leads an arrow %s out to the right, between two rows and in from the left', (_, from, to, under) => {
+    const between = [0, 1, 2, 3].flatMap((column) => [0, 1, 2].map((row) => at(`${column}.${row}`, column, row)))
+      .filter((node) => ![from, to].some((end) => end.column === node.column && end.row === node.row));
+    const nodes = [from, to, ...between];
+    for (const badge of [0, 34, 96]) {
+      const edges = [edge('a', 'b', badge)];
+      const routing = routeEdges(nodes, edges, origin);
+      expect(faults(nodes, edges, routing)).toEqual([]);
+      const points = routing.routes.get('a-b')!.points;
+      expect(points).toHaveLength(6);
+      expect(points[1].x).toBeGreaterThan(points[0].x);
+      expect(points[4].x).toBeLessThan(points[5].x);
+      expect(points[2].y).toBeGreaterThan(routing.top[under - 1] + CARD.height);
+      expect(points[2].y).toBeLessThan(routing.top[under]);
+      expect(routing.left[0]).toBe(origin.x);
+    }
+  });
+
+  it('makes room left of the first column for more arrows than the margin takes', () => {
+    const nodes = [at('a', 0, 0), ...Array.from({ length: 12 }, (_, row) => at(`t${row}`, 1, row))];
+    const edges = nodes.slice(1).map((node) => edge(node.id, 'a', 34));
+    const routing = routeEdges(nodes, edges, origin);
+    expect(faults(nodes, edges, routing)).toEqual([]);
+    expect(routing.left[0]).toBeGreaterThan(origin.x);
+  });
+
+  it('draws two hundred random graphs with arrows back without a fault', () => {
+    const drawn = Array.from({ length: 200 }, (_, seed) => ({ seed, ...withArrowsBack(seed) }));
+    expect(drawn.filter(({ back }) => back.length).length).toBeGreaterThan(100);
+    const wrong = drawn.flatMap(({ seed, nodes, edges }) => faults(nodes, edges, routeEdges(nodes, edges, origin)).map((fault) => `${seed}: ${fault}`));
     expect(wrong.slice(0, 20)).toEqual([]);
   });
 
