@@ -136,4 +136,4 @@ func (l stepLink) refuses(requires bool) bool {
 }
 
 // requiresSuccessArg describes requires_success to an MCP client.
-const requiresSuccessArg = "Run only if every step it waits for succeeded; otherwise it is skipped. Default: false: it also runs after a failed step and is told what failed"
+const requiresSuccessArg = "Run only if every step it waits for succeeded; otherwise it is skipped. Without it the prompt's own front matter decides, or the step that History runs again; else it is false: it also runs after a failed step and is told what failed"
