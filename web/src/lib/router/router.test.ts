@@ -38,6 +38,7 @@ describe('parseHash', () => {
     ['#schedules/new', 'schedule-new', 'New schedule'],
     ['#schedules/release-watch', 'schedule', 'Schedule'],
     ['#schedules/release-watch/edit', 'schedule-edit', 'Edit schedule'],
+    ['#projects', 'projects', 'Projects'],
     ['#settings', 'settings', 'Settings'],
     ['#settings/sources', 'settings', 'Settings'],
     ['#settings/models', 'settings', 'Settings'],

@@ -5,13 +5,13 @@ import { writable, type Readable } from 'svelte/store';
 export type RouteID =
   | 'runs' | 'run' | 'step' | 'report' | 'page' | 'night'
   | 'prompts' | 'schedules' | 'schedule-new' | 'schedule' | 'schedule-edit'
-  | 'settings' | 'logs' | 'logs-run' | 'logs-step' | 'not-found';
+  | 'projects' | 'settings' | 'logs' | 'logs-run' | 'logs-step' | 'not-found';
 
 export type Route = {
   id: RouteID;
   title: string;
   // none: a page that belongs to no section, so the navigation marks none.
-  section: 'runs' | 'logs' | 'prompts' | 'schedules' | 'settings' | 'none';
+  section: 'runs' | 'logs' | 'prompts' | 'schedules' | 'projects' | 'settings' | 'none';
   hash: string;
   params: Record<string, string>;
   unknown: boolean;
@@ -53,6 +53,7 @@ const definitions: RouteDefinition[] = [
   { id: 'schedule-new', title: 'New schedule', section: 'schedules', pattern: /^schedules\/new$/ },
   { id: 'schedule-edit', title: 'Edit schedule', section: 'schedules', pattern: /^schedules\/([^/]+)\/edit$/, params: ['schedule'] },
   { id: 'schedule', title: words.schedule, section: 'schedules', pattern: /^schedules\/([^/]+)$/, params: ['schedule'] },
+  { id: 'projects', title: words.projects, section: 'projects', pattern: /^projects$/ },
   { id: 'settings', title: words.settings, section: 'settings', pattern: /^settings$/ },
   { id: 'settings', title: words.settings, section: 'settings', pattern: /^settings\/(models)(?:\/(canvas))?$/, params: ['section', 'view'] },
   { id: 'settings', title: words.settings, section: 'settings', pattern: /^settings\/(schedule|appearance|budget|harness|logs|recurring|folders|server|sources|assistant|mcp)$/, params: ['section'] },

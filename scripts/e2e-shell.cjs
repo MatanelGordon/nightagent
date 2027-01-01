@@ -42,6 +42,7 @@ const routes = [
   ['#schedules/new', 'schedule-new', 'New schedule'],
   ['#schedules/shell', 'schedule', 'Schedule', 'Shell browser check'],
   ['#schedules/shell/edit', 'schedule-edit', 'Edit schedule', 'Edit Shell browser check'],
+  ['#projects', 'projects', 'Projects'],
   ['#settings', 'settings', 'Settings'],
   ['#settings/sources', 'settings', 'Settings'],
   ['#settings/models', 'settings', 'Settings'],

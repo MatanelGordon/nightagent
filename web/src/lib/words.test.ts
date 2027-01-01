@@ -16,7 +16,7 @@ describe('glossary', () => {
 
   it('keeps the replaced words out of the navigation and the page titles', () => {
     const titles = ['', '#runs', '#run/r', '#step/r/s', '#report/r/s', '#page/r/s', '#raw/r/s', '#night/r', '#responses', '#prompts/history', '#runs/prompts',
-      '#schedules', '#schedules/new', '#schedules/s', '#schedules/s/edit', '#settings', '#activity', '#activity/run/r', '#activity/step/r/s'].map(hash => parseHash(hash).title);
+      '#schedules', '#schedules/new', '#schedules/s', '#schedules/s/edit', '#projects', '#settings', '#activity', '#activity/run/r', '#activity/step/r/s'].map(hash => parseHash(hash).title);
     for (const shown of [...titles, ...primaryNavigation.map(item => item.label)]) {
       expect(shown).not.toMatch(/night|raw output|results|response|waiting|inbox|^logs?$|recurring/i);
     }
