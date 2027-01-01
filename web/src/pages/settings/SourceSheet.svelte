@@ -18,7 +18,7 @@
   import FieldInput from './FieldInput.svelte';
   import {
     changeNote, clone, connectionKey, draftFrom, draftProblems, healthDot, healthLabel, healthOf, idFromName, mergeDraft, newDraft,
-    plural, problemText, refusedField, seconds, submittedSource
+    plural, problemText, readOnlyKind, refusedField, seconds, submittedSource
   } from './source-utils';
 
   export let list: SourceList;
@@ -152,7 +152,7 @@
         return;
       }
       const problems = { ...reason.fields, ...(reason.code === 'id_exists' ? { id: `${message}.` } : {}), ...refusedField(reason.message, draft, kind) };
-      const known = ['id', 'name', 'timeout', ...kind.fields.map((field) => field.key)];
+      const known = ['id', 'name', 'timeout', 'read_only', ...kind.fields.map((field) => field.key)];
       if (Object.keys(problems).length && Object.keys(problems).every((key) => known.includes(key))) { void showProblems(problems); return; }
     }
     if (area === 'test') testError = `The test could not run: ${message}.`;
@@ -294,7 +294,7 @@
           <label class="choice mt-2"><input type="radio" name="source-snapshot" checked={draft.snapshot === 'keep' || draft.snapshot === 'copy'} on:change={() => change({ ...draft, snapshot: 'keep' })}><span>Keep it there <span class="block text-xs text-muted">It runs again each time the working hours open.</span></span></label>
           {#if !baseline.snapshot || !draft.snapshot}<label class="choice mt-2"><input type="radio" name="source-snapshot" checked={!draft.snapshot} on:change={() => change({ ...draft, snapshot: '' })}><span>As set in Settings › Folders & history <span class="block text-xs text-muted">{inheritedSnapshot === 'move' ? 'Now it is removed there and runs once.' : 'Now it stays there and runs again each time the working hours open.'}</span></span></label>{/if}
         </fieldset>{/if}
-        <div class="flex items-center justify-between gap-3"><div><p>Read only</p><p class="help">NightAgent never changes the prompts there: no edits, no deletes.</p></div><Switch label="Read only" checked={draft.read_only} disabled={!!locks.read_only} title={locks.read_only && `Set by ${locks.read_only}`} onchange={setReadOnly} /></div>
+        <div class="flex items-center justify-between gap-3"><div><p>Read only</p><p class="help">{#if fieldErrors.read_only}<span class="text-bad">{fieldErrors.read_only}</span>{:else if readOnlyKind(kind.name)}Always on for this kind: it only reads prompts for now.{:else}NightAgent never changes the prompts there: no edits, no deletes.{/if}</p></div><Switch label="Read only" checked={draft.read_only} disabled={!!locks.read_only || readOnlyKind(kind.name)} data-problem={!!fieldErrors.read_only} title={locks.read_only ? `Set by ${locks.read_only}` : undefined} onchange={setReadOnly} /></div>
       </div><p class="mt-4 rounded-panel border border-warn/40 bg-warn/10 p-3 text-xs text-warn">Anyone who can write prompts here can make the configured harness run commands on this machine.</p></section>
       {#if shown}<button type="button" class="btn-quiet -ml-2.5 mt-7 text-bad" on:click={() => shown && onremove(shown)}><Icon name="trash" />Remove this source…</button>{/if}
     {/if}

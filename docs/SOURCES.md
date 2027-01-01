@@ -93,8 +93,9 @@ by name.
 ## SFTP
 
 An SFTP source reads the `.md` files of one folder on a server you reach over
-SSH. It is read only for now: turn **Read only** on and leave the answers
-folder empty, or the source is not saved. NightAgent then writes nothing to the
+SSH. It is read only for now: **Read only** is always on for this kind in
+Settings, and the answers folder stays empty (in the settings file, set
+`read_only: true`, or the source is refused). NightAgent then writes nothing to the
 server: it takes no claim there, moves no prompt and copies no answers, so a
 prompt stays in the folder and runs again at the next start until you remove
 it on the server.

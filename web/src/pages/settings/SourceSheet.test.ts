@@ -192,6 +192,39 @@ describe('an SFTP source', () => {
   });
 });
 
+describe('an SFTP source is read only', () => {
+  it('starts read only, with the switch locked on, and sends it so', async () => {
+    render(SourcesSettings);
+    await user.click(await screen.findByRole('button', { name: 'Add source' }));
+    await press('SFTP A folder on a server you reach over SSH, with a private key.');
+    const readOnly = screen.getByRole('switch', { name: 'Read only' });
+    expect(readOnly).toBeChecked();
+    expect(readOnly).toBeDisabled();
+    await user.type(box('Name'), 'Depot');
+    await user.type(box('Host'), 'sftp.example.org');
+    await user.type(box('User'), 'night');
+    await user.type(box('Folder'), '/prompts');
+    await user.type(box('Host key'), 'ssh-ed25519 AAAAexample');
+    await press('Test connection');
+    await waitFor(() => expect(server.bodies('POST', 'sources/test').at(-1)).toEqual(expect.objectContaining({ kind: 'sftp', read_only: true, snapshot: 'keep' })));
+  });
+
+  it('shows a refusal of read only at the switch', async () => {
+    render(SourcesSettings);
+    await user.click(await screen.findByRole('button', { name: 'Add source' }));
+    await press('SFTP A folder on a server you reach over SSH, with a private key.');
+    await user.type(box('Name'), 'Depot');
+    await user.type(box('Host'), 'sftp.example.org');
+    await user.type(box('User'), 'night');
+    await user.type(box('Folder'), '/prompts');
+    await user.type(box('Host key'), 'ssh-ed25519 AAAAexample');
+    server.state.once['POST sources/test'] = [() => json({ error: 'sources.depot.read_only must be true: an SFTP source only reads prompts for now', code: 'invalid_request' }, 400)];
+    await press('Test connection');
+    expect(await screen.findByText(/Read only must be true: an SFTP source only reads prompts for now\./)).toBeVisible();
+    expect(screen.queryByText(/The test could not run/)).toBeNull();
+  });
+});
+
 describe('what happens to a file taken by name', () => {
   const removed = () => screen.getByRole('radio', { name: /^Remove it from the source/ });
   const kept = () => screen.getByRole('radio', { name: /^Keep it there/ });
