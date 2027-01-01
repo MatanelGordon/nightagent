@@ -30,7 +30,4 @@ export function clockTime(value: TimeValue, zone: string, milliseconds = false):
   return clock(value, { timeZone: zone, seconds: true, milliseconds, abbreviation: false });
 }
 
-export function availableZones(): string[] {
-  const supported = (Intl as typeof Intl & { supportedValuesOf?: (key: 'timeZone') => string[] }).supportedValuesOf?.('timeZone') ?? [];
-  return [...new Set(['UTC', Intl.DateTimeFormat().resolvedOptions().timeZone, ...supported])].filter(Boolean).sort();
-}
+export { availableZones } from '../../lib/ui/zones';

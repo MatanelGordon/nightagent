@@ -99,7 +99,14 @@ func validateOutputDir(s *settings) error {
 		return errors.New("harness.output_dir must not be the folder of the configuration file: name a folder inside it")
 	}
 	for _, key := range checkedFolders {
-		if folder := folderPath(s, key); folder != "" && containsFold(resolvedPath(folder), dir) {
+		folder := folderPath(s, key)
+		if folder == "" {
+			continue
+		}
+		if link := danglingLink(folder); link != "" {
+			return unfollowedFolder("folders."+key, link)
+		}
+		if containsFold(resolvedPath(folder), dir) {
 			return fmt.Errorf("harness.output_dir must not be folders.%s or a folder inside it: NightAgent reads and writes there itself", key)
 		}
 	}
@@ -109,12 +116,22 @@ func validateOutputDir(s *settings) error {
 		if file == "" {
 			continue
 		}
+		if link := danglingLink(filepath.Dir(s.path(file))); link != "" {
+			return unfollowedFolder(name, link)
+		}
 		// A template beside the configuration file does not close the whole folder.
 		if folder := resolvedPath(filepath.Dir(s.path(file))); !strings.EqualFold(folder, home) && containsFold(folder, dir) {
 			return fmt.Errorf("harness.output_dir must not be the folder of %s or a folder inside it: NightAgent keeps its templates there", name)
 		}
 	}
 	return nil
+}
+
+// unfollowedFolder refuses the output folder while a folder it must stay out
+// of is behind a link that cannot be followed: nothing says where that folder
+// will be once the target is made, so it could become the output folder.
+func unfollowedFolder(setting, link string) error {
+	return fmt.Errorf("harness.output_dir cannot be checked against %s, which is or passes through a symbolic link whose target does not exist (%s): repair the link or change %s first", setting, link, setting)
 }
 
 // templateSettings are the settings that name a template file.

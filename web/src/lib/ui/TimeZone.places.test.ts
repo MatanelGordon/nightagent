@@ -54,7 +54,6 @@ const places: Record<string, {mount: () => Promise<unknown>; label: boolean}> = 
       render(TimeBar, {
         value: range,
         onchange: vi.fn(),
-        zones: ['UTC', 'Europe/Berlin', 'Asia/Tokyo'],
       }),
     label: true,
   },
@@ -93,6 +92,8 @@ describe('the time-zone control', () => {
     });
     for (const zone of ['UTC', 'Europe/Berlin', 'Asia/Tokyo'])
       expect(found.options).toContain(zone);
+    // One list in all three: each zone once, in order.
+    expect(found.options).toEqual([...new Set(found.options)].sort());
   });
 
   it('saves the zone of the hours that was found by typing and taken with Enter', async () => {

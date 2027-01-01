@@ -24,7 +24,7 @@ waits out usage limits, resumes the same session, and has a report ready by morn
 <table>
   <tr>
     <td width="50%"><img src="docs/screenshots/chain-desktop.png" alt="The Prompts page: the chain, with a run at work and its steps, attempts and controls"></td>
-    <td width="50%"><img src="docs/screenshots/report-desktop.png" alt="A morning report: execution timeline with a budget wait, decisions, follow-ups and run details"></td>
+    <td width="50%"><img src="docs/screenshots/report-desktop.png" alt="A morning report: execution timeline with a usage-limit wait, decisions, follow-ups and run details"></td>
   </tr>
   <tr>
     <td align="center"><sub><b>The chain</b> · what finished, what runs now and what is next</sub></td>
