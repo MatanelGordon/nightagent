@@ -29,10 +29,23 @@ type sftpTestServer struct {
 	NotSFTP   syncatomic.Int32 // channel requests other than the sftp subsystem
 	Open      syncatomic.Int32 // connections that have not ended
 	NoSFTP    syncatomic.Bool  // the account may sign in, the subsystem is refused
+	Connects  syncatomic.Int32 // connections that ever reached the server
+	Passwords syncatomic.Int32 // passwords that were tried
+
+	// The hostile modes. A number counts connections from 1, and 0 is off.
+	Hang              syncatomic.Bool  // the sign in works, then nothing is answered
+	RefuseConnFrom    syncatomic.Int32 // this connection and every later one is closed at once
+	RefuseSessionFrom syncatomic.Int32 // on this connection and every later one no session opens
+	MaxOpen           syncatomic.Int32 // a connection beyond this many open ones is closed at once
+	NewHostKeyAfter   syncatomic.Int32 // later connections are shown OtherHostKey
+	OtherHostKey      ssh.PublicKey
+
 	mu        sync.Mutex
+	password  string // the one password that signs in; empty: none does
 	conns     []net.Conn
 	handlers  sftp.Handlers
 	config    *ssh.ServerConfig
+	other     *ssh.ServerConfig // the same server with OtherHostKey
 	listener  net.Listener
 	waitGroup sync.WaitGroup
 }
@@ -139,17 +152,39 @@ func startSFTPTestServer(t *testing.T, allowed ssh.PublicKey) *sftpTestServer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := &sftpTestServer{HostKey: hostSigner.PublicKey(), handlers: sftp.InMemHandler()}
-	server.config = &ssh.ServerConfig{
-		PublicKeyCallback: func(_ ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
-			server.SignIns.Add(1)
-			if allowed != nil && bytes.Equal(key.Marshal(), allowed.Marshal()) {
-				return &ssh.Permissions{}, nil
-			}
-			return nil, errors.New("unknown key")
-		},
+	_, otherPrivate, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
 	}
-	server.config.AddHostKey(hostSigner)
+	otherSigner, err := ssh.NewSignerFromKey(otherPrivate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := &sftpTestServer{HostKey: hostSigner.PublicKey(), OtherHostKey: otherSigner.PublicKey(), handlers: sftp.InMemHandler()}
+	configOf := func(host ssh.Signer) *ssh.ServerConfig {
+		config := &ssh.ServerConfig{
+			PublicKeyCallback: func(_ ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+				server.SignIns.Add(1)
+				if allowed != nil && bytes.Equal(key.Marshal(), allowed.Marshal()) {
+					return &ssh.Permissions{}, nil
+				}
+				return nil, errors.New("unknown key")
+			},
+			PasswordCallback: func(_ ssh.ConnMetadata, password []byte) (*ssh.Permissions, error) {
+				server.Passwords.Add(1)
+				server.mu.Lock()
+				want := server.password
+				server.mu.Unlock()
+				if want != "" && string(password) == want {
+					return &ssh.Permissions{}, nil
+				}
+				return nil, errors.New("wrong password")
+			},
+		}
+		config.AddHostKey(host)
+		return config
+	}
+	server.config, server.other = configOf(hostSigner), configOf(otherSigner)
 	server.listener, err = net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -180,24 +215,60 @@ func (s *sftpTestServer) accept() {
 		s.conns = append(s.conns, raw)
 		s.mu.Unlock()
 		s.waitGroup.Add(1)
-		s.Open.Add(1)
-		go s.serve(raw)
+		go s.serve(raw, s.Connects.Add(1), s.Open.Add(1))
 	}
 }
 
-func (s *sftpTestServer) serve(raw net.Conn) {
+// SetPassword makes the server accept this password for every account.
+func (s *sftpTestServer) SetPassword(password string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.password = password
+}
+
+// Drop closes every connection from the side of the server.
+func (s *sftpTestServer) Drop() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, conn := range s.conns {
+		_ = conn.Close()
+	}
+}
+
+// sftpTestFrom says whether a mode that counts connections from 1 holds for this one.
+func sftpTestFrom(mode *syncatomic.Int32, number int32) bool {
+	from := mode.Load()
+	return from > 0 && number >= from
+}
+
+func (s *sftpTestServer) serve(raw net.Conn, number, open int32) {
 	defer s.waitGroup.Done()
 	defer s.Open.Add(-1)
 	defer func() { _ = raw.Close() }()
-	_, channels, requests, err := ssh.NewServerConn(raw, s.config)
+	if limit := s.MaxOpen.Load(); sftpTestFrom(&s.RefuseConnFrom, number) || limit > 0 && open > limit {
+		return
+	}
+	config := s.config
+	if after := s.NewHostKeyAfter.Load(); after > 0 && number > after {
+		config = s.other
+	}
+	conn, channels, requests, err := ssh.NewServerConn(raw, config)
 	if err != nil {
 		return
 	}
 	go ssh.DiscardRequests(requests)
+	if s.Hang.Load() {
+		_ = conn.Wait() // no channel is answered until the client leaves
+		return
+	}
 	for offered := range channels {
 		if offered.ChannelType() != "session" {
 			s.NotSFTP.Add(1)
 			_ = offered.Reject(ssh.UnknownChannelType, "session only")
+			continue
+		}
+		if sftpTestFrom(&s.RefuseSessionFrom, number) {
+			_ = offered.Reject(ssh.ResourceShortage, "no more sessions")
 			continue
 		}
 		channel, channelRequests, err := offered.Accept()
