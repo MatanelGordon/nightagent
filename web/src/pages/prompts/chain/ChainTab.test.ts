@@ -119,6 +119,35 @@ describe('ChainTab', () => {
     expect(screen.getByLabelText('Queue flow canvas')).toBeInTheDocument();
   });
 
+  it('counts every step it draws up to three, keeps the first view while the queue grows, and keeps a stored List', async () => {
+    localStorage.removeItem('nightagent.flow.view.queue');
+    const four = chainOf([entry, entryOf(3), entryOf(4), entryOf(5)]);
+    const list = () => screen.queryByRole('list', { name: 'Queue as a list' });
+    const canvas = () => screen.queryByLabelText('Queue flow canvas');
+
+    const three = render(ChainTab, { props: { queue: chainOf([entry, entryOf(3), entryOf(4)]), next: closed } });
+    expect(list()).toBeInTheDocument();
+    expect(canvas()).not.toBeInTheDocument();
+    three.unmount();
+
+    // One queued prompt and the three steps of the run at work are four steps.
+    const withRun = render(ChainTab, { props: { queue, next: open, runs: [working] } });
+    expect(canvas()).toBeInTheDocument();
+    expect(list()).not.toBeInTheDocument();
+    withRun.unmount();
+
+    const grown = render(ChainTab, { props: { queue, next: closed } });
+    await grown.rerender({ queue: four });
+    expect(within(list()!).getAllByRole('button', { name: /^Details / })).toHaveLength(4);
+    expect(canvas()).not.toBeInTheDocument();
+    grown.unmount();
+
+    localStorage.setItem('nightagent.flow.view.queue', 'list');
+    render(ChainTab, { props: { queue: four, next: closed } });
+    expect(list()).toBeInTheDocument();
+    expect(canvas()).not.toBeInTheDocument();
+  });
+
   it('shows the answer preview and report state when a step finishes', async () => {
     const active = run('test-run', [step('work.md', 'running')]);
     vi.mocked(fetch).mockImplementation(async () => new Response('First line of the answer\nSecond line'));
