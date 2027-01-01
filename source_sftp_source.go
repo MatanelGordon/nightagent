@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"io"
+	"sync"
+	"time"
 )
 
 func init() {
@@ -16,12 +18,17 @@ func init() {
 
 // sftpSource reads prompts from a folder on an SFTP server. It only reads:
 // the settings accept the kind with read_only alone, so it takes no claim on
-// the server, moves no prompt and writes no answer. Each operation opens its
-// own connection and closes it.
+// the server, moves no prompt and writes no answer. Its operations share the
+// connections of one pool, which starts with the first List or Read and ends
+// with Close (source_sftp_pooled.go).
 type sftpSource struct {
 	config sourceConfig
 	target sftpTarget
 	folder string
+
+	mu     sync.Mutex // guards pool and closed; never held during I/O
+	pool   sftpPooler
+	closed bool
 }
 
 // openSFTPSource checks the fields and opens nothing: the key is read and the
@@ -40,18 +47,25 @@ func openSFTPSource(config sourceConfig, env sourceEnv) (source, error) {
 
 func (s *sftpSource) Config() sourceConfig { return s.config }
 
-// with runs one operation on a connection of its own. The connection has a
-// time limit and is closed when the operation ends, however it ends.
+// with runs one reading operation on a read connection of the pool. The call
+// has a time limit of its own, which covers the wait for a connection, the
+// sign in of a new one and the operation.
 func (s *sftpSource) with(ctx context.Context, do func(*sftpConn) error) error {
-	conn, err := sftpConnect(ctx, s.target)
+	pool, err := s.startPool()
 	if err != nil {
-		return sftpShort(err)
+		return s.poolProblem(err)
 	}
-	err = conn.problem(do(conn))
-	if closeErr := conn.Close(); err == nil {
-		err = closeErr
-	}
-	return sftpShort(err)
+	ctx, cancel := context.WithTimeout(ctx, s.target.Timeout)
+	defer cancel()
+	err = pool.Do(ctx, sftpClassRead, func(ctx context.Context, pooled sftpPoolConn) error {
+		conn, ok := pooled.(*sftpConn)
+		if !ok {
+			return errSFTPPoolConn
+		}
+		defer conn.use(ctx)()
+		return conn.problem(do(conn))
+	})
+	return s.poolProblem(err)
 }
 
 // sftpShortError is an error of the source with its text cut to what
@@ -126,8 +140,26 @@ func (s *sftpSource) Remove(context.Context, string) error { return errSFTPReadO
 // so a step of this source never waits for a copy.
 func (s *sftpSource) Publish(context.Context, outputSet) error { return nil }
 
+// Check reports the health checks. A source that was not used yet makes one
+// connection for it and closes it. A source in use asks its health connection:
+// the result of its last timed run, or a run now when that is older than the
+// time between two runs.
 func (s *sftpSource) Check(ctx context.Context) sourceHealth {
-	return sftpCheck(ctx, s.target, s.folder)
+	if s.isClosed() {
+		return sftpPooledHealth(s.poolProblem(errSFTPPoolClosed), 0)
+	}
+	pool := s.startedPool()
+	if pool == nil {
+		return sftpCheck(ctx, s.target, s.folder)
+	}
+	started := time.Now()
+	at, err := pool.LastHealth()
+	if at.IsZero() || time.Since(at) > sftpPoolHealthEvery {
+		callCtx, cancel := context.WithTimeout(ctx, s.target.Timeout)
+		defer cancel()
+		err = pool.Do(callCtx, sftpClassHealth, s.checkFolder)
+	}
+	return sftpPooledHealth(s.poolProblem(err), time.Since(started).Milliseconds())
 }
 
 // A prompt of this source has no files folder yet.
