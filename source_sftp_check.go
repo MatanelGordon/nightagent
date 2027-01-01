@@ -48,6 +48,42 @@ func sftpCheck(ctx context.Context, target sftpTarget, folder string) sourceHeal
 	return health
 }
 
+// sftpFolderError is a failed "folder" check on a connection that works.
+type sftpFolderError struct {
+	detail string
+	err    error
+}
+
+func (e *sftpFolderError) Error() string { return e.detail }
+func (e *sftpFolderError) Unwrap() error { return e.err }
+
+// sftpFolderCheck asks an open connection for the folder.
+func sftpFolderCheck(conn *sftpConn, folder string) error {
+	conn.allow(sftpAnswerBytes)
+	info, err := conn.Stat(folder)
+	switch err = conn.problem(err); {
+	case err != nil:
+		return &sftpFolderError{detail: "the folder cannot be opened: " + sftpDetail(err), err: err}
+	case !info.IsDir():
+		return &sftpFolderError{detail: "this is not a folder"}
+	}
+	return nil
+}
+
+// sftpPooledHealth makes the health checks of what the health connection of a
+// pool found: nil, a failed folder, or why no connection opened.
+func sftpPooledHealth(err error, took int64) sourceHealth {
+	working := []sourceCheck{{Name: "connect", OK: true, LatencyMS: took}, {Name: "host key", OK: true}, {Name: "sign in", OK: true}}
+	var folder *sftpFolderError
+	switch {
+	case err == nil:
+		return sourceHealth{OK: true, Checks: append(working, sourceCheck{Name: "folder", OK: true})}
+	case errors.As(err, &folder):
+		return sourceHealth{Checks: append(working, sourceCheck{Name: "folder", Detail: sftpDetail(folder)})}
+	}
+	return sourceHealth{Checks: sftpFailedChecks(err, took)}
+}
+
 // sftpFailedChecks says which check an error of sftpConnect belongs to: the
 // one of the step that was reached. A server that proves its key and then
 // stalls fails "sign in", and a port that is not SSH fails "connect". It

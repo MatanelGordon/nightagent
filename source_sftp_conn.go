@@ -69,8 +69,9 @@ type sftpTarget struct {
 	Timeout time.Duration
 }
 
-// sftpConn is one connection for one operation. It closes itself when its
-// time is over or when the server sent too much.
+// sftpConn is one connection. It closes itself when the time of its call is
+// over or when the server sent too much. ctx is the time of the call that
+// uses it now: one call at a time uses a connection.
 type sftpConn struct {
 	*sftp.Client
 	ctx       context.Context
@@ -78,6 +79,7 @@ type sftpConn struct {
 	transport *ssh.Client
 	session   *ssh.Session
 	answers   *sftpBudget
+	gone      chan struct{} // closed when the transport ended
 }
 
 func (c *sftpConn) Close() error {
@@ -149,13 +151,13 @@ func sftpHostKeyAlgorithms(key ssh.PublicKey) []string {
 	return []string{key.Type()}
 }
 
-// sftpConnect opens one connection for one operation. The server must show the
-// saved host key before NightAgent signs in, the only way to sign in is the
-// private key, and the only thing opened is the sftp subsystem: no shell and
-// no command. Reading the key, the dial, the handshake and the start of the
-// subsystem end with the timeout. The open connection lives for one more
-// timeout at most, and closes earlier when ctx ends.
-func sftpConnect(ctx context.Context, target sftpTarget) (*sftpConn, error) {
+// sftpOpen opens one connection: every connection of a source opens here, the
+// first and each one after a lost one. The server must show the saved host key
+// before NightAgent signs in, and the only thing opened is the sftp subsystem:
+// no shell and no command. Reading the key, the dial, the handshake and the
+// start of the subsystem end with the timeout. The open connection has no time
+// limit of its own: the call that uses it sets one (use).
+func sftpOpen(ctx context.Context, target sftpTarget) (*sftpConn, error) {
 	failed := func(step string, err error) (*sftpConn, error) {
 		return nil, &sftpConnectError{step: step, err: err}
 	}
@@ -232,12 +234,22 @@ func sftpConnect(ctx context.Context, target sftpTarget) (*sftpConn, error) {
 		return failed(sftpStepStart, fmt.Errorf("sources.%s: the server did not start SFTP: %w", target.ID, err))
 	}
 	if !stopOpening() {
-		opened.ctx, opened.cancel = context.WithCancel(ctx)
 		_ = opened.Close()
 		return failed(sftpStepStart, late())
 	}
+	return opened, nil
+}
+
+// sftpConnect opens one connection for one operation, outside the pool: a
+// health check of a source that was not used yet, and the tests. It lives for
+// one timeout at most, and closes earlier when ctx ends.
+func sftpConnect(ctx context.Context, target sftpTarget) (*sftpConn, error) {
+	opened, err := sftpOpen(ctx, target)
+	if err != nil {
+		return nil, err
+	}
 	opened.ctx, opened.cancel = context.WithTimeout(ctx, target.Timeout)
-	context.AfterFunc(opened.ctx, func() { _ = transport.Close() })
+	context.AfterFunc(opened.ctx, func() { _ = opened.transport.Close() })
 	return opened, nil
 }
 
@@ -297,5 +309,15 @@ func sftpStart(transport *ssh.Client) (*sftpConn, error) {
 	if err != nil {
 		return nil, errors.Join(err, session.Close())
 	}
-	return &sftpConn{Client: client, transport: transport, session: session, answers: answers}, nil
+	conn := &sftpConn{
+		Client: client, transport: transport, session: session, answers: answers,
+		ctx: context.Background(), cancel: func() {}, gone: make(chan struct{}),
+	}
+	go func() {
+		// Ends with the transport, which every path closes: Close, the end of
+		// a call's time, the byte limit and the server itself.
+		_ = transport.Wait()
+		close(conn.gone)
+	}()
+	return conn, nil
 }
