@@ -163,10 +163,10 @@ describe('an SFTP source', () => {
     await user.type(box('Folder'), '/prompts');
   };
 
-  it('draws its seven fields, the answers folder under more options, and no masked key', async () => {
+  it('draws its fields for a private key, the answers folder under more options, and no masked key', async () => {
     render(SourcesSettings);
     await user.click(await screen.findByRole('button', { name: 'Add source' }));
-    await press('SFTP A folder on a server you reach over SSH, with a private key.');
+    await press('SFTP A folder on a server you reach over SSH, with a private key or a password.');
     const sheet = screen.getByRole('dialog');
     for (const name of ['Host', 'User', 'Folder', 'Host key', 'Private key file', 'Private key variable']) expect(box(name)).toBeVisible();
     expect(within(sheet).getByLabelText('Port')).toHaveValue(22);
@@ -196,7 +196,7 @@ describe('an SFTP source is read only', () => {
   it('starts read only, with the switch locked on, and sends it so', async () => {
     render(SourcesSettings);
     await user.click(await screen.findByRole('button', { name: 'Add source' }));
-    await press('SFTP A folder on a server you reach over SSH, with a private key.');
+    await press('SFTP A folder on a server you reach over SSH, with a private key or a password.');
     const readOnly = screen.getByRole('switch', { name: 'Read only' });
     expect(readOnly).toBeChecked();
     expect(readOnly).toBeDisabled();
@@ -212,7 +212,7 @@ describe('an SFTP source is read only', () => {
   it('shows a refusal of read only at the switch', async () => {
     render(SourcesSettings);
     await user.click(await screen.findByRole('button', { name: 'Add source' }));
-    await press('SFTP A folder on a server you reach over SSH, with a private key.');
+    await press('SFTP A folder on a server you reach over SSH, with a private key or a password.');
     await user.type(box('Name'), 'Depot');
     await user.type(box('Host'), 'sftp.example.org');
     await user.type(box('User'), 'night');
