@@ -3,6 +3,9 @@ package main
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -321,4 +324,110 @@ func TestChainClosingKeeps(t *testing.T) {
 			t.Fatal(states)
 		}
 	})
+}
+
+// TestChainClosingFailedParent: a step that goes back at closing time keeps its
+// only parent when that one failed, in its run or in an earlier one, so the
+// next run tells it of the failure. A done only parent is dropped, as before.
+func TestChainClosingFailedParent(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		sameRun bool
+		end     string
+		told    bool
+	}{
+		{"earlier run, failed", false, "failed", true},
+		{"earlier run, done", false, "done", false},
+		{"same run, failed", true, "failed", true},
+	} {
+		for _, variant := range []string{"", ", after a restart", ", after a stop between the two writes"} {
+			t.Run(test.name+variant, func(t *testing.T) {
+				e, s := chainEngine(t, nil)
+				var parent string
+				if test.sameRun {
+					first := queuedPrompt(1, "first.md", "a", "upload", "", "First")
+					e.mu.Lock()
+					withQueue(t, e, first, queuedPrompt(2, "second.md", "a", "upload", "", "Second", first.entry.ID))
+					e.mu.Unlock()
+					chainTick(e, saturday(s, "07:00:00"))
+					parent = newestRun(e)
+					stepEnds(t, e, parent, "first.md", test.end, saturday(s, "07:20:00"))
+				} else {
+					addToChain(t, e, 1, "first.md")
+					chainTick(e, saturday(s, "06:00:00"))
+					parent = newestRun(e)
+					addAfter(t, e, "second.md", nil, stepRef{parent, "first.md"})
+					stepEnds(t, e, parent, "first.md", test.end, saturday(s, "06:30:00"))
+					chainTick(e, saturday(s, "07:00:00"))
+					wantChainRuns(t, e, 2, "second.md")
+				}
+				moved := newestRun(e)
+				closing := func(e *engine, clock string) {
+					locked(e, moved, func(r *run) {
+						if e.advance(r, false, saturday(s, clock)) {
+							must(t, e.persist(r))
+						}
+					})
+				}
+				closing(e, "07:30:00")
+				if variant == ", after a stop between the two writes" {
+					locked(e, moved, func(r *run) { r.getStep("second.md").Status, r.getStep("second.md").Finished = "queued", time.Time{} })
+					closing(e, "07:30:05")
+				}
+				var links []stepRef
+				if test.told {
+					links = []stepRef{{parent, "first.md"}}
+				}
+				e.mu.Lock()
+				entries := slices.Clone(e.queue.Entries)
+				e.mu.Unlock()
+				if len(entries) != 1 || entries[0].WentOn == nil || *entries[0].WentOn != (stepRef{moved, "second.md"}) {
+					t.Fatalf("what went back: %+v", entries)
+				}
+				if !slices.Equal(entries[0].AfterSteps, links) {
+					t.Errorf("the prompt waits for %v, want %v", entries[0].AfterSteps, links)
+				}
+				if when := whenOf(t, e, saturday(s, "07:30:10"))["second.md"]; when["code"] != "hours" {
+					t.Errorf("when = %v", when)
+				}
+				if variant == ", after a restart" {
+					e.close()
+					e = idleEngine(t, s)
+				}
+				closing(e, "07:30:20")
+				next := saturday(s, "00:00:01").AddDate(0, 0, 1)
+				chainTick(e, next)
+				runs := 3
+				if test.sameRun {
+					runs = 2
+				}
+				wantChainRuns(t, e, runs, "second.md")
+				e.mu.Lock()
+				t.Cleanup(e.mu.Unlock)
+				r := e.runs[0]
+				e.advance(r, true, next)
+				p := r.getStep("second.md")
+				note, err := parentNote(e.s, e.failedParents(stepParents(r, p)))
+				must(t, err)
+				if p.Status != "running" {
+					t.Fatalf("in the next run the step is %s", p.Status)
+				}
+				if !test.told {
+					if len(p.FailedParents) != 0 || failedParentFacts(*p) != "" || note != "" {
+						t.Fatalf("the step is told of %+v: %q", p.FailedParents, note)
+					}
+					return
+				}
+				if failed := p.FailedParents; len(failed) != 1 || failed[0].Run != parent || failed[0].Step != "first.md" || failed[0].Status != "failed" {
+					t.Fatalf("the step is told of %+v, want first.md of %s as failed", failed, parent)
+				}
+				if facts := failedParentFacts(*p); !strings.Contains(facts, "Previous step: first failed") {
+					t.Fatalf("its report is told %q", facts)
+				}
+				if !strings.Contains(note, "first failed") || !strings.Contains(note, filepath.Join(parent, "first.md")) {
+					t.Fatalf("its session is told %q", note)
+				}
+			})
+		}
+	}
 }

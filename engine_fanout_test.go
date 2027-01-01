@@ -279,6 +279,16 @@ func TestFanOutDiamond(t *testing.T) {
 			if !strings.Contains(note, "left") || !strings.Contains(note, "right") {
 				t.Fatalf("the note of the join does not name both: %s", note)
 			}
+			// A join that runs behind a failed parent is told of it, and only of it.
+			told, err := parentNote(e.s, e.failedParents(stepParents(r, join)))
+			must(t, err)
+			if failed := join.FailedParents; test.left != "failed" {
+				if len(failed) != 0 || told != "" {
+					t.Fatalf("the join is told of a failure that was none: %+v, %q", failed, told)
+				}
+			} else if len(failed) != 1 || failed[0].Step != "left.md" || failed[0].Status != "failed" || !strings.Contains(told, "left failed") || strings.Contains(told, "right") {
+				t.Fatalf("the join is told of %+v: %q", failed, told)
+			}
 		})
 	}
 }
