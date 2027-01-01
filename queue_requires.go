@@ -134,3 +134,6 @@ func (l stepLink) refuses(requires bool) bool {
 	verdict, _ := afterParents(requires, []string{l.status})
 	return verdict == verdictSkip || stuckReason(l.status) != ""
 }
+
+// requiresSuccessArg describes requires_success to an MCP client.
+const requiresSuccessArg = "Run only if every step it waits for succeeded; otherwise it is skipped. Default: false: it also runs after a failed step and is told what failed"

@@ -441,3 +441,14 @@ var _ = addEventCases(eventCase{event: "mcp.confirmed", cause: func(t *testing.T
 	e, _, write := mcpTestEngine(t, nil)
 	confirmed(t, e, write, planned(t, e, write, map[string]any{"action": "add", "name": "a.md", "content": "one"}))
 }})
+
+func TestPlanAddsRequiresSuccess(t *testing.T) {
+	e, _, write := mcpTestEngine(t, nil)
+	first := confirmed(t, e, write, planned(t, e, write, map[string]any{"action": "add", "name": "a.md", "content": "one"}))
+	confirmed(t, e, write, planned(t, e, write, map[string]any{"action": "add", "name": "b.md", "content": "two", "after": []any{first["label"]}, "requires_success": true}))
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if entries := e.queue.Entries; len(entries) != 2 || entries[0].RequiresSuccess || !entries[1].RequiresSuccess {
+		t.Fatalf("requires_success of the added prompts: %+v", entries)
+	}
+}
