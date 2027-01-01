@@ -190,13 +190,21 @@ func checkProject(ctx context.Context, pending *settings, have []project, in pro
 	if err != nil {
 		return project{}, err
 	}
+	// The folder of another project can be on a share that does not answer. Each
+	// is looked at for no longer than folderCheckTime, and one that does not
+	// answer is compared by its written path.
+	folders := make([]string, len(have))
+	for i, other := range have {
+		folders[i] = other.Folder
+	}
+	facts := lookAtFolders(ctx, folders)
 	for _, other := range have {
 		switch {
 		case other.ID == id:
 			return project{}, newScheduleError(http.StatusConflict, "project_exists", "A project with this ID already exists.").at("id")
 		case foldedName(other.Name) == foldedName(name):
 			return project{}, newScheduleError(http.StatusConflict, "project_exists", "A project with this name already exists.").at("name")
-		case strings.EqualFold(resolvedFolder(other.Folder), real):
+		case strings.EqualFold(facts[other.Folder].real, real):
 			return project{}, newScheduleError(http.StatusConflict, "project_exists", "The project "+other.Name+" already has this folder.").at("folder")
 		}
 	}

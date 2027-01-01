@@ -264,10 +264,10 @@ POST and DELETE require the current ETag in `If-Match`. A missing tag answers 42
 | 403 `place_refused` | The folder is outside the places of the folder picker, is hidden, or holds keys of NightAgent. |
 | 403 `denied` | The service account may not open the folder. |
 | 503 `no_answer` | The folder did not answer in time, for example on a network share that is down. |
-| 409 `project_exists` | Another project has this ID, this name (capitals do not count) or this folder. `fields` names which. A folder inside the folder of another project is allowed. |
+| 409 `project_exists` | Another project has this ID, this name or this folder. Capitals do not count for the name, and not for the folder either: `/srv/Shop` and `/srv/shop` cannot both be projects. Folders are compared where their links lead; the folder of a project that does not answer in time is compared as it is written. `fields` names which. A folder inside the folder of another project is allowed. |
 | 409 `too_many` | There are 50 projects already. |
 | 404 `not_found` | No project has this ID, or the route does not exist. |
-| 500 `projects_unreadable` | The file is damaged or was written by a later release. NightAgent leaves it as it is and writes `request.failed`. The rest of NightAgent works as before. |
+| 500 `projects_unreadable` | The file is damaged or was written by a later release. An entry with an empty or malformed ID, or two entries with one ID, count as damage too. NightAgent leaves it as it is and writes `request.failed`. The rest of NightAgent works as before. |
 
 ## Connect an AI
 

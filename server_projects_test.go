@@ -131,10 +131,14 @@ func TestProjectsAPIRefusals(t *testing.T) {
 	shop := projectFolderIn(t, s, "shop")
 	free := projectFolderIn(t, s, "free")
 	hidden := projectFolderIn(t, s, ".hidden")
+	braced := projectFolderIn(t, s, "{free}")
+	keys := projectFolderIn(t, s, "keys")
+	t.Setenv("CREDENTIALS_DIRECTORY", keys)
 	write(t, filepath.Join(dir, "file.txt"), "a file")
 	addTestProject(t, e, "shop", "Shop site", shop)
 	links := os.Symlink(filepath.Join(dir, "nothing"), filepath.Join(dir, "dangling")) == nil &&
-		os.Symlink(shop, filepath.Join(dir, "alias")) == nil
+		os.Symlink(shop, filepath.Join(dir, "alias")) == nil &&
+		os.Symlink("/etc", filepath.Join(dir, "out")) == nil
 	closed := filepath.Join(dir, "closed")
 	must(t, os.Mkdir(closed, 0))
 	t.Cleanup(func() { _ = os.Chmod(closed, 0700) })
@@ -142,7 +146,7 @@ func TestProjectsAPIRefusals(t *testing.T) {
 	cases := []struct {
 		name, method, target, body string
 		status                     int
-		code, field                string
+		code, field, says          string
 		skip                       bool
 	}{
 		{name: "no name", body: projectBody("a", " ", free), status: 422, code: "invalid_project", field: "name"},
@@ -155,8 +159,10 @@ func TestProjectsAPIRefusals(t *testing.T) {
 		{name: "a relative folder", body: projectBody("a", "A", "free"), status: 422, code: "invalid_project", field: "folder"},
 		{name: "a long folder", body: projectBody("a", "A", "/"+strings.Repeat("f", outputDirBytes)), status: 422, code: "invalid_project", field: "folder"},
 		{name: "a folder with dots", body: projectBody("a", "A", shop+"/../free"), status: 422, code: "invalid_project", field: "folder"},
-		{name: "a folder with a brace", body: projectBody("a", "A", dir+"/{free}"), status: 422, code: "invalid_project", field: "folder"},
-		{name: "a link to nothing", body: projectBody("a", "A", filepath.Join(dir, "dangling")), status: 422, code: "invalid_project", field: "folder", skip: !links},
+		{name: "a folder with a brace", body: projectBody("a", "A", braced), status: 422, code: "invalid_project", field: "folder", says: "a brace"},
+		{name: "a link to nothing", body: projectBody("a", "A", filepath.Join(dir, "dangling")), status: 422, code: "invalid_project", field: "folder", says: "dangling is a link to nothing", skip: !links},
+		{name: "a link that leads outside the places", body: projectBody("a", "A", filepath.Join(dir, "out")), status: 403, code: "place_refused", skip: !links},
+		{name: "a folder that holds keys", body: projectBody("a", "A", keys), status: 403, code: "place_refused"},
 		{name: "outside the places", body: projectBody("a", "A", "/etc"), status: 403, code: "place_refused"},
 		{name: "a hidden folder", body: projectBody("a", "A", hidden), status: 403, code: "place_refused"},
 		{name: "the folder of the projects", body: projectBody("a", "A", filepath.Dir(projectsPath(s))), status: 403, code: "place_refused"},
@@ -187,7 +193,7 @@ func TestProjectsAPIRefusals(t *testing.T) {
 			response := send(e, method, target, c.body, ifMatch(tag))
 			var issue scheduleError
 			must(t, json.Unmarshal(response.Body.Bytes(), &issue))
-			if response.Code != c.status || issue.Code != c.code || issue.Message == "" {
+			if response.Code != c.status || issue.Code != c.code || issue.Message == "" || !strings.Contains(issue.Message, c.says) {
 				t.Fatalf("%d %s, want %d %s", response.Code, response.Body, c.status, c.code)
 			}
 			if c.field == "" && len(issue.Fields) != 0 || c.field != "" && (len(issue.Fields) != 1 || issue.Fields[c.field] == "") {
@@ -248,6 +254,36 @@ func TestProjectsAPINoAnswer(t *testing.T) {
 	}
 }
 
+// The folder of another project that does not answer does not stop an add. It
+// is compared by its written path, so a link to the new folder is not seen.
+func TestProjectsAPIAddBesideFolderWithoutAnswer(t *testing.T) {
+	s := quietSettings(t, nil)
+	e := idleEngine(t, s)
+	shop := projectFolderIn(t, s, "shop")
+	stuck := filepath.Join(s.path("share"), "nas")
+	if err := os.Symlink(shop, stuck); err != nil {
+		t.Skip("this machine cannot make a link")
+	}
+	addTestProject(t, e, "nas", "NAS", stuck)
+	if response := send(e, "POST", "/api/projects", projectBody("shop", "Shop", shop), ifMatch(projectsList(t, e).ETag)); response.Code != 409 {
+		t.Fatalf("the same folder through the link of a project that answers: %d %s", response.Code, response.Body)
+	}
+	tag := projectsList(t, e).ETag
+	limit := folderCheckTime
+	t.Cleanup(func() { folderCheckTime = limit })
+	folderCheckTime = 50 * time.Millisecond
+	release, blocked := make(chan struct{}), make(chan struct{})
+	defer close(release)
+	go func() {
+		_ = folderChecks.answer(context.Background(), "check "+stuck, func() error { close(blocked); <-release; return nil })
+	}()
+	<-blocked
+	response := send(e, "POST", "/api/projects", projectBody("shop", "Shop", shop), ifMatch(tag))
+	if response.Code != 201 {
+		t.Fatalf("an add while the folder of another project does not answer: %d %s", response.Code, response.Body)
+	}
+}
+
 func TestProjectsAPITags(t *testing.T) {
 	s := quietSettings(t, nil)
 	e := idleEngine(t, s)
@@ -303,10 +339,10 @@ func TestProjectsAPIMissingFolderShowsState(t *testing.T) {
 // A file that this release cannot read stops the projects, and nothing else.
 func TestProjectsAPIUnreadableFile(t *testing.T) {
 	s := quietSettings(t, nil)
-	e := idleEngine(t, s)
 	const later = `{"version":2,"projects":[{"id":"a","temporary":true}]}`
 	must(t, os.MkdirAll(filepath.Dir(projectsPath(s)), 0700))
 	write(t, projectsPath(s), later)
+	e := idleEngine(t, s) // the file is there before the start, and does not stop it
 	got := captureEvents(t)
 	for _, request := range [][3]string{
 		{"GET", "/api/projects", ""},
