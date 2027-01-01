@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"sync"
 	"time"
@@ -65,6 +67,10 @@ func (s *sftpSource) with(ctx context.Context, do func(*sftpConn) error) error {
 		defer conn.use(ctx)()
 		return conn.problem(do(conn))
 	})
+	if err != nil && s.isClosed() && !errors.Is(err, errSFTPPoolClosed) {
+		// The call lost its connection to Close: that is why it ended.
+		err = fmt.Errorf("%w: %w", errSFTPPoolClosed, err)
+	}
 	return s.poolProblem(err)
 }
 
