@@ -6,7 +6,7 @@ import { builtInTheme, matchBrowserFrame, showTheme } from '.';
 const sheets = () => [...document.querySelectorAll<HTMLLinkElement>('link[data-theme-sheet]')];
 const names = () => sheets().map((sheet) => sheet.dataset.themeName);
 
-beforeEach(() => { document.head.innerHTML = '<meta name="theme-color" content="#0e1022">'; document.body.innerHTML = '<link rel="stylesheet" href="./theme.css" data-theme-sheet>'; });
+beforeEach(() => { document.head.innerHTML = '<meta name="theme-color" content="#080c18">'; document.body.innerHTML = '<link rel="stylesheet" href="./theme.css" data-theme-sheet>'; });
 afterEach(() => { document.documentElement.removeAttribute('style'); });
 
 describe('the theme of the page', () => {
@@ -47,8 +47,8 @@ describe('the theme of the page', () => {
     expect(document.querySelector('meta[name="theme-color"]')?.getAttribute('content')).toBe('#040704');
   });
 
-  it('knows the built-in look as app.css says it', () => {
-    const css = readFileSync('src/app.css', 'utf8');
+  it('knows the built-in look as the style sheets say it', () => {
+    const css = readFileSync('src/tokens.css', 'utf8') + readFileSync('src/app.css', 'utf8');
     const value = (name: string) => new RegExp(`${name}: ([^;]+);`).exec(css)?.[1];
     expect(builtInTheme.colors).toEqual({ ground: value('--color-ink-900'), panel: value('--color-ink-800'), text: value('--color-fg'), accent: value('--color-accent') });
     expect(builtInTheme.radius).toBe(value('--radius-ctl'));

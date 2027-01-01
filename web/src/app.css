@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./tokens.css";
 
 @font-face {
   font-family: "Inter";
@@ -25,14 +26,6 @@
 }
 
 @theme {
-  --color-ink-950: #090b18; --color-ink-900: #0e1022; --color-ink-850: #11142b; --color-ink-800: #161936;
-  --color-ink-700: #1d2143; --color-ink-600: #262b52;
-  --color-line: #2b3055; --color-line-strong: #3a416c;
-  --color-fg: #ecedf6; --color-muted: #a3a7c7; --color-faint: #8e93bd;
-  --color-accent: #f2b84b; --color-accent-hi: #ffcd70; --color-accent-ink: #1a1722;
-  --color-info: #9b9fff; --color-ok: #4fd18b; --color-bad: #ff787e; --color-warn: #ffd37d;
-  --color-link: var(--color-info); --color-running: color-mix(in srgb, var(--color-info) 60%, #d29aff);
-  --color-focus: var(--color-fg);
   --text-*: initial;
   --text-xs: 12px; --text-sm: 14px; --text-base: 16px; --text-lg: 16px; --text-xl: 20px; --text-2xl: 24px;
   --text-xs--line-height: 1.5; --text-sm--line-height: 1.5; --text-base--line-height: 1.5; --text-lg--line-height: 1.5; --text-xl--line-height: 1.5; --text-2xl--line-height: 1.5;
@@ -43,7 +36,6 @@
   --radius-ctl: 6px; --radius-panel: var(--radius-ctl); --radius-float: var(--radius-ctl);
   /* What lies inside a control, and a small thing of its own, follow the control. A theme need not set them. */
   --radius-in: max(0px, calc(var(--radius-ctl) - 1px)); --radius-tight: max(0px, calc(var(--radius-ctl) - 2px));
-  --shadow-float: 0 24px 60px #000b, 0 0 0 1px #ffffff08;
   --breakpoint-tab: 620px; --breakpoint-desk: 1100px;
 }
 

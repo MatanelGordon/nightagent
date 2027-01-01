@@ -1,0 +1,43 @@
+/* Dusk */
+
+/* The built-in look of the releases before the night palette: violet-grey grounds and a warm amber accent. Its
+   field border is a little lighter than it was, so that it has the 3:1 that every theme of the release keeps.
+   To make your own theme, copy this file to a new name in this folder and change the values. */
+
+:root {
+  /* Grounds, from the darkest (fields) to the lightest (a pressed or chosen thing). */
+  --color-ink-950: #090b18;
+  --color-ink-900: #0e1022;
+  --color-ink-850: #11142b;
+  --color-ink-800: #161936;
+  --color-ink-700: #1d2143;
+  --color-ink-600: #262b52;
+
+  /* Lines: between things, and around a field. */
+  --color-line: #2b3055;
+  --color-line-strong: #6a72a6;
+
+  /* Text: main, quieter, quietest. */
+  --color-fg: #ecedf6;
+  --color-muted: #a3a7c7;
+  --color-faint: #8e93bd;
+
+  /* The accent is the amber. The ink is the text on it. */
+  --color-accent: #f2b84b;
+  --color-accent-hi: #ffcd70;
+  --color-accent-ink: #1a1722;
+
+  /* States. */
+  --color-info: #9b9fff;
+  --color-ok: #4fd18b;
+  --color-bad: #ff787e;
+  --color-warn: #ffd37d;
+
+  /* Corners: of a control, a panel, and what floats above the page. */
+  --radius-ctl: 6px;
+  --radius-panel: 6px;
+  --radius-float: 6px;
+
+  /* What floats has a dark shadow and a faint edge. */
+  --shadow-float: 0 24px 60px #000b, 0 0 0 1px #ffffff08;
+}
