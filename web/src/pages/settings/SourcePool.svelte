@@ -9,22 +9,27 @@
   // The service leaves a time out that was never set; year 1 is the same said by an older one.
   const isSet = (value?: string): value is string => !!value && !value.startsWith('0001-');
 
+  // What is open beside the ones in use, so that three idle connections do not read as none.
+  const open = (part: SourcePoolClass): number => part.in_use + part.idle;
   function extras(part: SourcePoolClass): string {
     return [
+      open(part) ? `${part.idle} idle` : 'none open',
       part.limited_to && part.limited_to < part.size ? `limited to ${part.limited_to}` : '',
       part.reconnecting ? `${part.reconnecting} reconnecting` : '',
       part.waiting ? `${part.waiting} waiting` : ''
-    ].filter(Boolean).map((text) => `, ${text}`).join('');
+    ].map((text) => (text ? `, ${text}` : '')).join('');
   }
+  // The health connection gives way to reads and writes at a server that allows too few: that is "limited to 0".
   function healthWord(state: string, part: SourcePoolClass): string {
-    if (part.in_use + part.idle > 0) return 'OK';
+    if (open(part)) return `OK, ${part.in_use ? `${part.in_use} in use` : `${part.idle} idle`}`;
     if (part.reconnecting) return 'reconnecting';
-    return state === 'idle' ? 'not connected yet' : 'down';
+    if (state === 'idle') return 'not connected yet';
+    return state === 'limited' ? 'limited to 0' : 'down';
   }
   function lineOf(state: SourcePool): string {
     return [
       `Read ${state.read.in_use} of ${state.read.size} in use${extras(state.read)}`,
-      `Write ${state.write.in_use} of ${state.write.size}${extras(state.write)}`,
+      `Write ${state.write.in_use} of ${state.write.size} in use${extras(state.write)}`,
       `Health ${healthWord(state.state, state.health)}`
     ].join(' · ');
   }

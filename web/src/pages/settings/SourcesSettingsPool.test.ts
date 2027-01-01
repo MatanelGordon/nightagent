@@ -21,7 +21,7 @@ describe('the pool of an SFTP source in the list of sources', () => {
     expect(pools).toHaveLength(1);
     const pool = pools[0];
     expect(pool).toHaveAttribute('data-pool', 'limited');
-    expect(pool).toHaveTextContent('Read 1 of 3 in use, limited to 2 · Write 0 of 2 · Health OK');
+    expect(pool).toHaveTextContent('Read 1 of 3 in use, 1 idle, limited to 2 · Write 0 of 2 in use, none open · Health OK, 1 idle');
     expect(within(pool).getByText(/the server allows no further connection or session/)).toHaveClass('text-bad');
     expect(pool.closest('li, tr, [role="row"], article, section')).toHaveTextContent('Depot');
   });

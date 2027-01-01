@@ -19,7 +19,7 @@ describe('the pool of an SFTP source', () => {
   it('says how many connections are in use, what the server limits them to, and the last error', () => {
     render(SourcePool, { pool: limited });
     expect(box()).toHaveAttribute('data-pool', 'limited');
-    expect(box()).toHaveTextContent('Read 1 of 3 in use, limited to 2 · Write 0 of 2 · Health OK');
+    expect(box()).toHaveTextContent('Read 1 of 3 in use, 1 idle, limited to 2 · Write 0 of 2 in use, none open · Health OK, 1 idle');
     expect(box()).toHaveTextContent(/It connects again at \d{1,2}:\d{2}/);
     expect(screen.getByText(/fewer connections than are set here/)).toHaveClass('text-warn');
     const error = screen.getByText(/the server allows no further connection or session/);
@@ -30,7 +30,7 @@ describe('the pool of an SFTP source', () => {
   it('says that nothing is open yet while it is idle', () => {
     render(SourcePool, { pool: { state: 'idle', read: part(3), write: part(2), health: part(1) } });
     expect(box()).toHaveAttribute('data-pool', 'idle');
-    expect(box()).toHaveTextContent('Read 0 of 3 in use · Write 0 of 2 · Health not connected yet');
+    expect(box()).toHaveTextContent('Read 0 of 3 in use, none open · Write 0 of 2 in use, none open · Health not connected yet');
     expect(box()).toHaveTextContent('No connection is open yet.');
     expect(box()!.querySelector('.text-bad')).toBeNull();
     expect(box()).not.toHaveTextContent('connects again');
@@ -40,8 +40,25 @@ describe('the pool of an SFTP source', () => {
     const ok: Pool = { state: 'ok', read: { ...part(3, 1), in_use: 2, waiting: 4 }, write: part(2, 1), health: part(1, 1) };
     render(SourcePool, { pool: ok });
     expect(box()).toHaveAttribute('data-pool', 'ok');
-    expect(box()).toHaveTextContent('Read 2 of 3 in use, 4 waiting · Write 0 of 2 · Health OK');
+    expect(box()).toHaveTextContent('Read 2 of 3 in use, 1 idle, 4 waiting · Write 0 of 2 in use, 1 idle · Health OK, 1 idle');
     expect(box()!.querySelector('.text-bad, .text-warn')).toBeNull();
+  });
+
+  it('tells idle connections from none open, for each kind', () => {
+    render(SourcePool, { pool: { state: 'ok', read: part(3, 3), write: part(2), health: { ...part(1), in_use: 1 } } });
+    expect(box()).toHaveTextContent('Read 0 of 3 in use, 3 idle · Write 0 of 2 in use, none open · Health OK, 1 in use');
+    cleanup();
+    render(SourcePool, { pool: { state: 'ok', read: part(3), write: part(2, 2), health: part(1, 1) } });
+    expect(box()).toHaveTextContent('Read 0 of 3 in use, none open · Write 0 of 2 in use, 2 idle · Health OK, 1 idle');
+  });
+
+  it('says that the health connection gave way at a server that allows too few', () => {
+    const limitedTo1: Pool = { state: 'limited', read: { ...part(3, 1), limited_to: 1 }, write: part(2), health: part(1) };
+    render(SourcePool, { pool: limitedTo1 });
+    expect(box()).toHaveTextContent('Read 0 of 3 in use, 1 idle, limited to 1 · Write 0 of 2 in use, none open · Health limited to 0');
+    cleanup();
+    render(SourcePool, { pool: { ...limitedTo1, state: 'down', read: part(3) } });
+    expect(box()).toHaveTextContent('Health down');
   });
 
   it('says when it connects again while it is down, and names one error once', () => {
