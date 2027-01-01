@@ -16,9 +16,11 @@
   import Drawer from '../../lib/ui/Drawer.svelte';
   import ConnectionTestResult from './ConnectionTestResult.svelte';
   import FieldInput from './FieldInput.svelte';
+  import SftpHostKey from './SftpHostKey.svelte';
+  import SourcePool from './SourcePool.svelte';
   import {
-    changeNote, clone, connectionKey, draftFrom, draftProblems, healthDot, healthLabel, healthOf, idFromName, mergeDraft, newDraft,
-    plural, problemText, readOnlyKind, refusedField, seconds, submittedSource
+    changeNote, clone, connectionKey, draftFrom, draftProblems, formFields, healthDot, healthLabel, healthOf, idFromName, mergeDraft, newDraft,
+    plural, problemText, readOnlyKind, refusedField, seconds, signInOf, submittedSource
   } from './source-utils';
 
   export let list: SourceList;
@@ -29,11 +31,11 @@
   export let onremove: (source: Source) => void;
 
   // What most sources leave as it is stands under More options.
-  const rare = ['inbox', 'outputs', 'session_token', 'addressing', 'refresh_interval', 'ca_file'];
+  const rare = ['inbox', 'outputs', 'session_token', 'addressing', 'refresh_interval', 'ca_file', 'read_connections', 'write_connections'];
   const kindNotes: Record<string, string> = {
     folder: 'A folder on this machine, such as a mounted network share.',
     s3: 'AWS S3, MinIO, R2 and other stores that speak S3.',
-    sftp: 'A folder on a server you reach over SSH, with a private key.'
+    sftp: 'A folder on a server you reach over SSH, with a private key or a password.'
   };
   // The service writes one minute as 1m0s, so durations are compared by their length.
   const usual = (field: SourceField, value: unknown) => field.type === 'duration'
@@ -75,8 +77,9 @@
   $: locks = shown?.environment ?? {};
   $: health = shown ? healthOf(shown) : 'unknown';
   $: kind = list.kinds.find((item) => item.name === draft.kind) ?? list.kinds[0];
-  $: mainFields = kind.fields.filter((field) => !rare.includes(field.key));
-  $: moreFields = kind.fields.filter((field) => rare.includes(field.key));
+  $: fields = formFields(draft, kind);
+  $: mainFields = fields.filter((field) => !rare.includes(field.key));
+  $: moreFields = fields.filter((field) => rare.includes(field.key));
   $: dirty = JSON.stringify(draft) !== JSON.stringify(baseline);
   $: needsTest = !builtin && (isNew || connectionKey(draft) !== connectionKey(baseline));
   // A source without a value of its own does what Settings › Folders & history says; the inbox carries that value.
@@ -264,12 +267,22 @@
       {#if health === 'slow'}<p class="mt-2 text-xs text-warn">It answers, but a read uses more than half of its time limit. Past the limit, it counts as down.</p>{/if}
       <p class="mt-2 text-xs text-muted">{#if shown.status.waiting !== undefined}{plural(shown.status.waiting, 'prompt')} waiting{health === 'down' ? ' when last read' : ''}{:else}Prompts not counted yet{/if}{#if keepsAnswers(shown)}{' · '}{plural(shown.status.copies_waiting, 'answer')} still to copy back{/if}</p>
       {#if shown.status.publish_error}<p class="mt-2 break-words text-xs text-bad">The last copy failed: {shown.status.publish_error}</p>{/if}
+      <SourcePool pool={shown.status.pool} />
     </section>{/if}
     {#if builtin}<p class="mb-5 rounded-panel border border-line bg-ink-800 p-3 text-muted">This is NightAgent’s own inbox. It is always listed first and cannot be removed. Its folder is set in Settings › Folders & history. By name is set in Settings › Working hours.</p>{/if}
     <div class="grid min-w-0 gap-4 tab:grid-cols-2">
       <div class="min-w-0"><label class="label" for="source-name">Name</label><input id="source-name" class="input mt-1" autocomplete="off" value={draft.name} disabled={!!locks.name} aria-invalid={!!fieldErrors.name} aria-describedby="source-name-help" data-problem={!!fieldErrors.name} on:input={(event) => setName(event.currentTarget.value)}><p id="source-name-help" class="help mt-1">{#if fieldErrors.name}<span class="text-bad">{fieldErrors.name}</span>{:else if locks.name}Set by <span class="break-all font-mono">{locks.name}</span>{/if}</p></div>
       {#if isNew}<div class="min-w-0"><label class="label" for="source-id">ID</label><input id="source-id" class="input mt-1 font-mono" autocomplete="off" value={draft.id} aria-invalid={!!fieldErrors.id} aria-describedby="source-id-help" data-problem={!!fieldErrors.id} on:input={(event) => { idTyped = true; change({ ...draft, id: event.currentTarget.value }, 'id'); }}><p id="source-id-help" class="help mt-1">{#if fieldErrors.id}<span class="block text-bad">{fieldErrors.id}</span>{/if}It cannot be changed later.</p></div>{/if}
-      {#if !builtin}{#each mainFields as field (`${kind.name}/${field.key}`)}<FieldInput {field} value={(draft.fields[field.key] ?? '') as string} saved={baseline.fields[field.key] === SOURCE_SECRET_MASK} cleared={!!cleared[field.key]} variable={locks[field.key] ?? ''} error={fieldErrors[field.key] ?? ''} onchange={(value, clear) => setField(field.key, value, clear)} />{/each}{/if}
+      {#if !builtin}{#each mainFields as field (`${kind.name}/${field.key}`)}
+        {#if kind.name === 'sftp' && field.key === 'auth'}<fieldset class="min-w-0 tab:col-span-2" disabled={!!locks.auth}><legend class="label">Sign in with</legend>
+          <label class="choice mt-2"><input type="radio" name="source-auth" checked={signInOf(draft) === 'key'} data-problem={!!fieldErrors.auth} on:change={() => setField('auth', 'key')}><span>A private key</span></label>
+          <label class="choice mt-2"><input type="radio" name="source-auth" checked={signInOf(draft) === 'password'} on:change={() => setField('auth', 'password')}><span>A password</span></label>
+          {#if fieldErrors.auth}<p class="help mt-1 text-bad">{fieldErrors.auth}</p>{:else if locks.auth}<p class="help mt-1">Set by <span class="break-all font-mono">{locks.auth}</span></p>{/if}
+        </fieldset>
+        {:else}<FieldInput {field} value={(draft.fields[field.key] ?? '') as string} saved={baseline.fields[field.key] === SOURCE_SECRET_MASK} cleared={!!cleared[field.key]} variable={locks[field.key] ?? ''} error={fieldErrors[field.key] ?? ''} onchange={(value, clear) => setField(field.key, value, clear)} />
+          {#if kind.name === 'sftp' && field.key === 'host_key' && !locks.host_key}<SftpHostKey host={String(draft.fields.host ?? '')} port={draft.fields.port} current={String(draft.fields.host_key ?? '')} onuse={(key) => setField('host_key', key)} />{/if}
+        {/if}
+      {/each}{/if}
       {#if builtin}<div class="min-w-0"><label class="label" for="source-timeout">Time limit</label><input id="source-timeout" class="input mt-1 font-mono" autocomplete="off" value={draft.timeout} disabled={!!locks.timeout} aria-invalid={!!fieldErrors.timeout} aria-describedby="source-timeout-help" data-problem={!!fieldErrors.timeout} on:input={(event) => change({ ...draft, timeout: event.currentTarget.value }, 'timeout')}><p id="source-timeout-help" class="help mt-1">{#if fieldErrors.timeout}<span class="block text-bad">{fieldErrors.timeout}</span>{/if}{#if locks.timeout}Set by <span class="break-all font-mono">{locks.timeout}</span>{:else}For one read or write. 5s to 5m.{/if}</p></div>{/if}
     </div>
     {#if !builtin}<details class="mt-5" bind:open={moreOpen}><summary class="cursor-pointer font-medium text-muted hover:text-fg">More options</summary>
