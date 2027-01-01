@@ -34,6 +34,7 @@
   export let ondone: (tab?: 'chain' | 'waiting', source?: string) => void = () => undefined;
   export let oncancel: () => void = () => undefined;
   const choosePromptFirst = 'Choose a prompt first.';
+  const nameTaken = 'That name is already in the queue. Choose another name.';
   // missing says what no prompt is chosen for: nothing was picked, or what was written lacks its name or its text.
   let missing = choosePromptFirst;
   const pageActive = resolveLoadsOnDestroy('add-prompt-sources');
@@ -103,7 +104,7 @@
   $: seen = JSON.stringify([initialized, queue.revision, (queue.steps ?? []).map(stepKey), next.at, next.hours?.open, next.nightly?.code, activeRun]);
   $: askAgain(seen);
   $: {
-    origin; checking; error; valid; picked; displayName; entryByID; queue; requiresSuccess;
+    origin; missing; checking; error; valid; picked; displayName; entryByID; queue; requiresSuccess;
     summary = choiceSummary();
   }
   // Run now changes something only while the prompt would not start by itself right away: as the service says of
@@ -112,10 +113,11 @@
   $: if (timing === 'immediate' && !outside && !checking) timing = '';
   $: footerLabel = timing === 'draft' ? 'Save draft' : timing === 'immediate' || plan?.code === 'next' && !plan.behind ? 'Run now' : 'Add to queue';
   $: canSubmit = !!origin && (timing === 'draft' ? !draftReason : timing === 'immediate' ? outside : valid);
-  $: sentence = !origin ? missing : checking ? 'Checking…' : plan ? starts(plan, next) : error ? '' : 'Checking…';
+  $: sentence = !origin ? missing : checking ? 'Checking…' : plan ? starts(plan, next) : error === nameTaken ? error : error ? '' : 'Checking…';
   function initializeRoute(route: Record<string, string>, signature: string) {
     initialized = signature;
     leaving = false;
+    missing = choosePromptFirst;
     source = addressedSource(route.source, sources);
     inboxOffered = false;
     retryUsesInbox = false;
@@ -339,7 +341,7 @@
   function errorMessage(caught: unknown) {
     if (!(caught instanceof QueueClientError)) return 'The prompt could not be added. Try again or check the Activity page.';
     if (queueChanged(caught)) return 'The queue changed while you were choosing. Picks that are no longer there were removed, and NightAgent checks again.';
-    if (caught.code === 'name_taken') return 'That name is already in the queue. Choose another name.';
+    if (caught.code === 'name_taken') return nameTaken;
     if (sources.length && (caught.code === 'source_unavailable' || caught.code === 'source_gone')) {
       return sourceProblem(caught.code, origin, source, sources);
     }

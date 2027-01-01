@@ -113,6 +113,8 @@
 
   function chooseDevice(file?: File) {
     if (!file) return;
+    // What was written is no longer the choice, as when Upload is opened by its button.
+    if (mode !== 'device') onclear();
     mode = 'device';
     query = '';
     onupload(file);

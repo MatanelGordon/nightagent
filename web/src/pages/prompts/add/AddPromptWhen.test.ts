@@ -67,6 +67,43 @@ describe('Add a prompt before a file is chosen', () => {
     await user.click(button('Upload'));
     expect(whenItStarts()).toHaveTextContent('Choose a prompt first.');
   });
+
+  it('says what a written prompt lacks in What it waits for too, at once', async () => {
+    render(AddPrompt, { props: props() });
+    const waitsFor = () => screen.getByRole('status', { name: 'What it waits for' });
+    expect(waitsFor()).toHaveTextContent('Choose a prompt first.');
+
+    await fireEvent.input(screen.getByLabelText('Prompt text'), { target: { value: '# Review the release' } });
+    expect(waitsFor()).toHaveTextContent('Give the prompt a name.');
+    expect(screen.queryByText('Choose a prompt first.')).toBeNull();
+
+    await fireEvent.input(screen.getByLabelText('Prompt text'), { target: { value: '' } });
+    expect(waitsFor()).toHaveTextContent('Choose a prompt first.');
+  });
+
+  it('asks for a prompt again when a dropped file is refused, not for a name that Upload has no field for', async () => {
+    render(AddPrompt, { props: props({ queue: empty }) });
+    await fireEvent.input(screen.getByLabelText('Prompt text'), { target: { value: '# Review the release' } });
+    expect(whenItStarts()).toHaveTextContent('Give the prompt a name.');
+
+    const picker = document.querySelector('[aria-labelledby="add-file"]')!;
+    await fireEvent.drop(picker, { dataTransfer: { files: [new File(['notes'], 'notes.txt', { type: 'text/plain' })] } });
+
+    expect(await screen.findByText(/notes\.txt is not a \.md file/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Name')).toBeNull();
+    expect(whenItStarts()).toHaveTextContent('Choose a prompt first.');
+    expect(screen.queryByText('Give the prompt a name.')).toBeNull();
+  });
+
+  it('says beside the disabled button why a name that is taken is refused', async () => {
+    answer('POST', '/api/queue', () => json({ code: 'name_taken', error: 'A prompt with this name already exists.' }, 409));
+    render(AddPrompt, { props: props({ queue: empty }) });
+    await fireEvent.input(screen.getByLabelText('Name'), { target: { value: 'plan' } });
+    await fireEvent.input(screen.getByLabelText('Prompt text'), { target: { value: '# Plan' } });
+
+    await waitFor(() => expect(whenItStarts()).toHaveTextContent('That name is already in the queue. Choose another name.'));
+    expect(button('Add to queue')).toBeDisabled();
+  });
 });
 
 describe('Add a prompt while nothing would start it', () => {
