@@ -71,6 +71,8 @@
   let timer: ReturnType<typeof setInterval> | undefined;
   type PageRead = { queue?: QueueState; next: NextRun };
   let activeLoad: Promise<PageRead> | null = null;
+  // dragDepth counts the elements of the page a dragged file is over: above zero the page says it takes the file.
+  let dragDepth = 0;
 
   $: if (params !== receivedParams) { receivedParams = params; explicitParams = Object.keys(params).length > 0; routeParams = { ...params }; }
   $: tab = routeParams.tab === 'waiting' || routeParams.tab === 'add' ? routeParams.tab : 'chain';
@@ -272,6 +274,21 @@
     navigateAfterState(hash);
   }
 
+  // Only a file is taken: a text selection or a link that is dragged over the page is none. Add a prompt has its
+  // own place for a file.
+  const carriesFile = (event: DragEvent) => tab !== 'add' && [...(event.dataTransfer?.types ?? [])].includes('Files');
+  function dragEnter(event: DragEvent) { if (carriesFile(event)) { event.preventDefault(); dragDepth += 1; } }
+  function dragOver(event: DragEvent) { if (carriesFile(event)) event.preventDefault(); }
+  function dragLeave(event: DragEvent) { if (carriesFile(event) && dragDepth > 0) dragDepth -= 1; }
+  function dropFile(event: DragEvent) {
+    if (!carriesFile(event)) return;
+    event.preventDefault();
+    dragDepth = 0;
+    const file = event.dataTransfer?.files?.[0];
+    if (file) openAdd(file);
+  }
+  const endDrag = () => { dragDepth = 0; };
+
   function openAdd(file?: File) { pendingFile = file ?? null; initialHistoryContent = null; go('#prompts/add', { tab: 'add' }); }
   // from is the source that holds the file now: the Inbox for a device file kept waiting.
   function finishAdd(next?: 'chain' | 'waiting', from = chosen) {
@@ -333,7 +350,12 @@
   });
 </script>
 
-<section data-route="prompts" aria-label={title} aria-busy={loading || (tab === 'waiting' && waitingLoading)} class="min-w-0">
+<svelte:window on:keydown={(event) => { if (event.key === 'Escape') endDrag(); }} on:blur={endDrag} on:drop={endDrag} on:dragend={endDrag} />
+
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<section data-route="prompts" aria-label={title} aria-busy={loading || (tab === 'waiting' && waitingLoading)} class="relative min-w-0" on:dragenter={dragEnter} on:dragover={dragOver} on:dragleave={dragLeave} on:drop={dropFile}>
+  <!-- It takes no pointer events, so the file is never "over" it and it cannot flicker. -->
+  {#if dragDepth > 0}<div class="pointer-events-none absolute inset-0 z-20 flex min-h-40 items-start justify-center rounded-panel border border-dashed border-accent bg-ink-950/80 px-4 pt-16 text-center" data-drop-overlay><p class="text-sm font-medium text-fg" role="status">Drop the Markdown file to add it as a prompt</p></div>{/if}
   <h1 class="sr-only">{title}</h1>
   <div class="flex flex-wrap items-end justify-between gap-3">
     <Tabs label="Prompt views" value={shownTab} tabs={[{ value: 'chain', label: 'Queue', count: queueCount }, { value: 'waiting', label: words.drafts, count: waitingCount }]} onchange={selectTab} />

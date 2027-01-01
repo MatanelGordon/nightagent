@@ -518,12 +518,44 @@ describe('PromptsPage', () => {
     });
   });
 
-  it('carries a file dropped on the Queue tab into the Add flow', async () => {
-    const user = userEvent.setup();
-    render(PromptsPage, { props: { poll: false } });
+  it('shows no drop zone at rest, and an overlay only while a file is dragged over the page', async () => {
+    const { container } = render(PromptsPage, { props: { poll: false } });
     await screen.findByRole('heading', { name: 'Queue' });
-    await user.upload(screen.getByLabelText('Add a Markdown file to the queue'), new File(['# Dropped'], 'dropped.md', { type: 'text/markdown' }));
+    const page = container.querySelector<HTMLElement>('[data-route="prompts"]')!;
+    const inside = screen.getByRole('button', { name: 'Add a prompt' });
+    const overlay = () => container.querySelector('[data-drop-overlay]');
+    const files = { dataTransfer: { types: ['Files'], files: [] } };
+    expect(overlay()).toBeNull();
+    expect(container.querySelector('input[type="file"]')).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Add a prompt' })).toHaveLength(1);
+
+    // A text selection that is dragged is no file.
+    await fireEvent.dragEnter(page, { dataTransfer: { types: ['text/plain'], files: [] } });
+    expect(overlay()).toBeNull();
+
+    // Going from the page onto one of its children enters the child before it leaves the page.
+    await fireEvent.dragEnter(page, files);
+    expect(overlay()).toHaveTextContent('Drop the Markdown file to add it as a prompt');
+    await fireEvent.dragEnter(inside, files);
+    await fireEvent.dragLeave(page, files);
+    expect(overlay()).not.toBeNull();
+    await fireEvent.dragLeave(inside, files);
+    expect(overlay()).toBeNull();
+
+    await fireEvent.dragEnter(page, files);
+    await fireEvent.keyDown(window, { key: 'Escape' });
+    expect(overlay()).toBeNull();
+  });
+
+  it('carries a file dropped on the page into the Add flow', async () => {
+    const { container } = render(PromptsPage, { props: { poll: false } });
+    await screen.findByRole('heading', { name: 'Queue' });
+    const page = container.querySelector<HTMLElement>('[data-route="prompts"]')!;
+    const dataTransfer = { types: ['Files'], files: [new File(['# Dropped'], 'dropped.md', { type: 'text/markdown' })] };
+    await fireEvent.dragEnter(page, { dataTransfer });
+    await fireEvent.drop(page, { dataTransfer });
     expect(await screen.findByRole('heading', { name: 'Add a prompt' })).toBeVisible();
+    expect(container.querySelector('[data-drop-overlay]')).toBeNull();
     await waitFor(() => expect(whatItWaitsFor()).toHaveTextContent('Waits for nothing.'));
   });
 
