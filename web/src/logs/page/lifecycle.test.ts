@@ -194,6 +194,33 @@ describe('Activity page lifecycle', () => {
     view.unmount();
   });
 
+  it('keeps one chain of polls when Try again is pressed, and none after leaving', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(Date.parse('2026-12-24T12:00:00Z'));
+    const db = database([]);
+    const page = hooks(db);
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => /\/logs$/.test(String(input).split('?')[0])
+      ? Response.json({ timezone: 'UTC', log: { writable: false, error: 'the disk is full' } }) : metadata(input));
+    const asked = () => fetcher.mock.calls.filter(([input]) => String(input).includes('/logs/events')).length;
+    window.history.replaceState(null, '', '#activity');
+    const view = render(LogsPage, { controlsOpen: true, engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: true });
+    const again = await screen.findByRole('button', { name: 'Try again' });
+    expect(asked()).toBe(1);
+    for (const count of [2, 3, 4]) {
+      await fireEvent.click(again);
+      await waitFor(() => expect(page.setInfo).toHaveBeenCalledTimes(count));
+    }
+    expect(asked()).toBe(4);
+
+    await vi.advanceTimersByTimeAsync(5_500);
+    await waitFor(() => expect(page.setInfo).toHaveBeenCalledTimes(5));
+    expect(asked()).toBe(5);
+
+    view.unmount();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(asked()).toBe(5);
+  });
+
   it('does not load a range that ends in the future around a record of a moment ago', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const now = Date.parse('2026-12-24T12:00:00Z');

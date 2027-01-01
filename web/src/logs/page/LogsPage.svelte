@@ -166,6 +166,10 @@
   }
 
   async function readInfo() {
+    // Try again may come while the next poll waits: one chain of polls, not one more for each click.
+    if (infoTimer !== undefined) window.clearTimeout(infoTimer);
+    infoTimer = undefined;
+    infoDue = false;
     const request = ++infoRequest;
     const hadInfo = info !== null || db.state.rows > 0;
     try {
