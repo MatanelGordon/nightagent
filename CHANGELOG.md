@@ -3,9 +3,9 @@
 ## Unreleased
 
 - The browser title of a step names the step and its run (`1a-budget.md · 2026-12-21_2239 · Runs · NightAgent`), and the report and page viewers say which they are (`1a-budget.md · Report · …`), so tabs, bookmarks and the history tell them apart. Before they all read "Step", "Report" or "Page".
-- **Add a prompt** says what a written prompt still lacks beside the disabled button: "Give the prompt a name." or "Write the prompt text." instead of "Choose a prompt first.".
+- **Add a prompt** says what a written prompt still lacks beside the disabled button: "Give the prompt a name." or "Write the prompt text." instead of "Choose a prompt first.". A name that is refused, such as one already in the queue, says why there too.
 - On a phone, the card of a step with a usage-limit wait shows its duration and the wait whole, under the links; before they ran past the edge of the card.
-- On a phone these are targets of 44 px: the name of a step on its card, the run's link in the Queue, the name of a run in Runs, and **Advanced** in Settings.
+- On a phone these are targets of 44 px: the name of a step on its card and in the Steps tab of a run, the run's link in the Queue, the name of a run in Runs, and **Advanced** in Settings.
 - **One step can have several next steps.** They start together when it ends, side by side while lanes are free ("Prompts at once"), and the others follow in queue order as **Waiting for a free lane**. A failed step affects only the steps behind it.
 - API: 409 `not_last_step` is gone; steps of `GET /api/queue` have `followed_by`, and a step that only waits for a lane has `waits_for: "lane"`, also in `GET /api/runs` and in `night_look`. Before going back to an older release, let prompts that share a parent run, or move the queue to drafts.
 - API: steps of `GET /api/queue` also have `after` (the steps of their own run they wait for), `requires_success`, and `line_goes_on` when a further prompt behind them starts a line of its own.
