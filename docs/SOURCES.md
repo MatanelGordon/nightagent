@@ -109,7 +109,9 @@ typed in Settings is stored in the settings file, as the secret key of an S3
 source is; the API and Settings show it only as saved. The environment variable
 `NIGHTAGENT_SOURCE_<ID>_PASSWORD` keeps it out of the file. A saved password is
 never sent to another host, port or host key: change one of them and you type
-the password again. The host key of the server is
+the password again. A server gets the password when NightAgent signs in; if
+it sends the password back in the text of a failure, NightAgent shows
+`[hidden]` in its place. The host key of the server is
 saved with the source, and NightAgent connects only to a server that shows it.
 The test of the connection reports four checks: connect, host key, sign in and
 folder. See the fields in [CONFIG.md](CONFIG.md) and the risks in
@@ -119,7 +121,12 @@ folder. See the fields in [CONFIG.md](CONFIG.md) and the risks in
 and saves nothing. It shows the key type and the SHA256 fingerprint. Compare
 the fingerprint with the one the server's administrator gives you, by another
 way than this connection, and only then press **Use this host key**. The test
-of the connection and **Save** are still needed after that.
+of the connection and **Save** are still needed after that. The button asks
+for a plain host key only (Ed25519, ECDSA, or RSA with SHA-2), which is what
+`ssh-keygen -lf` prints a fingerprint for. A server that shows only a host
+certificate, or only an RSA key with SHA-1, gets the answer that it showed no
+host key: ask its administrator for the public host key line and paste it
+into **Host key**.
 
 ### What is read
 
@@ -173,13 +180,20 @@ Each SFTP source keeps its own small set of connections and reuses them:
 - A server that allows fewer connections than the source asks for is used
   with what it allows. The source then says **limited to n**, and tries one
   more connection after 1 minute, then less often, up to every 10 minutes.
-- Saving settings closes the connections of every SFTP source. They open
-  again at the next use. They also close when NightAgent stops.
+- Saving settings keeps the connections of an SFTP source when nothing of
+  its connection changed (host, port, user, sign-in, key or password, host
+  key, path, the two numbers of connections, time limit); a wait after a
+  refused sign-in or a changed host key goes on. A change to one of them
+  closes the connections of that source, and they open again at the next use.
+  They also close when the source is switched off and when NightAgent stops.
 
 The row of the source in **Settings › Sources** shows the state, for example
-"Connections Read 1 of 3 in use, limited to 2 · Write 0 of 2 · Health OK",
-when it connects again, and the last error of each kind. It never shows a
-secret. See [SFTP troubleshooting](#sftp-troubleshooting).
+"Connections Read 1 of 3 in use, 1 idle, limited to 2 · Write 0 of 2 in use,
+none open · Health OK, 1 idle", when it connects again, and the last error of
+each kind. For each kind it says how many connections are in use and how many
+are open and idle; **none open** means that the kind has no connection now,
+and **reconnecting** and **waiting** are added when they are not zero. It
+never shows a secret. See [SFTP troubleshooting](#sftp-troubleshooting).
 
 ## Health
 
@@ -548,13 +562,13 @@ Read the state on the row of the source in **Settings › Sources**, or
 | `the server did not answer in time: no connection became free`           | Every read connection was busy for the whole `timeout`. The link is slow or the prompts are large: raise `timeout`, or raise `read_connections` if the server allows more.                                                                                                                                                                                                                   |
 | `too many calls are waiting for a connection`                            | More than 64 calls waited. The server is very slow or does not answer; look at the last error on the row.                                                                                                                                                                                                                                                                                    |
 | `the last connection failed, and the next one is tried later`            | The source is down and waits. The row says when it connects again.                                                                                                                                                                                                                                                                                                                           |
-| `the source is closed, because the settings changed or NightAgent stops` | A call was running while the settings were saved. It works again at the next use.                                                                                                                                                                                                                                                                                                            |
+| `the source is closed, because the settings changed or NightAgent stops` | A call was running while a change to the connection of the source was saved. It works again at the next use.                                                                                                                                                                                                                                                                                 |
 | Health **Slow**                                                          | A read took more than half of `timeout`. On a slow link raise `timeout`; it covers the wait, the sign-in and the read.                                                                                                                                                                                                                                                                       |
 
 **A server that limits connections.** Reads and writes come first. When the
 server allows fewer connections than the source wants, the health connection
 gives way: it is closed, never lent to a read or a write. The row then shows
-the kind as **limited to n**, and the source
+the kind as **limited to n** (Health as **limited to 0**), and the source
 tries by itself to open more: after 60 seconds, then twice as long each time,
 up to every 10 minutes. To end the limit, set `MaxSessions`, `MaxStartups` and
 the limits per account on the server to at least `read_connections` +
