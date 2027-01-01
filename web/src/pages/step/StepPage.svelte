@@ -247,7 +247,7 @@
 
 <section data-route="step" aria-label={title} aria-busy={loading} class="min-w-0">
   {#if loading && !step}
-    <h1 class="sr-only">{title}</h1><p class="py-12 text-center text-muted" role="status">Loading step</p>
+    <h1 class="sr-only">{title}</h1><Empty title="Loading step…" state="loading" />
   {:else if !step || !run}
     <h1 class="sr-only">{title}</h1>{#if error}<Notice action="Try again" onclick={load}><p>{error}</p></Notice>{:else}<Empty title={run ? 'This step does not exist or was deleted.' : 'This run does not exist or was deleted.'}><a class="btn-quiet" href="#runs">Back to Runs</a></Empty>{/if}
   {:else}

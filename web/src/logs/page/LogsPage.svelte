@@ -6,6 +6,8 @@
     address: string;
     range: import('../engine').LogRange;
   }>();
+  // When the page was left or its tab hidden, for the rows of a relative range (staleAfterAway).
+  const leftAt = new WeakMap<object, number>();
   type ControlState = { view: 'list' | 'sql'; filter: import('../engine').LogFilter };
   const controlStates = new WeakMap<object, ControlState>();
 
@@ -40,7 +42,7 @@
   import { type CountsResult, type LogFilter, type LogRange, type LogRow, type LogsDB, type LogsInfo, type LogsPageHooks } from '../engine';
   import { loadMonaco } from '../monaco';
   import SqlTab from '../sql/SqlTab.svelte';
-  import { logsHash, rangeFromAddress, sameAddressRange } from './address';
+  import { logsHash, rangeFromAddress, renewedRange, sameAddressRange, staleAfterAway } from './address';
   import Details from './Details.svelte';
   import Filters from './Filters.svelte';
   import { tuckedCount } from './filter-view';
@@ -117,6 +119,7 @@
   let scopeLoaded = false;
   let replacingRows = false;
   let infoRequest = 0;
+  let infoDue = false;
 
   $: zone = dbState.range?.zone || localStorage.getItem('nightagent.logs.zone') || Intl.DateTimeFormat().resolvedOptions().timeZone;
   $: range = dbState.range || ({ from: openedAt - DAY, to: openedAt, app: true, ui: true, allSteps: true, steps: [], preset: 'day', zone } satisfies LogRange);
@@ -165,6 +168,10 @@
   }
 
   async function readInfo() {
+    // Try again may come while the next poll waits: one chain of polls, not one more for each click.
+    if (infoTimer !== undefined) window.clearTimeout(infoTimer);
+    infoTimer = undefined;
+    infoDue = false;
     const request = ++infoRequest;
     const hadInfo = info !== null || db.state.rows > 0;
     try {
@@ -188,12 +195,38 @@
       if (hadInfo) notify({ tone: 'error', text: 'Log information could not be updated. Try again or check the Activity page.', key: 'load:logs-info' });
       else infoError = caught instanceof Error ? caught.message : String(caught);
     } finally {
-      if (poll && !disposed && request === infoRequest) infoTimer = window.setTimeout(readInfo, infoError ? 5_000 : 60_000);
+      if (poll && !disposed && request === infoRequest) infoTimer = window.setTimeout(pollInfo, infoError ? 5_000 : 60_000);
     }
   }
 
+  // A hidden tab asks the server for nothing; the read that was due happens when the tab is shown again.
+  function pollInfo() {
+    infoTimer = undefined;
+    if (document.hidden) { infoDue = true; return; }
+    void readInfo();
+  }
+
+  function tabShown() {
+    if (disposed) return;
+    if (document.hidden) {
+      if (!leftAt.has(engine)) leftAt.set(engine, Date.now());
+      return;
+    }
+    const left = leftAt.get(engine);
+    leftAt.delete(engine);
+    // Follow brings the new rows itself; a range that waits for an answer or is being read is left alone.
+    if (scopeLoaded && !following && !loading && !pending && !requestedRange && logRoute.id === 'logs' && staleAfterAway(db.state.range, left)) {
+      changeRange(renewedRange(db.state.range!), filter);
+    }
+    if (!infoDue) return;
+    infoDue = false;
+    void readInfo();
+  }
+
   async function routedRange({ run: runID, step: stepName }: LogFilter): Promise<{ range: LogRange; filter: LogFilter }> {
-    const fallback = { range: { from: openedAt - DAY, to: openedAt, app: true, ui: true, allSteps: true, steps: [], preset: 'day', zone } as LogRange, filter: {} };
+    // The page may be open since the morning: the last 24 hours end at the moment of this load.
+    const now = Date.now();
+    const fallback = { range: { from: now - DAY, to: now, app: true, ui: true, allSteps: true, steps: [], preset: 'day', zone } as LogRange, filter: {} };
     if (!runID) return fallback;
     const status = await requestJSON<StatusResponse>('status?limit=20', options());
     let run = status.runs.find((item) => item.id === runID);
@@ -308,6 +341,16 @@
     const address = origin.hash;
     try {
       const loaded = loadedTargets.get(engine);
+      // One rule for every way back: after a long time away the rows of a relative range are read again.
+      const stale = preserveLoaded && Boolean(db.state.load) && staleAfterAway(db.state.range, leftAt.get(engine));
+      if (preserveLoaded) leftAt.delete(engine);
+      if (stale && address === '#activity') {
+        const renewed = renewedRange(db.state.range!);
+        replaceLogsAddress(logsHash(renewed));
+        origin = logRoute;
+        await load(renewed, {});
+        return;
+      }
       if (preserveLoaded && db.state.load && address === '#activity') {
         replaceLogsAddress(db.state.range ? logsHash(db.state.range) : '#activity');
         origin = logRoute;
@@ -323,12 +366,12 @@
           replaceLogsAddress(canonical);
           origin = logRoute;
         }
-        if (db.state.load && sameAddressRange(db.state.range, target.range)) {
+        if (db.state.load && !stale && sameAddressRange(db.state.range, target.range)) {
           if (await refreshCounts(origin)) scopeLoaded = true;
           return;
         }
       } else {
-        if (db.state.load && loaded?.address === address && sameAddressRange(db.state.range, loaded.range)) {
+        if (db.state.load && !stale && loaded?.address === address && sameAddressRange(db.state.range, loaded.range)) {
           if (await refreshCounts(origin)) scopeLoaded = true;
           return;
         }
@@ -411,7 +454,11 @@
 
   function emptyAct() {
     if (dbState.rows || !Number.isFinite(newest)) { void applyFilter({}); return; }
-    changeRange({ ...range, from: newest - 3_600_000, to: newest + 3_600_000, preset: 'custom' });
+    // An hour after a record of ten minutes ago is in the future, and the address of such a range is refused on a reload.
+    // The range then has no end, so it holds the record even when that is ahead of this browser's clock, and Follow works.
+    const now = Date.now();
+    const open = newest + 3_600_000 > now;
+    changeRange({ ...range, from: Math.min(newest, now) - 3_600_000, to: open ? null : newest + 3_600_000, preset: 'custom' });
   }
 
   // This page still stands while the next one is fetched: the address is the next page's by then.
@@ -706,7 +753,10 @@
     page.enter();
     const mountedRoute = logRoute;
     void readInfo().then(() => { if (!disposed && mountedRoute === logRoute) void initial(); });
+    document.addEventListener('visibilitychange', tabShown);
     return () => {
+      document.removeEventListener('visibilitychange', tabShown);
+      if (!leftAt.has(engine)) leftAt.set(engine, Date.now());
       off.forEach((stop) => stop());
       page.leave();
       if (followTimer !== undefined) window.clearTimeout(followTimer);

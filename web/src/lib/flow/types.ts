@@ -22,6 +22,8 @@ export type ChainNode = {
   duration?: string;
   wait?: string;
   href?: string;
+  // answerHref: set only for a step that has an answer; a step that has not finished has none.
+  answerHref?: string;
   logHref?: string;
   reportHref?: string;
   selectable?: boolean;

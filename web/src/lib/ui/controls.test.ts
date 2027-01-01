@@ -60,7 +60,7 @@ describe('form controls', () => {
   });
 
   it('shows the words about dropping a file only where a pointer can drag one', () => {
-    for (const page of ['pages/prompts/add/PromptFilePicker.svelte', 'pages/prompts/chain/ChainTab.svelte', 'pages/prompts/waiting/WaitingTab.svelte']) {
+    for (const page of ['pages/prompts/add/PromptFilePicker.svelte', 'pages/prompts/waiting/WaitingTab.svelte']) {
       const source = read(`src/${page}`);
       const drops = [...source.matchAll(/<(\w+)\s([^>]*)>[^<]*\bdrop a /gi)];
       expect(drops.length, page).toBeGreaterThan(0);
@@ -69,7 +69,8 @@ describe('form controls', () => {
   });
 
   it('says on a touch screen what to do in place of dropping a file', () => {
-    expect(read('src/pages/prompts/chain/ChainTab.svelte')).toMatch(/class="[^"]*\bhidden\b[^"]*pointer-coarse:inline[^"]*">Add a Markdown file</);
+    // The Queue has no drop zone: Add a prompt is its one button, for every pointer.
+    expect(read('src/pages/prompts/chain/ChainTab.svelte')).not.toMatch(/border-dashed|type="file"/);
     // The empty Drafts list names the button for every pointer, so a touch screen needs no other sentence.
     expect(read('src/pages/prompts/waiting/WaitingTab.svelte')).toMatch(/<Empty title="No drafts" description="Use Add a prompt\.">/);
     expect(read('src/pages/prompts/add/PromptFilePicker.svelte')).toContain('Choose a file…');

@@ -3,7 +3,7 @@
 
   type Field = {
     key: string; label: string; help: string; type: string; choices?: string[];
-    secret?: boolean; required?: boolean;
+    secret?: boolean; required?: boolean; unit?: string;
   };
 
   export let field: Field;
@@ -20,7 +20,7 @@
   $: id = `settings-field-${field.key}`;
   $: locked = variable !== '';
   $: help = locked ? '' : field.help;
-  $: described = [error && `${id}-error`, (help || locked) && `${id}-help`].filter(Boolean).join(' ') || undefined;
+  $: described = [field.unit && `${id}-unit`, error && `${id}-error`, (help || locked) && `${id}-help`].filter(Boolean).join(' ') || undefined;
 
   async function setSecret(next: string, clear = false) {
     onchange(next, clear);
@@ -44,6 +44,7 @@
   {:else}
     <div class="mt-1 flex items-center gap-2">
       <input {id} class="input min-w-0 flex-1 font-mono" aria-label={field.label} type={field.secret ? 'password' : field.type === 'number' || field.type === 'decimal' ? 'number' : 'text'} step={field.type === 'decimal' ? 'any' : undefined} autocomplete={field.secret ? 'new-password' : 'off'} placeholder={field.secret && saved ? 'New value' : undefined} value={String(value)} disabled={locked} aria-invalid={!!error} aria-describedby={described} data-problem={!!error} on:input={(event) => onchange(event.currentTarget.value)}>
+      {#if field.unit}<span id={`${id}-unit`} data-unit class="flex-none text-sm text-muted">{field.unit}</span>{/if}
       {#if field.secret && saved}<button type="button" class="btn-quiet flex-none" on:click={() => setSecret(secretMask)}>Keep the old one</button>{/if}
     </div>
   {/if}

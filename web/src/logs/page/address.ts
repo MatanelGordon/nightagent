@@ -1,6 +1,8 @@
 import type { LogRange } from '../engine';
 
 const DAY = 86_400_000;
+const FRESH_LEAST = 60_000;
+const FRESH_MOST = 5 * 60_000;
 const relativePresets = new Set(['quarter', 'hour', 'six-hours', 'day', 'week']);
 const durations: Record<string, number> = {
   quarter: 15 * 60_000,
@@ -22,8 +24,24 @@ export function sameAddressRange(left: LogRange | null | undefined, right: LogRa
     || String(left.preset || '') !== String(right.preset || '')
     || String(left.zone || '') !== String(right.zone || '')
     || (left.steps || []).join('\n') !== (right.steps || []).join('\n')) return false;
+  // A relative range is the same address whatever its moments: staleAfterAway says when its rows are read again.
   if (relativePresets.has(String(right.preset))) return true;
   return Number(left.from) === Number(right.from) && String(left.to ?? '') === String(right.to ?? '');
+}
+
+// The one rule for every way back to Activity (Back, Forward, a typed address, the menu link, a tab shown again):
+// the rows of a relative range without step sessions are kept when the time away is at most a tenth of the range,
+// at least one minute and at most five. How long ago the rows were read does not count, so a short visit after a
+// long read keeps them, and a range that was followed has no other rule: its rows ended when the page was left.
+export function staleAfterAway(range: LogRange | null | undefined, leftAt: number | undefined, now = Date.now()): boolean {
+  if (!range || leftAt === undefined || !relativePresets.has(String(range.preset)) || (range.steps || []).length) return false;
+  const bound = Math.min(FRESH_MOST, Math.max(FRESH_LEAST, durations[String(range.preset)] / 10));
+  return now - leftAt > bound;
+}
+
+// The same relative range and sources, ending now.
+export function renewedRange(range: LogRange, now = Date.now()): LogRange {
+  return { ...range, from: now - durations[String(range.preset)], to: now, steps: [...(range.steps || [])] };
 }
 
 function sources(value: string | undefined): Pick<LogRange, 'app' | 'ui' | 'allSteps' | 'steps'> | null {
