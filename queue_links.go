@@ -40,44 +40,97 @@ func (l stepLink) as(requires bool) stepLink {
 }
 
 // stepCounts is what step p of r, which ended by itself, counts as for a prompt
-// of the chain, or nil for its own end. The run decides it (verdictNow): while
-// a step before it runs again it has not ended, and after that one was canceled
-// it counts as skipped. A run from before requires_success skipped after every
-// failure, so a failed step before p that ran all the same says nothing there.
-func stepCounts(r *run, p *step) *stepLink {
-	verdict, root, end := verdictNow(r, slices.Index(r.Steps, p))
-	switch {
-	case verdict == verdictWait:
-		return &stepLink{}
-	case verdict == verdictSkip && (p.RequiresSuccess != nil || end != "failed"):
-		return &stepLink{issue: fmt.Sprintf("%s should not have run, because %s %s", stepTitle(p), stepTitle(root), skipVerb(end)), status: "skipped"}
+// of the chain, or nil for its own end. The steps before it decide, those of its
+// run (verdictNow) and, over the links of each, those of earlier runs: while one
+// runs again p has not ended, and after one was canceled p counts as skipped. A
+// run from before requires_success skipped after every failure, so a failed step
+// before p that ran all the same says nothing there, and hides no other step.
+func (e *engine) stepCounts(r *run, p *step, known map[stepRef]stepLink) *stepLink {
+	at := slices.Index(r.Steps, p)
+	verdict, root, end := verdictNow(r, at)
+	if verdict == verdictSkip && (p.RequiresSuccess != nil || end != "failed") {
+		return shouldNotHaveRun(p, stepTitle(root)+" "+skipVerb(end))
+	}
+	var waits *stepLink
+	for _, i := range append(runAncestors(r, at), at) {
+		before := r.Steps[i]
+		if link := stepEnd(before); i != at && link.status == "canceled" {
+			return shouldNotHaveRun(p, link.issue)
+		} else if i != at && (!terminal(link.status) || stuckReason(link.status) != "") {
+			waits = &link
+		}
+		for _, ref := range before.AfterSteps {
+			link := e.linkThrough(ref, known).as(before.requiresSuccess())
+			if link.status == "gone" || link.status == "failed" && before.RequiresSuccess == nil {
+				continue
+			}
+			switch verdict, _ := afterParents(before.requiresSuccess(), []string{link.status}); verdict {
+			case verdictSkip:
+				return shouldNotHaveRun(p, link.issue)
+			case verdictWait:
+				waits = &link
+			}
+		}
+	}
+	if waits != nil {
+		return &stepLink{issue: waits.issue, status: waits.status}
 	}
 	return nil
 }
 
+// shouldNotHaveRun is what p counts as because of cause, such as "a was
+// canceled". Of a cause that is such an issue itself, only the first step is told.
+func shouldNotHaveRun(p *step, cause string) *stepLink {
+	if at := strings.LastIndex(cause, notRunBecause); at >= 0 {
+		cause = cause[at+len(notRunBecause):]
+	}
+	return &stepLink{issue: stepTitle(p) + notRunBecause + cause, status: "skipped"}
+}
+
+const notRunBecause = " should not have run, because "
+
 // stepLink looks at the step now. A run that is no longer in the history
 // counts as not met. The caller holds e.mu.
 func (e *engine) stepLink(ref stepRef) stepLink {
+	return e.linkThrough(ref, map[stepRef]stepLink{})
+}
+
+// linkThrough is stepLink with the links that it found on its way, so that it
+// looks at every step once.
+func (e *engine) linkThrough(ref stepRef, known map[stepRef]stepLink) stepLink {
+	if link, found := known[ref]; found {
+		return link
+	}
 	r := e.getRun(ref.Run)
 	if r == nil || r.getStep(ref.Step) == nil {
 		return stepLink{issue: outputName(ref.Step, "") + " is no longer in the history", status: "gone"}
 	}
 	p := r.getStep(ref.Step)
-	switch p.Status {
-	case "done":
-		return stepLink{met: true, status: p.Status, counts: stepCounts(r, p)}
-	case "failed":
-		return stepLink{issue: stepTitle(p) + " failed", status: p.Status, counts: stepCounts(r, p)}
-	case "canceled":
-		return stepLink{issue: stepTitle(p) + " was canceled", status: p.Status}
-	case "skipped":
-		return stepLink{issue: stepTitle(p) + " was skipped", status: p.Status}
-	case "not_started":
-		return stepLink{issue: stepTitle(p) + " did not start", status: p.Status}
-	case "moved":
-		return stepLink{issue: stepTitle(p) + " went on in the chain", status: p.Status}
+	link := stepEnd(p)
+	known[ref] = link // also ends a walk in a circle
+	if link.status == "done" || link.status == "failed" {
+		link.counts = e.stepCounts(r, p, known)
+		known[ref] = link
 	}
-	return stepLink{status: p.Status}
+	return link
+}
+
+// stepEnd is how p stands by itself.
+func stepEnd(p *step) stepLink {
+	link := stepLink{met: p.Status == "done", status: p.Status}
+	switch p.Status {
+	case "failed":
+		link.issue = stepTitle(p) + " failed"
+	case "canceled":
+		link.issue = stepTitle(p) + " was canceled"
+	case "skipped":
+		link.issue = stepTitle(p) + " was skipped"
+	case "not_started":
+		link.issue = stepTitle(p) + " did not start"
+	case "moved":
+		link.issue = stepTitle(p) + " went on in the chain"
+	}
+	return link
 }
 
 // canRetry says whether Retry of the step would be accepted now. It opens the
@@ -92,22 +145,38 @@ func (e *engine) canRetry(ref stepRef) bool {
 	return err == nil
 }
 
-// stepsBefore are the steps that step ref waited for in its run, directly or
-// through others. The caller holds e.mu.
+// stepsBefore are the steps that step ref waited for, directly or through
+// others, in its run and in earlier ones. The caller holds e.mu.
 func (e *engine) stepsBefore(ref stepRef) []stepRef {
-	r := e.getRun(ref.Run)
-	if r == nil {
-		return nil
-	}
-	at := slices.IndexFunc(r.Steps, func(p *step) bool { return p.Name == ref.Step })
-	if at < 0 {
-		return nil
-	}
 	var steps []stepRef
-	for _, i := range runAncestors(r, at) {
-		steps = append(steps, stepRef{r.ID, r.Steps[i].Name})
+	add := func(before stepRef) {
+		if before != ref && !slices.Contains(steps, before) {
+			steps = append(steps, before)
+		}
 	}
-	return steps
+	for next := 0; ; next++ {
+		from := ref
+		if next > 0 {
+			if next > len(steps) {
+				return steps
+			}
+			from = steps[next-1]
+		}
+		r := e.getRun(from.Run)
+		if r == nil {
+			continue
+		}
+		at := slices.IndexFunc(r.Steps, func(p *step) bool { return p.Name == from.Step })
+		if at < 0 {
+			continue
+		}
+		for _, i := range runParents(r)[at] {
+			add(stepRef{r.ID, r.Steps[i].Name})
+		}
+		for _, before := range r.Steps[at].AfterSteps {
+			add(before)
+		}
+	}
 }
 
 // stepLinks looks at every step that a prompt of q waits for. The caller holds e.mu.

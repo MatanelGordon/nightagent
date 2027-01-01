@@ -138,3 +138,79 @@ func TestChainLinkRemovedBetween(t *testing.T) {
 		t.Fatalf("after the removal: %+v, %+v", last.AfterSteps, picked.AfterSteps)
 	}
 }
+
+// linkedRuns saves finished runs in which every step is done, one for each list
+// of steps, and gives them back to change.
+func linkedRuns(t *testing.T, e *engine, runs ...[]*step) []*run {
+	t.Helper()
+	var made []*run
+	for at, steps := range runs {
+		for _, p := range steps {
+			p.Chain, p.Status = "a", "done"
+			if p.After == nil {
+				p.After = []string{}
+			}
+		}
+		r := &run{ID: "2026-12-0" + string(rune('1'+at)) + "_0000", Steps: steps}
+		e.runs, made = append([]*run{r}, e.runs...), append(made, r)
+	}
+	return made
+}
+
+// TestStepLinkAcrossRuns: what holds a step holds the prompts behind it, over
+// any number of runs, and a failure in a run of an earlier release hides no
+// canceled step.
+func TestStepLinkAcrossRuns(t *testing.T) {
+	no, yes := boolRef(false), boolRef(true)
+	first := func(name string) []stepRef { return []stepRef{{"2026-12-01_0000", name}} }
+	for name, test := range map[string]struct {
+		requires *bool             // of c.md
+		ends     map[string]string // of the steps of the first run
+		old      bool              // one run from before requires_success, a, b and c
+		status   string            // what c.md counts as for a prompt behind it
+		issue    string
+	}{
+		"all done":                         {requires: no, status: "done"},
+		"a retry canceled two runs back":   {requires: no, ends: map[string]string{"a.md": "canceled"}, status: "skipped", issue: "c should not have run, because a was canceled"},
+		"the step before it was canceled":  {requires: no, ends: map[string]string{"b.md": "canceled"}, status: "skipped", issue: "c should not have run, because b was canceled"},
+		"a runs again two runs back":       {requires: no, ends: map[string]string{"a.md": "running"}, status: "running"},
+		"b failed, which c can go on from": {requires: no, ends: map[string]string{"b.md": "failed"}, status: "done"},
+		"b failed, and c requires success": {requires: yes, ends: map[string]string{"b.md": "failed"}, status: "skipped", issue: "c should not have run, because b failed"},
+		"a went back to the chain":         {requires: no, ends: map[string]string{"a.md": "moved"}, status: "moved", issue: "a went on in the chain"},
+		"old: b failed":                    {old: true, ends: map[string]string{"b.md": "failed"}, status: "done"},
+		"old: b failed, a was canceled":    {old: true, ends: map[string]string{"a.md": "canceled", "b.md": "failed"}, status: "skipped", issue: "c should not have run, because a was canceled"},
+		"old: b failed, a runs again":      {old: true, ends: map[string]string{"a.md": "running", "b.md": "failed"}, status: "running"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := idleEngine(t, quietSettings(t, nil))
+			e.mu.Lock()
+			defer e.mu.Unlock()
+			a, b := &step{Name: "a.md", RequiresSuccess: no}, &step{Name: "b.md", After: []string{"a.md"}, RequiresSuccess: no}
+			c := &step{Name: "c.md", RequiresSuccess: test.requires}
+			var runs []*run
+			if test.old {
+				a.RequiresSuccess, b.RequiresSuccess, c.After = nil, nil, []string{"b.md"}
+				runs = linkedRuns(t, e, []*step{a, b, c})
+			} else {
+				c.AfterSteps = first("b.md")
+				runs = linkedRuns(t, e, []*step{a, b}, []*step{c})
+			}
+			for name, status := range test.ends {
+				runs[0].getStep(name).Status = status
+			}
+			if link := e.stepLink(stepRef{runs[len(runs)-1].ID, "c.md"}).as(false); link.status != test.status || link.issue != test.issue {
+				t.Fatalf("c counts as %q, %q, want %q, %q", link.status, link.issue, test.status, test.issue)
+			}
+		})
+	}
+	t.Run("a removal knows the steps of earlier runs", func(t *testing.T) {
+		e := idleEngine(t, quietSettings(t, nil))
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		linkedRuns(t, e, []*step{{Name: "a.md"}}, []*step{{Name: "b.md", AfterSteps: first("a.md")}}, []*step{{Name: "c.md", AfterSteps: []stepRef{{"2026-12-02_0000", "b.md"}}}})
+		want := []stepRef{{"2026-12-02_0000", "b.md"}, {"2026-12-01_0000", "a.md"}}
+		if got := e.stepsBefore(stepRef{"2026-12-03_0000", "c.md"}); !slices.Equal(got, want) {
+			t.Fatalf("before c: %v, want %v", got, want)
+		}
+	})
+}
