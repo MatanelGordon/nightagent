@@ -107,6 +107,6 @@ One step can have several next steps. They start together when it ends, as far a
 
 - **Navigation.** The link stands at the foot of the desktop rail, above **Settings**, and on a phone under **More**. Both come from `moreNavigation` in `web/src/shell/navigation.ts`.
 - **List.** The shared `Table` named **Projects** with the columns **Name** (with the ID under it), **Folder** and **State**, and the number of projects above it. Below 640 px each row is a card and a long path wraps.
-- **State.** A dot and a word, as for the folders in Settings: Ready, Missing, Read-only, Not a folder, No access, No answer. The word says it, not the colour alone.
+- **State.** A dot and a word for `status.folder`, the folder as it is now: OK, Folder missing, Cannot be opened, Not checked. The word says it, not the colour alone. The **Folder** column shows `path`.
 - **Saved in.** The line under the list names the file that holds the projects.
 - **Empty, loading and errors.** "No projects yet" with one sentence on what a project is; "Loading projects…"; an error from the API in a `Notice` with **Try again**. The page loads once when it opens and does not ask again by itself.
