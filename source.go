@@ -228,6 +228,11 @@ func (e *engine) reopenSources(s *settings) error {
 		}
 	}
 	e.sources.Store(next)
+	// Not under e.mu and not in the way of the save: a server that hangs must
+	// hold neither. Every close has a time limit of its own.
+	if replaced := replacedSources(previous, next); len(replaced) > 0 {
+		go func() { _ = closeSources(replaced) }() // it reports a failure itself
+	}
 	return nil
 }
 
@@ -457,6 +462,11 @@ func (e *engine) sourceStatusLocked(config sourceConfig) map[string]any {
 	if waiting, listedAt, ok := sourceWaitingCacheStatus(e, config.ID); ok {
 		status["waiting"] = waiting
 		status["listed_at"] = listedAt
+	}
+	// The state of a pool is counts and short texts that the pool keeps: no
+	// request goes to the server for it.
+	if pooled, ok := baseSource(e.currentSources().byID[config.ID]).(sourcePooled); ok {
+		status["pool"] = pooled.PoolState()
 	}
 	return status
 }

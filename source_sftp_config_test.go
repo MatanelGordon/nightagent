@@ -22,8 +22,10 @@ func sftpTestConfig(t *testing.T) sourceConfig {
 	return sourceConfig{ID: "remote", Kind: "sftp", ReadOnly: true, Timeout: 5 * time.Second, Fields: fields}
 }
 
+// TestSFTPFieldsHoldNoSecret: password is the only field that holds a secret.
+// The key fields say where the private key is and are shown as they are.
 func TestSFTPFieldsHoldNoSecret(t *testing.T) {
-	want := []string{"host", "port", "user", "path", "host_key", "key_file", "key_env", "outputs"}
+	want := []string{"host", "port", "user", "path", "host_key", "auth", "key_file", "key_env", "password", "outputs", "read_connections", "write_connections", "refresh_interval"}
 	if len(sftpSourceFields) != len(want) {
 		t.Fatalf("fields = %d, want %d", len(sftpSourceFields), len(want))
 	}
@@ -31,18 +33,33 @@ func TestSFTPFieldsHoldNoSecret(t *testing.T) {
 		if field.Key != want[i] {
 			t.Errorf("field %d = %q, want %q", i, field.Key, want[i])
 		}
-		if field.Secret {
-			t.Errorf("field %q is marked secret: no field may hold key material", field.Key)
+		if field.Secret != (field.Key == "password") {
+			t.Errorf("field %q: secret = %v; only password holds a secret", field.Key, field.Secret)
 		}
 	}
 	kind, registered := sourceKindNamed("sftp")
 	if !registered || kind.Label != "SFTP" || !kind.Remote || kind.Open == nil || kind.Check == nil || len(kind.Fields) != len(want) {
 		t.Fatalf("the kind sftp = %+v, %v", kind, registered)
 	}
+	// What the form is built from: the type, the choices and the default of each new field.
+	fields := map[string]sourceField{}
 	for _, field := range kind.Fields {
-		if field.Key == "password" || field.Secret {
-			t.Errorf("field %q: the kind signs in with a key file or variable only", field.Key)
-		}
+		fields[field.Key] = field
+	}
+	if auth := fields["auth"]; auth.Type != "choice" || strings.Join(auth.Choices, ",") != "key,password" || auth.Default != "key" || auth.Required {
+		t.Errorf("auth = %+v", auth)
+	}
+	if password := fields["password"]; password.Type != "text" || password.Default != "" || password.Required || !password.Secret {
+		t.Errorf("password = %+v", password)
+	}
+	if read := fields["read_connections"]; read.Type != "number" || read.Default != 3 {
+		t.Errorf("read_connections = %+v", read)
+	}
+	if write := fields["write_connections"]; write.Type != "number" || write.Default != 2 {
+		t.Errorf("write_connections = %+v", write)
+	}
+	if refresh := fields["refresh_interval"]; refresh.Type != "duration" || refresh.Default != "1m" {
+		t.Errorf("refresh_interval = %+v", refresh)
 	}
 }
 
@@ -84,6 +101,18 @@ func TestSFTPConfigCheck(t *testing.T) {
 		{"relative key file", "key_file", "keys/night", "sources.remote.key_file must be a full path"},
 		{"key file with dots", "key_file", "/home/night/../key", "sources.remote.key_file must be a full path"},
 		{"key file of two lines", "key_file", "/home/night/key\n/etc/other", "sources.remote.key_file must be the path of a file"},
+		{"unknown sign-in method", "auth", "agent", "sources.remote.auth must be key or password"},
+		{"sign-in method that is no text", "auth", 1, "sources.remote.auth must be key or password"},
+		{"a password beside the key", "password", "not-used-here", "sources.remote.password must be empty when auth is key"},
+		{"password sign-in with a key file", "auth", "password", "sources.remote.key_file and key_env must be empty when auth is password"},
+		{"no read connection", "read_connections", 0, "sources.remote.read_connections must be from 1 to 8"},
+		{"nine read connections", "read_connections", 9, "sources.remote.read_connections must be from 1 to 8"},
+		{"read connections as text", "read_connections", "3", "sources.remote.read_connections must be from 1 to 8"},
+		{"no write connection", "write_connections", 0, "sources.remote.write_connections must be from 1 to 4"},
+		{"five write connections", "write_connections", 5, "sources.remote.write_connections must be from 1 to 4"},
+		{"refresh below ten seconds", "refresh_interval", 10*time.Second - 1, "sources.remote.refresh_interval must be from 10s to 1h"},
+		{"refresh above an hour", "refresh_interval", time.Hour + 1, "sources.remote.refresh_interval must be from 10s to 1h"},
+		{"refresh that is no duration", "refresh_interval", 60, "sources.remote.refresh_interval must be from 10s to 1h"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -112,6 +141,56 @@ func TestSFTPConfigCheck(t *testing.T) {
 		config.Fields["key_env"] = "NIGHT_KEY_2"
 		if err := checkSFTPSource(config, nil); err != nil {
 			t.Fatalf("a valid name: %v", err)
+		}
+	})
+	t.Run("the bounds themselves are allowed", func(t *testing.T) {
+		for _, c := range []struct {
+			key   string
+			value any
+		}{
+			{"read_connections", 1}, {"read_connections", 8}, {"write_connections", 1}, {"write_connections", 4},
+			{"refresh_interval", 10 * time.Second}, {"refresh_interval", time.Hour}, {"refresh_interval", "10s"},
+		} {
+			config := sftpTestConfig(t)
+			config.Fields[c.key] = c.value
+			if err := checkSFTPSource(config, nil); err != nil {
+				t.Errorf("%s = %v: %v", c.key, c.value, err)
+			}
+		}
+		config := sftpTestConfig(t)
+		if read, write := sftpPoolSizesOf(config); read != 3 || write != 2 {
+			t.Errorf("default pool sizes = %d and %d, want 3 and 2", read, write)
+		}
+		config.Fields["read_connections"], config.Fields["write_connections"] = 8, 1
+		if read, write := sftpPoolSizesOf(config); read != 8 || write != 1 {
+			t.Errorf("pool sizes = %d and %d, want 8 and 1", read, write)
+		}
+	})
+	t.Run("password sign-in", func(t *testing.T) {
+		password := sftpAuthTestPassword(t)
+		config := sftpTestConfig(t)
+		config.Fields["auth"], config.Fields["key_file"], config.Fields["password"] = "password", "", password
+		target, err := sftpTargetOf(config)
+		if err != nil || target.Auth != sftpAuthPassword || target.Password != password || target.KeyFile != "" || target.KeyEnv != "" {
+			t.Fatalf("target = %v, error = %v", target, err)
+		}
+		must(t, checkSFTPSource(config, nil))
+		config.Fields["password"] = strings.Repeat("p", 1024)
+		must(t, checkSFTPSource(config, nil))
+		for name, wrong := range map[string]any{
+			"none": "", "too long": strings.Repeat("p", 1025), "two lines": password + "\nsecond", "with a NUL": password + "\x00", "no text": 12345678,
+		} {
+			config.Fields["password"] = wrong
+			err := checkSFTPSource(config, nil)
+			if err == nil || !strings.Contains(err.Error(), "sources.remote.password ") {
+				t.Errorf("a password that is %s: error = %v", name, err)
+			} else if strings.Contains(err.Error(), password) || strings.Contains(err.Error(), "pppp") {
+				t.Errorf("a password that is %s: the error repeats it", name)
+			}
+		}
+		config.Fields["password"], config.Fields["key_env"] = password, "NIGHT_KEY"
+		if err := checkSFTPSource(config, nil); err == nil || !strings.Contains(err.Error(), "sources.remote.key_file and key_env must be empty when auth is password") {
+			t.Errorf("a key variable beside the password: error = %v", err)
 		}
 	})
 	t.Run("port defaults to 22", func(t *testing.T) {

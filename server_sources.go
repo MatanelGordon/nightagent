@@ -57,6 +57,8 @@ func (e *engine) sourcesAPI(w http.ResponseWriter, req *http.Request, parts []st
 		e.sourcePromptsAPI(w, req, parts[0], parts[2:])
 	case len(parts) == 1 && parts[0] == "test" && req.Method == http.MethodPost:
 		e.testSource(w, req)
+	case len(parts) == 1 && parts[0] == "host-key" && req.Method == http.MethodPost:
+		e.sourceHostKey(w, req)
 	case len(parts) == 1 && parts[0] == "reorder" && req.Method == http.MethodPost:
 		e.reorderSources(w, req)
 	case len(parts) == 1 && req.Method == http.MethodPut:
