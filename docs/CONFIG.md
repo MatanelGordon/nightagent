@@ -500,7 +500,7 @@ A prompt of the Queue that waits for a step of a run cannot be skipped, because 
 These settings were removed: `chains.repo`, `chains.base_branch`, `chains.git_command`, `chains.never_push`, `chains.cleanup_days` and `folders.worktrees`. A configuration file, an environment variable such as `NIGHTAGENT_CHAINS_REPO`, or a prompt that still sets one loads and logs `settings.key_removed` as a warning that names it. Saving from Settings drops the keys from the file.
 ## Projects
 
-A project is a named folder of this machine, such as **Shop site** for `/srv/shop`. The **Projects** page lists them with the state of each folder.
+A project is a named folder of this machine, such as **Shop site** for `/srv/shop`. **Settings › Projects** lists them with the state of each folder.
 
 Projects are not settings. They are saved in `.projects/projects.json` in the results folder (`folders.results`), and `nightagent.yaml` has no key for them. Add and remove them with the [API](API.md#projects); do not edit the file by hand while NightAgent runs.
 

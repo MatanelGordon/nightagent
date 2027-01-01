@@ -48,6 +48,10 @@ describe('SettingsPage', () => {
       if (init?.method === 'POST') return new Response(JSON.stringify(assistAnswer), { headers: { 'Content-Type': 'application/json' } });
       return new Response(JSON.stringify(assistInfo), { headers: { 'Content-Type': 'application/json' } });
     }
+    if (String(input).endsWith('/api/projects')) return new Response(JSON.stringify({
+      etag: '"projects"', saved_in: '/srv/nightagent/results/.projects/projects.json', machines: [], managed_root: '', disk: null, issue: null,
+      items: [{ id: 'docs', name: 'Docs', machine: '', path: '/srv/docs', description: '', context: '', decisions: 'normal', defaults: { model: '', timeout: '', max_retries: null, extra_args: [] }, one_at_a_time: true, managed: false, origin: { kind: 'folder' }, temporary: null, state: 'active', created: '2026-12-28T02:00:00Z', edited: '2026-12-28T02:00:00Z', status: { folder: 'missing' } }]
+    }), { headers: { 'Content-Type': 'application/json' } });
     if (String(input).includes('/api/folders')) return new Response(JSON.stringify(foldersView()), { headers: { 'Content-Type': 'application/json' } });
     if (String(input).includes('/api/history/storage')) return new Response(JSON.stringify({ path: '/srv/history', keep_days: 7, runs: 0, prompts: 0, bytes: 0 }), { headers: { 'Content-Type': 'application/json' } });
     if (String(input).includes('/api/status')) return new Response(JSON.stringify({ start: { ok: true } }), { headers: { 'Content-Type': 'application/json' } });
@@ -75,7 +79,7 @@ describe('SettingsPage', () => {
     render(SettingsPage);
     expect(await screen.findByRole('heading', { name: 'Working hours' })).toBeVisible();
     const nav = screen.getByRole('navigation', { name: 'Settings sections' });
-    for (const section of ['Working hours', 'Budget & retries', 'Harness', 'LLM models', 'Activity', 'Schedules', 'Folders & history', 'Server', 'Sources', 'Assistant instructions', 'Connect an AI']) {
+    for (const section of ['Working hours', 'Budget & retries', 'Harness', 'LLM models', 'Activity', 'Schedules', 'Folders & history', 'Server', 'Sources', 'Projects', 'Assistant instructions', 'Connect an AI']) {
       expect(nav).toHaveTextContent(section);
     }
     expect(nav).not.toHaveTextContent('Git');
@@ -163,6 +167,68 @@ describe('SettingsPage', () => {
     await user.click(within(screen.getByRole('region', { name: 'Unsaved changes' })).getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(writes.find((write) => write.path.endsWith('/api/settings'))?.body).toEqual({ report: { parallel: 3 } }));
+  });
+
+  it('lists Projects after Sources and reads the projects when the section opens', async () => {
+    const user = userEvent.setup();
+    render(SettingsPage);
+    await screen.findByRole('heading', { name: 'Working hours' });
+    const tabs = screen.getAllByRole('tab').map((tab) => tab.getAttribute('aria-label'));
+    expect(tabs.indexOf('Projects')).toBe(tabs.indexOf('Sources') + 1);
+    const asked = () => vi.mocked(fetch).mock.calls.filter(([input]) => String(input).endsWith('/api/projects')).length;
+    expect(asked()).toBe(0);
+    await user.click(screen.getByRole('tab', { name: 'Projects' }));
+    expect(window.location.hash).toBe('#settings/projects');
+    const panel = screen.getByRole('tabpanel', { name: 'Projects' });
+    expect(within(panel).getByRole('heading', { level: 2, name: 'Projects' })).toBeVisible();
+    expect(panel).toHaveTextContent('A project is a name for a folder that prompts can work in. Any folder will do; git is not needed. Projects are optional: prompts without one run as always.');
+    expect(within(panel).getByRole('link', { name: 'prompts without one' })).toHaveAttribute('href', '#settings/harness');
+    // The row of the list on a phone has a short text that is not cut more than the others.
+    expect(screen.getByRole('tab', { name: 'Projects' })).toHaveTextContent('Names for folders that prompts can work in.');
+    // The section has no control of its own, so the panel itself takes keyboard focus.
+    expect(panel).toHaveAttribute('tabindex', '0');
+    const row = within(await within(panel).findByRole('table', { name: 'Projects' })).getByRole('row', { name: /Docs/ });
+    expect(within(row).getByText('Folder missing')).toBeVisible();
+    expect(asked()).toBe(1);
+    // The section has no settings of its own: nothing is unsaved and nothing can be saved.
+    expect(screen.getByRole('region', { name: 'Save settings' })).toHaveTextContent('No changes');
+    expect(within(panel).queryByRole('textbox')).not.toBeInTheDocument();
+  });
+
+  it('gives no other panel a place in the keyboard order', async () => {
+    render(SettingsPage);
+    await screen.findByRole('heading', { name: 'Working hours' });
+    expect(screen.getByRole('tabpanel', { name: 'Working hours' })).not.toHaveAttribute('tabindex');
+  });
+
+  it('opens the earlier address of Projects without asking about unsaved settings', async () => {
+    const user = userEvent.setup();
+    window.location.hash = '#settings';
+    render(SettingsPage);
+    setTime(await screen.findByLabelText('Start'), '22:45');
+    const link = document.createElement('a');
+    link.href = '#projects';
+    document.body.append(link);
+    await user.click(link);
+    link.remove();
+    await waitFor(() => expect(window.location.hash).toBe('#projects'));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    // The changes stay, and so does the page: the router leads the address to Settings › Projects.
+    await user.click(screen.getByRole('tab', { name: 'Working hours' }));
+    expect(screen.getByLabelText('Start')).toHaveValue('22:45');
+    expect(screen.getByRole('region', { name: 'Unsaved changes' })).toBeVisible();
+  });
+
+  it('opens on Projects at its address, with the harness folder in the words of an empty list', async () => {
+    const answer = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (input, init) => String(input).endsWith('/api/projects')
+      ? new Response(JSON.stringify({ etag: '"projects"', saved_in: '', items: [] }), { headers: { 'Content-Type': 'application/json' } })
+      : answer(input, init));
+    window.location.hash = '#settings/projects';
+    render(SettingsPage);
+    expect(await screen.findByRole('tab', { name: 'Projects' })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByRole('heading', { name: 'No projects yet' })).toBeVisible();
+    expect(screen.getByRole('tabpanel', { name: 'Projects' })).toHaveTextContent('Prompts work in the harness folder, /home/night/work, or in the folder they name.');
   });
 
   it('opens on Sources at its address, and leaves that address with the section', async () => {
