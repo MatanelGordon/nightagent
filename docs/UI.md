@@ -75,3 +75,14 @@ test the same examples in `testdata/display-format.json`.
 The Queue progress bar fills as steps finish and pulses over part of the track while a step is running.
 
 Finished Queue steps show the first line of the saved answer and the state of their report. A newly finished step offers **View answer** in a message box.
+
+## Run after a failure in the Queue
+
+The words are in `web/src/lib/flow/requires.ts`. Every control reads the one saved value, `requires_success` of the entry or the step, and the page reads the queue again after each change, so the arrow, the switch and the chip cannot disagree.
+
+- **Arrows** (Flow view of the Queue, the run page and the picker of **Add a prompt**). An arrow into a step that runs anyway is a thin line with an open head and no words. An arrow into a step that needs a success is a thicker line (2.5 px) with a closed head and a badge in its middle, `✓ must succeed` on two lines (`RequiresEdge.svelte`). Its hover text and accessible name are "Runs only if the previous step succeeded". The two differ by shape and text; the colour of a line still says only the state, for both alike. No dashes were added: a dashed line already means running or blocked.
+- **Why a step was skipped.** An arrow into a skipped step of a run, or into a queued prompt that a step holds, carries the reason in place of the badge: "Skipped: the previous step failed", "Skipped: the previous step was canceled" or "Skipped: the previous step was skipped". The details of a held prompt show the same line above **Retry** and **Run anyway**.
+- **Legend.** The list named **Arrows** above the canvas, whenever it has an arrow: "Thin arrow: runs when the previous step ends, also after a failure" and "Thick arrow with ✓: runs only if the previous step succeeded", each with a small drawing. It wraps. Below the tablet width there is no canvas and no legend.
+- **Switch.** The shared `Switch` (`role="switch"`) with the name **Last run must succeed** and the helper "On: skipped if the step before it fails. Off: it runs anyway." It is on the card of every queued prompt that waits for something, in the List view and the phone list, and in **Add a prompt** under **What it waits for** once something is picked. While it is on, the card also shows the chip `✓ must succeed`. A Flow node shows neither: the arrow says it.
+- **A step of a run** cannot be changed any more. Its card says "Runs only if the previous step succeeded" when that holds. A run from before this release has no value and reads as must succeed, so all its arrows are the thick ones.
+- **A change that comes too late** (412 `queue_changed`) shows the message of the other queue edits, "The queue changed while you were choosing. Your changes are still here; look at the queue and try again.", and the switch shows the stored value again.
