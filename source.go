@@ -231,7 +231,9 @@ func (e *engine) reopenSources(s *settings) error {
 	// Not under e.mu and not in the way of the save: a server that hangs must
 	// hold neither. Every close has a time limit of its own.
 	if replaced := replacedSources(previous, next); len(replaced) > 0 {
-		go func() { _ = closeSources(replaced) }() // it reports a failure itself
+		// The save is over by then and no log event fits a source that did not
+		// close: its sockets are closed at the time limit either way.
+		go func() { _ = closeSources(replaced) }()
 	}
 	return nil
 }
