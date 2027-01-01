@@ -1,8 +1,10 @@
 <script lang="ts">
   import ChainGraph from '../../../lib/flow/ChainGraph.svelte';
   import PickButton from '../../../lib/flow/PickButton.svelte';
+  import { requiresWords } from '../../../lib/flow/requires';
   import { stepKey, type QueueState } from '../../../lib/queue';
   import { standing, type NextRun } from '../../../lib/runs/hours';
+  import Switch from '../../../lib/ui/Switch.svelte';
   import { canWait, graphEdges, graphLanes, graphNodes, stands } from './graph';
 
   export let queue: QueueState;
@@ -13,6 +15,9 @@
   export let displayName = '';
   export let summary = '';
   export let onpick: (id: string) => void = () => undefined;
+  // requires: the new prompt runs only if what it waits for succeeded. It can be set once something is picked.
+  export let requires = false;
+  export let onrequires: (value: boolean) => void = () => undefined;
 
   $: lastEntries = queue.entries.filter((entry) => entry.last);
   // With nothing picked the new prompt waits for nothing and stands on a line of its own.
@@ -21,7 +26,7 @@
   $: nodes = graphNodes(queue, picked, ownChain, displayName, next);
   $: steps = queue.steps ?? [];
   const row = (chosen: boolean, off: boolean) => `flex min-h-14 w-full items-center gap-3 rounded-panel border px-3 py-2.5 text-left ${chosen && !off ? 'border-accent bg-ink-700' : 'border-line bg-ink-800'} disabled:opacity-50`;
-  $: edges = graphEdges(queue, picked, !!displayName);
+  $: edges = graphEdges(queue, picked, !!displayName, requires);
 </script>
 
 <section class="panel mt-4" aria-labelledby="add-after">
@@ -46,6 +51,12 @@
         {@const chain = queue.chains.find((item) => item.id === tail.chain)}
         {#if chain}<button type="button" disabled={fixed} aria-label={`Run after ${tail.label} ${tail.name}`} aria-pressed={picked.has(tail.id)} class={row(picked.has(tail.id), fixed)} on:click={() => onpick(tail.id)}><span class="grid size-5 place-items-center rounded-in bg-ink-600 font-mono text-xs">{chain.id}</span><span class="min-w-0 flex-1"><span class="block text-xs text-faint">{chain.entries.length} {chain.entries.length === 1 ? 'step' : 'steps'} · last{standing(tail.when, next) ? ` · ${standing(tail.when, next)}` : ':'}</span><span class="block truncate font-mono text-sm">{tail.label} {tail.name}</span></span><PickButton mark node={{ id: tail.id, lane: tail.chain, order: 0, label: tail.name, state: 'queued', selectable: !fixed, selected: picked.has(tail.id) }} /></button>{/if}
       {/each}
+    </div>
+  {/if}
+  {#if !fixed && picked.size > 0}
+    <div data-add-requires class="flex items-center gap-2 border-t border-line px-4 py-3">
+      <Switch label={requiresWords.name} checked={requires} onchange={onrequires} />
+      <p class="min-w-0 text-xs text-faint"><span class="text-muted">{requiresWords.name}</span><span class="block">{requiresWords.helper}</span></p>
     </div>
   {/if}
   <div class="border-t border-line px-4 py-3"><p class="min-w-0 text-xs" role="status" aria-label="What it waits for">{summary}</p></div>

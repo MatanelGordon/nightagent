@@ -44,6 +44,12 @@ describe('add prompt form inputs', () => {
     expect(queueInput({ ...choice('upload'), afterSteps: [] })).toEqual({ name: 'one.md', content: '# Device', new_chain: true });
   });
 
+  it('sends requires_success only when it is on and the prompt waits for something', () => {
+    expect(queueInput({ ...choice('upload'), after: ['tail'], requiresSuccess: true })).toEqual({ name: 'one.md', content: '# Device', after: ['tail'], requires_success: true });
+    expect(queueInput({ ...choice('upload'), after: ['tail'], requiresSuccess: false })).not.toHaveProperty('requires_success');
+    expect(queueInput({ ...choice('upload'), requiresSuccess: true })).toEqual({ name: 'one.md', content: '# Device', new_chain: true });
+  });
+
   it('derives the device preview from accepted name and text', () => {
     expect(deviceChoice('plan.md', '---\nmodel: fast\n---\n\n## Review the plan\nDetails')).toEqual({
       name: 'plan.md', bytes: 47, title: 'Review the plan'

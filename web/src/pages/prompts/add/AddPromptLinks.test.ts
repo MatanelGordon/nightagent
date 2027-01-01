@@ -54,6 +54,36 @@ describe('Add a prompt after a step that already runs', () => {
     expect(sent('POST', '/api/queue').at(-1)).toEqual({ name: 'tests.md', content: '# Tests', after: [], after_steps: [link], require_run: true, dry_run: false });
   });
 
+  it('sends requires_success once the switch is on, and not after the pick is taken back', async () => {
+    const user = userEvent.setup();
+    const ondone = vi.fn();
+    render(AddPrompt, { props: props({ queue: running, next: open, ondone }) });
+    await user.click(screen.getByRole('button', { name: 'Upload' }));
+    await user.upload(await screen.findByLabelText('Choose a Markdown file'), markdown);
+    expect(screen.queryByRole('switch')).toBeNull();
+
+    await user.click(pick('Run after 2a-build.md'));
+    const toggle = () => within(whatItWaitsFor()).getByRole('switch', { name: 'Last run must succeed' });
+    expect(toggle()).toHaveAttribute('aria-checked', 'false');
+    expect(within(whatItWaitsFor()).getByText('On: skipped if the step before it fails. Off: it runs anyway.')).toBeVisible();
+    await waitFor(() => expect(sent('POST', '/api/queue').at(-1)).toEqual({ name: 'tests.md', content: '# Tests', after: [], after_steps: [link], require_run: true, dry_run: true }));
+    await user.click(toggle());
+    expect(toggle()).toHaveAttribute('aria-checked', 'true');
+    await waitFor(() => expect(sent('POST', '/api/queue').at(-1)).toMatchObject({ after_steps: [link], requires_success: true, dry_run: true }));
+
+    // Taking the pick back takes the setting back: the prompt waits for nothing.
+    await user.click(pick('Run after 2a-build.md'));
+    expect(screen.queryByRole('switch')).toBeNull();
+    await waitFor(() => expect(sent('POST', '/api/queue').at(-1)).toEqual({ name: 'tests.md', content: '# Tests', new_chain: true, require_run: true, dry_run: true }));
+    await user.click(pick('Run after 2a-build.md'));
+    expect(toggle()).toHaveAttribute('aria-checked', 'false');
+    await user.click(toggle());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add to queue' })).toBeEnabled());
+    await user.click(screen.getByRole('button', { name: 'Add to queue' }));
+    await waitFor(() => expect(ondone).toHaveBeenCalledWith('chain'));
+    expect(sent('POST', '/api/queue').at(-1)).toEqual({ name: 'tests.md', content: '# Tests', after: [], after_steps: [link], requires_success: true, require_run: true, dry_run: false });
+  });
+
   it('joins a step of a run and a prompt of the queue', async () => {
     const user = userEvent.setup();
     render(AddPrompt, { props: props({ queue: { ...queued, steps: [building] }, next: open }) });
