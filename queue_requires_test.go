@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 // queuePutTagged sends a PUT for an entry of the chain, with If-Match when tag is set.
@@ -186,4 +187,94 @@ func TestQueueStoreVersions(t *testing.T) {
 			t.Fatalf("fault: %v", e.queueFault)
 		}
 	})
+}
+
+// behindStep is the body that adds a prompt behind a step of a run, with
+// requires_success when it is set.
+func behindStep(name, run, step string, requires *bool) string {
+	body := map[string]any{"name": name, "content": "Work of " + name, "after_steps": []stepRef{{run, step}}}
+	if requires != nil {
+		body["requires_success"] = *requires
+	}
+	encoded, _ := json.Marshal(body)
+	return string(encoded)
+}
+
+// TestChainLinksAfterFailure: a prompt of the chain that waits for a step of a
+// run starts after that step failed, unless it requires success. After a
+// canceled step it stays either way.
+func TestChainLinksAfterFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		requires *bool
+		end      string
+		starts   bool
+		reason   string
+		issue    string
+	}{
+		{"default after a failure", nil, "failed", true, "", ""},
+		{"stated false after a failure", boolRef(false), "failed", true, "", ""},
+		{"requires success after a failure", boolRef(true), "failed", false, "parent_failed", "first failed"},
+		{"default after a canceled step", nil, "canceled", false, "parent_canceled", "first was canceled"},
+		{"requires success after a canceled step", boolRef(true), "canceled", false, "parent_canceled", "first was canceled"},
+		{"default after a skipped step", nil, "skipped", false, "parent_skipped", "first was skipped"},
+		{"default after a step that did not start", nil, "not_started", false, "parent_not_started", "first did not start"},
+		{"requires success after a done step", boolRef(true), "done", true, "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, s := chainEngine(t, nil)
+			addToChain(t, e, 1, "first.md")
+			chainTick(e, saturday(s, "00:01:00"))
+			wantChainRuns(t, e, 1, "first.md")
+			run := newestRun(e)
+			entry := queueWant(t, queueCall(t, e, http.MethodPost, "/api/queue", behindStep("second.md", run, "first.md", tc.requires)), http.StatusCreated, "")["entry"].(map[string]any)
+			if want := tc.requires != nil && *tc.requires; entry["requires_success"] != want {
+				t.Fatalf("requires_success %v, want %t", entry["requires_success"], want)
+			}
+			stepEnds(t, e, run, "first.md", tc.end, saturday(s, "00:03:00"))
+			for i := range 3 {
+				chainTick(e, saturday(s, "00:03:01").Add(time.Duration(i)*time.Second))
+			}
+			if tc.starts {
+				wantChainRuns(t, e, 2, "second.md")
+				return
+			}
+			wantChainRuns(t, e, 1, "first.md")
+			when := whenOf(t, e, saturday(s, "00:03:30"))["second.md"]
+			step, _ := when["step"].(map[string]any)
+			if when["code"] != "blocked" || when["reason"] != tc.reason || when["issue"] != tc.issue || step["step"] != "first.md" {
+				t.Fatalf("when = %v", when)
+			}
+		})
+	}
+}
+
+// TestChainLinksSwitch: the switch lets a prompt go that a failed step held,
+// and a prompt cannot begin to wait for a failed step when it requires success.
+func TestChainLinksSwitch(t *testing.T) {
+	e, s := chainEngine(t, nil)
+	addToChain(t, e, 1, "first.md")
+	chainTick(e, saturday(s, "00:01:00"))
+	run := newestRun(e)
+	stepEnds(t, e, run, "first.md", "failed", saturday(s, "00:02:00"))
+	answer := queueWant(t, queueCall(t, e, http.MethodPost, "/api/queue", behindStep("second.md", run, "first.md", boolRef(true))), http.StatusConflict, "step_failed")
+	if fields, _ := answer["fields"].(map[string]any); fields["after_steps[0]"] != "first failed, so nothing can wait for it." {
+		t.Fatalf("a failed step and requires_success: %v", answer)
+	}
+	entry := queueWant(t, queueCall(t, e, http.MethodPost, "/api/queue", behindStep("second.md", run, "first.md", nil)), http.StatusCreated, "")["entry"].(map[string]any)
+	id := entry["id"].(string)
+	if when := entry["when"].(map[string]any); when["code"] == "blocked" {
+		t.Fatalf("behind a failed step by default, when = %v", when)
+	}
+	queueWant(t, queuePutTagged(t, e, id, "", `{"requires_success":true}`), http.StatusOK, "")
+	for i := range 3 {
+		chainTick(e, saturday(s, "00:03:01").Add(time.Duration(i)*time.Second))
+	}
+	wantChainRuns(t, e, 1, "first.md")
+	if when := whenOf(t, e, saturday(s, "00:03:30"))["second.md"]; when["code"] != "blocked" || when["reason"] != "parent_failed" {
+		t.Fatalf("with the switch on, when = %v", when)
+	}
+	queueWant(t, queuePutTagged(t, e, id, "", `{"requires_success":false}`), http.StatusOK, "")
+	chainTick(e, saturday(s, "00:04:00"))
+	wantChainRuns(t, e, 2, "second.md")
 }

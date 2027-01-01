@@ -87,3 +87,50 @@ func (e *engine) queueRequire(w http.ResponseWriter, id, tag string, value bool)
 	queueSetTag(w, q)
 	return view, 0, nil
 }
+
+// addRequires is requires_success of the one prompt that a request adds.
+func addRequires(input queuePostInput, candidate queueCandidate) bool {
+	if input.RequiresSuccess != nil {
+		return *input.RequiresSuccess
+	}
+	return candidate.requiresSuccess()
+}
+
+// linkHold says what the steps of runs that a prompt waits for do to it.
+type linkHold struct {
+	held   bool   // a start leaves the prompt in the chain
+	issue  string // why it will not start by itself, or "" while it may
+	reason string // the issue in one word, for the API
+	at     int    // which of its AfterSteps the issue is about
+}
+
+// linkHoldOf asks the one rule about the steps of runs that entry waits for.
+// A prompt that the rule would skip stays in the chain with the issue, and so
+// does one behind a step that will not end by itself.
+func linkHoldOf(entry queueEntry, links map[stepRef]stepLink) linkHold {
+	ends := make([]string, len(entry.AfterSteps))
+	for i, ref := range entry.AfterSteps {
+		ends[i] = links[ref].status
+	}
+	verdict, at := afterParents(entry.RequiresSuccess, ends)
+	switch verdict {
+	case verdictRun:
+		return linkHold{}
+	case verdictSkip:
+		code, _ := skipReason(ends[at])
+		return linkHold{true, links[entry.AfterSteps[at]].issue, code, at}
+	}
+	for i, end := range ends {
+		if reason := stuckReason(end); reason != "" {
+			return linkHold{true, links[entry.AfterSteps[i]].issue, reason, i}
+		}
+	}
+	return linkHold{held: true}
+}
+
+// refuses says whether a prompt cannot begin to wait for the step: the rule
+// would skip it at once, or the step will not end by itself.
+func (l stepLink) refuses(requires bool) bool {
+	verdict, _ := afterParents(requires, []string{l.status})
+	return verdict == verdictSkip || stuckReason(l.status) != ""
+}

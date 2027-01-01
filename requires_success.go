@@ -68,3 +68,18 @@ func skipVerb(end string) string {
 func (p *step) requiresSuccess() bool { return p.RequiresSuccess == nil || *p.RequiresSuccess }
 
 func boolRef(value bool) *bool { return &value }
+
+// stuckReason names why a step that has not ended will not end by itself, or
+// "" while it may: it did not start, it went on in the chain, or its run is
+// no longer in the history ("gone").
+func stuckReason(status string) string {
+	switch status {
+	case "not_started":
+		return "parent_not_started"
+	case "moved":
+		return "parent_moved"
+	case "gone":
+		return "parent_gone"
+	}
+	return ""
+}

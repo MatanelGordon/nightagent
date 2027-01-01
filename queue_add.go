@@ -15,7 +15,7 @@ func (e *engine) buildQueueAdditions(q *queueState, input queuePostInput, candid
 	if len(candidates) == 1 && input.HistorySteps == nil {
 		after, err := queueResolve(next, input.After)
 		if err == nil {
-			err = e.checkStepLinks(next, input.AfterSteps, nil)
+			err = e.checkStepLinks(next, input.AfterSteps, nil, addRequires(input, candidates[0]))
 		}
 		if err != nil {
 			return queueBuild{}, err
@@ -35,9 +35,7 @@ func (e *engine) buildQueueAdditions(q *queueState, input queuePostInput, candid
 		}
 		entry := newQueueAPIEntry(next, candidates[0], chain, after)
 		entry.AfterSteps = slices.Clone(input.AfterSteps)
-		if input.RequiresSuccess != nil {
-			entry.RequiresSuccess = *input.RequiresSuccess
-		}
+		entry.RequiresSuccess = addRequires(input, candidates[0])
 		e.carryOn(next, &entry)
 		next, err = queueWith(next, entry)
 		if err != nil {
