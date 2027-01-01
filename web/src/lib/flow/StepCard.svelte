@@ -43,7 +43,7 @@
   {#if !node.standing && waits && !tight}<p class="truncate text-xs text-faint" data-step-waits>{waits}</p>{/if}
   <div class="mt-auto flex flex-wrap items-center justify-between gap-x-2 pt-1 font-mono text-xs text-faint">
     <span class="flex min-w-0 items-center gap-2">{#if node.attempts !== undefined && node.attempts > 1}<span>{`Attempt ${node.attempts}${node.maxAttempts === undefined ? '' : ` (max ${node.maxAttempts})`}`}</span>{/if}{#if node.chip}<span class="min-w-0 truncate rounded-full border border-line px-1.5 font-sans text-xs text-muted">{node.chip}</span>{/if}</span>
-    <span class="flex items-center gap-2">{#each links as link (link.text)}<a href={link.href} class="link nodrag nopan relative z-10 font-sans max-tab:inline-flex max-tab:min-h-11 max-tab:min-w-11 max-tab:items-center max-tab:justify-center">{link.text}</a>{/each}<span class="text-right"><span class="whitespace-nowrap">{node.duration ?? ''}</span>{#if node.wait}{' '}<span class="whitespace-nowrap" title="Usage-limit wait">· {node.wait}</span>{/if}</span></span>
+    <span class="flex items-center gap-2">{#each links as link (link.text)}<a href={link.href} class="link nodrag nopan relative z-10 font-sans max-tab:inline-flex max-tab:min-h-11 max-tab:min-w-11 max-tab:items-center max-tab:justify-center">{link.text}</a>{/each}<span class="text-right"><span class="whitespace-nowrap">{node.duration ?? ''}</span>{#if node.wait}{' '}<span class="whitespace-nowrap" title="Usage-limit wait">· <span class={dense ? 'sr-only' : ''}>usage-limit wait</span>{' '}{node.wait}</span>{/if}</span></span>
   </div>
   {#if picks}<PickButton {node} {chosen} {onpick} />{/if}
 </div>

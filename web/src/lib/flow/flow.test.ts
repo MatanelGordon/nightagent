@@ -236,7 +236,7 @@ describe('chain flow components', () => {
 
     expect(screen.getByText('28 s')).toHaveClass('whitespace-nowrap');
     expect(screen.getByTitle('Usage-limit wait')).toHaveClass('whitespace-nowrap');
-    expect(screen.getByTitle('Usage-limit wait').parentElement?.textContent).toBe('28 s · 1 m 20 s');
+    expect(screen.getByTitle('Usage-limit wait').parentElement?.textContent).toBe('28 s · usage-limit wait 1 m 20 s');
     expect(screen.getByText('A bucket with a long name')).toHaveClass('min-w-0', 'truncate');
   });
 
@@ -250,9 +250,10 @@ describe('chain flow components', () => {
     expect(list).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('list', { name: 'Run graph as a list' })).toBeVisible();
     const first = within(screen.getByRole('list', { name: 'Chain a steps, in order' })).getAllByRole('listitem')[0];
-    // The card of the list is the card of the graph: a first attempt is not worth a line, the times are.
+    // The card of the list is the card of the graph: a first attempt is not worth a line, the times are, and
+    // the second time is named in words (a phone has no hover for a title).
     expect(within(first).queryByText(/^Attempt/)).toBeNull();
-    expect(within(first).getByTitle('Usage-limit wait').parentElement?.textContent).toBe('6 m 48 s · 20 s');
+    expect(within(first).getByTitle('Usage-limit wait').parentElement?.textContent).toBe('6 m 48 s · usage-limit wait 20 s');
   });
 
   it('keeps a focused node visible across fresh status data', async () => {
