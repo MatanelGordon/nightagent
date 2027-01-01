@@ -31,7 +31,30 @@ var (
 	errSFTPHostKeyBusy  = errors.New("another host key is being fetched")
 	errSFTPHostKeyInput = errors.New("not a host and a port")
 	errSFTPNoKeyShown   = errors.New("the server showed no host key")
+	// errSFTPHostCertificate: a certificate is no key to save. Its fingerprint
+	// is not the one ssh-keygen prints for the host key, and it ends when the
+	// certificate is renewed.
+	errSFTPHostCertificate = errors.New("the server showed a host certificate and no plain host key")
 )
+
+// sftpFetchHostKeyAlgorithms are the host key types a fetch asks for: the
+// plain keys that a saved host_key is compared with at a connect
+// (sftpHostKeyAlgorithms). No certificate type, so a server that has a host
+// certificate shows the key under it, and no RSA signature with SHA-1.
+func sftpFetchHostKeyAlgorithms() []string {
+	return []string{
+		ssh.KeyAlgoED25519, ssh.KeyAlgoECDSA256, ssh.KeyAlgoECDSA384, ssh.KeyAlgoECDSA521,
+		ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256,
+	}
+}
+
+// sftpPlainHostKey refuses a certificate as the key of a server.
+func sftpPlainHostKey(key ssh.PublicKey) error {
+	if _, certificate := key.(*ssh.Certificate); certificate || strings.Contains(key.Type(), "-cert-") {
+		return errSFTPHostCertificate
+	}
+	return nil
+}
 
 // sftpFetchedHostKey is what a server showed. Nobody has confirmed it yet:
 // it becomes the saved host key only when the user accepts the fingerprint.
@@ -80,7 +103,8 @@ func sftpFetchHostKey(ctx context.Context, host string, port int) (sftpFetchedHo
 			mu.Unlock()
 			return errSFTPHostKeySeen
 		},
-		Timeout: sftpHostKeyFetchTime,
+		HostKeyAlgorithms: sftpFetchHostKeyAlgorithms(),
+		Timeout:           sftpHostKeyFetchTime,
 	})
 	if err == nil {
 		// The callback refuses every key, so this cannot happen; if it does,
@@ -92,6 +116,8 @@ func sftpFetchHostKey(ctx context.Context, host string, port int) (sftpFetchedHo
 	key := shown
 	mu.Unlock()
 	switch {
+	case key != nil && sftpPlainHostKey(key) != nil:
+		return sftpFetchedHostKey{}, errSFTPHostCertificate
 	case key != nil:
 		return sftpFetchedHostKey{
 			Host: host, Port: port, Type: key.Type(), Fingerprint: ssh.FingerprintSHA256(key),

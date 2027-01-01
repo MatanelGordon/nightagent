@@ -31,6 +31,11 @@ type sftpSource struct {
 	mu     sync.Mutex // guards pool and closed; never held during I/O
 	pool   sftpPooler
 	closed bool
+
+	// kept is the source whose pool this one uses instead of its own: the one
+	// it replaced at a save of the settings that changed nothing of the
+	// connection (source_sftp_keep.go). It is set before the source is used.
+	kept *sftpSource
 }
 
 // openSFTPSource checks the fields and opens nothing: the key is read and the

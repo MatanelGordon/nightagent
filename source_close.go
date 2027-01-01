@@ -3,8 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
-	"os"
 	"reflect"
 	"time"
 )
@@ -44,13 +42,25 @@ func replacedSources(previous, next *sourceSet) []sourceCloser {
 	return replaced
 }
 
+// sourceCloseSharer is a source that may share what its Close ends with the
+// source it replaced: two with the same closeOwner close the same thing.
+type sourceCloseSharer interface {
+	closeOwner() any
+}
+
 func sameSourceCloser(a, b sourceCloser) bool {
+	if first, ok := a.(sourceCloseSharer); ok {
+		if second, ok := b.(sourceCloseSharer); ok {
+			return first.closeOwner() == second.closeOwner()
+		}
+	}
 	kind := reflect.TypeOf(a)
 	return kind == reflect.TypeOf(b) && kind.Comparable() && a == b
 }
 
 // closeSources closes each source within sourceCloseLimit and returns what
-// did not close. The text of a failure is the source's own short one.
+// did not close. The text of a failure is the source's own short one. It
+// writes nothing itself: the caller reports the error.
 func closeSources(list []sourceCloser) error {
 	var failed []error
 	for _, closer := range list {
@@ -60,12 +70,17 @@ func closeSources(list []sourceCloser) error {
 		}
 		cancel()
 	}
-	err := errors.Join(failed...)
-	if err != nil {
-		// There is no log event for it: the run goes on and the sockets are closed.
-		_, _ = fmt.Fprintln(os.Stderr, "NightAgent: a source did not close:", oneLine(err.Error()))
+	return errors.Join(failed...)
+}
+
+// stoppedMessage is the message of the last record of a clean stop. It names
+// a source that did not close, as one line without what the log scrubs and
+// cut like the state of a pool.
+func stoppedMessage(closeErr error) string {
+	if closeErr == nil {
+		return "NightAgent stopped"
 	}
-	return err
+	return "NightAgent stopped; a source did not close: " + sftpPoolScrub(closeErr)
 }
 
 // closeAllSources closes every source of the engine, for its end. It takes
