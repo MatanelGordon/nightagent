@@ -222,7 +222,7 @@ What to do:
 |---|---|
 | `done` | Steps that finished. |
 | `failed` | Steps that failed. |
-| `skipped` | Steps skipped because an earlier one of the chain did not finish. |
+| `skipped` | Steps skipped because a step before them was canceled or skipped, or failed while they require success. |
 | `canceled` | Steps that the operator canceled. |
 | `not_started` | Steps that the stop time kept from starting. |
 | `moved` (optional) | Steps that made no attempt before the working hours closed and went on in the chain; records of earlier releases have none. |
@@ -363,12 +363,14 @@ What to do:
 
 ### `step.skipped`
 
-**info**. An earlier step of the chain failed or was canceled.
+**info**. A step it waits for was canceled or skipped, or failed while this step requires success.
 
 | Field | Meaning |
 |---|---|
 | `chain` | The chain of the step. |
-| `because` | The step of the chain that failed or was canceled. |
+| `because` | The first step before it that failed, was canceled or was skipped. |
+| `reason` (optional) | parent_failed, parent_canceled or parent_skipped: how the step it waits for ended. Records from before requires_success have none. |
+| `requires_success` (optional) | Whether the step runs only if every step it waits for succeeded. Records from before requires_success have none. |
 | `source` (optional) | The source the prompt came from. Left out for NightAgent's own inbox. |
 
 ### `step.not_started`
@@ -664,10 +666,11 @@ What to do: Choose another name, or a step number that is free.
 | `from` | upload, source, history, import, upgrade, or run for a step that went on in the chain. |
 | `source` (optional) | The waiting-file source; absent for folders.inbox. |
 | `join` | Whether the entry waits for several parents. |
+| `requires_success` | Whether it runs only if every step it waits for succeeded. |
 
 ### `queue.changed`
 
-**info**. The name or copied text of a prompt in the chain changed, or the steps of runs it waits for.
+**info**. The name or copied text of a prompt in the chain changed, or the steps of runs it waits for, or whether it requires their success.
 
 | Field | Meaning |
 |---|---|
@@ -676,6 +679,7 @@ What to do: Choose another name, or a step number that is free.
 | `bytes` | The current prompt size. |
 | `was` (optional) | The earlier name, when it changed. |
 | `after_steps` (optional) | How many steps of runs it waits for now, when that changed. |
+| `requires_success` (optional) | Whether it runs only if every step it waits for succeeded, when that changed. |
 
 ### `queue.removed`
 

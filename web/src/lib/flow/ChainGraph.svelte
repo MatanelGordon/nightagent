@@ -3,6 +3,7 @@
   import Empty from '../ui/Empty.svelte';
   import Segmented from '../ui/Segmented.svelte';
   import StepCard from './StepCard.svelte';
+  import { requiresWords } from './requires';
   import { waitsFor } from './sentences';
   import { flowStates } from './states';
   import type { ChainEdge, ChainLane, ChainNode } from './types';
@@ -15,6 +16,8 @@
   export let tall = false;
   export let onselect: (id: string) => void = () => undefined;
   export let onopen: (id: string) => void = () => undefined;
+  // ontoggle: the switch "Last run must succeed" of a step was turned; the owner of the data stores it.
+  export let ontoggle: (id: string, value: boolean) => void = () => undefined;
   // focus and anchor: see FlowCanvas.
   export let focus: string[] = [];
   export let anchor = '';
@@ -68,6 +71,13 @@
       <ul class="mb-2 flex flex-wrap gap-x-5 gap-y-1 text-xs text-faint" aria-label={`${label} chains`}>
         {#each orderedLanes as lane}<li><span class="text-muted">{lane.label}</span>{#if lane.summary}{' · '}{lane.summary}{/if}</li>{/each}
       </ul>
+      <!-- The two arrows, in words and as they are drawn: shape and text tell them apart, not a colour. -->
+      {#if edges.length}
+        <ul class="mb-2 flex flex-wrap gap-x-5 gap-y-1 text-xs text-faint" aria-label="Arrows">
+          <li class="flex min-w-0 items-center gap-1.5"><svg class="flex-none text-muted" width="28" height="10" viewBox="0 0 28 10" fill="none" stroke="currentColor" aria-hidden="true"><path d="M1 5h25M21 1l5 4-5 4" /></svg><span>{requiresWords.legendPlain}</span></li>
+          <li class="flex min-w-0 items-center gap-1.5"><svg class="flex-none text-muted" width="28" height="10" viewBox="0 0 28 10" fill="none" stroke="currentColor" aria-hidden="true"><path d="M1 5h18" stroke-width="2.5" /><path d="M19 1l8 4-8 4z" fill="currentColor" stroke="none" /></svg><span>{requiresWords.legendRequires}</span></li>
+        </ul>
+      {/if}
       {#if loadError}
         <div class="p-4" role="alert">
           <p class="text-bad">{loadError}</p>
@@ -86,7 +96,7 @@
           <ol class="mt-2 space-y-2" aria-label={`${lane.label} steps, in order`}>
             {#each nodes.filter((node) => node.lane === lane.id).sort((a, b) => a.order - b.order) as node (node.id)}
               <li class="relative rounded-panel border border-line bg-ink-800 p-3" class:border-dashed={selectable && node.selectable === false} aria-label={spoken(node)}>
-                <StepCard {node} waits={waits(node)} {selectable} {onopen} onpick={onselect} />
+                <StepCard {node} waits={waits(node)} {selectable} {onopen} {ontoggle} onpick={onselect} />
               </li>
             {/each}
           </ol>
@@ -102,7 +112,7 @@
             {#each nodes.filter((node) => node.lane === lane.id).sort((a, b) => a.order - b.order) as node (node.id)}
               <li class="relative min-w-0 bg-ink-800 px-3 py-3 hover:bg-ink-700" class:bg-ink-850={selectable && node.selectable === false} aria-label={spoken(node)}>
                 <span class={`absolute inset-y-0 left-0 w-[3px] ${flowStates[node.state].dot}`} aria-hidden="true"></span>
-                <StepCard {node} waits={waits(node)} {selectable} {onopen} onpick={onselect} />
+                <StepCard {node} waits={waits(node)} {selectable} {onopen} {ontoggle} onpick={onselect} />
               </li>
             {/each}
           </ol>

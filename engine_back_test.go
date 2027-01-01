@@ -135,7 +135,9 @@ func TestChainClosingLink(t *testing.T) {
 	e, s := chainEngine(t, nil)
 	first := queuedPrompt(1, "first.md", "a", "upload", "", "First")
 	e.mu.Lock()
-	withQueue(t, e, first, queuedPrompt(2, "second.md", "a", "upload", "", "Second", first.entry.ID))
+	second := queuedPrompt(2, "second.md", "a", "upload", "", "Second", first.entry.ID)
+	second.entry.RequiresSuccess = true
+	withQueue(t, e, first, second)
 	e.mu.Unlock()
 	chainTick(e, saturday(s, "07:00:00"))
 	atWork(e, "first.md")

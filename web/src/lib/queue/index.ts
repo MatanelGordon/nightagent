@@ -38,6 +38,11 @@ export function relinkQueueEntry(id: string, steps: StepRef[], queue: QueueState
   return call<QueueEntry>(`queue/${encodeURIComponent(id)}`, { method: 'PUT', body: { after_steps: steps }, etag: etag(queue), fetcher });
 }
 
+// setRequiresSuccess says whether a prompt runs only if every step it waits for succeeded.
+export function setRequiresSuccess(id: string, value: boolean, queue: QueueState | string, fetcher?: Fetcher) {
+  return call<QueueEntry>(`queue/${encodeURIComponent(id)}`, { method: 'PUT', body: { requires_success: value }, etag: etag(queue), fetcher });
+}
+
 export function deleteQueueEntry(id: string, queue: QueueState | string, fetcher?: Fetcher) {
   return call<QueueState>(`queue/${encodeURIComponent(id)}`, {
     method: 'DELETE', body: {}, etag: etag(queue), fetcher

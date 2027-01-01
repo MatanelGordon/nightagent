@@ -287,3 +287,40 @@ func runFolderEntries(t *testing.T, s *settings) map[string][]string {
 	}
 	return result
 }
+
+// TestRunImmediatelyKeepsRequiresSuccess: a step that History runs again at
+// once keeps its requires_success as it does when it is added to the chain. A
+// step of a run from before the key has none: it keeps the rule of then.
+func TestRunImmediatelyKeepsRequiresSuccess(t *testing.T) {
+	s := quietSettings(t, nil)
+	e := idleEngine(t, s)
+	first := historyInboxPrompt(s, "1a-first.md", "First")
+	plain := historyInboxPrompt(s, "2a-plain.md", "Plain")
+	plain.After = []string{first.Name}
+	old := historyInboxPrompt(s, "3a-old.md", "Old")
+	old.After = []string{plain.Name}
+	strict := historyInboxPrompt(s, "4a-strict.md", "Strict")
+	strict.After, strict.RequiresSuccess = []string{old.Name}, true
+	oldID := finishedHistoryRun(t, e, time.Now().Add(-time.Hour), "manual", first, plain, old, strict)
+	e.mu.Lock()
+	e.getRun(oldID).Steps[2].RequiresSuccess = nil
+	must(t, e.persist(e.getRun(oldID)))
+	e.mu.Unlock()
+
+	body := fmt.Sprintf(`{"history_steps":{"run":%q,"steps":["1a-first.md","2a-plain.md","3a-old.md","4a-strict.md"]}}`, oldID)
+	status, answer := postRuns(t, e, body)
+	if status != http.StatusCreated {
+		t.Fatalf("start answered %d: %v", status, answer)
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	r := e.getRun(fmt.Sprint(answer["id"]))
+	if r == nil || len(r.Steps) != 4 {
+		t.Fatalf("run = %+v", r)
+	}
+	for i, want := range []bool{false, false, true, true} {
+		if p := r.Steps[i]; p.RequiresSuccess == nil || *p.RequiresSuccess != want {
+			t.Errorf("requires_success of %s = %v, want %v", p.Name, p.RequiresSuccess, want)
+		}
+	}
+}

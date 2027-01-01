@@ -364,6 +364,7 @@ func queueFromNames(q *queueState, items []prompt, from string) (*queueState, []
 			ID: newQueueEntryID(next), Name: name, Chain: chain, Title: promptTitle(item.Raw),
 			Digest: digest(item.Raw), Bytes: int64(len(item.Raw)), Added: time.Now().UTC(),
 			From: from, Source: item.Source, File: item.File, RerunOf: item.RerunOf,
+			RequiresSuccess: from == "upgrade" || item.RequiresSuccess,
 		}
 		if parent := previous[item.Chain]; parent != "" {
 			entry.After = []string{parent}

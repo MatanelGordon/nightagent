@@ -274,7 +274,7 @@ Each start takes everything in the chain that can run at that moment into one ru
 
 **What it waits for.** In **Add a prompt** nothing has to be picked: a prompt without a pick waits for nothing and runs on its own, as soon as it can. Picking a last step makes it wait for that one, and picking it again takes that back. There is no **New chain** switch any more.
 
-**Wait for a step that already runs.** **What it waits for** also shows the last step of each line of every unfinished run, with where it stands, such as **Running since 00:14**. Pick one or several, also together with prompts of the chain. The new prompt starts by itself when they are done, and carries on the `{branch}` of the first step it waits for. When such a step fails, is canceled or is skipped, the prompt stays in the chain and says so, for example **2b-tests failed**. Open it for two ways on: **Retry 2b-tests** runs the step again in its run, and the prompt starts when it is done; **Run anyway** drops the link, so the prompt starts without that answer. **Retry** is offered only while the step can be retried: not while another run is at work, and not once the copy of its prompt is gone. What waits for that prompt waits with it, and everything else goes on.
+**Wait for a step that already runs.** **What it waits for** also shows the last step of each line of every unfinished run, with where it stands, such as **Running since 00:14**. Pick one or several, also together with prompts of the chain. The new prompt starts by itself when they are done, and carries on the `{branch}` of the first step it waits for. When such a step fails, the prompt starts all the same, and is told that the step failed and why (see [Run after a failure](#run-after-a-failure)). With **Last run must succeed** on, and whenever the step is canceled or skipped, the prompt stays in the chain and says so, for example **2b-tests failed**. Open it for the ways on: **Retry 2b-tests** runs the step again in its run, and the prompt starts when it is done; **Run anyway** drops the link, so the prompt starts without that answer; after a failure, switching **Last run must succeed** off lets it start too. **Retry** is offered only while the step can be retried: not while another run is at work, and not once the copy of its prompt is gone. What waits for that prompt waits with it, and everything else goes on.
 
 **When the hours close during a run**, a step that is running can finish. A run that the chain starts stops when the working hours close, and never while they never close. **Run now** outside the hours stops at the next `schedule.stop_after` that lies ahead. The steps that made no attempt go back to the front of the chain, in their order and with their links, and start by themselves when the hours open again. In the run such a step says **Went on in the chain**: it is no failure, it is not under **Needs attention**, and it cannot be retried there, so nothing runs twice. This holds for runs that the chain or **Run now** started. A recurring run keeps its own rule: there such steps end as **Not started**, with **Retry**. A step that a person stopped stays stopped.
 
@@ -421,6 +421,7 @@ A prompt may start with YAML front matter between two `---` lines.
 | `timeout` | Attempt time as a Go duration, for example `25m` or `1h15m`. |
 | `max_retries` | Ordinary retry count after the first failure. Zero disables ordinary retries. |
 | `skip_report` | Skip automatic report generation for the step. The operator can still request a report. |
+| `requires_success` | `true`: the step runs only if every step it waits for succeeded, and is skipped otherwise. `false`, the default: it also runs after a failed step. See [Run after a failure](#run-after-a-failure). |
 
 A `timeout` or `max_retries` that is wrong is refused when the prompt is saved, in the editor and through the API. Correct the marked field before saving.
 
@@ -430,7 +431,34 @@ A front matter `repo` from an earlier release still loads. NightAgent ignores it
 
 NightAgent works for a whole machine, not for one Git repository. It never runs Git: it does not create worktrees, check out or push a branch, or read commits. What the harness does with Git is up to the harness and the prompt.
 
-A prompt of the chain waits only for the steps named in its `after`. A new line has no parent; a normal next step has one; a join has two or more. The chain accepts only current last steps as parents, so one step cannot lead to two successors and removing a step can splice the path safely. A join starts only after every parent finishes, runs once in a fresh harness session with their answers in its join note, holds one parallel slot, and continues in one parent chain. A retry resumes the join's own session, which already has the note; when the harness has lost that session, the new one gets the note again. If a parent fails, is canceled, or is skipped, the join and its descendants are skipped. Runs made before this feature and recurring one-prompt runs have no `after`; they retain the old previous-step-per-chain rule.
+A prompt of the chain waits only for the steps named in its `after`. A new line has no parent; a normal next step has one; a join has two or more. The chain accepts only current last steps as parents, so one step cannot lead to two successors and removing a step can splice the path safely. A join starts only after every parent finishes, runs once in a fresh harness session with their answers in its join note, holds one parallel slot, and continues in one parent chain. A retry resumes the join's own session, which already has the note; when the harness has lost that session, the new one gets the note again. What a step does when a parent did not succeed is under [Run after a failure](#run-after-a-failure). Runs made before this feature and recurring one-prompt runs have no `after`; they retain the old previous-step-per-chain rule.
+
+### Run after a failure
+
+A step runs when the steps it waits for have ended, also when one of them failed. It is then told so: the note at the start of its session names each failed step with its error (one line, at most 500 bytes) and says where that step's answer would be, and its report names the failed step and the error too. So one failed prompt does not end the night for the prompts behind it.
+
+A step that needs the answer before it says so with `requires_success: true`. It then runs only if every step it waits for succeeded, and is skipped otherwise, with the reason **Skipped: the previous step failed**.
+
+| The step before it | Default (`requires_success: false`) | `requires_success: true` |
+| --- | --- | --- |
+| is done | runs | runs |
+| failed (its retries are used up, or its time ran out) | runs, and is told what failed | skipped |
+| was canceled by a person | skipped | skipped |
+| was skipped | skipped | skipped |
+| waits for a usage limit, retries, did not start, or went on in the chain | waits | waits |
+
+A join follows the same rule for all its parents: it runs when every parent is done or failed, and with `requires_success` only when every parent is done. One canceled or skipped parent skips it.
+
+Where to set it:
+
+- On the **Queue**, in the List view: the switch **Last run must succeed** on each prompt that waits for something. In the Flow view such a prompt has a thicker arrow with a closed head and the badge **✓ must succeed**; the legend above the flow names both arrows, and hovering the arrow says "Runs only if the previous step succeeded".
+- In **Add a prompt**, the same switch appears once something is picked under **What it waits for**.
+- Through the API: `requires_success` of `POST /api/queue` and `PUT /api/queue/{id}` ([API](API.md#run-after-a-failure)).
+- In the front matter, `requires_success: true`. A file that runs by its name has only this. For a prompt of the Queue the front matter gives the value when the prompt is added, and the switch of **Add a prompt** then shows it on; what you choose there wins. Saving a text that states the key sets the value again. The switch changes it afterwards without rewriting the text. A prompt that is moved to the drafts keeps only what its text says.
+
+A prompt of the Queue that waits for a step of a run cannot be skipped, because it is in no run yet. With the switch on and the step failed it stays in the Queue and says **Skipped: the previous step failed**, until **Retry**, **Run anyway** or the switch off.
+
+**After an upgrade.** Prompts that were in the Queue before this release, and the steps of runs that were made before it, keep the earlier rule: they count as `requires_success: true`, and the Queue shows their switch on. Only what you add afterwards gets the new default. Files that run by their names are read anew at every start, so they get the new default with the upgrade; write `requires_success: true` into those that need the earlier rule.
 
 | Setting | Default | Effect |
 | --- | --- | --- |

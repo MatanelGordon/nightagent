@@ -127,7 +127,7 @@ func (e *engine) addInput(args planArgs) (input queuePostInput, from string, err
 	if name != "" && !strings.HasSuffix(strings.ToLower(name), ".md") {
 		name += ".md"
 	}
-	input = queuePostInput{Name: name, After: args.After, NewChain: len(args.After) == 0}
+	input = queuePostInput{Name: name, After: args.After, NewChain: len(args.After) == 0, RequiresSuccess: args.RequiresSuccess}
 	switch {
 	case args.Content != nil:
 		if name == "" {

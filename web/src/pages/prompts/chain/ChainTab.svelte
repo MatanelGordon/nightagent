@@ -2,11 +2,12 @@
   import Dialog from '../../../lib/ui/Dialog.svelte';
   import { onMount, tick } from 'svelte';
   import ChainGraph from '../../../lib/flow/ChainGraph.svelte';
+  import { requiresWords, skipReason } from '../../../lib/flow/requires';
   import { displayZone, instant, bytes, plural } from '../../../lib/format';
   import { actionErrorDetail, notify, resolve, resolveLoadsOnDestroy } from '../../../lib/notices';
   import { hasNextRun, noNextRun, noRunReason, standing, stepTitle, type NextRun } from '../../../lib/runs/hours';
   import {
-    answerPlace, storedSource, deleteQueueEntry, getQueueEntry, QueueClientError, relinkQueueEntry, sourceLabel, stepKey, updateQueueEntry, usableSources,
+    answerPlace, storedSource, deleteQueueEntry, getQueueEntry, QueueClientError, relinkQueueEntry, setRequiresSuccess, sourceLabel, stepKey, updateQueueEntry, usableSources,
     type QueueEntryDetail, type QueueState, type StepRef
   } from '../../../lib/queue';
   import type { Source } from '../../../lib/sources';
@@ -294,6 +295,27 @@
     entry.id, (entry.after_steps ?? []).filter((link) => stepKey(link) !== stepKey(broken)), detailETag
   ), '');
 
+  // The switch "Last run must succeed" of a card: one call under the revision the page shows, and then the queue
+  // is read again, so the switch and the arrow show what is stored. After a refusal, such as a queue that
+  // changed meanwhile, they show the server's value and not the one that was asked for.
+  let toggling = false;
+  async function toggleRequires(id: string, value: boolean) {
+    if (!queue || toggling) return;
+    toggling = true;
+    try {
+      await setRequiresSuccess(id, value, queue);
+      resolve('queue:requires');
+    } catch (caught) {
+      notify({
+        tone: 'error', key: 'queue:requires',
+        text: caught instanceof QueueClientError ? (caught.code === 'queue_changed' ? requiresWords.changed : messageFor(caught)) : ['The setting could not be saved. Try again or check the Activity page.', actionErrorDetail(caught)].filter(Boolean).join(' ')
+      });
+    } finally {
+      await onrefresh();
+      toggling = false;
+    }
+  }
+
   async function remove() {
     if (!detail || !queue || conflict || entryUnavailable) return;
     saving = true;
@@ -326,7 +348,7 @@
     <Empty title="The queue is empty" description="Add a prompt. In working hours it starts by itself."><button type="button" class="btn mt-4" on:click={() => onadd()}>Add a prompt</button></Empty>
   {:else}
     <div class="panel mt-4 min-w-0 p-3 tab:p-4">
-      <ChainGraph label="Queue" viewKey="queue" tall {nodes} edges={graph.edges} lanes={graph.lanes} focus={graph.focus} anchor={graph.anchor} onopen={open} />
+      <ChainGraph label="Queue" viewKey="queue" tall {nodes} edges={graph.edges} lanes={graph.lanes} focus={graph.focus} anchor={graph.anchor} onopen={open} ontoggle={toggleRequires} />
     </div>
   {/if}
   <NeedsAttention runs={shownRuns(runs)} onchanged={onrefresh} />
@@ -346,6 +368,7 @@
     {#if !entryUnavailable && detail.when?.code === 'blocked' && detail.when.step}
       {@const broken = detail.when.step}
       <div class="mb-4 rounded-ctl border border-warn/40 bg-warn/10 p-3" role="group" aria-label="The step it waits for">
+        {#if skipReason(detail.when.reason)}<p class="font-semibold">{skipReason(detail.when.reason)}</p>{/if}
         <p>{detail.when.issue}, and this prompt waits for it. {detail.when.retry ? `Retry ${stepTitle(broken.step)} in its run, and this prompt starts when it is done. Or run this prompt anyway, without waiting for it.` : 'Run this prompt anyway to start it without waiting for it.'}</p>
         <p class="mt-1 text-xs text-muted">Run <a class="font-mono link" href={`#run/${encodeURIComponent(broken.run)}`}>{broken.run}</a></p>
         <div class="mt-3 flex flex-wrap gap-2 max-tab:[&_.btn]:min-h-11">{#if detail.when.retry}<button type="button" class="btn" disabled={saving || conflict !== null} on:click={() => retryStep(broken)}>Retry {stepTitle(broken.step)}</button>{/if}<button type="button" class="btn" disabled={saving || conflict !== null} on:click={() => runAnyway(broken)}>Run anyway</button></div>

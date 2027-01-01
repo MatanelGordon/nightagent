@@ -23,6 +23,8 @@ type stepLink struct {
 	met   bool   // the step is done
 	issue string // why it will not be met by itself, or "" while it may be
 	retry bool   // Retry of the step would be accepted now; only chainFacts asks (canRetry)
+	// status is how the step stands, or "gone" without it (requires_success.go)
+	status string
 }
 
 // stepLink looks at the step now. A run that is no longer in the history
@@ -30,24 +32,24 @@ type stepLink struct {
 func (e *engine) stepLink(ref stepRef) stepLink {
 	r := e.getRun(ref.Run)
 	if r == nil || r.getStep(ref.Step) == nil {
-		return stepLink{issue: outputName(ref.Step, "") + " is no longer in the history"}
+		return stepLink{issue: outputName(ref.Step, "") + " is no longer in the history", status: "gone"}
 	}
 	p := r.getStep(ref.Step)
 	switch p.Status {
 	case "done":
-		return stepLink{met: true}
+		return stepLink{met: true, status: p.Status}
 	case "failed":
-		return stepLink{issue: stepTitle(p) + " failed"}
+		return stepLink{issue: stepTitle(p) + " failed", status: p.Status}
 	case "canceled":
-		return stepLink{issue: stepTitle(p) + " was canceled"}
+		return stepLink{issue: stepTitle(p) + " was canceled", status: p.Status}
 	case "skipped":
-		return stepLink{issue: stepTitle(p) + " was skipped"}
+		return stepLink{issue: stepTitle(p) + " was skipped", status: p.Status}
 	case "not_started":
-		return stepLink{issue: stepTitle(p) + " did not start"}
+		return stepLink{issue: stepTitle(p) + " did not start", status: p.Status}
 	case "moved":
-		return stepLink{issue: stepTitle(p) + " went on in the chain"}
+		return stepLink{issue: stepTitle(p) + " went on in the chain", status: p.Status}
 	}
-	return stepLink{}
+	return stepLink{status: p.Status}
 }
 
 // canRetry says whether Retry of the step would be accepted now. It opens the
@@ -82,15 +84,11 @@ func (e *engine) stepLinks(q *queueState) map[stepRef]stepLink {
 func heldByLinks(q *queueState, links map[stepRef]stepLink) map[string]string {
 	var held map[string]string
 	for _, entry := range q.Entries {
-		for _, ref := range entry.AfterSteps {
-			link := links[ref]
-			if link.met || held[entry.ID] != "" {
-				continue
-			}
+		if hold := linkHoldOf(entry, links); hold.held {
 			if held == nil {
 				held = map[string]string{}
 			}
-			held[entry.ID] = link.issue
+			held[entry.ID] = hold.issue
 		}
 	}
 	return held
@@ -215,7 +213,7 @@ func linkError(status int, code string, i int, message string) *scheduleError {
 // not exist, one that will not be done by itself, and one that something
 // waits for already. A step that is done is simply met. keep are the links the
 // prompt has already. The caller holds e.mu.
-func (e *engine) checkStepLinks(q *queueState, refs, keep []stepRef) error {
+func (e *engine) checkStepLinks(q *queueState, refs, keep []stepRef, requires bool) error {
 	for i, ref := range refs {
 		if !safeName(ref.Run) || !safeName(ref.Step) || slices.Index(refs, ref) != i {
 			return invalidRequest("after_steps must name each step of a run once.")
@@ -231,7 +229,7 @@ func (e *engine) checkStepLinks(q *queueState, refs, keep []stepRef) error {
 		if at < 0 {
 			return linkError(http.StatusConflict, "unknown_step", i, fmt.Sprintf("after_steps[%d] names no step of a run", i))
 		}
-		if link := e.stepLink(ref); link.issue != "" {
+		if link := e.stepLink(ref); link.refuses(requires) {
 			return linkError(http.StatusConflict, "step_failed", i, link.issue+", so nothing can wait for it.")
 		}
 		if followed(q, r, at) {
@@ -277,7 +275,7 @@ func (e *engine) queueRelink(w http.ResponseWriter, id, tag string, refs []stepR
 		return nil, 0, newScheduleError(http.StatusNotFound, "not_found", "This prompt is not in the chain.")
 	}
 	entry := &next.Entries[at]
-	err := e.checkStepLinks(e.queue, refs, entry.AfterSteps)
+	err := e.checkStepLinks(e.queue, refs, entry.AfterSteps, entry.RequiresSuccess)
 	if err == nil {
 		was := len(entry.AfterSteps)
 		entry.AfterSteps, next.Revision = slices.Clone(refs), newQueueRevision()

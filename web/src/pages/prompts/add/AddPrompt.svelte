@@ -56,6 +56,13 @@
   let selectedItem: WaitingItem | undefined;
   // What the prompt waits for. With nothing picked it waits for nothing and runs on its own.
   let picked = new Set<string>();
+  // The prompt runs only if what it waits for succeeded. The switch shows what will be stored: NightAgent's answer
+  // to the check (the prompt's own front matter, or the step of an old run, can say so), and once the person turns
+  // it, what they chose. Only a chosen value is sent. Without a pick the choice is taken back.
+  let requiresChosen: boolean | undefined;
+  let requiresStored = false;
+  $: if (picked.size === 0 && requiresChosen !== undefined) requiresChosen = undefined;
+  $: requiresSuccess = picked.size > 0 && (requiresChosen ?? requiresStored);
   let checking = false;
   let valid = false;
   let busy = false;
@@ -228,7 +235,8 @@
   function inputFor(): QueueAddInput | null {
     return queueInput({
       ...choice(), after: [...picked].filter((id) => entryByID.has(id)),
-      afterSteps: (queue.steps ?? []).filter((step) => picked.has(stepKey(step))).map(({ run, step }) => ({ run, step }))
+      afterSteps: (queue.steps ?? []).filter((step) => picked.has(stepKey(step))).map(({ run, step }) => ({ run, step })),
+      requiresSuccess: picked.size > 0 ? requiresChosen : undefined
     });
   }
 
@@ -309,6 +317,14 @@
     void validateChoice();
   }
 
+  // The switch changes what NightAgent answers, such as a refusal behind a failed step, so it is asked again.
+  function toggleRequires(value: boolean) {
+    if (fixed || picked.size === 0) return;
+    requiresChosen = value;
+    valid = false;
+    void validateChoice();
+  }
+
   const queueChanged = (caught: unknown) => caught instanceof QueueClientError && ['queue_changed', 'not_last_step'].includes(caught.code);
   const needsName = (caught: unknown) => caught instanceof QueueClientError && historyNeedsName(caught.code);
 
@@ -377,7 +393,7 @@
     if (!quiet) { checking = true; valid = false; error = ''; }
     try {
       const checked = await addQueueEntry(input, queue, true);
-      if (version === checkVersion) { unchecked = false; valid = true; plan = planOf(checked); }
+      if (version === checkVersion) { unchecked = false; valid = true; plan = planOf(checked); requiresStored = !!checked.entry?.requires_success; }
     } catch (caught) {
       if (version !== checkVersion) return;
       unchecked = false;
@@ -547,7 +563,7 @@
     <div role="note" aria-label="Answer destination" class="mt-2 px-4 text-xs text-muted">{#each answers as answer}<p>{answer}</p>{/each}</div>
   {/if}
 
-  <WhatItWaitsFor {queue} {next} {fixed} {picked} displayName={origin ? displayName : ''} {summary} onpick={togglePick} />
+  <WhatItWaitsFor {queue} {next} {fixed} {picked} displayName={origin ? displayName : ''} {summary} onpick={togglePick} requires={requiresSuccess} onrequires={toggleRequires} />
 
   <WhenItRuns
     number={canWait(queue) ? 3 : 2} {sentence} ready={!!origin} {outside} noHours={plan?.code === 'none' && !fault}

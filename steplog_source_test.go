@@ -30,7 +30,7 @@ func TestStepLogSource(t *testing.T) {
 	stepLogOutput = func(f *os.File) io.Writer { return &failingWriter{w: f, after: 1} }
 	s := quietSettings(t, func(c config) { c["folders"]["schedule_by_name"] = true })
 	files := map[string]string{
-		"1a-wait.md": "[BUDGET:1]", "1b-fail.md": "[FAIL]", "2b-next.md": "Follow", "1c-lost.md": "Work",
+		"1a-wait.md": "[BUDGET:1]", "1b-fail.md": "[FAIL]", "2b-next.md": "---\nrequires_success: true\n---\nFollow", "1c-lost.md": "Work",
 	}
 	team := namedMemorySource("team", 5*time.Second)
 	for name, text := range files {

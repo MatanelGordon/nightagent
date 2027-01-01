@@ -1,5 +1,6 @@
 // The chain as one graph: what finished last, what runs, what is ahead, and the next runs of the recurring
 // prompts. It only arranges what NightAgent said; the words about when come from lib/runs/hours.
+import { skipReason } from '../../../lib/flow/requires';
 import { flowStates } from '../../../lib/flow/states';
 import type { ChainEdge, ChainLane, ChainNode } from '../../../lib/flow/types';
 import { nightly, plural } from '../../../lib/format';
@@ -40,13 +41,16 @@ function runPart(run: Run, next: NextRun, now?: number): Part {
   const rows = new Map(graph.lanes.map((lane, row) => [lane.id, row]));
   const finished = run.steps.filter((step) => isTerminal(step.status)).length;
   const lane = `run:${run.id}`;
+  const failed = new Set(run.steps.filter((step) => step.status === 'failed').map((step) => step.name));
   return {
     lane: {
       id: lane, label: isTime(run.finished) ? 'Finished' : run.paused ? 'Paused' : flowStates[runState(run)].word,
       summary: `${run.id} · ${finished} of ${plural(run.steps.length, 'step')} finished`
     },
     nodes: graph.nodes.map((node, index) => {
-      const waitsFor = graph.edges.filter((edge) => edge.target === node.id && edge.state !== 'done').map((edge) => edge.source);
+      // A failed step is over for a step that does not need its success, as NightAgent's own reason leaves it out.
+      const over = (edge: ChainEdge) => edge.state === 'done' || !edge.requires && failed.has(edge.source);
+      const waitsFor = graph.edges.filter((edge) => edge.target === node.id && !over(edge)).map((edge) => edge.source);
       const step = run.steps[index];
       const reportState = !isTerminal(step.status) ? undefined
         : step.report === 'ready' ? 'Report ready'
@@ -62,7 +66,7 @@ function runPart(run: Run, next: NextRun, now?: number): Part {
     edges: [
       ...graph.edges.map((edge) => ({ ...edge, id: id(edge.id), source: id(edge.source), target: id(edge.target) })),
       // What a step waited for in an earlier run, while it was a prompt of the chain.
-      ...run.steps.flatMap((step) => (step.after_steps ?? []).map((earlier) => link(stepKey(earlier), id(step.name), waitsForSeveral(step))))
+      ...run.steps.flatMap((step) => (step.after_steps ?? []).map((earlier) => link(stepKey(earlier), id(step.name), waitsForSeveral(step), step.requires_success ?? true)))
     ]
   };
 }
@@ -75,18 +79,27 @@ function aheadPart(queue: QueueState, sources: Source[], next: NextRun, now?: nu
       const entry = entries.get(id);
       return entry ? [{
         id, lane: 'ahead', row, order, label: `${entry.label} ${entry.name}`, state: entry.when?.code === 'blocked' ? 'failed' : 'queued',
-        summary: entry.title || undefined, standing: standing(entry.when, next, now), chip: originChip(entry, sources), opens: true
+        summary: entry.title || undefined, standing: standing(entry.when, next, now), chip: originChip(entry, sources), opens: true,
+        ...(waitsForAny(entry) ? { canToggle: true, requiresSuccess: !!entry.requires_success } : {})
       }] : [];
     })),
     edges: queue.entries.flatMap((entry) => [
-      ...(entry.after ?? []).map((parent) => link(parent, entry.id, waitsForSeveral(entry))),
-      ...(entry.after_steps ?? []).map((step) => link(stepKey(step), entry.id, waitsForSeveral(entry)))
+      ...(entry.after ?? []).map((parent) => link(parent, entry.id, waitsForSeveral(entry), !!entry.requires_success)),
+      ...(entry.after_steps ?? []).map((step) => link(
+        stepKey(step), entry.id, waitsForSeveral(entry), !!entry.requires_success,
+        entry.when?.step && stepKey(entry.when.step) === stepKey(step) ? skipReason(entry.when.reason) : undefined
+      ))
     ])
   };
 }
 
 const waitsForSeveral = (item: { after?: string[]; after_steps?: StepRef[] }) => (item.after?.length ?? 0) + (item.after_steps?.length ?? 0) > 1;
-const link = (source: string, target: string, several: boolean): ChainEdge => ({ id: `${source}-${target}`, source, target, state: several ? 'dependency' : 'queued' });
+const waitsForAny = (item: { after?: string[]; after_steps?: StepRef[] }) => (item.after?.length ?? 0) + (item.after_steps?.length ?? 0) > 0;
+// requires: the target runs only if the source succeeded. reason: why the target is held by the source, in words.
+const link = (source: string, target: string, several: boolean, requires = false, reason?: string): ChainEdge => ({
+  id: `${source}-${target}`, source, target, state: reason ? 'blocked' : several ? 'dependency' : 'queued',
+  ...(requires ? { requires } : {}), ...(reason ? { reason, label: reason } : {})
+});
 
 function recurringPart(schedules: ScheduleSummary[], next: NextRun): Part {
   const coming = schedules.filter((schedule) => schedule.enabled && isTime(schedule.next_at))
