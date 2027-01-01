@@ -84,6 +84,9 @@ type sftpConn struct {
 	session   *ssh.Session
 	answers   *sftpBudget
 	gone      chan struct{} // closed when the transport ended
+	// secret is the password of the sign-in. The server knows it and can send
+	// it back in the text of a failure, so no error of the connection repeats it.
+	secret string
 }
 
 func (c *sftpConn) Close() error {
@@ -97,7 +100,7 @@ func (c *sftpConn) Close() error {
 	if err == nil || errors.Is(err, net.ErrClosed) || errors.Is(err, io.EOF) {
 		return nil
 	}
-	return err
+	return sftpHide(err, c.secret)
 }
 
 // allow says how many bytes the next operation may receive.
@@ -116,7 +119,7 @@ func (c *sftpConn) problem(err error) error {
 	case c.ctx.Err() != nil:
 		return fmt.Errorf("%w: %w", errSFTPLate, c.ctx.Err())
 	}
-	return err
+	return sftpHide(err, c.secret)
 }
 
 // sftpBudget counts what the server sends and closes the connection at the limit.
@@ -163,7 +166,8 @@ func sftpHostKeyAlgorithms(key ssh.PublicKey) []string {
 // limit of its own: the call that uses it sets one (use).
 func sftpOpen(ctx context.Context, target sftpTarget) (*sftpConn, error) {
 	failed := func(step string, err error) (*sftpConn, error) {
-		return nil, &sftpConnectError{step: step, err: err}
+		// The server has the password by now and words its own refusal.
+		return nil, sftpHide(&sftpConnectError{step: step, err: err}, target.Password)
 	}
 	if target.HostKey == nil {
 		return failed(sftpStepKey, fmt.Errorf("sources.%s.host_key is required", target.ID))
@@ -241,6 +245,7 @@ func sftpOpen(ctx context.Context, target sftpTarget) (*sftpConn, error) {
 		_ = opened.Close()
 		return failed(sftpStepStart, late())
 	}
+	opened.secret = target.Password
 	return opened, nil
 }
 
