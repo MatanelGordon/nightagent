@@ -128,3 +128,20 @@ func TestFanOutLaunchFails(t *testing.T) {
 	fanTick(e, r)
 	wantFan(t, e, r, "when the state can be saved", "x y", "z")
 }
+
+// TestFanOutRetryWaitsForLane: a step that is tried again with Retry while every
+// lane is taken waits like the others, and the free lane goes by the order.
+func TestFanOutRetryWaitsForLane(t *testing.T) {
+	e := fanEngine(t, 1)
+	r := fanRun(t, e, "x a", "y b", "z c")
+	fanTick(e, r)
+	fanEnd(e, r, "x", "failed")
+	fanTick(e, r)
+	wantFan(t, e, r, "after x failed", "y", "z")
+	must(t, e.control(r, r.getStep("x.md"), "retry"))
+	fanTick(e, r)
+	wantFan(t, e, r, "after Retry of x", "y", "x z")
+	fanEnd(e, r, "y", "done")
+	fanTick(e, r)
+	wantFan(t, e, r, "after y", "x", "z")
+}
