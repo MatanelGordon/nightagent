@@ -29,6 +29,8 @@ async function fits(page) {
 async function exercise({context, app, api}) {
   const errors = [];
   const page = await context.newPage();
+  // The Queue opens as a List with three steps or fewer; this script begins in the Flow.
+  await page.addInitScript(() => localStorage.setItem('nightagent.flow.view.queue', 'flow'));
   page.on('pageerror', (error) => errors.push(String(error)));
   await page.emulateMedia({reducedMotion: 'reduce'});
   const phone = page.viewportSize().width === 390;

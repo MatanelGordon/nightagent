@@ -223,6 +223,8 @@ async function exercise(service) {
   const {context, host, state} = service;
   const verify = watch(context, host);
   const page = await context.newPage();
+  // The Queue opens as a List with three steps or fewer and keeps it; this script looks at the Flow.
+  await page.addInitScript(() => localStorage.setItem('nightagent.flow.view.queue', 'flow'));
   await page.emulateMedia({reducedMotion: 'reduce'});
   const parts = {page, state, ...helpers(service, page)};
   try {

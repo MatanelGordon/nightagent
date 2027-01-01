@@ -78,6 +78,8 @@ async function insideHours(service) {
   const {context, host, app, state} = service;
   const verify = watch(context, host);
   const page = await context.newPage();
+  // The Queue opens as a List with three steps or fewer; this script looks at the Flow.
+  await page.addInitScript(() => localStorage.setItem('nightagent.flow.view.queue', 'flow'));
   const {request, goto, names, finished, upload, add} = helpers(service, page);
   try {
     // Prompts is the first page, and the old address of Tonight leads to it.
@@ -258,6 +260,8 @@ async function outsideHours(now, service) {
   const {context, host} = service;
   const verify = watch(context, host);
   const page = await context.newPage();
+  // The Queue opens as a List with three steps or fewer; this script looks at the Flow.
+  await page.addInitScript(() => localStorage.setItem('nightagent.flow.view.queue', 'flow'));
   const {request, goto, names, finished, upload, add} = helpers(service, page);
   const {text: at} = opening(now);
   try {
