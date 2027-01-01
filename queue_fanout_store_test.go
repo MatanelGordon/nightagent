@@ -44,6 +44,17 @@ func TestQueueFanOutOldRule(t *testing.T) {
 	}
 }
 
+// TestQueueFanOutOldRuleRuns: two prompts behind the same step of a run are no
+// split inside the file, so the release before reads it and runs them.
+func TestQueueFanOutOldRuleRuns(t *testing.T) {
+	q := fanQueue("1 a", "2 b", "3 a 1")
+	q.Entries[0].AfterSteps, q.Entries[1].AfterSteps = []stepRef{{"run", "x.md"}}, []stepRef{{"run", "x.md"}}
+	must(t, queueCheck(q))
+	if err := oldQueueLinks(q); err != nil {
+		t.Fatalf("the release before refuses two prompts behind a step of a run: %v", err)
+	}
+}
+
 // TestQueueFanOutOldRelease: a start of the release before with a split in the
 // file. It says what is wrong, starts nothing and leaves the file as it is.
 func TestQueueFanOutOldRelease(t *testing.T) {
