@@ -52,6 +52,39 @@ describe('the queue as one graph', () => {
     expect(view.nodes.find((node) => node.id === waits.id)?.standing).toBe('After 2a-build.md');
   });
 
+  it.each([
+    ['runs after it when it does not need its success', { requires_success: false }, 'Next'],
+    ['still stands behind it when it needs its success', { requires_success: true }, 'After 1a-plan.md'],
+    ['still stands behind it in a run from before the setting', {}, 'After 1a-plan.md']
+  ])('a step behind a failed step %s', (_, more, standing) => {
+    const broken = run('2026-12-26_0000', [step('1a-plan.md', 'failed'), step('2a-build.md', 'queued', more)]);
+    expect(graphOf({ runs: [broken] }).nodes.find((node) => node.label === '2a-build.md')?.standing).toBe(standing);
+  });
+
+  it('marks the edge of a prompt that requires success, and says on the prompt that the setting can be changed', () => {
+    const first = entry(1, { last: false });
+    const plain = entry(2, { after: [first.id], last: false });
+    const strict = entry(3, { after: [plain.id], requires_success: true });
+    const view = graphOf({ queue: chainOf([first, plain, strict]) });
+
+    expect(view.edges.map(({ target, requires }) => [target, requires])).toEqual([[plain.id, undefined], [strict.id, true]]);
+    expect(view.nodes.map(({ canToggle, requiresSuccess }) => [canToggle, requiresSuccess])).toEqual([[undefined, undefined], [true, false], [true, true]]);
+  });
+
+  it('labels the edge into a prompt that a failed step holds with the reason', () => {
+    const failed = run('2026-12-26_0000', [step('1a-plan.md', 'failed')]);
+    const link = { run: failed.id, step: '1a-plan.md' };
+    const held = (reason: string) => entry(2, { after_steps: [link], requires_success: true, when: { code: 'blocked', issue: '1a-plan failed', reason, step: link, retry: true } });
+    const edge = (reason: string) => graphOf({ runs: [failed], queue: chainOf([held(reason)]) }).edges.find((item) => item.target === held(reason).id);
+
+    expect(edge('parent_failed')).toMatchObject({ state: 'blocked', requires: true, reason: 'Skipped: the previous step failed', label: 'Skipped: the previous step failed' });
+    expect(edge('parent_canceled')?.label).toBe('Skipped: the previous step was canceled');
+    expect(edge('parent_skipped')?.label).toBe('Skipped: the previous step was skipped');
+    // A step that did not start or is gone has no such sentence: the prompt says what is wrong where it stands.
+    expect(edge('parent_gone')).toMatchObject({ state: 'queued', requires: true });
+    expect(edge('parent_gone')?.label).toBeUndefined();
+  });
+
   it('draws what a step waited for in the run before, and no line to a run that is not shown', () => {
     const later = run('2026-12-26_0016', [step('1a-later.md', 'queued', { after_steps: [{ run: working.id, step: '3a-tests.md' }, { run: '2026-12-01_0000', step: 'old.md' }] })]);
     const view = graphOf({ runs: [later, working] });
@@ -123,5 +156,30 @@ describe('the queue as one graph', () => {
     const first = graphOf({ runs: [working], queue });
     const again = graphOf({ runs: [structuredClone(working)], queue: structuredClone(queue), now: now + 6000 });
     expect(again).toEqual(first);
+  });
+
+  it('stands the steps behind a split one column right of it, and the join right of both', () => {
+    const plan = entry(1, { last: false });
+    const build = entry(2, { after: [plan.id], last: false });
+    const docs = entry(3, { chain: 'b', label: '2b', after: [plan.id], requires_success: true, last: false });
+    const check = entry(4, { chain: 'b', label: '3b', after: [docs.id], last: false });
+    const join = entry(5, { after: [build.id, check.id], requires_success: true });
+    const view = graphOf({ queue: chainOf([plan, build, docs, check, join]) });
+    expect(new Map(view.nodes.map(({ id, order, row }) => [id, [order, row]]))).toEqual(new Map([
+      [plan.id, [0, 0]], [build.id, [1, 0]], [join.id, [3, 0]], [docs.id, [1, 1]], [check.id, [2, 1]]
+    ]));
+    expect(view.edges.map(({ source, target, requires }) => [source, target, !!requires])).toEqual([
+      [plan.id, build.id, false], [plan.id, docs.id, true], [docs.id, check.id, false], [build.id, join.id, true], [check.id, join.id, true]
+    ]);
+  });
+
+  it('says that a ready step of a run waits for a free lane, and keeps the other words for the other waits', () => {
+    const split = (more = {}) => run('2026-12-26_0000', [
+      step('1a-plan.md', 'done', { finished: '2026-12-26T00:12:00Z' }), step('2a-build.md', 'running', { started: '2026-12-26T00:14:00Z', after: ['1a-plan.md'] } as object),
+      step('2b-docs.md', 'queued', { after: ['1a-plan.md'], waits_for: 'lane' } as object), step('3b-check.md', 'queued', { after: ['2b-docs.md'] } as object)
+    ], more);
+    const stands = (shown: ReturnType<typeof split>) => graphOf({ runs: [shown] }).nodes.slice(2).map(({ standing, state }) => [standing, state]);
+    expect(stands(split())).toEqual([['Waiting for a free lane', 'queued'], ['After 2b-docs.md', 'queued']]);
+    expect(stands(split({ paused: true }))[0]).toEqual(['Paused', 'queued']);
   });
 });

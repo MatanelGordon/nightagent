@@ -547,7 +547,7 @@ func (e *engine) writeRunWithToken(id string, now time.Time, items []prompt, sou
 				return nil, err
 			}
 		}
-		s := &step{Name: p.Name, Chain: p.Chain, Slug: p.Slug, Options: p.Options, Source: p.Source, File: p.File, RerunOf: p.RerunOf, After: slices.Clone(p.After), AfterSteps: slices.Clone(p.AfterSteps), Number: p.Number, Line: p.Line, Entry: p.Entry, Files: p.Files, Detached: e.queueEntryDetached(p.Entry) || e.historyPromptDetached(p), Status: "queued", Events: []event{{At: now, Status: "queued"}}}
+		s := &step{Name: p.Name, Chain: p.Chain, Slug: p.Slug, Options: p.Options, Source: p.Source, File: p.File, RerunOf: p.RerunOf, After: slices.Clone(p.After), AfterSteps: slices.Clone(p.AfterSteps), Number: p.Number, Line: p.Line, Entry: p.Entry, Files: p.Files, RequiresSuccess: boolRef(p.RequiresSuccess), Detached: e.queueEntryDetached(p.Entry) || e.historyPromptDetached(p), Status: "queued", Events: []event{{At: now, Status: "queued"}}}
 		if source != nil || p.RerunOf != nil {
 			s.Digest = digest(p.Raw)
 		}

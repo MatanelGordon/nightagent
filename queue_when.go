@@ -21,6 +21,10 @@ type queueWhen struct {
 	Issue  string     `json:"issue,omitempty"`
 	Step   *stepRef   `json:"step,omitempty"`
 	Retry  bool       `json:"retry,omitempty"`
+	// Reason says in a word why a step of a run blocks it: parent_failed,
+	// parent_canceled, parent_skipped, parent_not_started, parent_moved or
+	// parent_gone.
+	Reason string `json:"reason,omitempty"`
 }
 
 // chainFacts is what decides when the prompts of the chain start, as the
@@ -73,10 +77,12 @@ func (f chainFacts) when(entry queueEntry, names map[string]string) queueWhen {
 	for _, parent := range entry.After {
 		after = append(after, names[parent])
 	}
+	if hold := linkHoldOf(entry, f.steps); hold.issue != "" {
+		ref := entry.AfterSteps[hold.at]
+		return queueWhen{Code: "blocked", Issue: hold.issue, Step: &ref, Retry: f.steps[ref].retry, Reason: hold.reason}
+	}
 	for _, ref := range entry.AfterSteps {
-		if link := f.steps[ref]; link.issue != "" {
-			return queueWhen{Code: "blocked", Issue: link.issue, Step: &ref, Retry: link.retry}
-		} else if !link.met {
+		if link := f.steps[ref].as(entry.RequiresSuccess); !link.met && link.status != "failed" {
 			after = append(after, ref.Step)
 		}
 	}

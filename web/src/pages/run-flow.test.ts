@@ -88,6 +88,29 @@ describe('run-flow pages', () => {
     expect(oldGraph.edges.map(({ source, target }) => [source, target])).toEqual([['1a-old.md', '2a-old.md']]);
   });
 
+  it('old run without the key reads as must succeed, and a new run says how each step ran', () => {
+    const skipped = { at: '2026-12-21T22:45:53Z', status: 'skipped', note: 'Skipped: the previous step failed' };
+    const older = graphForRun({ ...run, steps: [
+      { ...step, name: '1a-old.md' }, { ...step, name: '2a-old.md', status: 'skipped', events: [skipped] }
+    ] });
+    expect(older.edges).toEqual([{
+      id: '1a-old.md-2a-old.md', source: '1a-old.md', target: '2a-old.md', state: 'blocked', requires: true,
+      label: 'Skipped: the previous step failed', reason: 'Skipped: the previous step failed'
+    }]);
+    expect(older.nodes.map((node) => node.requiresSuccess)).toEqual([undefined, true]);
+
+    // After a failed step the next one runs anyway; only the one that needs a success is held, with its reason.
+    const newer = graphForRun({ ...run, steps: [
+      { ...step, name: '1a-fails.md', requires_success: false },
+      { ...step, name: '2a-anyway.md', status: 'done', requires_success: false },
+      { ...step, name: '3a-strict.md', status: 'queued', requires_success: true }
+    ] });
+    expect(newer.edges.map(({ target, state, requires, label }) => [target, state, requires, label])).toEqual([
+      ['2a-anyway.md', 'queued', undefined, undefined], ['3a-strict.md', 'done', true, undefined]
+    ]);
+    expect(newer.nodes.map((node) => node.requiresSuccess)).toEqual([undefined, undefined, true]);
+  });
+
   it('separates the attempt total from the current attempt', async () => {
     const retried = { ...run, steps: [{ ...step, options: { max_retries: 2 } }] };
     window.location.hash = `#step/${run.id}/${step.name}`;
@@ -200,6 +223,18 @@ describe('run-flow pages', () => {
     render(RunPage, { fetcher: fetcher(mixed), poll: false });
     const legend = await screen.findByRole('list', { name: 'Legend' });
     for (const state of ['Failed', 'Waiting', 'Done']) expect(within(legend).getByText(state)).toBeVisible();
+  });
+
+  it('says on the run page and the step page that a ready step waits for a free lane', async () => {
+    const waiting = { ...run, finished: '0001-01-01T00:00:00Z', steps: [{ ...step, name: '2b-docs.md', status: 'queued', attempts: 0, events: [], waits_for: 'lane' }] };
+    window.location.hash = '#run/2026-12-21_2239';
+    const page = render(RunPage, { fetcher: fetcher(waiting), poll: false });
+    const table = await screen.findByRole('tabpanel');
+    await waitFor(() => expect(within(table).getAllByText('Waiting for a free lane').length).toBeGreaterThan(0));
+    page.unmount();
+    window.location.hash = '#step/2026-12-21_2239/2b-docs.md';
+    render(StepPage, { fetcher: fetcher(waiting), poll: false, connect: () => (async function* () {})() });
+    expect((await screen.findByText('Waiting for a free lane')).closest('[role=status]')).toHaveAttribute('title', 'It is ready. Prompts at once (Settings, Harness) are all in use.');
   });
 
   it('counts outcomes and describes attempts without ratios', async () => {

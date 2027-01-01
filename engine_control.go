@@ -182,10 +182,8 @@ func (e *engine) requeues(r *run, p *step, action string) ([]*step, error) {
 			break
 		}
 	}
-	for _, i := range runAncestors(r, at) {
-		if r.Steps[i].Status != "done" {
-			return nil, errors.New("requeue the first unfinished step before it")
-		}
+	if runVerdicts(r)[at] != verdictRun {
+		return nil, errors.New("requeue the first unfinished step before it")
 	}
 	descendants := runDescendants(r, at)
 	for _, i := range descendants {

@@ -4,6 +4,7 @@
   import FlowFrame from './FlowFrame.svelte';
   import { CHAIN_NODE_SIZE } from './dimensions';
   import { layoutChainGraph } from './layout';
+  import RoutedEdge from './RoutedEdge.svelte';
   import { waitsFor } from './sentences';
   import type { ChainEdge, ChainLane, ChainNode } from './types';
 
@@ -21,6 +22,11 @@
   export let anchor = '';
 
   const nodeTypes = { chain: ChainNodeView };
+  const edgeTypes = { routed: RoutedEdge };
+  // The two arrows differ by shape: a thin line with an open head runs anyway, a thick line with a closed head and
+  // a badge runs only after a success. The colour still says only the state, as before.
+  const stroke = (state: string | undefined) => state === 'done' ? 'var(--color-ok)' : state === 'running' ? 'var(--color-running)' :
+    state === 'dependency' ? 'var(--color-muted)' : state === 'blocked' ? 'var(--color-bad)' : 'var(--color-line-strong)';
   $: layout = layoutChainGraph(nodes, lanes, edges);
   // The canvas is as high as its steps need at full size, with the room the fit leaves around them: one row of
   // steps is a low band and not a hall. Graphs that reach the ceiling keep the height, and so the zoom, they had.
@@ -44,15 +50,17 @@
     id: edge.id,
     source: edge.source,
     target: edge.target,
-    type: 'smoothstep',
+    type: 'routed',
+    data: { requires: !!edge.requires, path: edge.path, labelX: edge.labelX, labelY: edge.labelY },
     label: edge.label,
+    ariaLabel: edge.name,
     animated: edge.animated,
-    class: edge.class,
-    markerEnd: edge.state === 'dependency' ? { type: MarkerType.ArrowClosed, color: 'var(--color-muted)' } : undefined,
-    style: edge.state === 'done' ? 'stroke: var(--color-ok); opacity: .65' :
+    class: edge.requires ? `${edge.class} edge-requires` : edge.class,
+    markerEnd: { type: edge.requires ? MarkerType.ArrowClosed : MarkerType.Arrow, color: stroke(edge.state) },
+    style: `${edge.state === 'done' ? 'stroke: var(--color-ok); opacity: .65' :
       edge.state === 'running' ? 'stroke: var(--color-running)' :
       edge.state === 'dependency' ? 'stroke: var(--color-muted)' :
-      edge.state === 'blocked' ? 'stroke: var(--color-bad); stroke-dasharray: 6 5' : 'stroke: var(--color-line-strong)'
+      edge.state === 'blocked' ? 'stroke: var(--color-bad); stroke-dasharray: 6 5' : 'stroke: var(--color-line-strong)'}${edge.requires ? '; stroke-width: 2.5' : ''}`
   }));
 </script>
 
@@ -65,6 +73,7 @@
     {minZoom}
     edges={flowEdges}
     {nodeTypes}
+    {edgeTypes}
     style={`width:100%;height:${height}px;`}
   />
 {/key}
@@ -73,5 +82,4 @@
   /* A solid ground: a line that runs behind a faded step does not cross its text. */
   :global(.svelte-flow__node-chain) { border: 0; border-radius: var(--radius-panel); background: var(--color-ink-900); padding: 0; }
   :global(.svelte-flow__edge.edge-running path) { stroke-dasharray: 7 6; }
-  :global(.svelte-flow__edge.edge-blocked .svelte-flow__edge-textbg) { fill: var(--color-ink-900); }
 </style>

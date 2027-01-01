@@ -184,7 +184,7 @@ Decide from the output:
 | Less than 700 MB free on either path | Ask the user to make room. |
 | `FAIL` lines in the health check | Note them. They are older than the migration, so do not blame it for them later. |
 
-**Interrupting an unfinished run can lose work.** Before the run's stop time (`schedule.stop_after`, 07:30 by default), NightAgent queues the interrupted step again and resumes its saved session. After the stop time, it marks the step as failed and skips the rest of the chain. A run that is still active during the day is usually past its stop time, so wait for it. `check-idle` enforces this in steps 7 and 8. Remove that line from the blocks only if the user agreed to interrupt the run.
+**Interrupting an unfinished run can lose work.** Before the run's stop time (`schedule.stop_after`, 07:30 by default), NightAgent queues the interrupted step again and resumes its saved session. After the stop time, it marks the step as failed, and the steps of its chain that need its success (`requires_success: true`, which every step of a run made before the upgrade counts as) are skipped. A run that is still active during the day is usually past its stop time, so wait for it. `check-idle` enforces this in steps 7 and 8. Remove that line from the blocks only if the user agreed to interrupt the run.
 
 ### 4. Test the harness before you change anything
 

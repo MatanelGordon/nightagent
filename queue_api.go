@@ -35,10 +35,13 @@ type queuePostInput struct {
 	NewChain     bool                    `json:"new_chain"`
 	DryRun       bool                    `json:"dry_run"`
 	RequireRun   bool                    `json:"require_run"`
+	// RequiresSuccess is nil when the request leaves it to the prompt.
+	RequiresSuccess *bool `json:"requires_success"`
 }
 type queueCandidate struct {
 	name, from, source, file, chain, field string
 	historyFiles, detached                 bool
+	requires                               *bool // requires_success of the step that History runs again
 	parents                                []string
 	raw                                    []byte
 	rerun                                  *rerunOf
@@ -204,6 +207,9 @@ func validateQueueLinks(input queuePostInput) error {
 	if input.HistorySteps != nil && !input.NewChain {
 		return invalidRequest("history_steps must start new chains.")
 	}
+	if input.HistorySteps != nil && input.RequiresSuccess != nil {
+		return invalidRequest("requires_success applies to one prompt.")
+	}
 	return nil
 }
 func (e *engine) prepareQueuePost(ctx context.Context, input queuePostInput) ([]queueCandidate, error) {
@@ -286,6 +292,7 @@ func (e *engine) prepareHistoryCandidate(name string, ref queueHistoryInput) ([]
 		rerun: &rerunOf{Run: ref.Run, Step: ref.Step, Edited: edited},
 	}
 	candidate.historyFiles, candidate.detached = stepCopy.Files != nil, stepCopy.Detached
+	candidate.requires = boolRef(stepCopy.requiresSuccess())
 	return []queueCandidate{candidate}, validateQueuePrompt(candidate)
 }
 func (e *engine) prepareHistoryCandidates(ref queueHistoryStepsInput) ([]queueCandidate, error) {
@@ -319,6 +326,7 @@ func (e *engine) prepareHistoryCandidates(ref queueHistoryStepsInput) ([]queueCa
 		copy := *st
 		candidate := queueCandidate{name: copy.sourceFile(), from: "history", source: copy.Source, file: copy.sourceFile(), chain: copy.Chain, field: "history_steps.steps", rerun: &rerunOf{Run: ref.Run, Step: name}}
 		candidate.historyFiles, candidate.detached = copy.Files != nil, copy.Detached
+		candidate.requires = boolRef(copy.requiresSuccess())
 		for i, current := range r.Steps {
 			if current.Name == name {
 				candidate.parents = selectedParents(r, parents, i, selected)
@@ -454,12 +462,14 @@ func (e *engine) queuePut(w http.ResponseWriter, r *http.Request, id string) (an
 		Content    *string    `json:"content"`
 		Name       *string    `json:"name"`
 		AfterSteps *[]stepRef `json:"after_steps"`
+		// RequiresSuccess is the switch of the Queue (queue_requires.go).
+		RequiresSuccess *bool `json:"requires_success"`
 	}
 	if err := readScheduleBody(w, r, &input); err != nil {
 		return nil, 0, err
 	}
-	if (input.Content == nil && input.Name == nil) == (input.AfterSteps == nil) {
-		return nil, 0, invalidRequest("Send content, name, or both, or after_steps by itself.")
+	if countTrue(input.Content != nil || input.Name != nil, input.AfterSteps != nil, input.RequiresSuccess != nil) != 1 {
+		return nil, 0, invalidRequest("Send content, name, or both, or after_steps by itself, or requires_success by itself.")
 	}
 	tag, err := queueOptionalTag(r)
 	if err != nil {
@@ -467,6 +477,9 @@ func (e *engine) queuePut(w http.ResponseWriter, r *http.Request, id string) (an
 	}
 	if input.AfterSteps != nil {
 		return e.queueRelink(w, id, tag, *input.AfterSteps)
+	}
+	if input.RequiresSuccess != nil {
+		return e.queueRequire(w, id, tag, *input.RequiresSuccess)
 	}
 	defer e.queueStagingBegin()()
 	for {
@@ -540,6 +553,9 @@ func (e *engine) queuePut(w http.ResponseWriter, r *http.Request, id string) (an
 			}
 			next.Entries[i].Name, next.Entries[i].Title = name, promptTitle(raw)
 			next.Entries[i].Digest, next.Entries[i].Bytes = digest(raw), int64(len(raw))
+			if stated := statedRequires(raw); input.Content != nil && stated != nil {
+				next.Entries[i].RequiresSuccess = *stated
+			}
 		}
 		next.Revision = newQueueRevision()
 		if err = queueCheck(next); err == nil {

@@ -219,6 +219,7 @@ async function main() {
       name: 'skipped.md',
       content: '# Skipped prompt\n\nThis follows the failed prompt.\n',
       after: [failed.entry.id],
+      requires_success: true,
     });
     const original = await json('/runs', 'POST', {});
     await waitForRun(page, original.id);

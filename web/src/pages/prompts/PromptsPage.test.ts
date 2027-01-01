@@ -643,12 +643,13 @@ describe('PromptsPage', () => {
     const canvas = await screen.findByLabelText(/waits for flow canvas/);
     await waitFor(() => expect(canvas.querySelector('[data-flow-canvas]')).toBeInTheDocument());
     await user.click(screen.getAllByRole('button', { name: 'Run after 2a follow-up.md' }).at(-1)!);
-    expect(canvas.querySelector('marker')).toBeNull();
+    const heads = () => canvas.querySelectorAll('marker').length;
+    const before = heads();
     await user.click(screen.getByRole('button', { name: 'Drafts/Shares' }));
     await user.click(await screen.findByRole('option', { name: /merge\.md/ }));
     await waitFor(() => expect(addPrompt()).toBeEnabled());
-    // Only dependency arrows use SVG markers. The chain has no joins yet.
-    await waitFor(() => expect(canvas.querySelector('marker')).toBeInTheDocument());
+    // Every arrow has a head, and a dependency arrow has one of its own. The chain has no joins yet.
+    await waitFor(() => expect(heads()).toBe(before + 1));
   });
 
   it('describes and validates a multi-parent join on the accessible list', async () => {
@@ -662,14 +663,16 @@ describe('PromptsPage', () => {
     await waitFor(() => tailA().forEach((button) => expect(button).toHaveAttribute('aria-pressed', 'true')));
     await user.click(tailB().at(-1)!);
     await waitFor(() => tailB().forEach((button) => expect(button).toHaveAttribute('aria-pressed', 'true')));
-    expect(screen.getAllByRole('button', { name: /cannot be picked: only the last step of a chain can/ })[0]).toBeDisabled();
+    // A prompt that already has a next step can be picked too.
+    expect(screen.queryByRole('button', { name: /cannot be picked/ })).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Run after 1a budget.md' }).at(-1)).toBeEnabled();
     const summary = whatItWaitsFor();
     await waitFor(() => expect(summary).toHaveTextContent('A join. It waits for 2a and 1b'));
     expect(summary).toHaveTextContent('new session given every one of their answers');
     expect(addPrompt()).toBeEnabled();
   });
 
-  it('offers only the last steps in the phone parent picker after a join', async () => {
+  it('offers every prompt in the phone parent picker, also those that a join follows', async () => {
     const joined = {
       id: '4444444444444444', name: 'merge.md', chain: 'a', label: '3a', title: 'Merge both answers',
       after: ['2222222222222222', '3333333333333333'], last: true, digest: 'd', bytes: 42,
@@ -688,8 +691,9 @@ describe('PromptsPage', () => {
 
     render(PromptsPage, { props: { params: { tab: 'add', source: 'inbox', name: 'budget.md' }, poll: false } });
     await screen.findByRole('heading', { name: 'Add a prompt' });
-    expect(screen.queryByRole('button', { name: 'Run after 1b review.md' })).not.toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'Run after 3a merge.md' })).toHaveLength(2);
+    const phone = screen.getAllByRole('button', { name: 'Run after 1b review.md' }).at(-1)!;
+    expect(phone).toHaveTextContent('next: 3a merge.md');
   });
 
   it('asks before leaving a waiting prompt with unsaved edits', async () => {
@@ -842,7 +846,7 @@ describe('PromptsPage', () => {
 
     await user.click(within(dialog).getByRole('button', { name: 'Remove from the queue' }));
     const confirmation = within(dialog).getByRole('alertdialog', { name: 'Remove renamed.md?' });
-    expect(confirmation).toHaveTextContent('Its next step will wait for what this one waited for');
+    expect(confirmation).toHaveTextContent('The steps after it will wait for what this one waited for.');
     await user.click(within(confirmation).getByRole('button', { name: 'Remove prompt' }));
     await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/queue/2222222222222222'), expect.objectContaining({ method: 'DELETE' })));
   });
@@ -890,19 +894,19 @@ describe('PromptsPage', () => {
     expect(addPrompt()).toBeEnabled();
   });
 
-  it('drops a selected parent that is no longer a last step after the queue is read again', async () => {
+  it('drops a selected parent that has left the queue after the queue is read again', async () => {
     const user = userEvent.setup();
     const normal = mockAPI();
     const successor = {
       id: '4444444444444444', name: 'new-tail.md', chain: 'a', label: '3a', title: 'Newest tail',
-      after: ['2222222222222222'], last: true, digest: 'd', bytes: 19,
+      after: [], last: true, digest: 'd', bytes: 19,
       added: '2026-12-22T20:03:00Z', from: 'upload', links: { raw: '/api/queue/4444444444444444/raw' }
     };
     const refreshed = {
       ...queue,
       revision: 'bbbbbbbbbbbbbbbb',
-      chains: [{ id: 'a', entries: ['1111111111111111', '2222222222222222', successor.id] }, queue.chains[1]],
-      entries: [...queue.entries.map((entry) => entry.id === '2222222222222222' ? { ...entry, last: false } : entry), successor]
+      chains: [{ id: 'a', entries: [successor.id] }, queue.chains[1]],
+      entries: [...queue.entries.filter((entry) => entry.chain !== 'a'), successor]
     };
     let validations = 0;
     vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {

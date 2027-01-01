@@ -99,7 +99,7 @@ func (m *reportModel) summarize(ctx context.Context, source string) (summary, er
 }
 
 func (m *reportModel) summarizeStep(ctx context.Context, p step, source string) (summary, error) {
-	return m.summarizeWithFacts(ctx, reportStatus(p), source)
+	return m.summarizeWithFacts(ctx, reportStatus(p)+failedParentFacts(p), source)
 }
 
 func (m *reportModel) summarizeWithFacts(ctx context.Context, facts, source string) (summary, error) {

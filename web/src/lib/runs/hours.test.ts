@@ -96,7 +96,11 @@ describe('where a prompt stands', () => {
     ['trying again at a time not yet set', { status: 'retrying', next: '0001-01-01T00:00:00Z' }, [], false, 'Tries again soon'],
     ['the next step', { status: 'queued' }, [], false, 'Next'],
     ['behind another step', { status: 'queued' }, ['2b-tests.md'], false, 'After 2b-tests.md'],
-    ['in a paused run', { status: 'queued' }, [], true, 'Paused']
+    ['in a paused run', { status: 'queued' }, [], true, 'Paused'],
+    ['ready without a free lane', { status: 'queued', waits_for: 'lane' as const }, [], false, 'Waiting for a free lane'],
+    ['behind another step, whatever the lanes', { status: 'queued', waits_for: 'lane' as const }, ['2b-tests.md'], false, 'After 2b-tests.md'],
+    ['in a paused run, whatever the lanes', { status: 'queued', waits_for: 'lane' as const }, [], true, 'Paused'],
+    ['running, whatever the lanes', { status: 'running', waits_for: 'lane' as const, started: '2026-12-26T00:14:00Z' }, [], false, 'Running since 00:14 UTC']
   ])('says it for a step of a run: %s', (_name, step, after, paused, text) => {
     expect(stepStanding(step, { after, paused }, planned, now)).toBe(text);
   });

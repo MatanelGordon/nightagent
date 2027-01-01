@@ -11,7 +11,9 @@ import (
 	"strings"
 )
 
-const queueVersion = 1
+// queueVersion stays 2 with several prompts behind one: the file has no new
+// key, and a release that allows only one refuses such a chain by itself.
+const queueVersion = 2
 
 type queueDisk struct {
 	Version  int          `json:"version"`
@@ -24,6 +26,9 @@ var (
 	renameQueue     = os.Rename
 	writeQueue      = saveQueue
 	syncQueueFolder = syncFolder
+	// checkLoadedQueue checks the queue file at the start. Tests replace it with
+	// the rule of the release before.
+	checkLoadedQueue = queueCheck
 )
 
 func queuePath(s *settings) string { return filepath.Join(queueDir(s), "queue.json") }
@@ -100,12 +105,15 @@ func (e *engine) loadQueueState(removal *sourceRemoval) error {
 		dec := json.NewDecoder(bytes.NewReader(b))
 		dec.DisallowUnknownFields()
 		err = dec.Decode(&disk)
-		if err == nil && disk.Version != queueVersion {
+		if err == nil && disk.Version != queueVersion && disk.Version != 1 {
 			err = fmt.Errorf("unsupported queue version %d", disk.Version)
 		}
 		q := &queueState{Revision: disk.Revision, Chains: disk.Chains, Entries: disk.Entries}
 		if err == nil {
-			err = queueCheck(q)
+			err = checkLoadedQueue(q)
+		}
+		if err == nil && disk.Version == 1 {
+			err = queueKeepsOldRule(e.s, q)
 		}
 		if err == nil {
 			e.queue = q
@@ -152,12 +160,10 @@ func (e *engine) dropTakenQueueEntries() error {
 			next, ids = queueLinked(next, took, r.ID), append(ids, took...)
 		}
 	}
-	for _, id := range ids {
-		next = queueWithout(next, id)
-	}
 	if len(ids) == 0 {
 		return nil
 	}
+	next = queueWithout(next, ids...)
 	if err := writeQueue(e.s, next); err != nil {
 		return err
 	}
@@ -286,7 +292,7 @@ func (e *engine) queueCommit(next *queueState, staged map[string]string) error {
 	e.queue = next
 	labels := queueLabels(next)
 	for _, entry := range added {
-		data := fields{"entry": entry.ID, "file": entry.Name, "chain": entry.Chain, "from": entry.From, "join": len(entry.After) > 1}
+		data := fields{"entry": entry.ID, "file": entry.Name, "chain": entry.Chain, "from": entry.From, "join": len(entry.After) > 1, "requires_success": entry.RequiresSuccess}
 		if entry.Source != "" {
 			data["source"] = entry.Source
 		}
@@ -366,6 +372,9 @@ func (e *engine) queueReplace(next *queueState, id, staged string) error {
 	if before.Name != after.Name {
 		data["was"] = before.Name
 	}
+	if before.RequiresSuccess != after.RequiresSuccess {
+		data["requires_success"] = after.RequiresSuccess
+	}
 	events.emit(queueChanged, where{}, after.Name+" changed in the chain", data)
 	return nil
 }
@@ -404,8 +413,8 @@ func (e *engine) queueRemoveFrom(next *queueState, ids []string, take bool) ([]s
 		if _, ok := removed[id]; !ok {
 			return nil, fmt.Errorf("queue entry %s not found", id)
 		}
-		next = queueWithout(next, id)
 	}
+	next = queueWithoutSteps(next, e.stepsBefore, ids...)
 	action := "remove"
 	if take {
 		action = "take"

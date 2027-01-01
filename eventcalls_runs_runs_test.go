@@ -190,7 +190,7 @@ var _ = addEventCases(
 	eventCase{event: "run.finished", cause: func(t *testing.T, got *capturedEvents) {
 		s := quietSettings(t, func(c config) { c["chains"]["max_parallel_chains"] = 1 })
 		e, id := startNight(t, s, map[string]string{
-			"1a-done.md": "Done", "1b-fail.md": "---\nmax_retries: 0\n---\n[FAIL] Fail", "2b-skipped.md": "Skipped",
+			"1a-done.md": "Done", "1b-fail.md": "---\nmax_retries: 0\n---\n[FAIL] Fail", "2b-skipped.md": "---\nrequires_success: true\n---\nSkipped",
 			"1c-cancel.md": "[SLEEP:5s] Canceled", "1d-late.md": "Went on in the chain",
 		})
 		finish(t, e, id, stepIn("1c-cancel.md", "running"))
