@@ -88,12 +88,12 @@ func TestSettingsAreSavedWhileAHandlerIsMade(t *testing.T) {
 	stop, stopped := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(stopped)
-		for {
+		for { // A handler first, then the check: one is made even when the saves end early.
+			e.handler()
 			select {
 			case <-stop:
 				return
 			default:
-				e.handler()
 			}
 		}
 	}()
