@@ -48,6 +48,9 @@ type queueEntry struct {
 	// Line is the line of a run that this prompt carries on, which names its
 	// {branch} (lines.go). A prompt behind it on its line carries on the same.
 	Line *runLine `json:"line,omitempty"`
+	// RequiresSuccess says that it runs only if every step it waits for
+	// succeeded (requires_success.go). Without it, it also runs after a failure.
+	RequiresSuccess bool `json:"requires_success"`
 }
 
 type queueState struct {
@@ -64,10 +67,11 @@ var (
 			field("chain", "The letter of its line in the chain"), field("after?", "The labels of the entries it waits for"), field("after_steps?", "The steps of runs it waits for, each as run/step"),
 			field("from", "upload, source, history, import, upgrade, or run for a step that went on in the chain"),
 			field("source?", "The waiting-file source; absent for folders.inbox"), field("join", "Whether the entry waits for several parents"),
+			field("requires_success", "Whether it runs only if every step it waits for succeeded"),
 		}})
 	queueChanged = define(eventDef{Name: "queue.changed", Level: "info",
-		Meaning: "The name or copied text of a prompt in the chain changed, or the steps of runs it waits for",
-		Fields:  []fieldDef{field("entry", "The chain entry ID"), field("file", "The current prompt name"), field("bytes", "The current prompt size"), field("was?", "The earlier name, when it changed"), field("after_steps?", "How many steps of runs it waits for now, when that changed")}})
+		Meaning: "The name or copied text of a prompt in the chain changed, or the steps of runs it waits for, or whether it requires their success",
+		Fields:  []fieldDef{field("entry", "The chain entry ID"), field("file", "The current prompt name"), field("bytes", "The current prompt size"), field("was?", "The earlier name, when it changed"), field("after_steps?", "How many steps of runs it waits for now, when that changed"), field("requires_success?", "Whether it runs only if every step it waits for succeeded, when that changed")}})
 	queueRemoved = define(eventDef{Name: "queue.removed", Level: "info",
 		Meaning: "A prompt was removed from the chain and its successor was spliced to its parents",
 		Fields:  []fieldDef{field("entry", "The removed chain entry ID"), field("file", "The removed prompt name"), field("spliced", "How many parent links were put on its successor")}})

@@ -61,3 +61,10 @@ func skipVerb(end string) string {
 	}
 	return "failed"
 }
+
+// requiresSuccess says whether the step runs only if every step it waits for
+// succeeded. A step of a run from before the key has none and keeps the rule
+// of then: a failure skips what waits for it.
+func (p *step) requiresSuccess() bool { return p.RequiresSuccess == nil || *p.RequiresSuccess }
+
+func boolRef(value bool) *bool { return &value }

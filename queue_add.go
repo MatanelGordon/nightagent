@@ -35,6 +35,9 @@ func (e *engine) buildQueueAdditions(q *queueState, input queuePostInput, candid
 		}
 		entry := newQueueAPIEntry(next, candidates[0], chain, after)
 		entry.AfterSteps = slices.Clone(input.AfterSteps)
+		if input.RequiresSuccess != nil {
+			entry.RequiresSuccess = *input.RequiresSuccess
+		}
 		e.carryOn(next, &entry)
 		next, err = queueWith(next, entry)
 		if err != nil {
@@ -71,7 +74,7 @@ func (e *engine) buildQueueAdditions(q *queueState, input queuePostInput, candid
 
 func newQueueAPIEntry(q *queueState, candidate queueCandidate, chain string, after []string) queueEntry {
 	return queueEntry{ID: newQueueEntryID(q), Name: candidate.name, Chain: chain, Title: promptTitle(candidate.raw), After: slices.Clone(after),
-		Digest: digest(candidate.raw), Bytes: int64(len(candidate.raw)), Added: time.Now().UTC(), From: candidate.from, Source: candidate.source, File: candidate.file, RerunOf: candidate.rerun, Detached: candidate.detached}
+		Digest: digest(candidate.raw), Bytes: int64(len(candidate.raw)), Added: time.Now().UTC(), From: candidate.from, Source: candidate.source, File: candidate.file, RerunOf: candidate.rerun, Detached: candidate.detached, RequiresSuccess: candidate.requiresSuccess()}
 }
 
 // checkQueueRun checks the same start the page showed, under the queue lock.
