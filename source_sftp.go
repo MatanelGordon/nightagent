@@ -10,8 +10,8 @@ import (
 	"unicode"
 )
 
-// sftpSourceFields are the fields of the kind "sftp". None is Secret, because
-// none ever holds key material: key_file and key_env say where the key is.
+// sftpSourceFields are the fields of the kind "sftp". Only password is Secret:
+// key_file and key_env say where the private key is and never hold it.
 // source_sftp_source.go registers the kind.
 var sftpSourceFields = []sourceField{
 	{Key: "host", Label: "Host", Help: "The name or address of the SFTP server.", Type: "text", Required: true, Default: ""},
@@ -19,9 +19,14 @@ var sftpSourceFields = []sourceField{
 	{Key: "user", Label: "User", Help: "", Type: "text", Required: true, Default: ""},
 	{Key: "path", Label: "Folder", Help: "Where the prompts are on the server, as a full path such as /prompts.", Type: "text", Required: true, Default: ""},
 	{Key: "host_key", Label: "Host key", Help: "The server's public key as one line, such as ssh-ed25519 AAAA…. NightAgent connects only to a server that shows this key.", Type: "text", Required: true, Default: ""},
+	{Key: "auth", Label: "Sign in with", Help: "Use key for a private key, or password for the password of the account.", Type: "choice", Choices: []string{sftpAuthKey, sftpAuthPassword}, Default: sftpAuthKey},
 	{Key: "key_file", Label: "Private key file", Help: "A file on this machine. NightAgent reads it when it connects and never stores its content.", Type: "path", Default: ""},
 	{Key: "key_env", Label: "Private key variable", Help: "The name of an environment variable that holds the key.", Type: "text", Default: ""},
+	{Key: "password", Label: "Password", Help: "The secret that the account signs in with instead of a private key. A saved secret stays masked.", Type: "text", Secret: true, Default: ""},
 	{Key: "outputs", Label: "Answers folder", Help: "Leave it empty. An SFTP source is read only for now and copies no answers.", Type: "text", Default: ""},
+	{Key: "read_connections", Label: "Read connections", Help: "How many connections to the server read prompts at the same time, from 1 to 8.", Type: "number", Default: sftpPoolReadDefault},
+	{Key: "write_connections", Label: "Write connections", Help: "How many connections to the server are kept for writing, from 1 to 4. None is used while the source is read only.", Type: "number", Default: sftpPoolWriteDefault},
+	{Key: "refresh_interval", Label: "Refresh interval", Help: "How long the list of waiting prompts is kept before it is read again, from 10s to 1h.", Type: "duration", Default: "1m"},
 }
 
 // sftpUserLimit is the longest account name the settings accept.
@@ -34,6 +39,9 @@ func checkSFTPSource(config sourceConfig, s *settings) error {
 		return err
 	}
 	if err := sftpKeyFileField(config.ID, fieldText(config.Fields["key_file"]), s); err != nil {
+		return err
+	}
+	if err := sftpNumbersOf(config); err != nil {
 		return err
 	}
 	// The source only reads for now: it has no claim on the server, so two
@@ -52,13 +60,13 @@ func checkSFTPSource(config sourceConfig, s *settings) error {
 func sftpTargetOf(config sourceConfig) (sftpTarget, error) {
 	id := config.ID
 	host := fieldText(config.Fields["host"])
-	if host == "" || strings.ContainsAny(host, "/\\@ ") || sftpHasControl(host) {
+	if !sftpHostValid(host) {
 		return sftpTarget{}, fmt.Errorf("sources.%s.host must be the name or address of a server", id)
 	}
 	port := 22
 	if value, set := config.Fields["port"]; set && value != nil {
 		number, ok := value.(int)
-		if !ok || number < 1 || number > 65535 {
+		if !ok || !sftpPortValid(number) {
 			return sftpTarget{}, fmt.Errorf("sources.%s.port must be from 1 to 65535", id)
 		}
 		port = number
@@ -80,24 +88,23 @@ func sftpTargetOf(config sourceConfig) (sftpTarget, error) {
 	if err != nil {
 		return sftpTarget{}, err
 	}
-	keyFile, keyEnv := fieldText(config.Fields["key_file"]), fieldText(config.Fields["key_env"])
-	switch {
-	case keyFile == "" && keyEnv == "":
-		return sftpTarget{}, fmt.Errorf("sources.%s.key_file or key_env must be set", id)
-	case keyFile != "" && keyEnv != "":
-		return sftpTarget{}, fmt.Errorf("sources.%s.key_file and key_env cannot both be set", id)
-	}
-	if err := sftpKeyFileField(id, keyFile, nil); err != nil {
+	auth, err := sftpAuthOf(config)
+	if err != nil {
 		return sftpTarget{}, err
-	}
-	if keyEnv != "" && !sftpKeyEnvPattern.MatchString(keyEnv) {
-		return sftpTarget{}, fmt.Errorf("sources.%s.key_env must match %s", id, sftpKeyEnvPattern)
 	}
 	return sftpTarget{
 		ID: id, Address: net.JoinHostPort(host, strconv.Itoa(port)), User: user,
-		HostKey: hostKey, KeyFile: keyFile, KeyEnv: keyEnv, Timeout: config.Timeout,
+		HostKey: hostKey, Auth: auth.method, KeyFile: auth.keyFile, KeyEnv: auth.keyEnv, Password: auth.password, Timeout: config.Timeout,
 	}, nil
 }
+
+// sftpHostValid says whether a text can be the name or address of a server:
+// not empty, and no path, account, space or control character in it.
+func sftpHostValid(host string) bool {
+	return host != "" && !strings.ContainsAny(host, "/\\@ ") && !sftpHasControl(host)
+}
+
+func sftpPortValid(port int) bool { return port >= 1 && port <= 65535 }
 
 func sftpHasControl(text string) bool {
 	return strings.IndexFunc(text, unicode.IsControl) >= 0

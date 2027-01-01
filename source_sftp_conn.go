@@ -58,15 +58,19 @@ type sftpConnectError struct {
 func (e *sftpConnectError) Error() string { return e.err.Error() }
 func (e *sftpConnectError) Unwrap() error { return e.err }
 
-// sftpTarget is what one connection needs. It holds where the key is, never the key.
+// sftpTarget is what one connection needs. It holds where the key is, never
+// the key. It does hold the password of a password sign-in, so it prints
+// itself without it (source_sftp_auth.go).
 type sftpTarget struct {
-	ID      string
-	Address string
-	User    string
-	HostKey ssh.PublicKey
-	KeyFile string
-	KeyEnv  string
-	Timeout time.Duration
+	ID       string
+	Address  string
+	User     string
+	HostKey  ssh.PublicKey
+	Auth     string // sftpAuthKey (also when empty) or sftpAuthPassword
+	KeyFile  string
+	KeyEnv   string
+	Password string
+	Timeout  time.Duration
 }
 
 // sftpConn is one connection. It closes itself when the time of its call is
@@ -169,7 +173,7 @@ func sftpOpen(ctx context.Context, target sftpTarget) (*sftpConn, error) {
 	late := func() error {
 		return fmt.Errorf("sources.%s: %w: %w", target.ID, errSFTPLate, opening.Err())
 	}
-	signer, err := sftpSignerIn(opening, target)
+	methods, err := sftpAuthMethods(opening, target)
 	if err != nil {
 		return failed(sftpStepKey, err)
 	}
@@ -177,7 +181,7 @@ func sftpOpen(ctx context.Context, target sftpTarget) (*sftpConn, error) {
 	var accepted, refused syncatomic.Bool
 	config := &ssh.ClientConfig{
 		User: target.User,
-		Auth: []ssh.AuthMethod{ssh.PublicKeys(signer)},
+		Auth: methods,
 		HostKeyCallback: func(hostname string, remote net.Addr, key ssh.PublicKey) error {
 			if err := pinned(hostname, remote, key); err != nil {
 				refused.Store(true)
@@ -210,7 +214,7 @@ func sftpOpen(ctx context.Context, target sftpTarget) (*sftpConn, error) {
 			// The server proved the saved key and then stopped answering.
 			return failed(sftpStepSignIn, late())
 		case accepted.Load():
-			return failed(sftpStepSignIn, fmt.Errorf("sources.%s: sign in failed: %w", target.ID, err))
+			return failed(sftpStepSignIn, fmt.Errorf("sources.%s: sign in failed: %w", target.ID, sftpSignInError{err}))
 		case opening.Err() != nil:
 			return failed(sftpStepConnect, late())
 		case !greeting.ssh.Load():

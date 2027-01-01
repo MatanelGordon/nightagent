@@ -105,7 +105,8 @@ func sourceCredentialsAllowed(saved, draft *settings, input sourceAPIInput) erro
 		old = sourceConfig{}
 	}
 	var changed []string
-	for _, key := range []string{"endpoint", "ca_file"} {
+	// host, port and host_key say where an SFTP source sends its password.
+	for _, key := range []string{"endpoint", "ca_file", "host", "port", "host_key"} {
 		if fieldText(old.Fields[key]) != fieldText(config.Fields[key]) {
 			changed = append(changed, key)
 		}
