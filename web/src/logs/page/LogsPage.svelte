@@ -115,6 +115,7 @@
   let hiddenSelected = false;
   let requestedRange: LogRange | null = null;
   let rangeRequest = 0;
+  let filterRequest = 0;
   let scopeLoaded = false;
   let replacingRows = false;
   let infoRequest = 0;
@@ -292,7 +293,7 @@
     error = '';
     note = ''; actionNote = '';
     selected = null;
-    filter = nextFilter;
+    filter = nextFilter; filterRequest++;
     sync();
     let loadFailed = false;
     let outcome: Awaited<ReturnType<typeof page.load>> | undefined;
@@ -389,7 +390,7 @@
   async function applyFilter(next: LogFilter, keepSelected = false) {
     const origin = logRoute;
     if (!isActive(origin)) return;
-    filter = next;
+    filter = next; filterRequest++;
     if (!keepSelected) selected = null;
     actionNote = '';
     try { await page.setFilter(filter); if (!isActive(origin)) return; resolve('filter:logs'); }
@@ -593,13 +594,15 @@
 
   async function failedCommands(row: LogRow) {
     const origin = logRoute;
+    const request = ++filterRequest; // A filter or a range chosen meanwhile is newer: this then changes nothing.
+    const current = () => isActive(origin) && request === filterRequest;
     actionNote = '';
     let partialSession = '';
     const run = String(row.run || '');
     const step = String(row.step || '');
     if (!run || !step) return;
     const metadata = await stepMetadata(row);
-    if (!isActive(origin)) return;
+    if (!current()) return;
     const outputKey = `${run}/${step}`;
     const output = outputStatus(row, stepOutputs, outputKey, String(metadata?.[2] || ''), zone);
     selected = null;
@@ -607,11 +610,11 @@
     if (output.state === 'cut') partialSession = stepOutputs[outputKey] ? output.message : 'it reached its limit.';
     const hasSession = await db.query(`select count(*) from logs where run = '${run.replaceAll("'", "''")}' and step = '${step.replaceAll("'", "''")}' and ref like 's:%'`, { owner: 'page', limit: 1 })
       .then((answer) => Number(answer.rows[0]?.[0]) > 0, () => false);
-    if (!isActive(origin)) return;
+    if (!current()) return;
     if (!hasSession || db.state.partial.includes(`${run}/${step}`)) {
       try {
         const added = await page.addStep(run, step);
-        if (!isActive(origin)) return;
+        if (!current()) return;
         if (added.reason && !added.added) {
           if (hasSession && db.state.partial.includes(`${run}/${step}`)) partialSession = added.message || added.reason;
           else {
@@ -622,18 +625,18 @@
         if (added.reason && added.added) partialSession = added.message || added.reason;
         if (added.session === 'cut' && !partialSession) partialSession = 'it reached its limit.';
       } catch (caught) {
-        if (!isActive(origin)) return;
+        if (!current()) return;
         actionNote = `The session of ${step.replace(/\.md$/, '')} could not be added: ${caught instanceof Error ? caught.message : String(caught)}`;
         return;
       }
     }
     let answer = await page.setFilter({ run, step, events: ['session.tool_failed'] });
-    if (!isActive(origin)) return;
+    if (!current()) return;
     filter = { run, step, events: ['session.tool_failed'] };
     if (!answer.count) {
       filter = { run, step, sql: `select id from logs where run = '${run.replaceAll("'", "''")}' and step = '${step.replaceAll("'", "''")}' and area = 'session' order by ts desc, id desc limit 20` };
       answer = await page.setFilter(filter);
-      if (!isActive(origin)) return;
+      if (!current()) return;
       actionNote = partialSession
         ? `No command failed in the part of this session that could be loaded. Its last 20 rows are shown instead. Only part of the session could be added: ${partialSession}`
         : 'No command failed in this session. Its last 20 rows are shown instead.';
@@ -643,7 +646,7 @@
     }
     if (!await refreshCounts(origin)) return;
     await tick();
-    if (!isActive(origin)) return;
+    if (!current()) return;
     frame.querySelector<HTMLElement>('[data-area=list] [role=row][data-id]')?.focus();
   }
 

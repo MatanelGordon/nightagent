@@ -69,4 +69,33 @@ describe('Activity page races', () => {
     await waitFor(() => expect(frame()).toHaveAttribute('aria-busy', 'false'));
     expect(screen.queryByText(said)).toBeNull();
   });
+
+  it('does not draw Failed commands over a filter that was chosen while it read the step', async () => {
+    window.history.replaceState(null, '', '#activity');
+    let answerStep!: (answer: Answer) => void;
+    const step = new Promise<Answer>((resolve) => { answerStep = resolve; });
+    const db = database([row(2)], {
+      query: vi.fn(async (sql: string) => sql.includes('from steps') ? step : sessionCount),
+      view: vi.fn(async () => ({ count: 1 }))
+    });
+    const page = hooks(db);
+    const fetcher = vi.fn(async () => Response.json({ rows: 0, bytes: 0, events: [], runs: [] }));
+    render(LogsPage, { controlsOpen: true, engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
+    await fireEvent.click(await screen.findByText('message 2'));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Failed commands of this step' }));
+
+    // The newer choice: a search, applied while Failed commands still waits for the step.
+    const search = screen.getByRole('searchbox', { name: 'Search the rows' });
+    await fireEvent.focus(search);
+    await fireEvent.input(search, { target: { value: 'boom' } });
+    await fireEvent.keyDown(search, { key: 'Enter' });
+    await waitFor(() => expect(page.setFilter).toHaveBeenLastCalledWith({ text: 'boom' }));
+
+    answerStep(stepAnswer);
+    await step;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(page.setFilter).toHaveBeenLastCalledWith({ text: 'boom' });
+    expect(page.setFilter).not.toHaveBeenCalledWith(failedFilter);
+    expect(screen.queryByText(said)).toBeNull();
+  });
 });
