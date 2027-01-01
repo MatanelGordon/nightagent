@@ -121,8 +121,8 @@ func TestOutputDirCheckedAtAttempt(t *testing.T) {
 	})
 }
 
-// A refused output folder fails the step before the harness starts, once: no
-// retry can repair a link. A prompt with a project beside it runs as always.
+// A refused output folder fails the step before the harness starts, once: a
+// person has to look first. A prompt with a project beside it runs as always.
 func TestOutputDirRefusedStep(t *testing.T) {
 	got := captureEvents(t)
 	s := quietSettings(t, func(c config) { c["harness"]["output_dir"] = "out" })
