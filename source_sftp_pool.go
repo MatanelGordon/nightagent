@@ -18,6 +18,7 @@ const (
 
 // sftpPool is the connection pool of one SFTP source: three classes that never lend to each other.
 // The mutex guards counts only; it is never held while dialling, closing or running a call.
+// yieldStep is the wait of the health class after it gave way to a call; it doubles with every time.
 type sftpPool struct {
 	dial        sftpDialFunc
 	clock       sftpClock
@@ -31,6 +32,8 @@ type sftpPool struct {
 	leases     map[*sftpPoolLease]struct{} // calls that hold a slot
 	gate       sftpPoolGate
 	epoch      int // grows with every host key mismatch; older connections are not reused
+	yieldStep  time.Duration
+	yieldAt    time.Time
 	healthAt   time.Time
 	healthErr  error
 	done       chan struct{}
