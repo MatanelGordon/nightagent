@@ -5,6 +5,7 @@ import (
 	"maps"
 	"math/rand"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -19,8 +20,10 @@ func fanQueue(lines ...string) *queueState {
 		for _, parent := range parts[2:] {
 			after = append(after, fanID(parent))
 		}
-		n := 0
-		fmt.Sscan(parts[0], &n)
+		n, err := strconv.Atoi(parts[0])
+		if err != nil {
+			panic(err)
+		}
 		q.Entries = append(q.Entries, queueTestEntry(n, parts[0]+".md", parts[1], after...))
 		if !slices.Contains(q.Chains, parts[1]) {
 			q.Chains = append(q.Chains, parts[1])

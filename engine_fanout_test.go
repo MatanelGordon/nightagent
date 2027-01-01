@@ -271,6 +271,14 @@ func TestFanOutDiamond(t *testing.T) {
 			if refs := stepParents(r, join); len(refs) != 2 || refs[0].Step != "left.md" || refs[1].Step != "right.md" {
 				t.Fatalf("the join is told of %v", refs)
 			}
+			if test.want != "running" {
+				return
+			}
+			note, err := joinPreamble(e.s, job{r.ID, join.Name}, attemptInput{parents: stepParents(r, join), lanes: map[string]string{"left.md": "a", "right.md": "b"}})
+			must(t, err)
+			if !strings.Contains(note, "left") || !strings.Contains(note, "right") {
+				t.Fatalf("the note of the join does not name both: %s", note)
+			}
 		})
 	}
 }
