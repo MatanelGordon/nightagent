@@ -119,3 +119,54 @@ func TestQueueAPIFanOut(t *testing.T) {
 		queueWant(t, queueCall(t, e, http.MethodPost, "/api/queue", afterStep("new.md", run, "second.md")), http.StatusConflict, "step_failed")
 	})
 }
+
+// TestQueueAPIStepFacts: a step that can be picked says which steps of its own
+// run it waits for, whether it needs their success, and whether something
+// carries on its line.
+func TestQueueAPIStepFacts(t *testing.T) {
+	facts := func(t *testing.T, e *engine) map[string]string {
+		t.Helper()
+		said := map[string]string{}
+		for _, item := range queueWant(t, queueCall(t, e, http.MethodGet, "/api/queue", ""), http.StatusOK, "")["steps"].([]any) {
+			step := item.(map[string]any)
+			after, hasAfter := step["after"]
+			goesOn, hasGoesOn := step["line_goes_on"]
+			text := fmt.Sprint(step["requires_success"])
+			if hasAfter {
+				text += " " + fmt.Sprint(after)
+			}
+			if hasGoesOn {
+				text += " " + fmt.Sprint(goesOn)
+			}
+			said[step["step"].(string)] = text
+		}
+		return said
+	}
+	e, s := chainEngine(t, nil)
+	items := fanPrompts()
+	items[2].entry.RequiresSuccess = true
+	e.mu.Lock()
+	withQueue(t, e, items...)
+	e.mu.Unlock()
+	chainTick(e, saturday(s, "00:01:00"))
+	run := newestRun(e)
+	want := map[string]string{"root.md": "false true", "left.md": "false [root.md] true", "right.md": "true [root.md]", "join.md": "false [left.md right.md]"}
+	if got := facts(t, e); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("steps %v, want %v", got, want)
+	}
+	// A prompt with the name of a step of the run is a follower, never a parent.
+	addAfter(t, e, "left.md", nil, stepRef{run, "right.md"})
+	want["right.md"] += " true"
+	if got := facts(t, e); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("with a prompt behind right.md: %v, want %v", got, want)
+	}
+	// A run from before the links: its steps wait for the one before on their chain.
+	e.mu.Lock()
+	for _, p := range e.runs[0].Steps {
+		p.After, p.RequiresSuccess = nil, nil
+	}
+	e.mu.Unlock()
+	if got := facts(t, e); got["left.md"] != "true [root.md] true" || got["join.md"] != "true [left.md]" || got["right.md"] != "true true" {
+		t.Fatalf("steps of a run without after: %v", got)
+	}
+}

@@ -232,6 +232,12 @@ type queueStepView struct {
 	// chain that wait for it already.
 	FollowedBy []string `json:"followed_by,omitempty"`
 	WaitsFor   string   `json:"waits_for,omitempty"` // as in stepView
+	// After are the files of the steps of its own run that it waits for.
+	After           []string `json:"after,omitempty"`
+	RequiresSuccess bool     `json:"requires_success"`
+	// LineGoesOn says that something carries on its line already, so a further
+	// prompt behind it gets a chain of its own.
+	LineGoesOn bool `json:"line_goes_on,omitempty"`
 }
 
 // pickableSteps are the steps of every unfinished run that have not ended, the
@@ -247,9 +253,15 @@ func (e *engine) pickableSteps(q *queueState) []queueStepView {
 		}
 		parents, waits := runParents(r), e.laneWaits(r)
 		for i, p := range r.Steps {
-			if !terminal(p.Status) {
-				steps = append(steps, queueStepView{stepRef{r.ID, p.Name}, p.Chain, stepNumber(r, i), p.Status, p.Started, p.Next, followersOf(q, r, parents, i), waitWord(waits, p)})
+			if terminal(p.Status) {
+				continue
 			}
+			ref := stepRef{r.ID, p.Name}
+			view := queueStepView{stepRef: ref, Chain: p.Chain, Number: stepNumber(r, i), Status: p.Status, Started: p.Started, Next: p.Next, FollowedBy: followersOf(q, r, parents, i), WaitsFor: waitWord(waits, p), RequiresSuccess: p.requiresSuccess(), LineGoesOn: e.lineGoesOn(q, ref)}
+			for _, parent := range parents[i] {
+				view.After = append(view.After, r.Steps[parent].Name)
+			}
+			steps = append(steps, view)
 		}
 	}
 	return steps
