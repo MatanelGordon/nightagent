@@ -42,6 +42,7 @@ const routes = [
   ['#schedules/new', 'schedule-new', 'New schedule'],
   ['#schedules/shell', 'schedule', 'Schedule', 'Shell browser check'],
   ['#schedules/shell/edit', 'schedule-edit', 'Edit schedule', 'Edit Shell browser check'],
+  ['#projects', 'projects', 'Projects'],
   ['#settings', 'settings', 'Settings'],
   ['#settings/sources', 'settings', 'Settings'],
   ['#settings/models', 'settings', 'Settings'],
@@ -324,9 +325,14 @@ async function checkBase(browser, temp, port, basePath) {
         );
         assert.equal(
           await page.title(),
+          // A page of a run names the run, a page of a step the step before it; a viewer says what it shows.
           ['run', 'night'].includes(route)
             ? `${hash.split('/')[1]} · Runs · NightAgent`
-            : `${title} · NightAgent`,
+            : ['step', 'report', 'page'].includes(route)
+              ? [hash.split('/')[2], ...(route === 'step' ? [] : [title]), hash.split('/')[1]].join(
+                  ' · ',
+                ) + ' · Runs · NightAgent'
+              : `${title} · NightAgent`,
         );
         const layout = await page.locator('main').evaluate((main) => {
           // An address that names a section opens scrolled to it on a phone; the gutter is measured from the top.

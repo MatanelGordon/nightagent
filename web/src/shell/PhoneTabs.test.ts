@@ -27,6 +27,13 @@ describe('PhoneTabs', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
+  it('lists Projects before Settings in More', async () => {
+    render(PhoneTabs, { route });
+    await userEvent.setup().click(screen.getByRole('button', { name: 'More' }));
+    const links = within(screen.getByRole('dialog', { name: 'More' })).getAllByRole('link');
+    expect(links.map((link) => [link.textContent?.trim(), link.getAttribute('href')])).toEqual([['Projects', '#projects'], ['Settings', '#settings']]);
+  });
+
   it('closes the sheet with its Close button', async () => {
     const user = userEvent.setup();
     render(PhoneTabs, { route });

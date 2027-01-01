@@ -16,6 +16,7 @@
     'schedule-new': () => import('./pages/schedules/NewSchedulePage.svelte'),
     schedule: () => import('./pages/schedules/SchedulePage.svelte'),
     'schedule-edit': () => import('./pages/schedules/EditSchedulePage.svelte'),
+    projects: () => import('./pages/projects/ProjectsPage.svelte'),
     settings: () => import('./pages/settings/SettingsPage.svelte'),
     logs: () => import('./pages/logs/LogsPage.svelte'),
     'logs-run': () => import('./pages/logs/LogsRunPage.svelte'),
@@ -32,6 +33,7 @@
   import './lib/ui/leave-guard';
   import { createHashRouter, parseHash } from './lib/router';
   import { createPageView } from './lib/router/page-view';
+  import { browserTitle } from './lib/router/title';
   import NoticeHost from './lib/notices/NoticeHost.svelte';
   import Button from './lib/ui/Button.svelte';
   import Empty from './lib/ui/Empty.svelte';
@@ -42,7 +44,7 @@
   const view = createPageView(pages, parseHash(window.location.hash));
   const router = createHashRouter(window, view.show);
   $: route = $view.route;
-  $: document.title = `${(route.id === 'run' || route.id === 'night') ? `${route.params.run} · Runs` : route.title} · NightAgent`;
+  $: document.title = browserTitle(route);
 
   onMount(() => {
     const uninstallUILog = installUILog(onRequestFailed);

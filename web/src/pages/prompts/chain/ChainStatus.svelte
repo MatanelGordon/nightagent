@@ -57,7 +57,7 @@
   {#if run}
     <div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
       <Status state={runState(run)} detail={run.paused ? 'Paused' : ''} />
-      <a href={`#run/${encodeURIComponent(run.id)}`} class="font-mono text-sm link">{run.id}</a>
+      <a href={`#run/${encodeURIComponent(run.id)}`} class="font-mono text-sm link max-tab:inline-flex max-tab:min-h-11 max-tab:items-center">{run.id}</a>
       <span class="text-xs text-muted">Since <span class="font-mono text-fg">{near(run.started, { timeZone: next.timezone })}</span> · <span class="font-mono text-fg">{finished}</span> of {plural(run.steps.length, 'step')} finished{#if unfinished.length > 1}{' · '}{plural(unfinished.length - 1, 'more run waits', 'more runs wait')} behind it{/if}</span>
       {#if paused}<p class="w-full text-xs text-warn">{paused}</p>{/if}
       <div class="relative h-1.5 w-full max-w-[420px] overflow-hidden rounded-full bg-line-strong" role="progressbar" aria-label="Steps finished" aria-valuemin={0} aria-valuemax={total} aria-valuenow={finished}>

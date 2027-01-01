@@ -129,6 +129,10 @@ type engine struct {
 	// taken before mu, which is not held while a folder is looked at.
 	folderSaves sync.Mutex
 
+	// projectSaves lets one request at a time change projects.json. mu is not
+	// held while the file or a folder of a project is looked at.
+	projectSaves sync.Mutex
+
 	mu      sync.Mutex
 	s       *settings
 	pending *settings

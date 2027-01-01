@@ -51,7 +51,9 @@ func equalSecret(a, b string) bool {
 	return subtle.ConstantTimeCompare(ah[:], bh[:]) == 1
 }
 func (e *engine) handler() http.Handler {
-	base := e.s.str("server", "base_path")
+	e.mu.Lock()
+	base := e.s.str("server", "base_path") // A save keeps it until the restart.
+	e.mu.Unlock()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/healthz" && r.Method == "GET" {
 			e.health(w)
@@ -267,6 +269,10 @@ func (e *engine) api(w http.ResponseWriter, r *http.Request, parts []string) {
 	}
 	if len(parts) > 0 && parts[0] == "folders" { // These look at folders that may not answer.
 		e.foldersAPI(w, r, parts[1:])
+		return
+	}
+	if len(parts) > 0 && parts[0] == "projects" { // These read a file and look at folders that may not answer.
+		e.projectsAPI(w, r, parts[1:])
 		return
 	}
 	if len(parts) > 0 && parts[0] == "fs" {
