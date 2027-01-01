@@ -79,6 +79,7 @@ func TestRetryAcrossRuns(t *testing.T) {
 		{"earlier run gone", nil, []string{"failed"}, true, "retry", "c.md", ""},
 		{"old run, b failed", []string{"done", "failed"}, []string{"old:failed"}, false, "retry", "c.md", ""},
 		{"old run, a canceled", []string{"canceled", "done"}, []string{"old:failed"}, false, "retry", "c.md", "b should not have run, because a was canceled"},
+		{"old run, a canceled and b failed", []string{"canceled", "failed"}, []string{"old:failed"}, false, "retry", "c.md", "b should not have run, because a was canceled"},
 	} {
 		for _, restart := range []bool{false, true} {
 			name := test.name

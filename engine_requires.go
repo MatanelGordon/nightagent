@@ -114,11 +114,13 @@ func (l *earlierLink) holds(then string) string {
 // for it (stepLink.as). A step whose run is no longer in the history says
 // nothing. Neither does a failed one to a step from before requires_success:
 // such a run skipped after every failure, so that step ran behind a failure it
-// was meant to go on from. The caller holds e.mu.
+// was meant to go on from. It goes on from the failure only, so what holds the
+// failed step holds it too: it is asked as a step that requires no success.
+// The caller holds e.mu.
 func (e *engine) earlierLinks(p *step, known map[stepRef]stepLink) []earlierLink {
 	var links []earlierLink
 	for _, ref := range p.AfterSteps {
-		link := e.linkThrough(ref, known).as(p.requiresSuccess())
+		link := e.linkThrough(ref, known).as(p.RequiresSuccess != nil && *p.RequiresSuccess)
 		if link.status == "gone" || link.status == "failed" && p.RequiresSuccess == nil {
 			continue
 		}
