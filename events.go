@@ -353,7 +353,7 @@ var (
 		Meaning: "A step it waits for was canceled or skipped, or failed while this step requires success",
 		Fields: []fieldDef{
 			field("chain", "The chain of the step"),
-			field("because", "The first step before it that failed, was canceled or was skipped"),
+			field("because", "The first step before it that failed, was canceled or was skipped. For a step that a step of an earlier run holds, that step: the message names its run"),
 			field("reason?", "parent_failed, parent_canceled or parent_skipped: how the step it waits for ended. Records from before requires_success have none"),
 			field("requires_success?", "Whether the step runs only if every step it waits for succeeded. Records from before requires_success have none"),
 			sourceOfStep,

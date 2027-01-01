@@ -182,7 +182,11 @@ func (e *engine) requeues(r *run, p *step, action string) ([]*step, error) {
 			break
 		}
 	}
-	if runVerdicts(r)[at] != verdictRun {
+	verdicts, earlier := e.verdictsOf(r)
+	if held := earlier[at]; held != nil {
+		return nil, errors.New(held.holds(", so this step does not start"))
+	}
+	if verdicts[at] != verdictRun {
 		return nil, errors.New("requeue the first unfinished step before it")
 	}
 	descendants := runDescendants(r, at)

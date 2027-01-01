@@ -272,6 +272,12 @@ func TestChainLinkRetryOffered(t *testing.T) {
 			other.ID, other.Finished = "other", time.Time{}
 			e.runs = append([]*run{&other}, e.runs...)
 		}, false},
+		"a step of an earlier run that it waited for should not have run": {func(t *testing.T, e *engine, _ *settings, r *run) {
+			r.getStep("second.md").AfterSteps = []stepRef{{earlierRun(t, e, []string{"canceled", "done"}), "b.md"}}
+		}, false},
+		"the step of an earlier run that it waited for is done": {func(t *testing.T, e *engine, _ *settings, r *run) {
+			r.getStep("second.md").AfterSteps = []stepRef{{earlierRun(t, e, []string{"done", "done"}), "b.md"}}
+		}, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e, s := chainEngine(t, nil)
