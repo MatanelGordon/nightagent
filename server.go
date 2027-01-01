@@ -269,6 +269,10 @@ func (e *engine) api(w http.ResponseWriter, r *http.Request, parts []string) {
 		e.foldersAPI(w, r, parts[1:])
 		return
 	}
+	if len(parts) > 0 && parts[0] == "projects" { // These read a file and look at folders that may not answer.
+		e.projectsAPI(w, r, parts[1:])
+		return
+	}
 	if len(parts) > 0 && parts[0] == "fs" {
 		e.fsAPI(w, r, parts[1:])
 		return

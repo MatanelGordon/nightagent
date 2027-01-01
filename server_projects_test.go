@@ -1,0 +1,414 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+type projectsAnswer struct {
+	ETag    string        `json:"etag"`
+	SavedIn string        `json:"saved_in"`
+	Items   []projectItem `json:"items"`
+}
+
+// ifMatch sends the tag that a request read the list with.
+func ifMatch(tag string) func(*http.Request) {
+	return func(r *http.Request) { r.Header.Set("If-Match", tag) }
+}
+
+// projectsList reads GET /api/projects, or fails the test.
+func projectsList(t *testing.T, e *engine) projectsAnswer {
+	t.Helper()
+	response := send(e, "GET", "/api/projects", "", nil)
+	if response.Code != 200 {
+		t.Fatalf("GET /api/projects: %d %s", response.Code, response.Body)
+	}
+	var answer projectsAnswer
+	must(t, json.Unmarshal(response.Body.Bytes(), &answer))
+	if answer.ETag == "" || answer.ETag != response.Header().Get("ETag") {
+		t.Fatalf("etag %q, header %q", answer.ETag, response.Header().Get("ETag"))
+	}
+	return answer
+}
+
+// projectFolderIn makes a folder in the Data folder, which is a place of the
+// folder picker on a machine and in a container.
+func projectFolderIn(t *testing.T, s *settings, name string) string {
+	t.Helper()
+	folder := filepath.Join(s.path("share"), name)
+	must(t, os.MkdirAll(folder, 0700))
+	return folder
+}
+
+func projectBody(id, name, folder string) string {
+	b, _ := json.Marshal(projectInput{ID: id, Name: name, Folder: folder})
+	return string(b)
+}
+
+// addTestProject adds a project over the API, or fails the test.
+func addTestProject(t *testing.T, e *engine, id, name, folder string) {
+	t.Helper()
+	response := send(e, "POST", "/api/projects", projectBody(id, name, folder), ifMatch(projectsList(t, e).ETag))
+	if response.Code != 201 {
+		t.Fatalf("POST /api/projects: %d %s", response.Code, response.Body)
+	}
+}
+
+// projectsFile is the file as it is, "" when it is missing.
+func projectsFile(t *testing.T, s *settings) string {
+	t.Helper()
+	b, err := os.ReadFile(projectsPath(s))
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestProjectsAPIListEmpty(t *testing.T) {
+	s := quietSettings(t, nil)
+	e := idleEngine(t, s)
+	response := send(e, "GET", "/api/projects", "", nil)
+	if response.Code != 200 || !strings.Contains(response.Body.String(), `"items":[]`) {
+		t.Fatalf("the empty list: %d %s", response.Code, response.Body)
+	}
+	answer := projectsList(t, e)
+	if answer.SavedIn != projectsPath(s) || answer.ETag != `"`+digest(nil)+`"` {
+		t.Errorf("the empty list: %+v", answer)
+	}
+	if _, err := os.Lstat(filepath.Dir(projectsPath(s))); !os.IsNotExist(err) {
+		t.Errorf("a list made the folder: %v", err)
+	}
+}
+
+func TestProjectsAPIAddListDelete(t *testing.T) {
+	s := quietSettings(t, nil)
+	e := idleEngine(t, s)
+	folder := projectFolderIn(t, s, "shop")
+	write(t, filepath.Join(folder, "keep.txt"), "kept")
+	first := projectsList(t, e)
+	response := send(e, "POST", "/api/projects", projectBody("", " Shop site ", folder+"/"), ifMatch(first.ETag))
+	if response.Code != 201 {
+		t.Fatalf("add: %d %s", response.Code, response.Body)
+	}
+	var added projectItem
+	must(t, json.Unmarshal(response.Body.Bytes(), &added))
+	if added.ID != "shop-site" || added.Name != "Shop site" || added.Folder != folder || added.State != folderReady || added.Created.IsZero() {
+		t.Errorf("added %+v", added)
+	}
+	listed := projectsList(t, e)
+	if len(listed.Items) != 1 || listed.Items[0] != added || listed.ETag == first.ETag || listed.ETag != response.Header().Get("ETag") {
+		t.Fatalf("listed %+v, added %+v with %s", listed, added, response.Header().Get("ETag"))
+	}
+	addTestProject(t, e, "docs", "Docs", projectFolderIn(t, s, "docs"))
+	response = send(e, "DELETE", "/api/projects/shop-site", "{}", ifMatch(projectsList(t, e).ETag))
+	var rest projectsAnswer
+	must(t, json.Unmarshal(response.Body.Bytes(), &rest))
+	if response.Code != 200 || len(rest.Items) != 1 || rest.Items[0].ID != "docs" || rest.ETag != response.Header().Get("ETag") {
+		t.Fatalf("remove: %d %s", response.Code, response.Body)
+	}
+	if got := projectsList(t, e); len(got.Items) != 1 || got.ETag != rest.ETag {
+		t.Errorf("after the removal: %+v", got)
+	}
+	if b, err := os.ReadFile(filepath.Join(folder, "keep.txt")); err != nil || string(b) != "kept" {
+		t.Errorf("the folder of a removed project: %q, %v", b, err)
+	}
+}
+
+func TestProjectsAPIRefusals(t *testing.T) {
+	s := quietSettings(t, nil)
+	e := idleEngine(t, s)
+	dir := s.path("share")
+	shop := projectFolderIn(t, s, "shop")
+	free := projectFolderIn(t, s, "free")
+	hidden := projectFolderIn(t, s, ".hidden")
+	write(t, filepath.Join(dir, "file.txt"), "a file")
+	addTestProject(t, e, "shop", "Shop site", shop)
+	links := os.Symlink(filepath.Join(dir, "nothing"), filepath.Join(dir, "dangling")) == nil &&
+		os.Symlink(shop, filepath.Join(dir, "alias")) == nil
+	closed := filepath.Join(dir, "closed")
+	must(t, os.Mkdir(closed, 0))
+	t.Cleanup(func() { _ = os.Chmod(closed, 0700) })
+
+	cases := []struct {
+		name, method, target, body string
+		status                     int
+		code, field                string
+		skip                       bool
+	}{
+		{name: "no name", body: projectBody("a", " ", free), status: 422, code: "invalid_project", field: "name"},
+		{name: "a long name", body: projectBody("a", strings.Repeat("n", 81), free), status: 422, code: "invalid_project", field: "name"},
+		{name: "a line break in the name", body: projectBody("a", "two\nlines", free), status: 422, code: "invalid_project", field: "name"},
+		{name: "a capital in the ID", body: projectBody("Shop2", "A", free), status: 422, code: "invalid_project", field: "id"},
+		{name: "a long ID", body: projectBody("a"+strings.Repeat("b", 32), "A", free), status: 422, code: "invalid_project", field: "id"},
+		{name: "a name that gives no ID", body: projectBody("", "!!!", free), status: 422, code: "invalid_project", field: "id"},
+		{name: "a name that starts with a digit", body: projectBody("", "2 shops", free), status: 422, code: "invalid_project", field: "id"},
+		{name: "a relative folder", body: projectBody("a", "A", "free"), status: 422, code: "invalid_project", field: "folder"},
+		{name: "a long folder", body: projectBody("a", "A", "/"+strings.Repeat("f", outputDirBytes)), status: 422, code: "invalid_project", field: "folder"},
+		{name: "a folder with dots", body: projectBody("a", "A", shop+"/../free"), status: 422, code: "invalid_project", field: "folder"},
+		{name: "a folder with a brace", body: projectBody("a", "A", dir+"/{free}"), status: 422, code: "invalid_project", field: "folder"},
+		{name: "a link to nothing", body: projectBody("a", "A", filepath.Join(dir, "dangling")), status: 422, code: "invalid_project", field: "folder", skip: !links},
+		{name: "outside the places", body: projectBody("a", "A", "/etc"), status: 403, code: "place_refused"},
+		{name: "a hidden folder", body: projectBody("a", "A", hidden), status: 403, code: "place_refused"},
+		{name: "the folder of the projects", body: projectBody("a", "A", filepath.Dir(projectsPath(s))), status: 403, code: "place_refused"},
+		{name: "a missing folder", body: projectBody("a", "A", filepath.Join(dir, "none")), status: 422, code: "invalid_project", field: "folder"},
+		{name: "a file", body: projectBody("a", "A", filepath.Join(dir, "file.txt")), status: 422, code: "invalid_project", field: "folder"},
+		{name: "no access", body: projectBody("a", "A", closed), status: 403, code: "denied", skip: os.Geteuid() == 0},
+		{name: "the same ID", body: projectBody("shop", "A", free), status: 409, code: "project_exists", field: "id"},
+		{name: "the same name in capitals", body: projectBody("a", "SHOP SITE", free), status: 409, code: "project_exists", field: "name"},
+		{name: "the same folder", body: projectBody("a", "A", shop+"/"), status: 409, code: "project_exists", field: "folder"},
+		{name: "the same folder through a link", body: projectBody("a", "A", filepath.Join(dir, "alias")), status: 409, code: "project_exists", field: "folder", skip: !links},
+		{name: "an unknown property", body: `{"name":"A","folder":"/srv","host":"b"}`, status: 400, code: "invalid_request"},
+		{name: "an unknown ID", method: "DELETE", target: "/api/projects/none", body: "{}", status: 404, code: "not_found"},
+		{name: "a change", method: "PUT", target: "/api/projects/shop", body: projectBody("shop", "B", free), status: 404, code: "not_found"},
+		{name: "a deeper address", method: "DELETE", target: "/api/projects/shop/folder", body: "{}", status: 404, code: "not_found"},
+		{name: "one project", method: "GET", target: "/api/projects/shop", status: 404, code: "not_found"},
+	}
+	before := projectsFile(t, s)
+	tag := projectsList(t, e).ETag
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if c.skip {
+				t.Skip("this machine cannot make the case")
+			}
+			method, target := c.method, c.target
+			if method == "" {
+				method, target = "POST", "/api/projects"
+			}
+			response := send(e, method, target, c.body, ifMatch(tag))
+			var issue scheduleError
+			must(t, json.Unmarshal(response.Body.Bytes(), &issue))
+			if response.Code != c.status || issue.Code != c.code || issue.Message == "" {
+				t.Fatalf("%d %s, want %d %s", response.Code, response.Body, c.status, c.code)
+			}
+			if c.field == "" && len(issue.Fields) != 0 || c.field != "" && (len(issue.Fields) != 1 || issue.Fields[c.field] == "") {
+				t.Errorf("fields %v, want %q", issue.Fields, c.field)
+			}
+			if after := projectsFile(t, s); after != before {
+				t.Errorf("the file changed to %s", after)
+			}
+		})
+	}
+}
+
+func TestProjectsAPITooMany(t *testing.T) {
+	s := quietSettings(t, nil)
+	e := idleEngine(t, s)
+	full := projectsDisk{Version: projectsVersion}
+	for i := range projectsMax {
+		full.Projects = append(full.Projects, project{ID: fmt.Sprintf("p%d", i), Name: fmt.Sprintf("P %d", i), Folder: fmt.Sprintf("/srv/p%d", i), Created: time.Now().UTC()})
+	}
+	must(t, writeProjects(s, full))
+	before := projectsFile(t, s)
+	list := projectsList(t, e)
+	if len(list.Items) != projectsMax || list.Items[0].State != folderMissing {
+		t.Fatalf("a full list: %d items, %+v", len(list.Items), list.Items[0])
+	}
+	response := send(e, "POST", "/api/projects", projectBody("more", "More", projectFolderIn(t, s, "more")), ifMatch(list.ETag))
+	if response.Code != 409 || !strings.Contains(response.Body.String(), `"code":"too_many"`) {
+		t.Errorf("the 51st project: %d %s", response.Code, response.Body)
+	}
+	if after := projectsFile(t, s); after != before {
+		t.Error("the file changed")
+	}
+}
+
+// A folder on a share that does not answer is refused in time.
+func TestProjectsAPINoAnswer(t *testing.T) {
+	s := quietSettings(t, nil)
+	e := idleEngine(t, s)
+	folder := projectFolderIn(t, s, "share")
+	tag := projectsList(t, e).ETag
+	release, blocked := make(chan struct{}), make(chan struct{})
+	defer close(release)
+	go func() {
+		_ = folderChecks.answer(context.Background(), "project "+folder, func() error { close(blocked); <-release; return nil })
+	}()
+	<-blocked
+	response := send(e, "POST", "/api/projects", projectBody("a", "A", folder), func(r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 50*time.Millisecond)
+		t.Cleanup(cancel)
+		*r = *r.WithContext(ctx)
+		r.Header.Set("If-Match", tag)
+	})
+	if response.Code != 503 || !strings.Contains(response.Body.String(), `"code":"no_answer"`) {
+		t.Errorf("a folder that does not answer: %d %s", response.Code, response.Body)
+	}
+	if projectsFile(t, s) != "" {
+		t.Error("the file was written")
+	}
+}
+
+func TestProjectsAPITags(t *testing.T) {
+	s := quietSettings(t, nil)
+	e := idleEngine(t, s)
+	one, two := projectFolderIn(t, s, "one"), projectFolderIn(t, s, "two")
+	wantCode := func(response *httptest.ResponseRecorder, status int, code string) {
+		t.Helper()
+		if response.Code != status || !strings.Contains(response.Body.String(), `"code":"`+code+`"`) {
+			t.Errorf("%d %s, want %d %s", response.Code, response.Body, status, code)
+		}
+	}
+	wantCode(send(e, "POST", "/api/projects", projectBody("one", "One", one), nil), 428, "precondition_required")
+	wantCode(send(e, "DELETE", "/api/projects/one", "{}", nil), 428, "precondition_required")
+	wantCode(send(e, "POST", "/api/projects", projectBody("one", "One", one), ifMatch("no quotes")), 400, "invalid_request")
+	wantCode(send(e, "POST", "/api/projects", projectBody("one", "One", one), ifMatch(`"another"`)), 412, "projects_changed")
+	if projectsFile(t, s) != "" {
+		t.Fatal("a refused tag wrote the file")
+	}
+	tag := projectsList(t, e).ETag
+	if response := send(e, "POST", "/api/projects", projectBody("one", "One", one), ifMatch(tag)); response.Code != 201 {
+		t.Fatalf("the first add: %d %s", response.Code, response.Body)
+	}
+	wantCode(send(e, "POST", "/api/projects", projectBody("two", "Two", two), ifMatch(tag)), 412, "projects_changed")
+	wantCode(send(e, "DELETE", "/api/projects/one", "{}", ifMatch(tag)), 412, "projects_changed")
+	// A hand edit changes the tag too.
+	current := projectsList(t, e).ETag
+	write(t, projectsPath(s), projectsFile(t, s)+"\n")
+	wantCode(send(e, "DELETE", "/api/projects/one", "{}", ifMatch(current)), 412, "projects_changed")
+	if got := projectsList(t, e); len(got.Items) != 1 || got.ETag == current {
+		t.Errorf("after the refusals: %+v", got)
+	}
+}
+
+func TestProjectsAPIMissingFolderShowsState(t *testing.T) {
+	s := quietSettings(t, nil)
+	e := idleEngine(t, s)
+	gone, stays := projectFolderIn(t, s, "gone"), projectFolderIn(t, s, "stays")
+	addTestProject(t, e, "gone", "Gone", gone)
+	addTestProject(t, e, "stays", "Stays", stays)
+	must(t, os.Remove(gone))
+	got := projectsList(t, e)
+	if len(got.Items) != 2 || got.Items[0].State != folderMissing || got.Items[1].State != folderReady {
+		t.Fatalf("states: %+v", got.Items)
+	}
+	write(t, gone, "a file now")
+	if got = projectsList(t, e); got.Items[0].State != folderNotFolder {
+		t.Errorf("a file in place of the folder: %+v", got.Items[0])
+	}
+	if _, err := os.Stat(stays); err != nil {
+		t.Error(err)
+	}
+}
+
+// A file that this release cannot read stops the projects, and nothing else.
+func TestProjectsAPIUnreadableFile(t *testing.T) {
+	s := quietSettings(t, nil)
+	e := idleEngine(t, s)
+	const later = `{"version":2,"projects":[{"id":"a","temporary":true}]}`
+	must(t, os.MkdirAll(filepath.Dir(projectsPath(s)), 0700))
+	write(t, projectsPath(s), later)
+	got := captureEvents(t)
+	for _, request := range [][3]string{
+		{"GET", "/api/projects", ""},
+		{"POST", "/api/projects", projectBody("a", "A", projectFolderIn(t, s, "a"))},
+		{"DELETE", "/api/projects/a", "{}"},
+	} {
+		response := send(e, request[0], request[1], request[2], ifMatch(`"`+digest([]byte(later))+`"`))
+		var issue scheduleError
+		must(t, json.Unmarshal(response.Body.Bytes(), &issue))
+		if response.Code != 500 || issue.Code != "projects_unreadable" || !strings.Contains(issue.Message, projectsPath(s)) {
+			t.Errorf("%s %s: %d %s", request[0], request[1], response.Code, response.Body)
+		}
+	}
+	if failed := got.named("request.failed"); len(failed) != 3 {
+		t.Errorf("%d records of request.failed, want 3", len(failed))
+	} else {
+		wantRequestFailed(t, failed[:1], "GET", "/api/projects", 500)
+	}
+	if after := projectsFile(t, s); after != later {
+		t.Errorf("the file changed to %s", after)
+	}
+	for _, target := range []string{"/api/status", "/api/queue", "/api/folders"} {
+		if response := send(e, "GET", target, "", nil); response.Code != 200 {
+			t.Errorf("GET %s with an unreadable projects file: %d %s", target, response.Code, response.Body)
+		}
+	}
+}
+
+// Projects change neither the settings file nor what NightAgent takes for a run.
+func TestProjectsLeaveSettingsAndRunsAlone(t *testing.T) {
+	s := quietSettings(t, nil)
+	settingsFile := func() []byte {
+		b, err := os.ReadFile(s.file)
+		if err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		return b
+	}
+	before := settingsFile()
+	e, err := newEngine(s)
+	must(t, err)
+	queueBefore, err := os.ReadFile(queuePath(s))
+	must(t, err)
+	addTestProject(t, e, "shop", "Shop site", projectFolderIn(t, s, "shop"))
+	addTestProject(t, e, "docs", "Docs", projectFolderIn(t, s, "docs"))
+	send(e, "DELETE", "/api/projects/docs", "{}", ifMatch(projectsList(t, e).ETag))
+	e.close()
+	if !bytes.Equal(settingsFile(), before) {
+		t.Error("the settings file changed")
+	}
+	if queueAfter, err := os.ReadFile(queuePath(s)); err != nil || !bytes.Equal(queueAfter, queueBefore) {
+		t.Errorf("queue.json changed: %v", err)
+	}
+	if info, err := os.Stat(filepath.Dir(projectsPath(s))); err != nil || !info.IsDir() {
+		t.Fatalf("the folder of the projects: %v", err)
+	}
+	again := idleEngine(t, s)
+	locked(again, ".projects", func(r *run) {
+		if r != nil || len(again.runs) != 0 {
+			t.Errorf("the folder of the projects was taken for a run: %d runs", len(again.runs))
+		}
+	})
+	if response := send(again, "GET", "/api/status", "", nil); response.Code != 200 || strings.Contains(response.Body.String(), ".projects") {
+		t.Errorf("the status after a restart: %d %s", response.Code, response.Body)
+	}
+	if got := projectsList(t, again); len(got.Items) != 1 || got.Items[0].ID != "shop" {
+		t.Errorf("the projects after a restart: %+v", got.Items)
+	}
+}
+
+func TestProjectsConcurrentAdds(t *testing.T) {
+	s := quietSettings(t, nil)
+	e := idleEngine(t, s)
+	const writers = 8
+	folders := make([]string, writers)
+	for i := range folders {
+		folders[i] = projectFolderIn(t, s, fmt.Sprintf("p%d", i))
+	}
+	tag := projectsList(t, e).ETag
+	codes := make([]int, writers)
+	var wait sync.WaitGroup
+	for i := range writers {
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			codes[i] = send(e, "POST", "/api/projects", projectBody(fmt.Sprintf("p%d", i), fmt.Sprintf("P %d", i), folders[i]), ifMatch(tag)).Code
+		}()
+	}
+	wait.Wait()
+	added, refused := 0, 0
+	for _, code := range codes {
+		switch code {
+		case 201:
+			added++
+		case 412:
+			refused++
+		}
+	}
+	if added != 1 || refused != writers-1 {
+		t.Errorf("answers %v, want one 201 and the rest 412", codes)
+	}
+	if got := projectsList(t, e); len(got.Items) != 1 {
+		t.Errorf("%d projects, want 1", len(got.Items))
+	}
+}
