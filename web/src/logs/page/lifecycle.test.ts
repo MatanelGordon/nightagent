@@ -171,6 +171,50 @@ describe('Activity page lifecycle', () => {
     view.unmount();
   });
 
+  it('does not ask for log information while the tab is hidden', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(Date.parse('2026-12-24T12:00:00Z'));
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    const db = database([]);
+    const page = hooks(db);
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => metadata(input));
+    const asked = () => fetcher.mock.calls.filter(([input]) => String(input).includes('/logs/events')).length;
+    window.history.replaceState(null, '', '#activity');
+    const view = render(LogsPage, { controlsOpen: true, engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: true });
+    await waitFor(() => expect(page.setInfo).toHaveBeenCalledOnce());
+    expect(asked()).toBe(1);
+
+    hidden.mockReturnValue(true);
+    await vi.advanceTimersByTimeAsync(180_000);
+    expect(asked()).toBe(1);
+
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event('visibilitychange'));
+    await waitFor(() => expect(asked()).toBe(2));
+    view.unmount();
+  });
+
+  it('does not load a range that ends in the future around a record of a moment ago', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const now = Date.parse('2026-12-24T12:00:00Z');
+    vi.setSystemTime(now);
+    const db = database([]);
+    const page = hooks(db);
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => /\/logs$/.test(String(input).split('?')[0])
+      ? Response.json({ timezone: 'UTC', log: { newest: '2026-12-24T11:50:00Z' } }) : metadata(input));
+    window.history.replaceState(null, '', '#activity');
+    const view = render(LogsPage, { controlsOpen: true, engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
+
+    await fireEvent.click(await screen.findByRole('button', { name: 'Load around it' }));
+    await waitFor(() => expect(page.load).toHaveBeenCalledOnce());
+
+    const loaded = vi.mocked(page.load).mock.calls[0][0];
+    expect(Number(loaded.from)).toBe(Date.parse('2026-12-24T10:50:00Z'));
+    expect(Number(loaded.to)).toBeLessThanOrEqual(Date.now());
+    expect(Number(loaded.to)).toBeGreaterThanOrEqual(now);
+    view.unmount();
+  });
+
   it('releases Follow when a changed preset can no longer follow', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.setSystemTime(Date.parse('2026-12-24T12:00:00Z'));
