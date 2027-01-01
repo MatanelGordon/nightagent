@@ -60,13 +60,11 @@ func TestQueueCheck(t *testing.T) {
 		"unknown parent": func(q *queueState) { q.Entries[1].After = []string{"ffffffffffffffff"} },
 		"self":           func(q *queueState) { q.Entries[1].After = []string{q.Entries[1].ID} },
 		"same parent":    func(q *queueState) { q.Entries[3].After = append(q.Entries[3].After, q.Entries[3].After[0]) },
-		"two successors": func(q *queueState) { q.Entries[2].After = []string{q.Entries[0].ID} },
 		"cycle":          func(q *queueState) { q.Entries[0].After = []string{q.Entries[3].ID} },
 		"missing chain":  func(q *queueState) { q.Entries[0].Chain = "c" },
 		"wrong child lane": func(q *queueState) {
 			q.Entries[1].Chain = "b"
 		},
-		"wrong join lane": func(q *queueState) { q.Entries[3].Chain = "c"; q.Chains = append(q.Chains, "c") },
 		"two roots in one chain": func(q *queueState) {
 			q.Entries[1].After = nil
 		},
@@ -77,6 +75,19 @@ func TestQueueCheck(t *testing.T) {
 			breakQueue(q)
 			if err := queueCheck(q); err == nil {
 				t.Fatal("invalid queue was accepted")
+			}
+		})
+	}
+	// Several prompts can wait for one, and a join can start a letter of its own.
+	for name, change := range map[string]func(*queueState){
+		"two successors":       func(q *queueState) { q.Entries[2].After = []string{q.Entries[0].ID} },
+		"join on a new letter": func(q *queueState) { q.Entries[3].Chain = "c"; q.Chains = append(q.Chains, "c") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			q := cloneQueueForTest(validQueue())
+			change(q)
+			if err := queueCheck(q); err != nil {
+				t.Fatal(err)
 			}
 		})
 	}
