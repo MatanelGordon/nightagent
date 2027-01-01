@@ -12,10 +12,7 @@ import (
 
 // sftpSourceFields are the fields of the kind "sftp". None is Secret, because
 // none ever holds key material: key_file and key_env say where the key is.
-//
-// The kind is not registered yet: the source that reads and writes over the
-// connection of source_sftp_conn.go is not written, and a kind that can be
-// saved but not opened would stop every reload of the settings.
+// source_sftp_source.go registers the kind.
 var sftpSourceFields = []sourceField{
 	{Key: "host", Label: "Host", Help: "The name or address of the SFTP server.", Type: "text", Required: true, Default: ""},
 	{Key: "port", Label: "Port", Help: "", Type: "number", Default: 22},
@@ -24,14 +21,28 @@ var sftpSourceFields = []sourceField{
 	{Key: "host_key", Label: "Host key", Help: "The server's public key as one line, such as ssh-ed25519 AAAA…. NightAgent connects only to a server that shows this key.", Type: "text", Required: true, Default: ""},
 	{Key: "key_file", Label: "Private key file", Help: "A file on this machine. NightAgent reads it when it connects and never stores its content.", Type: "path", Default: ""},
 	{Key: "key_env", Label: "Private key variable", Help: "The name of an environment variable that holds the key.", Type: "text", Default: ""},
-	{Key: "outputs", Label: "Answers folder", Help: "The folder below the prompts folder for copies of the answers. Leave it empty to copy nothing.", Type: "text", Default: ""},
+	{Key: "outputs", Label: "Answers folder", Help: "Leave it empty. An SFTP source is read only for now and copies no answers.", Type: "text", Default: ""},
 }
 
 // checkSFTPSource checks the fields without opening a connection or reading
 // the key. Its errors name the field and never quote a key or a variable.
-func checkSFTPSource(config sourceConfig, _ *settings) error {
-	_, err := sftpTargetOf(config)
-	return err
+func checkSFTPSource(config sourceConfig, s *settings) error {
+	if _, err := sftpTargetOf(config); err != nil {
+		return err
+	}
+	if err := sftpKeyFileField(config.ID, fieldText(config.Fields["key_file"]), s); err != nil {
+		return err
+	}
+	// The source only reads for now: it has no claim on the server, so two
+	// NightAgents could take the same prompt, and it has no safe way yet to
+	// replace an answer. The settings say so instead of doing half of it.
+	if !config.ReadOnly {
+		return fmt.Errorf("sources.%s.read_only must be true: an SFTP source only reads prompts for now. It takes no claim on the server, moves no prompt and writes no answer", config.ID)
+	}
+	if fieldText(config.Fields["outputs"]) != "" {
+		return fmt.Errorf("sources.%s.outputs must be empty: an SFTP source is read only for now and copies no answers", config.ID)
+	}
+	return nil
 }
 
 // sftpTargetOf checks the fields and says what a connection needs.
@@ -69,8 +80,14 @@ func sftpTargetOf(config sourceConfig) (sftpTarget, error) {
 		return sftpTarget{}, err
 	}
 	keyFile, keyEnv := fieldText(config.Fields["key_file"]), fieldText(config.Fields["key_env"])
-	if (keyFile == "") == (keyEnv == "") {
-		return sftpTarget{}, fmt.Errorf("sources.%s: set exactly one of key_file and key_env", id)
+	switch {
+	case keyFile == "" && keyEnv == "":
+		return sftpTarget{}, fmt.Errorf("sources.%s.key_file or key_env must be set", id)
+	case keyFile != "" && keyEnv != "":
+		return sftpTarget{}, fmt.Errorf("sources.%s.key_file and key_env cannot both be set", id)
+	}
+	if err := sftpKeyFileField(id, keyFile, nil); err != nil {
+		return sftpTarget{}, err
 	}
 	if keyEnv != "" && !sftpKeyEnvPattern.MatchString(keyEnv) {
 		return sftpTarget{}, fmt.Errorf("sources.%s.key_env must match %s", id, sftpKeyEnvPattern)

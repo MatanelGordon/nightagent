@@ -6,6 +6,7 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"net"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -60,6 +61,7 @@ func TestSFTPHealthChecks(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	secrets := append(sftpTestSecrets(t, private), sftpTestSecrets(t, unknownKey)...)
 	cases := []struct {
 		name   string
 		change func(*sftpTarget)
@@ -73,7 +75,7 @@ func TestSFTPHealthChecks(t *testing.T) {
 		{"another host key", func(target *sftpTarget) { target.HostKey = otherHost }, "/prompts", "connect ok, host key failed"},
 		{"another key type", func(target *sftpTarget) { target.HostKey = otherType }, "/prompts", "connect ok, host key failed"},
 		{"unknown client key", func(target *sftpTarget) { target.KeyFile = sftpTestKeyFile(t, unknownKey) }, "/prompts", "connect ok, host key ok, sign in failed"},
-		{"no key file", func(target *sftpTarget) { target.KeyFile = "/home/night/missing-key" }, "/prompts", "sign in failed"},
+		{"no key file", func(target *sftpTarget) { target.KeyFile = filepath.Join(t.TempDir(), "missing-key") }, "/prompts", "sign in failed"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -93,9 +95,7 @@ func TestSFTPHealthChecks(t *testing.T) {
 				}
 			}
 			for _, check := range health.Checks {
-				if strings.Contains(check.Detail, "PRIVATE KEY") || strings.Contains(check.Detail, string(private[40:80])) {
-					t.Fatalf("the detail of %s has key bytes", check.Name)
-				}
+				sftpTestNoKey(t, "the detail of "+check.Name, check.Detail, secrets)
 			}
 		})
 	}

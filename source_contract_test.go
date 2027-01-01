@@ -206,4 +206,10 @@ func TestSourceContract(t *testing.T) {
 		src := newMemorySource(sourceConfig{ID: "memory", Kind: "memory", Enabled: true, Snapshot: "move", Timeout: 30 * time.Second, Fields: map[string]any{}})
 		runSourceContract(t, src)
 	})
+	// An SFTP source only reads for now, so it has the part of the contract
+	// that reads, and must refuse every part that writes.
+	t.Run("sftp", func(t *testing.T) {
+		src, server := sftpContractSource(t)
+		runReadOnlySourceContract(t, src, server)
+	})
 }

@@ -6,7 +6,10 @@ import (
 	"encoding/pem"
 	"errors"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -112,16 +115,23 @@ func TestSFTPKeyErrorsNameTheFieldAndNeverTheKey(t *testing.T) {
 	locked := pem.EncodeToMemory(lockedBlock)
 	broken := bytes.Replace(private, []byte("AAAA"), []byte("!!!!"), 1)
 	t.Setenv("NIGHTAGENT_TEST_SFTP_BROKEN", string(broken))
-	body := func(key []byte) string {
-		lines := strings.Split(strings.TrimSpace(string(key)), "\n")
-		return lines[1]
+	var secrets []string
+	for _, key := range [][]byte{private, locked, broken} {
+		secrets = append(secrets, sftpTestSecrets(t, key)...)
 	}
+	fifo := filepath.Join(t.TempDir(), "pipe")
+	must(t, syscall.Mkfifo(fifo, 0600))
+	link := filepath.Join(t.TempDir(), "link")
+	must(t, os.Symlink(fifo, link))
 	cases := []struct {
 		name, file, env, want string
 		reason                error
 	}{
-		{"both", sftpTestKeyFile(t, private), "NIGHTAGENT_TEST_SFTP_BROKEN", "exactly one of key_file and key_env", nil},
-		{"neither", "", "", "exactly one of key_file and key_env", nil},
+		{"both", sftpTestKeyFile(t, private), "NIGHTAGENT_TEST_SFTP_BROKEN", "sources.drop.key_file and key_env cannot both be set", nil},
+		{"neither", "", "", "sources.drop.key_file or key_env must be set", nil},
+		{"a named pipe", fifo, "", "sources.drop.key_file", errSFTPKeyRead},
+		{"a link to a named pipe", link, "", "sources.drop.key_file", errSFTPKeyRead},
+		{"a relative path", "key", "", "sources.drop.key_file must be a full path", nil},
 		{"missing file", sftpTestKeyFile(t, private) + "-absent", "", "sources.drop.key_file", errSFTPKeyRead},
 		{"a folder", t.TempDir(), "", "sources.drop.key_file", errSFTPKeyRead},
 		{"too large", sftpTestKeyFile(t, bytes.Repeat(private, 1+sftpKeyFileLimit/len(private))), "", "sources.drop.key_file", errSFTPKeyLarge},
@@ -133,18 +143,27 @@ func TestSFTPKeyErrorsNameTheFieldAndNeverTheKey(t *testing.T) {
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
-			_, err := sftpSigner("drop", test.file, test.env)
+			// A named pipe without a writer would hold an open that waits.
+			type result struct{ err error }
+			done := make(chan result, 1)
+			go func() {
+				_, err := sftpSigner("drop", test.file, test.env)
+				done <- result{err}
+			}()
+			var err error
+			select {
+			case got := <-done:
+				err = got.err
+			case <-time.After(5 * time.Second):
+				t.Fatal("reading the key did not end")
+			}
 			if err == nil || !strings.Contains(err.Error(), test.want) {
 				t.Fatalf("error = %v, want %q", err, test.want)
 			}
 			if test.reason != nil && !errors.Is(err, test.reason) {
 				t.Fatalf("error = %v, want %v", err, test.reason)
 			}
-			for _, secret := range []string{"PRIVATE KEY", body(private), body(locked), body(broken)} {
-				if strings.Contains(err.Error(), secret) {
-					t.Fatalf("the error shows key material: %v", err)
-				}
-			}
+			sftpTestNoKey(t, "the error", err.Error(), secrets)
 		})
 	}
 }

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"os"
 	"regexp"
 	syncatomic "sync/atomic"
 	"time"
@@ -18,18 +17,45 @@ import (
 
 // The private key of an SFTP source is read when a connection opens and is
 // kept nowhere: not in the settings, not in an error and not in a log.
-const sftpKeyFileLimit = 64 << 10
+const (
+	sftpKeyFileLimit = 64 << 10
+	// sftpAnswerBytes is what a server may send on one connection before an
+	// operation asks for more. A connection that sends more is closed.
+	sftpAnswerBytes = 1 << 20
+)
 
 var sftpKeyEnvPattern = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
 
 var (
 	errSFTPHostKey    = errors.New("the server showed another host key than the saved one")
+	errSFTPNoHostKey  = errors.New("the server did not show the saved host key")
 	errSFTPKeyRead    = errors.New("the private key file cannot be read")
 	errSFTPKeyLarge   = errors.New("the private key file is larger than 64 KiB")
 	errSFTPKeyUnset   = errors.New("the variable is not set")
 	errSFTPKeyInvalid = errors.New("this is not a private key that NightAgent can use")
 	errSFTPPassphrase = errors.New("the private key needs a passphrase, which is not supported")
+	errSFTPTooMuch    = errors.New("the server sent more than NightAgent accepts")
+	errSFTPLate       = errors.New("the server did not answer in time")
 )
+
+// The steps of a connection, in their order. A failed connection names the
+// step that failed: the health checks go by this and never by an error text,
+// because the server can shape the text.
+const (
+	sftpStepKey     = "key"
+	sftpStepConnect = "connect"
+	sftpStepHostKey = "host key"
+	sftpStepSignIn  = "sign in"
+	sftpStepStart   = "start"
+)
+
+type sftpConnectError struct {
+	step string
+	err  error
+}
+
+func (e *sftpConnectError) Error() string { return e.err.Error() }
+func (e *sftpConnectError) Unwrap() error { return e.err }
 
 // sftpTarget is what one connection needs. It holds where the key is, never the key.
 type sftpTarget struct {
@@ -42,22 +68,65 @@ type sftpTarget struct {
 	Timeout time.Duration
 }
 
+// sftpConn is one connection for one operation. It closes itself when its
+// time is over or when the server sent too much.
 type sftpConn struct {
 	*sftp.Client
+	ctx       context.Context
+	cancel    context.CancelFunc
 	transport *ssh.Client
-	stop      func() bool
+	session   *ssh.Session
+	answers   *sftpBudget
 }
 
 func (c *sftpConn) Close() error {
-	c.stop()
-	err := c.Client.Close()
-	if closeErr := c.transport.Close(); err == nil {
-		err = closeErr
-	}
-	if errors.Is(err, net.ErrClosed) || errors.Is(err, io.EOF) {
+	c.cancel()
+	// The transport closes first: the client waits for its reader when it
+	// closes, and that reader ends only when the server or the socket does.
+	_ = c.session.Close()
+	err := c.transport.Close()
+	_ = c.Client.Close()
+	if err == nil || errors.Is(err, net.ErrClosed) || errors.Is(err, io.EOF) {
 		return nil
 	}
 	return err
+}
+
+// allow says how many bytes the next operation may receive.
+func (c *sftpConn) allow(bytes int64) { c.answers.left.Store(bytes) }
+
+// problem names why an operation failed: the end of the time and the byte
+// limit count before what the closed connection says.
+func (c *sftpConn) problem(err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, errSFTPTooMuch), errors.Is(err, errSFTPLate):
+		return err // named already
+	case c.answers.spent.Load():
+		return errSFTPTooMuch
+	case c.ctx.Err() != nil:
+		return fmt.Errorf("%w: %w", errSFTPLate, c.ctx.Err())
+	}
+	return err
+}
+
+// sftpBudget counts what the server sends and closes the connection at the limit.
+type sftpBudget struct {
+	from  io.Reader
+	left  syncatomic.Int64
+	spent syncatomic.Bool
+	stop  func()
+}
+
+func (b *sftpBudget) Read(p []byte) (int, error) {
+	n, err := b.from.Read(p)
+	if b.left.Add(-int64(n)) < 0 {
+		b.spent.Store(true)
+		b.stop()
+		return 0, errSFTPTooMuch
+	}
+	return n, err
 }
 
 // sftpHostKey parses the saved host key: one public key line and nothing else.
@@ -69,63 +138,6 @@ func sftpHostKey(id, line string) (ssh.PublicKey, error) {
 	return key, nil
 }
 
-// sftpSigner reads the private key. Its errors name the field and the reason;
-// no error of the parser is wrapped, because one could quote what it read.
-func sftpSigner(id, keyFile, keyEnv string) (ssh.Signer, error) {
-	if (keyFile == "") == (keyEnv == "") {
-		return nil, fmt.Errorf("sources.%s: set exactly one of key_file and key_env", id)
-	}
-	field := "sources." + id + ".key_file"
-	var raw []byte
-	if keyFile != "" {
-		var err error
-		if raw, err = sftpKeyFile(keyFile); err != nil {
-			return nil, fmt.Errorf("%s: %w", field, err)
-		}
-	} else {
-		field = "sources." + id + ".key_env"
-		if !sftpKeyEnvPattern.MatchString(keyEnv) {
-			return nil, fmt.Errorf("%s must match %s", field, sftpKeyEnvPattern)
-		}
-		raw = []byte(os.Getenv(keyEnv))
-		if len(raw) == 0 {
-			return nil, fmt.Errorf("%s: %w", field, errSFTPKeyUnset)
-		}
-	}
-	signer, err := ssh.ParsePrivateKey(raw)
-	for i := range raw {
-		raw[i] = 0
-	}
-	var locked *ssh.PassphraseMissingError
-	if errors.As(err, &locked) {
-		return nil, fmt.Errorf("%s: %w", field, errSFTPPassphrase)
-	}
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", field, errSFTPKeyInvalid)
-	}
-	return signer, nil
-}
-
-func sftpKeyFile(name string) ([]byte, error) {
-	file, err := os.Open(name)
-	if err != nil {
-		return nil, errSFTPKeyRead
-	}
-	defer file.Close()
-	info, err := file.Stat()
-	if err != nil || !info.Mode().IsRegular() {
-		return nil, errSFTPKeyRead
-	}
-	raw, err := io.ReadAll(io.LimitReader(file, sftpKeyFileLimit+1))
-	if err != nil {
-		return nil, errSFTPKeyRead
-	}
-	if len(raw) > sftpKeyFileLimit {
-		return nil, errSFTPKeyLarge
-	}
-	return raw, nil
-}
-
 // sftpHostKeyAlgorithms limits the handshake to the type of the saved key, so
 // that a server cannot offer a key of another type instead.
 func sftpHostKeyAlgorithms(key ssh.PublicKey) []string {
@@ -135,21 +147,30 @@ func sftpHostKeyAlgorithms(key ssh.PublicKey) []string {
 	return []string{key.Type()}
 }
 
-// sftpConnect opens one connection for one group of operations. The server
-// must show the saved host key before NightAgent signs in, the only way to
-// sign in is the private key, and the only thing opened is the sftp subsystem:
-// no shell and no command. The dial, the handshake and the start of the
-// subsystem end with the timeout, and the connection closes when ctx ends.
+// sftpConnect opens one connection for one operation. The server must show the
+// saved host key before NightAgent signs in, the only way to sign in is the
+// private key, and the only thing opened is the sftp subsystem: no shell and
+// no command. Reading the key, the dial, the handshake and the start of the
+// subsystem end with the timeout. The open connection lives for one more
+// timeout at most, and closes earlier when ctx ends.
 func sftpConnect(ctx context.Context, target sftpTarget) (*sftpConn, error) {
-	if target.HostKey == nil {
-		return nil, fmt.Errorf("sources.%s.host_key is required", target.ID)
+	failed := func(step string, err error) (*sftpConn, error) {
+		return nil, &sftpConnectError{step: step, err: err}
 	}
-	signer, err := sftpSigner(target.ID, target.KeyFile, target.KeyEnv)
+	if target.HostKey == nil {
+		return failed(sftpStepKey, fmt.Errorf("sources.%s.host_key is required", target.ID))
+	}
+	opening, cancel := context.WithTimeout(ctx, target.Timeout)
+	defer cancel()
+	late := func() error {
+		return fmt.Errorf("sources.%s: %w: %w", target.ID, errSFTPLate, opening.Err())
+	}
+	signer, err := sftpSignerIn(opening, target)
 	if err != nil {
-		return nil, err
+		return failed(sftpStepKey, err)
 	}
 	pinned := ssh.FixedHostKey(target.HostKey)
-	var refused syncatomic.Bool
+	var accepted, refused syncatomic.Bool
 	config := &ssh.ClientConfig{
 		User: target.User,
 		Auth: []ssh.AuthMethod{ssh.PublicKeys(signer)},
@@ -158,17 +179,16 @@ func sftpConnect(ctx context.Context, target sftpTarget) (*sftpConn, error) {
 				refused.Store(true)
 				return errSFTPHostKey
 			}
+			accepted.Store(true)
 			return nil
 		},
 		HostKeyAlgorithms: sftpHostKeyAlgorithms(target.HostKey),
 		Timeout:           target.Timeout,
 	}
-	opening, cancel := context.WithTimeout(ctx, target.Timeout)
-	defer cancel()
 	var dialer net.Dialer
 	raw, err := dialer.DialContext(opening, "tcp", target.Address)
 	if err != nil {
-		return nil, fmt.Errorf("sources.%s: the server cannot be reached: %w", target.ID, err)
+		return failed(sftpStepConnect, fmt.Errorf("sources.%s: the server cannot be reached: %w", target.ID, err))
 	}
 	// The handshake takes no context, so the end of the time closes the socket.
 	stopOpening := context.AfterFunc(opening, func() { _ = raw.Close() })
@@ -176,26 +196,61 @@ func sftpConnect(ctx context.Context, target sftpTarget) (*sftpConn, error) {
 	if err != nil {
 		stopOpening()
 		_ = raw.Close()
-		if refused.Load() {
-			return nil, fmt.Errorf("sources.%s.host_key: %w", target.ID, errSFTPHostKey)
+		switch {
+		case refused.Load():
+			return failed(sftpStepHostKey, fmt.Errorf("sources.%s.host_key: %w", target.ID, errSFTPHostKey))
+		case opening.Err() != nil:
+			return failed(sftpStepConnect, late())
+		case !accepted.Load():
+			// The handshake ended before the server proved the saved key, such
+			// as a server that has only a key of another type.
+			return failed(sftpStepHostKey, fmt.Errorf("sources.%s.host_key: %w: %w", target.ID, errSFTPNoHostKey, err))
 		}
-		if opening.Err() != nil {
-			return nil, fmt.Errorf("sources.%s: the server did not answer in time: %w", target.ID, opening.Err())
-		}
-		return nil, fmt.Errorf("sources.%s: sign in failed: %w", target.ID, err)
+		return failed(sftpStepSignIn, fmt.Errorf("sources.%s: sign in failed: %w", target.ID, err))
 	}
 	transport := ssh.NewClient(conn, channels, requests)
-	client, err := sftp.NewClient(transport)
+	opened, err := sftpStart(transport)
 	if err != nil {
 		stopOpening()
 		_ = transport.Close()
-		return nil, fmt.Errorf("sources.%s: the server did not start SFTP: %w", target.ID, err)
+		if opening.Err() != nil {
+			return failed(sftpStepConnect, late())
+		}
+		return failed(sftpStepStart, fmt.Errorf("sources.%s: the server did not start SFTP: %w", target.ID, err))
 	}
 	if !stopOpening() {
-		_ = client.Close()
-		_ = transport.Close()
-		return nil, fmt.Errorf("sources.%s: the server did not answer in time: %w", target.ID, opening.Err())
+		opened.ctx, opened.cancel = context.WithCancel(ctx)
+		_ = opened.Close()
+		return failed(sftpStepConnect, late())
 	}
-	stop := context.AfterFunc(ctx, func() { _ = transport.Close() })
-	return &sftpConn{Client: client, transport: transport, stop: stop}, nil
+	opened.ctx, opened.cancel = context.WithTimeout(ctx, target.Timeout)
+	context.AfterFunc(opened.ctx, func() { _ = transport.Close() })
+	return opened, nil
+}
+
+// sftpStart asks for the sftp subsystem on one session and for nothing else,
+// and counts every byte the server sends on it.
+func sftpStart(transport *ssh.Client) (*sftpConn, error) {
+	session, err := transport.NewSession()
+	if err != nil {
+		return nil, err
+	}
+	if err := session.RequestSubsystem("sftp"); err != nil {
+		return nil, errors.Join(err, session.Close())
+	}
+	toServer, err := session.StdinPipe()
+	if err != nil {
+		return nil, errors.Join(err, session.Close())
+	}
+	fromServer, err := session.StdoutPipe()
+	if err != nil {
+		return nil, errors.Join(err, session.Close())
+	}
+	answers := &sftpBudget{from: fromServer, stop: func() { _ = transport.Close() }}
+	answers.left.Store(sftpAnswerBytes)
+	client, err := sftp.NewClientPipe(answers, toServer)
+	if err != nil {
+		return nil, errors.Join(err, session.Close())
+	}
+	return &sftpConn{Client: client, transport: transport, session: session, answers: answers}, nil
 }

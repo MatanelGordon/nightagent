@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -12,11 +13,11 @@ import (
 func sftpTestConfig(t *testing.T) sourceConfig {
 	t.Helper()
 	public, _ := sftpTestKey(t)
-	fields := map[string]any{"host": "127.0.0.1", "port": 2222, "user": "night", "path": "/prompts", "outputs": "answers"}
+	fields := map[string]any{"host": "127.0.0.1", "port": 2222, "user": "night", "path": "/prompts", "outputs": ""}
 	fields["host_key"] = strings.TrimSpace(string(ssh.MarshalAuthorizedKey(public)))
 	fields["key_file"] = "/home/night/key"
 	fields["key_env"] = ""
-	return sourceConfig{ID: "remote", Kind: "sftp", Timeout: 5 * time.Second, Fields: fields}
+	return sourceConfig{ID: "remote", Kind: "sftp", ReadOnly: true, Timeout: 5 * time.Second, Fields: fields}
 }
 
 func TestSFTPFieldsHoldNoSecret(t *testing.T) {
@@ -32,8 +33,14 @@ func TestSFTPFieldsHoldNoSecret(t *testing.T) {
 			t.Errorf("field %q is marked secret: no field may hold key material", field.Key)
 		}
 	}
-	if _, registered := sourceKindNamed("sftp"); registered {
-		t.Fatal("the kind sftp is registered: it needs a source that opens first")
+	kind, registered := sourceKindNamed("sftp")
+	if !registered || kind.Label != "SFTP" || !kind.Remote || kind.Open == nil || kind.Check == nil || len(kind.Fields) != len(want) {
+		t.Fatalf("the kind sftp = %+v, %v", kind, registered)
+	}
+	for _, field := range kind.Fields {
+		if field.Key == "password" || field.Secret {
+			t.Errorf("field %q: the kind signs in with a key file or variable only", field.Key)
+		}
 	}
 }
 
@@ -65,8 +72,12 @@ func TestSFTPConfigCheck(t *testing.T) {
 		{"absolute outputs", "outputs", "/answers", "sources.remote.outputs"},
 		{"host key that is no key", "host_key", "ssh-ed25519 nothing", "sources.remote.host_key must be one public key line"},
 		{"no host key", "host_key", "", "sources.remote.host_key must be one public key line"},
-		{"both keys", "key_env", "NIGHT_KEY", "set exactly one of key_file and key_env"},
-		{"neither key", "key_file", "", "set exactly one of key_file and key_env"},
+		{"both keys", "key_env", "NIGHT_KEY", "sources.remote.key_file and key_env cannot both be set"},
+		{"neither key", "key_file", "", "sources.remote.key_file or key_env must be set"},
+		{"an answers folder", "outputs", "answers", "sources.remote.outputs must be empty"},
+		{"relative key file", "key_file", "keys/night", "sources.remote.key_file must be a full path"},
+		{"key file with dots", "key_file", "/home/night/../key", "sources.remote.key_file must be a full path"},
+		{"key file of two lines", "key_file", "/home/night/key\n/etc/other", "sources.remote.key_file must be the path of a file"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -123,5 +134,55 @@ func TestSFTPRemoteNamesAreOnePathElement(t *testing.T) {
 	}
 	if _, err := sftpRemotePath("prompts", "a.md"); err == nil {
 		t.Error("a relative folder was accepted")
+	}
+}
+
+// TestSFTPOnlyReads: the kind is accepted with read_only alone, and the error
+// says what the source does not do yet.
+func TestSFTPOnlyReads(t *testing.T) {
+	config := sftpTestConfig(t)
+	config.ReadOnly = false
+	err := checkSFTPSource(config, nil)
+	if err == nil || !strings.Contains(err.Error(), "sources.remote.read_only must be true") || !strings.Contains(err.Error(), "writes no answer") {
+		t.Fatalf("error = %v", err)
+	}
+	if _, err := openSFTPSource(config, sourceEnv{}); err == nil {
+		t.Fatal("a source that may write was opened")
+	}
+}
+
+// TestSFTPKeyFileFieldIsNoKey: a key pasted into key_file is refused, and the
+// error does not repeat it. A key file in a folder of NightAgent is refused too.
+func TestSFTPKeyFileFieldIsNoKey(t *testing.T) {
+	_, private := sftpTestKey(t)
+	secrets := sftpTestSecrets(t, private)
+	for _, pasted := range []string{string(private), strings.ReplaceAll(strings.TrimSpace(string(private)), "\n", " "), "/home/night/-----BEGIN OPENSSH PRIVATE KEY-----"} {
+		config := sftpTestConfig(t)
+		config.Fields["key_file"] = pasted
+		err := checkSFTPSource(config, nil)
+		if err == nil || !strings.Contains(err.Error(), "sources.remote.key_file must be") {
+			t.Fatalf("a pasted key: error = %v", err)
+		}
+		sftpTestNoKey(t, "the error of a pasted key", err.Error(), secrets)
+		if _, err := sftpSigner("remote", pasted, ""); err == nil {
+			t.Fatal("a pasted key was used as a path")
+		} else {
+			sftpTestNoKey(t, "the error of the signer", err.Error(), secrets)
+		}
+	}
+
+	file := filepath.Join(t.TempDir(), "nightagent.yaml")
+	write(t, file, "")
+	s, err := loadSettings(file)
+	must(t, err)
+	must(t, s.dirs())
+	config := sftpTestConfig(t)
+	config.Fields["key_file"] = filepath.Join(s.folder("inbox"), "key")
+	if err := checkSFTPSource(config, s); err == nil || !strings.Contains(err.Error(), "sources.remote.key_file must not be in folders.") {
+		t.Fatalf("a key file in the inbox: error = %v", err)
+	}
+	config.Fields["key_file"] = filepath.Join(t.TempDir(), "key")
+	if err := checkSFTPSource(config, s); err != nil {
+		t.Fatalf("a key file elsewhere: %v", err)
 	}
 }

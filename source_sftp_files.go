@@ -1,12 +1,10 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
-	"path"
 	"sort"
 	"strings"
 )
@@ -14,15 +12,23 @@ import (
 const (
 	sftpMaxPromptBytes = s3MaxPromptBytes
 	sftpMaxEntries     = 10000
+	// sftpListBytes is what a server may send for one listing. It is enough
+	// for sftpMaxEntries names of usual length, and it ends a listing that
+	// never stops while it is read, before it fills the memory.
+	sftpListBytes = 4 << 20
 )
 
-var errSFTPReadOnly = errors.New("this source is read only: nothing is written to it")
+var errSFTPReadOnly = errors.New("an SFTP source is read only: NightAgent writes nothing to it")
 
 // sftpList returns the prompts of a folder: its regular .md files with a name
 // that is one path element. A link, a folder and a hidden file are left out.
-func sftpList(ctx context.Context, conn *sftpConn, base string) ([]sourceEntry, error) {
-	infos, err := conn.ReadDirContext(ctx, base)
-	if err != nil {
+func sftpList(conn *sftpConn, base string) ([]sourceEntry, error) {
+	conn.allow(sftpListBytes)
+	infos, err := conn.ReadDirContext(conn.ctx, base)
+	if err = conn.problem(err); err != nil {
+		if errors.Is(err, errSFTPTooMuch) {
+			return nil, fmt.Errorf("the folder cannot be listed: its listing is larger than %d bytes: %w", sftpListBytes, errSFTPTooMuch)
+		}
 		return nil, fmt.Errorf("the folder cannot be listed: %w", err)
 	}
 	if len(infos) > sftpMaxEntries {
@@ -46,22 +52,26 @@ func sftpVersion(info os.FileInfo) string {
 
 // sftpRead reads one prompt of at most limit bytes. The name must be a regular
 // file directly in the folder: a link is refused and never followed. SFTP has
-// no way to open without following a link, so the file is looked at before and
-// after it is opened.
-func sftpRead(ctx context.Context, conn *sftpConn, base, name string, limit int64) ([]byte, sourceEntry, error) {
+// no way to open without following a link, so the name is looked at before and
+// after, and the open file itself must be the regular file that was seen
+// before: the same size and time.
+func sftpRead(conn *sftpConn, base, name string, limit int64) ([]byte, sourceEntry, error) {
 	full, err := sftpRemotePath(base, name)
 	if err != nil {
 		return nil, sourceEntry{}, err
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, sourceEntry{}, err
+	if err := conn.ctx.Err(); err != nil {
+		return nil, sourceEntry{}, conn.problem(err)
+	}
+	unreadable := func(err error) ([]byte, sourceEntry, error) {
+		return nil, sourceEntry{}, fmt.Errorf("%s cannot be read: %w", name, conn.problem(err))
 	}
 	before, err := conn.Lstat(full)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, sourceEntry{}, fmt.Errorf("%w: %s", errPromptGone, name)
 	}
 	if err != nil {
-		return nil, sourceEntry{}, fmt.Errorf("%s cannot be read: %w", name, err)
+		return unreadable(err)
 	}
 	if !before.Mode().IsRegular() {
 		return nil, sourceEntry{}, fmt.Errorf("%s is not a regular file", name)
@@ -69,81 +79,31 @@ func sftpRead(ctx context.Context, conn *sftpConn, base, name string, limit int6
 	if before.Size() > limit {
 		return nil, sourceEntry{}, fmt.Errorf("%s is larger than %d bytes", name, limit)
 	}
+	conn.allow(limit + sftpAnswerBytes)
 	file, err := conn.Open(full)
 	if err != nil {
-		return nil, sourceEntry{}, fmt.Errorf("%s cannot be read: %w", name, err)
+		return unreadable(err)
 	}
-	body, err := io.ReadAll(io.LimitReader(file, limit+1))
+	opened, err := file.Stat()
+	if err == nil && (!opened.Mode().IsRegular() || sftpVersion(opened) != sftpVersion(before)) {
+		err = errors.New("it changed while it was opened")
+	}
+	var body []byte
+	if err == nil {
+		body, err = io.ReadAll(io.LimitReader(file, limit+1))
+	}
 	if closeErr := file.Close(); err == nil {
 		err = closeErr
 	}
 	if err != nil {
-		return nil, sourceEntry{}, fmt.Errorf("%s cannot be read: %w", name, err)
+		return unreadable(err)
 	}
 	if int64(len(body)) > limit {
 		return nil, sourceEntry{}, fmt.Errorf("%s is larger than %d bytes", name, limit)
 	}
 	after, err := conn.Lstat(full)
-	if err != nil || !after.Mode().IsRegular() {
+	if err != nil || !after.Mode().IsRegular() || sftpVersion(after) != sftpVersion(before) {
 		return nil, sourceEntry{}, fmt.Errorf("%s changed while it was read", name)
 	}
 	return body, sourceEntry{Name: name, Version: sftpVersion(after), Digest: digest(body), Size: int64(len(body)), Changed: after.ModTime()}, nil
-}
-
-// sftpWriteFile writes one file into a folder: first under a temporary name,
-// then renamed, so that a reader never sees half a file. A read-only source
-// writes nothing.
-func sftpWriteFile(ctx context.Context, conn *sftpConn, readOnly bool, dir, name string, from io.Reader) error {
-	if readOnly {
-		return errSFTPReadOnly
-	}
-	full, err := sftpRemotePath(dir, name)
-	if err != nil {
-		return err
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if existing, err := conn.Lstat(full); err == nil && !existing.Mode().IsRegular() {
-		return fmt.Errorf("%s is not a regular file", name)
-	}
-	mark, err := randomSourceID()
-	if err != nil {
-		return err
-	}
-	temporary := path.Join(path.Clean(dir), ".tmp-"+mark)
-	file, err := conn.OpenFile(temporary, os.O_WRONLY|os.O_CREATE|os.O_EXCL)
-	if err != nil {
-		return fmt.Errorf("%s cannot be written: %w", name, err)
-	}
-	_, err = io.Copy(file, from)
-	if closeErr := file.Close(); err == nil {
-		err = closeErr
-	}
-	if err == nil {
-		err = sftpReplace(conn, temporary, full)
-	}
-	if err != nil {
-		return errors.Join(fmt.Errorf("%s cannot be written: %w", name, err), sftpForget(conn, temporary))
-	}
-	return nil
-}
-
-// sftpReplace renames in one step where the server can, and removes the old
-// file first where it cannot.
-func sftpReplace(conn *sftpConn, from, to string) error {
-	if err := conn.PosixRename(from, to); err == nil {
-		return nil
-	}
-	if err := sftpForget(conn, to); err != nil {
-		return err
-	}
-	return conn.Rename(from, to)
-}
-
-func sftpForget(conn *sftpConn, name string) error {
-	if err := conn.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	return nil
 }

@@ -9,9 +9,12 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"sync"
 	syncatomic "sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
@@ -24,6 +27,7 @@ type sftpTestServer struct {
 	HostKey   ssh.PublicKey
 	SignIns   syncatomic.Int32 // public key offers that reached the server
 	NotSFTP   syncatomic.Int32 // channel requests other than the sftp subsystem
+	Open      syncatomic.Int32 // connections that have not ended
 	mu        sync.Mutex
 	conns     []net.Conn
 	handlers  sftp.Handlers
@@ -48,6 +52,71 @@ func sftpTestKey(t *testing.T) (ssh.PublicKey, []byte) {
 		t.Fatal(err)
 	}
 	return signer.PublicKey(), pem.EncodeToMemory(block)
+}
+
+// sftpTestSecrets are the texts of a key that no answer, file or record may
+// hold: every line of its body, and every piece of 24 characters of the body
+// that another key does not have as well. The start of the body is the same
+// for every key of the kind, so a search for it alone would prove nothing.
+func sftpTestSecrets(t *testing.T, key []byte) []string {
+	t.Helper()
+	_, other := sftpTestKey(t)
+	body := func(text []byte) (string, []string) {
+		lines := strings.Split(strings.TrimSpace(string(text)), "\n")
+		if len(lines) < 3 {
+			t.Fatal("the key has no body")
+		}
+		return strings.Join(lines[1:len(lines)-1], ""), lines[1 : len(lines)-1]
+	}
+	whole, lines := body(key)
+	shared, _ := body(other)
+	secrets := []string{"PRIVATE KEY"}
+	for _, line := range lines {
+		if !strings.Contains(shared, line) {
+			secrets = append(secrets, line)
+		}
+	}
+	for at := 0; at+24 <= len(whole); at += 4 {
+		if piece := whole[at : at+24]; !strings.Contains(shared, piece) {
+			secrets = append(secrets, piece)
+		}
+	}
+	if len(secrets) < 20 {
+		t.Fatalf("only %d texts to search for", len(secrets))
+	}
+	return secrets
+}
+
+// sftpTestNoKey fails when text holds any part of a key.
+func sftpTestNoKey(t *testing.T, what, text string, secrets []string) {
+	t.Helper()
+	for _, secret := range secrets {
+		if strings.Contains(text, secret) {
+			t.Fatalf("%s holds key material", what)
+		}
+	}
+}
+
+// sftpTestSource opens the source of a folder on the test server.
+func sftpTestSource(t *testing.T, server *sftpTestServer, keyFile, folder string, timeout time.Duration) *sftpSource {
+	t.Helper()
+	host, port, err := net.SplitHostPort(server.Address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	number, err := strconv.Atoi(port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := sourceConfig{ID: "drop", Kind: "sftp", Name: "Drop", Enabled: true, ReadOnly: true, Snapshot: "keep", Timeout: timeout, Fields: map[string]any{
+		"host": host, "port": number, "user": "night", "path": folder, "key_file": keyFile, "key_env": "", "outputs": "",
+		"host_key": strings.TrimSpace(string(ssh.MarshalAuthorizedKey(server.HostKey))),
+	}}
+	opened, err := openSFTPSource(config, sourceEnv{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return opened.(*sftpSource)
 }
 
 func sftpTestKeyFile(t *testing.T, content []byte) string {
@@ -110,12 +179,14 @@ func (s *sftpTestServer) accept() {
 		s.conns = append(s.conns, raw)
 		s.mu.Unlock()
 		s.waitGroup.Add(1)
+		s.Open.Add(1)
 		go s.serve(raw)
 	}
 }
 
 func (s *sftpTestServer) serve(raw net.Conn) {
 	defer s.waitGroup.Done()
+	defer s.Open.Add(-1)
 	defer raw.Close()
 	_, channels, requests, err := ssh.NewServerConn(raw, s.config)
 	if err != nil {
