@@ -12,6 +12,7 @@ const {
   checkCanvas,
 } = require('./e2e-screenshot-support.cjs');
 const {held, holdCommand, release} = require('./e2e-hold-support.cjs');
+const {flowCardsFit} = require('./e2e-flow-card.cjs');
 const {atRest} = require('./e2e-locator.cjs');
 const {moreAction} = require('./e2e-step-actions.cjs');
 const {endsWithin, limit, limitSetting} = require('./e2e-time.cjs');
@@ -443,6 +444,7 @@ async function main() {
     );
     await goto(runRoute);
     await heading(runID).waitFor();
+    await flowCardsFit(page, 'the run page');
     await page.getByRole('button', {name: 'List'}).click();
     await page.getByRole('list', {name: `Run ${runID} as a list`}).waitFor();
     await shot('run-desktop');
