@@ -117,7 +117,7 @@ func (e *engine) queueWithoutSource(id string, input sourceDeleteInput) (next *q
 	case input.Queued == "drop":
 		next = e.queue
 		for _, entry := range queued {
-			next = queueWithout(next, entry.ID)
+			next = queueWithoutSteps(next, e.stepsBefore, entry.ID)
 		}
 		return next, queued, nil
 	}

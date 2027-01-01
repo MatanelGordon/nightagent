@@ -245,6 +245,7 @@ func TestQueueSpliceSplit(t *testing.T) {
 		"the root of a diamond":                      {diamond, []string{"1"}, "1a 2, 1b 3, 2a 4<2+3"},
 		"a link that a person picked":                {[]string{"1 a", "2 a 1", "3 b 1", "4 a 1 2 3"}, []string{"3"}, "1a 1, 2a 2<1, 3a 4<1+2"},
 		"a parent that nothing else implies":         {[]string{"1 a", "2 b", "3 a 1", "4 c 2", "5 a 3 2"}, []string{"3"}, "1a 1, 1b 2, 2b 4<2, 2a 5<1+2"},
+		"an added link that another one implies":      {[]string{"1 a", "2 a 1", "3 a 1 2", "4 a 3"}, []string{"3"}, "1a 1, 2a 2<1, 3a 4<2"},
 		"a child of a split with a child of its own": {[]string{"1 a", "2 a 1", "3 b 1", "4 a 2"}, []string{"2"}, "1a 1, 2b 3<1, 2a 4<1"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -276,6 +277,14 @@ func TestQueueSpliceSplit(t *testing.T) {
 		}
 	})
 
+	t.Run("a step of a run that an added prompt waits for", func(t *testing.T) {
+		q, ref := fanQueue("1 a", "2 a 1", "3 a 2"), stepRef{"run", "x.md"}
+		q.Entries[0].AfterSteps, q.Entries[1].AfterSteps = []stepRef{ref}, []stepRef{ref}
+		if last := queueWithout(q, fanID("2")).Entries[1]; len(last.AfterSteps) != 0 || !slices.Equal(last.After, []string{fanID("1")}) {
+			t.Fatalf("the last prompt got a link that its new parent implies: %+v", last)
+		}
+	})
+
 	random := rand.New(rand.NewSource(7))
 	for trial := range 200 {
 		q := randomFan(random)
@@ -295,6 +304,84 @@ func TestQueueSpliceSplit(t *testing.T) {
 			q = queueWithout(q, q.Entries[random.Intn(len(q.Entries))].ID)
 			if err := queueCheck(q); err != nil {
 				t.Fatalf("trial %d, down to %s: %v", trial, fanText(q), err)
+			}
+		}
+	}
+}
+
+// linesApart names two prompts of q that carry on the same line of a run though
+// neither waits for the other, or is "".
+func linesApart(q *queueState) string {
+	lines, behind := queueLines(q), map[string]map[string]bool{}
+	for _, entry := range q.Entries {
+		behind[entry.ID], _ = queueBehind(q, []string{entry.ID})
+	}
+	for i, a := range q.Entries {
+		for _, b := range q.Entries[:i] {
+			if line, other := lines[a.ID], lines[b.ID]; line != nil && other != nil && *line == *other && !behind[a.ID][b.ID] && !behind[b.ID][a.ID] {
+				return fmt.Sprintf("%s and %s are both on %v", b.Name, a.Name, *line)
+			}
+		}
+	}
+	return ""
+}
+
+// TestQueueLinesApart: two prompts that can run side by side never carry on the
+// same line of a run, and so never work on one {branch}.
+func TestQueueLinesApart(t *testing.T) {
+	// back is the queue after closing time: each step kept the line of its letter.
+	back := func(q *queueState, keeps func() bool) *queueState {
+		for i := range q.Entries {
+			if keeps() {
+				q.Entries[i].Line = &runLine{"run", q.Entries[i].Chain}
+			}
+		}
+		return q
+	}
+	always := func() bool { return true }
+	add := func(t *testing.T, q *queueState, n int, after ...string) *queueState {
+		t.Helper()
+		next, err := queueWith(q, queueTestEntry(n, fmt.Sprintf("%d.md", n), queueLineFor(q, after, ""), after...))
+		must(t, err)
+		return next
+	}
+
+	t.Run("a join that moves to the line of its other parent", func(t *testing.T) {
+		q := back(fanQueue("1 a", "2 b", "3 a 1", "4 b 1 2", "5 a 3 4"), always)
+		q = add(t, queueWithout(q, fanID("3")), 6, fanID("1"))
+		if got := fanText(q); got != "1a 1, 1b 2, 2b 4<1+2, 3b 5<4, 2a 6<1" {
+			t.Fatalf("the queue: %s", got)
+		}
+		lines := queueLines(q)
+		if join, added := lines[fanID("5")], lines[fanID("6")]; join == nil || join.Chain != "b" || added == nil || added.Chain != "a" {
+			t.Fatalf("the join is on %v, and the new prompt on %v", join, added)
+		}
+	})
+
+	random := rand.New(rand.NewSource(11))
+	for trial := range 400 {
+		q := back(randomFan(random), func() bool { return random.Intn(5) > 0 })
+		if apart := linesApart(q); apart != "" {
+			t.Fatalf("trial %d, %s: %s", trial, fanText(q), apart)
+		}
+		for n := range 20 {
+			was := fanText(q)
+			if len(q.Entries) > 0 && random.Intn(2) == 0 {
+				q = queueWithout(q, q.Entries[random.Intn(len(q.Entries))].ID)
+			} else {
+				var after []string
+				for range random.Intn(4) {
+					if len(q.Entries) > 0 {
+						if parent := q.Entries[random.Intn(len(q.Entries))].ID; !slices.Contains(after, parent) {
+							after = append(after, parent)
+						}
+					}
+				}
+				q = add(t, q, 100+n, after...)
+			}
+			must(t, queueCheck(q))
+			if apart := linesApart(q); apart != "" {
+				t.Fatalf("trial %d, from %s to %s: %s", trial, was, fanText(q), apart)
 			}
 		}
 	}

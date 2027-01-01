@@ -89,31 +89,15 @@ func (e *engine) freeLine(q *queueState, refs []stepRef) (ref stepRef, free bool
 }
 
 // queueLines are the lines of runs that the prompts of q carry on, by entry:
-// the own one, or that of the prompt it waits for on its line of the chain.
+// the own one, or that of the prompt before it on its letter.
 func queueLines(q *queueState) map[string]*runLine {
-	byID := map[string]queueEntry{}
-	for _, entry := range q.Entries {
-		byID[entry.ID] = entry
-	}
-	lines := map[string]*runLine{}
-	var lineOfEntry func(string) *runLine
-	lineOfEntry = func(id string) *runLine {
-		line, known := lines[id]
-		if known {
-			return line
+	lines, last := map[string]*runLine{}, map[string]*runLine{}
+	for _, i := range queueOrder(q) {
+		entry := q.Entries[i]
+		if entry.Line != nil {
+			last[entry.Chain] = entry.Line
 		}
-		entry := byID[id]
-		line, lines[id] = entry.Line, entry.Line // also ends a walk in a circle
-		for _, parent := range entry.After {
-			if line == nil && byID[parent].Chain == entry.Chain {
-				line = lineOfEntry(parent)
-			}
-		}
-		lines[id] = line
-		return line
-	}
-	for _, entry := range q.Entries {
-		lineOfEntry(entry.ID)
+		lines[entry.ID] = last[entry.Chain]
 	}
 	return lines
 }

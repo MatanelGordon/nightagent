@@ -64,6 +64,24 @@ func (e *engine) canRetry(ref stepRef) bool {
 	return err == nil
 }
 
+// stepsBefore are the steps that step ref waited for in its run, directly or
+// through others. The caller holds e.mu.
+func (e *engine) stepsBefore(ref stepRef) []stepRef {
+	r := e.getRun(ref.Run)
+	if r == nil {
+		return nil
+	}
+	at := slices.IndexFunc(r.Steps, func(p *step) bool { return p.Name == ref.Step })
+	if at < 0 {
+		return nil
+	}
+	var steps []stepRef
+	for _, i := range runAncestors(r, at) {
+		steps = append(steps, stepRef{r.ID, r.Steps[i].Name})
+	}
+	return steps
+}
+
 // stepLinks looks at every step that a prompt of q waits for. The caller holds e.mu.
 func (e *engine) stepLinks(q *queueState) map[stepRef]stepLink {
 	var links map[stepRef]stepLink
@@ -128,7 +146,7 @@ func queueLinked(q *queueState, ids []string, run string) *queueState {
 			if before, goes := taken[parent]; goes {
 				entry.AfterSteps, entry.Number = append(entry.AfterSteps, stepRef{run, before.Name}), numbers[entry.ID]
 				if entry.Line == nil && before.Chain == entry.Chain {
-					if entry.Line = lines[parent]; entry.Line == nil {
+					if entry.Line = lines[entry.ID]; entry.Line == nil {
 						entry.Line = &runLine{run, before.Chain}
 					}
 				}

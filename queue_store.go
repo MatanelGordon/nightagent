@@ -414,7 +414,7 @@ func (e *engine) queueRemoveFrom(next *queueState, ids []string, take bool) ([]s
 			return nil, fmt.Errorf("queue entry %s not found", id)
 		}
 	}
-	next = queueWithout(next, ids...)
+	next = queueWithoutSteps(next, e.stepsBefore, ids...)
 	action := "remove"
 	if take {
 		action = "take"
