@@ -4,8 +4,7 @@
   import FlowFrame from './FlowFrame.svelte';
   import { CHAIN_NODE_SIZE } from './dimensions';
   import { layoutChainGraph } from './layout';
-  import RequiresEdge from './RequiresEdge.svelte';
-  import { requiresWords } from './requires';
+  import RoutedEdge from './RoutedEdge.svelte';
   import { waitsFor } from './sentences';
   import type { ChainEdge, ChainLane, ChainNode } from './types';
 
@@ -23,7 +22,7 @@
   export let anchor = '';
 
   const nodeTypes = { chain: ChainNodeView };
-  const edgeTypes = { requires: RequiresEdge };
+  const edgeTypes = { routed: RoutedEdge };
   // The two arrows differ by shape: a thin line with an open head runs anyway, a thick line with a closed head and
   // a badge runs only after a success. The colour still says only the state, as before.
   const stroke = (state: string | undefined) => state === 'done' ? 'var(--color-ok)' : state === 'running' ? 'var(--color-running)' :
@@ -51,11 +50,10 @@
     id: edge.id,
     source: edge.source,
     target: edge.target,
-    // An arrow that says why a step was skipped is drawn by the same component, which breaks the words into lines.
-    type: edge.requires || edge.reason ? 'requires' : 'smoothstep',
-    data: { requires: !!edge.requires },
+    type: 'routed',
+    data: { requires: !!edge.requires, path: edge.path, labelX: edge.labelX, labelY: edge.labelY },
     label: edge.label,
-    ariaLabel: edge.requires ? requiresWords.tooltip : undefined,
+    ariaLabel: edge.name,
     animated: edge.animated,
     class: edge.requires ? `${edge.class} edge-requires` : edge.class,
     markerEnd: { type: edge.requires ? MarkerType.ArrowClosed : MarkerType.Arrow, color: stroke(edge.state) },
@@ -84,5 +82,4 @@
   /* A solid ground: a line that runs behind a faded step does not cross its text. */
   :global(.svelte-flow__node-chain) { border: 0; border-radius: var(--radius-panel); background: var(--color-ink-900); padding: 0; }
   :global(.svelte-flow__edge.edge-running path) { stroke-dasharray: 7 6; }
-  :global(.svelte-flow__edge.edge-blocked .svelte-flow__edge-textbg) { fill: var(--color-ink-900); }
 </style>

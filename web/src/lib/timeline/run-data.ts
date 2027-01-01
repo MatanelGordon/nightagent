@@ -40,6 +40,8 @@ export type RunStep = {
   // requires_success: it ran only if the step before it succeeded. A run from before this setting has no value,
   // and that reads as true.
   requires_success?: boolean;
+  // waits_for: the step is ready and waits only for a free lane. NightAgent says so on a queued step.
+  waits_for?: 'lane';
 };
 
 export type RunOrigin = {

@@ -1,6 +1,12 @@
 import { words } from '../words';
 import type { FlowState } from './types';
 
+// laneWait are the words of a step that is ready while as many steps work as may work at once. help is its hover text.
+export const laneWait = {
+  text: 'Waiting for a free lane',
+  help: 'It is ready. Prompts at once (Settings, Harness) are all in use.'
+} as const;
+
 export const flowStates: Record<FlowState, { word: string; dot: string; icon: string; pill: string }> = {
   running: { word: words.running, icon: 'play', pill: 'text-running bg-running/10', dot: 'bg-running animate-pulse' },
   queued: { word: words.queued, icon: 'clock', pill: 'text-muted bg-ink-700', dot: 'border border-faint' },

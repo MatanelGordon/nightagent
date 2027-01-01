@@ -19,6 +19,32 @@ const graphSource = readFileSync(resolve(process.cwd(), 'src/lib/flow/ChainGraph
 
 afterEach(() => { vi.unstubAllGlobals(); localStorage.clear(); });
 
+// measured stands in for the browser's layout: the canvas draws its arrows once every step has a size.
+function measured() {
+  const observed = new Map<Element, { callback: ResizeObserverCallback; observer: ResizeObserver }>();
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(private callback: ResizeObserverCallback) {}
+    observe(target: Element) { observed.set(target, { callback: this.callback, observer: this as unknown as ResizeObserver }); }
+    unobserve() {}
+    disconnect() {}
+  });
+  vi.stubGlobal('DOMMatrixReadOnly', class { m22 = 1; });
+  return async (steps: number, arrows: number) => {
+    let elements: Element[] = [];
+    await waitFor(() => {
+      elements = [...document.querySelectorAll('.svelte-flow__node')];
+      expect(elements).toHaveLength(steps);
+      expect(elements.every((element) => observed.has(element))).toBe(true);
+    });
+    for (const element of elements) Object.defineProperties(element, {
+      offsetWidth: { configurable: true, value: CHAIN_NODE_SIZE.width }, offsetHeight: { configurable: true, value: CHAIN_NODE_SIZE.height }
+    });
+    const first = observed.get(elements[0])!;
+    first.callback(elements.map((target) => ({ target } as ResizeObserverEntry)), first.observer);
+    await waitFor(() => expect(document.querySelectorAll('.svelte-flow__edge')).toHaveLength(arrows));
+  };
+}
+
 describe('chain flow components', () => {
   it('restores a usable ResizeObserver after a test removes its stub', () => {
     vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
@@ -344,7 +370,8 @@ describe('chain flow components', () => {
     const strict = document.querySelector<SVGGElement>('.svelte-flow__edge.edge-requires')!;
     const plain = document.querySelector<SVGGElement>('.svelte-flow__edge.edge-queued:not(.edge-requires)')!;
     // The special arrow: its accessible name and hover text, a thick line, a closed head and a badge in words.
-    expect(strict).toHaveAttribute('aria-label', 'Runs only if the previous step succeeded');
+    expect(strict).toHaveAttribute('aria-label', 'From 2a-follow-up.md to 3a-strict.md. Runs only if the previous step succeeded');
+    expect(plain).toHaveAttribute('aria-label', 'From 1a-budget.md to 2a-follow-up.md');
     expect(strict.querySelector('title')?.textContent).toBe('Runs only if the previous step succeeded');
     const line = (edge: Element) => edge.querySelector<SVGPathElement>('path.svelte-flow__edge-path')!;
     expect(line(strict).getAttribute('style')).toContain('stroke-width: 2.5');
@@ -364,9 +391,34 @@ describe('chain flow components', () => {
     expect(document.querySelector('[data-edge-reason]')).toHaveTextContent(held);
     expect(document.querySelector('[data-edge-reason]')).not.toHaveAttribute('title');
     expect(skipped.querySelector('title')).toBeNull();
-    expect(skipped).not.toHaveAttribute('aria-label', 'Runs only if the previous step succeeded');
+    expect(skipped).toHaveAttribute('aria-label', 'From 3a-strict.md to 4a-after.md');
     expect(line(skipped).getAttribute('marker-end')).toMatch(/arrow(?!closed)/);
     expect(line(skipped).getAttribute('style')).toContain('stroke-dasharray');
+  });
+
+  it('gives every arrow of a split and of a join a way of its own, and the special one its badge each time', async () => {
+    const show = measured();
+    const plan = { ...nodes[0], id: 'plan', label: '1a plan.md' };
+    const all: ChainNode[] = [plan, { ...plan, id: 'build', order: 1, label: '2a build.md' }, { ...plan, id: 'docs', lane: 'b', order: 1, label: '2b docs.md' }, { ...plan, id: 'join', order: 2, label: '3a join.md' }];
+    render(FlowCanvas, {
+      label: 'Diamond', nodes: all, lanes: [{ id: 'a', label: 'Chain a' }, { id: 'b', label: 'Chain b' }],
+      edges: [
+        { id: 'p-b', source: 'plan', target: 'build' }, { id: 'p-d', source: 'plan', target: 'docs', requires: true },
+        { id: 'b-j', source: 'build', target: 'join', requires: true }, { id: 'd-j', source: 'docs', target: 'join', requires: true }
+      ]
+    });
+    await show(4, 4);
+    const arrows = [...document.querySelectorAll('.svelte-flow__edge')];
+    const ways = arrows.map((arrow) => arrow.querySelector('path.svelte-flow__edge-path')!.getAttribute('d'));
+    expect(new Set(ways).size).toBe(4);
+    const rule = '. Runs only if the previous step succeeded';
+    expect(new Set(arrows.map((arrow) => arrow.getAttribute('aria-label')))).toEqual(new Set([
+      'From 1a plan.md to 2a build.md', `From 1a plan.md to 2b docs.md${rule}`, `From 2a build.md to 3a join.md${rule}`, `From 2b docs.md to 3a join.md${rule}`
+    ]));
+    expect(document.querySelectorAll('[data-requires-edge]')).toHaveLength(3);
+    const badges = [...document.querySelectorAll<HTMLElement>('[data-requires-badge]')];
+    expect(badges).toHaveLength(3);
+    expect(new Set(badges.map((badge) => badge.closest<HTMLElement>('.svelte-flow__edge-label')!.style.transform)).size).toBe(3);
   });
 
   it('shows a legend of the two arrows beside the canvas whenever it has a line', async () => {
@@ -416,5 +468,12 @@ describe('chain flow components', () => {
     await waitFor(() => expect(screen.getByLabelText('Run graph flow canvas')).toBeInTheDocument());
     const vertical = screen.getByRole('list', { name: 'Run graph as a vertical flow' });
     expect(within(vertical).getByRole('list', { name: 'Chain a steps, in order' }).children).toHaveLength(2);
+  });
+
+  it('says on a step that waits for a free lane what that means', () => {
+    render(ChainNodeView, { id: 'two', data: { node: { ...nodes[1], state: 'queued', standing: 'Waiting for a free lane' } }, selected: false, standalone: true });
+    expect(screen.getByText('Waiting for a free lane')).toBeVisible();
+    expect(screen.getByRole('status')).toHaveAttribute('title', 'It is ready. Prompts at once (Settings, Harness) are all in use.');
+    expect(screen.getByRole('status').querySelector('use')).toHaveAttribute('href', '#i-clock');
   });
 });
