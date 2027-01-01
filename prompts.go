@@ -25,6 +25,8 @@ type overrides struct {
 	Timeout    string    `yaml:"timeout" json:"timeout,omitempty"`
 	MaxRetries *int      `yaml:"max_retries" json:"max_retries,omitempty"`
 	SkipReport bool      `yaml:"skip_report" json:"skip_report,omitempty"`
+	// RequiresSuccess is nil when the prompt does not say it (requires_success.go).
+	RequiresSuccess *bool `yaml:"requires_success" json:"requires_success,omitempty"`
 }
 type prompt struct {
 	Name        string         `json:"name"`
@@ -52,6 +54,8 @@ type prompt struct {
 	FilesPath   string         `json:"-"`
 	ContextPath string         `json:"-"`
 	HasFiles    bool           `json:"has_files,omitempty"`
+	// RequiresSuccess is what its front matter says, or its entry of the chain.
+	RequiresSuccess bool `json:"requires_success,omitempty"`
 }
 
 func parsePrompt(pattern *regexp.Regexp, name string, raw []byte) prompt {
@@ -76,6 +80,7 @@ func parsePrompt(pattern *regexp.Regexp, name string, raw []byte) prompt {
 		p.Slug = m[3]
 	}
 	p.Body, p.Options, p.Issue = parseMarkdown(raw)
+	p.RequiresSuccess = p.Options.RequiresSuccess != nil && *p.Options.RequiresSuccess
 	return p
 }
 
