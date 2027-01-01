@@ -275,6 +275,8 @@ describe('WaitingTab', () => {
     render(WaitingTab, { props: { waiting: list([item('plan.md')], true), next: noDays } });
     // The heading and its sentence wrap above the button and its reason before they get narrower than 16rem.
     expect(screen.getByRole('heading', { name: 'Drafts' }).parentElement).toHaveClass('basis-64');
+    // As in Queue: the tab already shows the name, so the heading is for screen readers only.
+    expect(screen.getByRole('heading', { name: 'Drafts' })).toHaveClass('sr-only');
   });
 
   it('adds files by name when working hours come', () => {
