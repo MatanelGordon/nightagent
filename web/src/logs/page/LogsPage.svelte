@@ -117,6 +117,7 @@
   let scopeLoaded = false;
   let replacingRows = false;
   let infoRequest = 0;
+  let infoDue = false;
 
   $: zone = dbState.range?.zone || localStorage.getItem('nightagent.logs.zone') || Intl.DateTimeFormat().resolvedOptions().timeZone;
   $: range = dbState.range || ({ from: openedAt - DAY, to: openedAt, app: true, ui: true, allSteps: true, steps: [], preset: 'day', zone } satisfies LogRange);
@@ -188,8 +189,21 @@
       if (hadInfo) notify({ tone: 'error', text: 'Log information could not be updated. Try again or check the Activity page.', key: 'load:logs-info' });
       else infoError = caught instanceof Error ? caught.message : String(caught);
     } finally {
-      if (poll && !disposed && request === infoRequest) infoTimer = window.setTimeout(readInfo, infoError ? 5_000 : 60_000);
+      if (poll && !disposed && request === infoRequest) infoTimer = window.setTimeout(pollInfo, infoError ? 5_000 : 60_000);
     }
+  }
+
+  // A hidden tab asks the server for nothing; the read that was due happens when the tab is shown again.
+  function pollInfo() {
+    infoTimer = undefined;
+    if (document.hidden) { infoDue = true; return; }
+    void readInfo();
+  }
+
+  function tabShown() {
+    if (document.hidden || !infoDue || disposed) return;
+    infoDue = false;
+    void readInfo();
   }
 
   async function routedRange({ run: runID, step: stepName }: LogFilter): Promise<{ range: LogRange; filter: LogFilter }> {
@@ -706,7 +720,9 @@
     page.enter();
     const mountedRoute = logRoute;
     void readInfo().then(() => { if (!disposed && mountedRoute === logRoute) void initial(); });
+    document.addEventListener('visibilitychange', tabShown);
     return () => {
+      document.removeEventListener('visibilitychange', tabShown);
       off.forEach((stop) => stop());
       page.leave();
       if (followTimer !== undefined) window.clearTimeout(followTimer);
