@@ -425,7 +425,8 @@
 
   function emptyAct() {
     if (dbState.rows || !Number.isFinite(newest)) { void applyFilter({}); return; }
-    changeRange({ ...range, from: newest - 3_600_000, to: newest + 3_600_000, preset: 'custom' });
+    // An hour after a record of ten minutes ago is in the future: the address of such a range is refused on a reload.
+    changeRange({ ...range, from: newest - 3_600_000, to: Math.min(Date.now(), newest + 3_600_000), preset: 'custom' });
   }
 
   // This page still stands while the next one is fetched: the address is the next page's by then.
