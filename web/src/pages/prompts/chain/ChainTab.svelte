@@ -118,7 +118,7 @@
 
   function messageFor(caught: unknown) {
     if (!(caught instanceof QueueClientError)) return caught instanceof Error ? caught.message : String(caught);
-    if (caught.code === 'queue_changed' || caught.code === 'not_last_step') return 'The queue changed while you were choosing. Your changes are still here; look at the queue and try again.';
+    if (caught.code === 'queue_changed') return 'The queue changed while you were choosing. Your changes are still here; look at the queue and try again.';
     if (caught.code === 'name_taken') return 'That name is already in the queue. Choose another file name.';
     if (caught.status === 503) return `${caught.message} Fix the problem and restart NightAgent.`;
     return caught.message;
@@ -257,7 +257,7 @@
       originalContent = submittedContent;
     } catch (caught) {
       detailError = messageFor(caught);
-      if (caught instanceof QueueClientError && (caught.code === 'queue_changed' || caught.code === 'not_last_step')) {
+      if (caught instanceof QueueClientError && caught.code === 'queue_changed') {
         try {
           const result = await reloadConflictDetail();
           if (result === 'unchanged') detailError = messageFor(caught);
@@ -389,7 +389,7 @@
     <div class="mt-4 flex flex-wrap gap-2 max-tab:[&_.btn]:min-h-11 max-tab:[&_.btn-primary]:min-h-11 max-tab:[&_.btn-quiet]:min-h-11"><button type="button" class="btn-primary" disabled={saving || conflict !== null || entryUnavailable} on:click={save}>Save changes</button><a class="btn" href={detail.links.raw} download>Download original</a><button type="button" class="btn-quiet text-bad" disabled={saving || conflict !== null || entryUnavailable} on:click={() => removeOpen = true}>Remove from the queue</button></div>
     {#if removeOpen}
       <Dialog title={`Remove ${detail.name}?`} cancel="Keep prompt" confirm="Remove prompt" danger busy={saving} error={detailError} onclose={() => { removeOpen = false; detailError = ''; }} onconfirm={remove}>
-        <p class="mt-2 text-muted">Its next step will wait for what this one waited for. The waiting source file, if any, stays where it is.</p>
+        <p class="mt-2 text-muted">The steps after it will wait for what this one waited for. The waiting source file, if any, stays where it is.</p>
       </Dialog>
     {/if}
   {/if}

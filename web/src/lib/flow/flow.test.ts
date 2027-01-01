@@ -123,7 +123,7 @@ describe('chain flow components', () => {
 
     await view.rerender({ node: { ...step, selectable: false } });
     expect(button).toBeDisabled();
-    expect(button).toHaveAccessibleName('1a-budget.md cannot be picked: only the last step of a chain can');
+    expect(button).toHaveAccessibleName('1a-budget.md cannot be picked');
     expect(button).not.toHaveAttribute('aria-pressed');
     expect(button).toHaveTextContent(/^Pick$/);
   });
@@ -228,8 +228,8 @@ describe('chain flow components', () => {
     unmount();
     const { container } = render(ChainNodeView, { id: 'two', data: { node: { ...nodes[0], selectable: false }, selectable: true }, selected: false, standalone: true });
     expect(screen.queryByRole('button', { name: /select|run after/i })).toBeNull();
-    expect(screen.getByRole('button', { name: /cannot be picked: only the last step of a chain can/ })).toHaveClass('nodrag', 'nopan');
-    expect(screen.getByRole('button', { name: /cannot be picked: only the last step of a chain can/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /cannot be picked$/ })).toHaveClass('nodrag', 'nopan');
+    expect(screen.getByRole('button', { name: /cannot be picked$/ })).toBeDisabled();
     expect(container.querySelector('article')).toHaveClass('border-dashed');
   });
 
