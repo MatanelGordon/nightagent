@@ -275,6 +275,11 @@ async function main() {
       await expectCount(buttons, 1);
       if (!expectedTimings)
         assert.equal(await buttons.getAttribute('title'), 'Runs now, in this run', comment);
+      // The message of the retry before stays on the page and can lie over this button, since the Queue's canvas
+      // is only as high as its rows: a person closes it first.
+      const dismiss = page.getByRole('button', {name: 'Dismiss message', exact: true});
+      for (let open = await dismiss.count(); open > 0; open -= 1) await dismiss.first().click();
+      await expectCount(dismiss, 0);
       await buttons.click();
       assert.equal((await (await response).json()).id, original.id, comment);
       await waitForRun(page, original.id);
