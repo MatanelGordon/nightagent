@@ -19,19 +19,42 @@ const (
 
 // projectInput is the body of POST /api/projects.
 type projectInput struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Folder string `json:"folder"`
+	ID   string       `json:"id"`
+	Name string       `json:"name"`
+	From *projectFrom `json:"from"`
 }
 
-// projectItem is a project with the state of its folder, in the words of GET
-// /api/folders.
+// projectFrom says where the folder of a new project comes from. In this
+// release only a folder that is there already can be a project.
+type projectFrom struct {
+	Kind string `json:"kind"`
+	Path string `json:"path"`
+	URL  string `json:"url"`
+}
+
+// projectItem is a project as it is stored, with what is computed for each
+// answer.
 type projectItem struct {
-	ID      string    `json:"id"`
-	Name    string    `json:"name"`
-	Folder  string    `json:"folder"`
-	Created time.Time `json:"created"`
-	State   string    `json:"state"`
+	project
+	Status projectStatus `json:"status"`
+}
+
+type projectStatus struct {
+	Folder string `json:"folder"` // ok, missing, unreadable or unchecked
+}
+
+// projectFolderStatus is the word of status.folder for a state of
+// lookAtFolder. A folder that did not answer was not checked.
+func projectFolderStatus(state string) string {
+	switch state {
+	case folderReady, folderReadOnly:
+		return "ok"
+	case folderMissing:
+		return "missing"
+	case folderNotFolder, folderDenied:
+		return "unreadable"
+	}
+	return "unchecked"
 }
 
 // projectsAPI answers GET and POST /api/projects and DELETE
@@ -72,18 +95,19 @@ func projectsUnreadable(r *http.Request, s *settings, err error) *scheduleError 
 }
 
 // projectsView is the list with the state of each folder. The folders are
-// looked at together, each for no longer than folderCheckTime.
+// looked at together, each for no longer than folderCheckTime. Nothing fills
+// machines, managed_root, disk and issue yet.
 func projectsView(ctx context.Context, s *settings, disk projectsDisk, tag string) map[string]any {
 	paths := make([]string, len(disk.Projects))
 	for i, p := range disk.Projects {
-		paths[i] = p.Folder
+		paths[i] = p.Path
 	}
 	facts := lookAtFolders(ctx, paths)
 	items := make([]projectItem, len(disk.Projects))
 	for i, p := range disk.Projects {
-		items[i] = projectItem{ID: p.ID, Name: p.Name, Folder: p.Folder, Created: p.Created, State: facts[p.Folder].state}
+		items[i] = projectItem{project: p, Status: projectStatus{Folder: projectFolderStatus(facts[p.Path].state)}}
 	}
-	return map[string]any{"etag": tag, "saved_in": projectsPath(s), "items": items}
+	return map[string]any{"etag": tag, "saved_in": projectsPath(s), "items": items, "machines": []string{}, "managed_root": "", "disk": nil, "issue": nil}
 }
 
 // changeProjects reads the file again under projectSaves, refuses another tag
@@ -123,11 +147,16 @@ func (e *engine) addProject(w http.ResponseWriter, r *http.Request, s, pending *
 		respondError(w, r, err)
 		return
 	}
+	from, err := projectSource(in.From)
+	if err != nil {
+		respondError(w, r, err)
+		return
+	}
 	var added project
 	_, tag, err := e.changeProjects(r, s, func(disk projectsDisk) (projectsDisk, error) {
 		var err error
-		added, err = inFolderTime(r.Context(), "project "+in.Folder, func(ctx context.Context) (project, error) {
-			return checkProject(ctx, pending, disk.Projects, in)
+		added, err = inFolderTime(r.Context(), "project "+from, func(ctx context.Context) (project, error) {
+			return checkProject(ctx, pending, disk.Projects, in, from)
 		})
 		return projectsDisk{Version: projectsVersion, Projects: append(slices.Clone(disk.Projects), added)}, err
 	})
@@ -139,7 +168,7 @@ func (e *engine) addProject(w http.ResponseWriter, r *http.Request, s, pending *
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
 	// checkProject has just seen the folder, and refuses one it cannot open.
-	respond(w, projectItem{ID: added.ID, Name: added.Name, Folder: added.Folder, Created: added.Created, State: lookAtFolders(r.Context(), []string{added.Folder})[added.Folder].state})
+	respond(w, projectItem{project: added, Status: projectStatus{Folder: projectFolderStatus(lookAtFolders(r.Context(), []string{added.Path})[added.Path].state)}})
 }
 
 // removeProject takes the entry out of the list. The folder is not touched.
@@ -164,10 +193,23 @@ func (e *engine) removeProject(w http.ResponseWriter, r *http.Request, s *settin
 	respond(w, projectsView(r.Context(), s, disk, tag))
 }
 
+// projectSource returns the path of the folder that a new project is for.
+func projectSource(from *projectFrom) (string, error) {
+	switch {
+	case from == nil:
+		return "", fieldError("invalid_project", "from", "Say where the folder is, such as {\"kind\":\"folder\",\"path\":\"/srv/shop\"}.")
+	case from.Kind == projectFromNothing || from.Kind == projectFromClone:
+		return "", fieldError("invalid_project", "from", "This release makes a project only for a folder that is there already. Send the kind \"folder\" with its path.")
+	case from.Kind != projectFromFolder:
+		return "", fieldError("invalid_project", "from", "The kind of from is \"folder\".")
+	}
+	return from.Path, nil
+}
+
 // checkProject makes the project of a request, or says what is wrong with it.
 // It looks at the folder, so it runs inside inFolderTime. The folder must be
 // there: NightAgent does not make the folder of a project.
-func checkProject(ctx context.Context, pending *settings, have []project, in projectInput) (project, error) {
+func checkProject(ctx context.Context, pending *settings, have []project, in projectInput, from string) (project, error) {
 	name := strings.TrimSpace(in.Name)
 	switch {
 	case name == "":
@@ -186,7 +228,7 @@ func checkProject(ctx context.Context, pending *settings, have []project, in pro
 	if !sourceIDPattern.MatchString(id) {
 		return project{}, fieldError("invalid_project", "id", "A project ID starts with a small letter and has at most 32 small letters, digits and hyphens.")
 	}
-	folder, real, err := projectFolder(ctx, pending, in.Folder)
+	folder, real, err := projectFolder(ctx, pending, from)
 	if err != nil {
 		return project{}, err
 	}
@@ -195,7 +237,7 @@ func checkProject(ctx context.Context, pending *settings, have []project, in pro
 	// answer is compared by its written path.
 	folders := make([]string, len(have))
 	for i, other := range have {
-		folders[i] = other.Folder
+		folders[i] = other.Path
 	}
 	facts := lookAtFolders(ctx, folders)
 	for _, other := range have {
@@ -204,14 +246,14 @@ func checkProject(ctx context.Context, pending *settings, have []project, in pro
 			return project{}, newScheduleError(http.StatusConflict, "project_exists", "A project with this ID already exists.").at("id")
 		case foldedName(other.Name) == foldedName(name):
 			return project{}, newScheduleError(http.StatusConflict, "project_exists", "A project with this name already exists.").at("name")
-		case strings.EqualFold(facts[other.Folder].real, real):
-			return project{}, newScheduleError(http.StatusConflict, "project_exists", "The project "+other.Name+" already has this folder.").at("folder")
+		case strings.EqualFold(facts[other.Path].real, real):
+			return project{}, newScheduleError(http.StatusConflict, "project_exists", "The project "+other.Name+" already has this folder.").at("path")
 		}
 	}
 	if len(have) >= projectsMax {
 		return project{}, newScheduleError(http.StatusConflict, "too_many", "NightAgent keeps at most 50 projects. Remove one first.")
 	}
-	return project{ID: id, Name: name, Folder: folder, Created: time.Now().UTC().Truncate(time.Second)}, nil
+	return newProject(id, name, folder, time.Now().UTC().Truncate(time.Second)), nil
 }
 
 // projectFolder checks the folder of a new project and returns it cleaned,
@@ -220,17 +262,17 @@ func checkProject(ctx context.Context, pending *settings, have []project, in pro
 func projectFolder(ctx context.Context, pending *settings, sent string) (string, string, error) {
 	switch {
 	case !filepath.IsAbs(sent):
-		return "", "", fieldError("invalid_project", "folder", "Send the full path of the folder, such as /srv/shop.")
+		return "", "", fieldError("invalid_project", "path", "Send the full path of the folder, such as /srv/shop.")
 	case len(sent) > outputDirBytes:
-		return "", "", fieldError("invalid_project", "folder", "The path of a folder has at most 1024 bytes.")
+		return "", "", fieldError("invalid_project", "path", "The path of a folder has at most 1024 bytes.")
 	case slices.Contains(strings.Split(filepath.ToSlash(sent), "/"), ".."):
-		return "", "", fieldError("invalid_project", "folder", "The path of a folder cannot have a \"..\" in it.")
+		return "", "", fieldError("invalid_project", "path", "The path of a folder cannot have a \"..\" in it.")
 	case strings.ContainsFunc(sent, unsafeOutputRune):
-		return "", "", fieldError("invalid_project", "folder", "The path of a folder cannot have a control character or a brace in it.")
+		return "", "", fieldError("invalid_project", "path", "The path of a folder cannot have a control character or a brace in it.")
 	}
 	folder := filepath.Clean(sent)
 	if link := danglingLink(folder); link != "" {
-		return "", "", fieldError("invalid_project", "folder", link+" is a link to nothing. Correct or remove the link first.")
+		return "", "", fieldError("invalid_project", "path", link+" is a link to nothing. Correct or remove the link first.")
 	}
 	root, _, real, err := openPlace(ctx, pending, folder)
 	if root != nil {
@@ -244,9 +286,9 @@ func projectFolder(ctx context.Context, pending *settings, sent string) (string,
 	}
 	switch lookAtFolder(folder).state {
 	case folderMissing:
-		return "", "", fieldError("invalid_project", "folder", "This folder does not exist. Create it first.")
+		return "", "", fieldError("invalid_project", "path", "This folder does not exist. Create it first.")
 	case folderNotFolder:
-		return "", "", fieldError("invalid_project", "folder", "This is a file, not a folder.")
+		return "", "", fieldError("invalid_project", "path", "This is a file, not a folder.")
 	case folderDenied:
 		return "", "", newScheduleError(http.StatusForbidden, "denied", "NightAgent runs as "+serviceAccount()+" and may not open this folder.")
 	}
