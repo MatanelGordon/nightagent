@@ -208,6 +208,11 @@ async function exercise({context, host, app, api}) {
     role(page, 'list', 'Drafts')
       .getByRole('listitem')
       .filter({has: button(page, 'Edit ' + name)});
+  // A plain draft says nothing about when it runs: the tab itself says it is a draft.
+  const plainDraft = (name) =>
+    waiting(name)
+      .filter({hasNot: page.locator('[data-row-state]')})
+      .waitFor();
   const upload = async (name) => {
     await goto('prompts/add');
     await button(page, 'Upload').click();
@@ -301,7 +306,7 @@ async function exercise({context, host, app, api}) {
     await shot(page, 'when-no-run');
     await page.getByRole('radio', {name: 'Save draft', exact: true}).check();
     await button(page, 'Save draft').click();
-    await text(waiting('notes.md'), 'Draft').waitFor();
+    await plainDraft('notes.md');
     await queue();
     await fits(page);
     await goto('prompts/add');
@@ -346,7 +351,7 @@ async function exercise({context, host, app, api}) {
     assert.deepEqual((await schedule()).days, []);
     await queue();
     await goto('prompts/waiting');
-    await text(waiting('review.md'), 'Draft').waitFor();
+    await plainDraft('review.md');
     await fits(page);
 
     await addFile('publish.md');
@@ -367,7 +372,7 @@ async function exercise({context, host, app, api}) {
     await text(card('recover.md'), 'Nothing starts it').waitFor();
     await shot(page, 'chain-no-run');
     await goto('prompts/waiting');
-    await text(waiting('notes.md'), 'Draft').waitFor();
+    await plainDraft('notes.md');
     await checkBanner();
     await goto('prompts');
     await run(banner, 'recover.md');
@@ -381,7 +386,7 @@ async function exercise({context, host, app, api}) {
     });
     await request('/prompts/1a-brief.md', 'PUT', {original: '', content: '# Prepare a brief\n'});
     await goto('prompts/waiting');
-    await text(waiting('notes.md'), 'Draft').waitFor();
+    await plainDraft('notes.md');
     await text(waiting('1a-brief.md'), 'Starts ' + at).waitFor();
     await shot(page, 'waiting-labels');
     await conflicts(page, app, request);
