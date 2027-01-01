@@ -1,5 +1,5 @@
-import { cleanup, render, screen, within } from '@testing-library/svelte';
-import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import ChainGraph from './ChainGraph.svelte';
 import ChainNodeView from './ChainNode.svelte';
 import { waitsFor } from './sentences';
@@ -90,5 +90,36 @@ describe('the step card', () => {
     cleanup();
     render(ChainGraph, { label: 'Run', nodes, edges, lanes, initialView: 'list' });
     expect(screen.getByRole('list', { name: 'Run as a list' })).toHaveTextContent('stopped after 5-moon-fails-on-purpose.md failed');
+  });
+
+  it('shows the switch Last run must succeed on a prompt that waits for something, in the List and on the phone', async () => {
+    const ontoggle = vi.fn();
+    const prompt: ChainNode = { ...waiting, canToggle: true, requiresSuccess: false };
+    for (const initialView of ['list', 'flow'] as const) {
+      const view = render(ChainGraph, { label: 'Queue', nodes: [first, prompt], edges: [{ id: 'c', source: 'facts', target: 'last' }], lanes, initialView, ontoggle });
+      const toggle = within(view.container).getByRole('switch', { name: 'Last run must succeed' });
+      expect(toggle).toHaveAttribute('aria-checked', 'false');
+      expect(within(view.container).getByText('On: skipped if the step before it fails. Off: it runs anyway.')).toBeInTheDocument();
+      expect(view.container.querySelector('[data-requires-chip]')).toBeNull();
+      await fireEvent.click(toggle);
+      expect(ontoggle).toHaveBeenLastCalledWith('last', true);
+      // The card shows what the node says: the switch turns only when the stored value comes back.
+      expect(toggle).toHaveAttribute('aria-checked', 'false');
+      await view.rerender({ nodes: [first, { ...prompt, requiresSuccess: true }] });
+      expect(within(view.container).getByRole('switch', { name: 'Last run must succeed' })).toHaveAttribute('aria-checked', 'true');
+      expect(view.container.querySelector('[data-requires-chip]')).toHaveTextContent('✓ must succeed');
+      view.unmount();
+    }
+  });
+
+  it('no switch on a step of a run: it says in plain text that it runs only after a success', () => {
+    const ran: ChainNode = { ...waiting, requiresSuccess: true };
+    const view = render(ChainGraph, { label: 'Run', nodes: [first, ran, { ...joined, order: 3 }], edges, lanes, initialView: 'list' });
+    expect(within(view.container).queryByRole('switch')).toBeNull();
+    expect(within(view.container).getAllByText('Runs only if the previous step succeeded')).toHaveLength(1);
+    // The Flow node has no room for it: the arrow into it says the same.
+    const flow = render(ChainNodeView, { id: ran.id, data: { node: { ...ran, canToggle: true } }, selected: false, standalone: true });
+    expect(within(flow.container).queryByRole('switch')).toBeNull();
+    expect(within(flow.container).queryByText('Runs only if the previous step succeeded')).toBeNull();
   });
 });

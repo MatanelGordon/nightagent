@@ -304,6 +304,67 @@ describe('chain flow components', () => {
     expect(link).toHaveFocus();
   });
 
+  it('draws the two arrows differently without colour, and says the rule on the special one', async () => {
+    const observed = new Map<Element, { callback: ResizeObserverCallback; observer: ResizeObserver }>();
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) { observed.set(target, { callback: this.callback, observer: this as unknown as ResizeObserver }); }
+      unobserve() {}
+      disconnect() {}
+    });
+    vi.stubGlobal('DOMMatrixReadOnly', class { m22 = 1; });
+    const three: ChainNode[] = [...nodes, { id: 'three', lane: 'a', order: 2, label: '3a-strict.md', state: 'queued' }];
+    render(FlowCanvas, {
+      label: 'Arrows', nodes: three, lanes: [{ id: 'a', label: 'Chain a' }],
+      edges: [{ id: 'plain', source: 'one', target: 'two' }, { id: 'strict', source: 'two', target: 'three', requires: true }]
+    });
+    let nodeElements: Element[] = [];
+    await waitFor(() => {
+      nodeElements = [...document.querySelectorAll('.svelte-flow__node')];
+      expect(nodeElements).toHaveLength(3);
+      expect(nodeElements.every((element) => observed.has(element))).toBe(true);
+    });
+    for (const element of nodeElements) {
+      Object.defineProperties(element, {
+        offsetWidth: { configurable: true, value: CHAIN_NODE_SIZE.width },
+        offsetHeight: { configurable: true, value: CHAIN_NODE_SIZE.height }
+      });
+    }
+    const measurement = observed.get(nodeElements[0])!;
+    measurement.callback(nodeElements.map((target) => ({ target } as ResizeObserverEntry)), measurement.observer);
+    await waitFor(() => expect(document.querySelectorAll('.svelte-flow__edge')).toHaveLength(2));
+
+    const strict = document.querySelector<SVGGElement>('.svelte-flow__edge.edge-requires')!;
+    const plain = document.querySelector<SVGGElement>('.svelte-flow__edge:not(.edge-requires)')!;
+    // The special arrow: its accessible name and hover text, a thick line, a closed head and a badge in words.
+    expect(strict).toHaveAttribute('aria-label', 'Runs only if the previous step succeeded');
+    expect(strict.querySelector('title')?.textContent).toBe('Runs only if the previous step succeeded');
+    const line = (edge: Element) => edge.querySelector<SVGPathElement>('path.svelte-flow__edge-path')!;
+    expect(line(strict).getAttribute('style')).toContain('stroke-width: 2.5');
+    expect(line(plain).getAttribute('style')).not.toContain('stroke-width');
+    expect(line(strict).getAttribute('marker-end')).toContain('arrowclosed');
+    expect(line(plain).getAttribute('marker-end')).toMatch(/arrow(?!closed)/);
+    const badge = screen.getByText('✓ must succeed');
+    expect(badge).toHaveAttribute('title', 'Runs only if the previous step succeeded');
+    expect(plain.querySelector('title')).toBeNull();
+    // Both lines have the same colour: only the shape and the words differ.
+    const colour = (edge: Element) => line(edge).getAttribute('style')!.match(/stroke: ([^;]+)/)![1];
+    expect(colour(strict)).toBe(colour(plain));
+  });
+
+  it('shows a legend of the two arrows beside the canvas whenever it has a line', async () => {
+    const graph = { label: 'Run graph', nodes, lanes: [{ id: 'a', label: 'Chain a' }] };
+    const view = render(ChainGraph, { ...graph, edges: [{ id: 'edge', source: 'one', target: 'two' }] });
+    const legend = within(view.container).getByRole('list', { name: 'Arrows' });
+    expect(within(legend).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      'Thin arrow: runs when the previous step ends, also after a failure',
+      'Thick arrow with ✓: runs only if the previous step succeeded'
+    ]);
+    expect(legend).toHaveClass('flex-wrap');
+    await view.rerender({ ...graph, edges: [] });
+    expect(within(view.container).queryByRole('list', { name: 'Arrows' })).toBeNull();
+  });
+
   it('names every dependency of a joined step in the list representation', () => {
     const joined = [
       { ...nodes[0], id: 'parent-one', label: 'Parent one' },
