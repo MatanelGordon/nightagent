@@ -91,7 +91,8 @@ func skipMessage(p, decider *step, end string) string {
 
 // The same rule holds over runs. A step of a run that took a prompt of the
 // chain behind a step of an earlier run (AfterSteps) waited for that step, and
-// is asked about it again whenever it would start: at a Retry or a Rerun.
+// is asked about it again whenever it would start: at a Retry or a Rerun, and
+// at every tick of a run that has it queued.
 
 // earlierLink is a step of an earlier run that a step waited for, as it counts
 // for that step.
@@ -152,6 +153,18 @@ func (e *engine) overRuns(r *run, p *step, verdict parentsVerdict, decider int, 
 		return verdictWait, nil
 	}
 	return verdict, nil
+}
+
+// skipWords are the words of a skip of step p of r: what the step that decided
+// it counts as (skipReason), the message of the record, and the step that is
+// named as its cause. held is the step of an earlier run that skips p, or nil
+// when a step of the run does (decider, end and cause as skipRoot takes them).
+func skipWords(r *run, p *step, decider int, end, cause string, held *earlierLink) (rootEnd, message, because string) {
+	if held != nil {
+		return held.status, fmt.Sprintf("%s was skipped, because %s in run %s", stepTitle(p), held.issue, held.ref.Run), held.ref.Step
+	}
+	root, rootEnd := skipRoot(r, decider, end, cause)
+	return rootEnd, skipMessage(p, root, rootEnd), cause
 }
 
 // verdictsOf are the verdicts for every step of r as it stands now, over runs,
