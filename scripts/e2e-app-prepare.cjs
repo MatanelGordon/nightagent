@@ -93,7 +93,11 @@ async function main() {
       path.join(inbox, '1a-budget.md'),
       '---\nmodel: sonnet\nmax_retries: 2\ntimeout: 45m\nworkdir: /home/night/work\n---\n# Budget\n\nReview the **budget**.',
     );
-    await writeFile(path.join(inbox, '2a-follow-up.md'), '[HTML] Run after the budget wait.');
+    // The follow-up needs the budget step to succeed, so that step's failure skips it.
+    await writeFile(
+      path.join(inbox, '2a-follow-up.md'),
+      '---\nrequires_success: true\n---\n[HTML] Run after the budget wait.',
+    );
     await writeFile(path.join(inbox, '1b-review.md'), 'Run independently.');
 
     const [model, modelOutput] = boot('fake-vllm', ['-address', '127.0.0.1:' + modelPort]);
