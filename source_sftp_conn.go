@@ -36,6 +36,7 @@ var (
 	errSFTPPassphrase = errors.New("the private key needs a passphrase, which is not supported")
 	errSFTPTooMuch    = errors.New("the server sent more than NightAgent accepts")
 	errSFTPLate       = errors.New("the server did not answer in time")
+	errSFTPNotSSH     = errors.New("the server did not answer as an SSH server")
 )
 
 // The steps of a connection, in their order. A failed connection names the
@@ -193,40 +194,83 @@ func sftpConnect(ctx context.Context, target sftpTarget) (*sftpConn, error) {
 	}
 	// The handshake takes no context, so the end of the time closes the socket.
 	stopOpening := context.AfterFunc(opening, func() { _ = raw.Close() })
-	conn, channels, requests, err := ssh.NewClientConn(raw, target.Address, config)
+	greeting := &sftpGreeting{Conn: raw}
+	conn, channels, requests, err := ssh.NewClientConn(greeting, target.Address, config)
 	if err != nil {
 		stopOpening()
 		_ = raw.Close()
+		// The step that failed is the one that was reached, by what NightAgent
+		// itself saw (the flags), never by the text of the error.
 		switch {
 		case refused.Load():
 			return failed(sftpStepHostKey, fmt.Errorf("sources.%s.host_key: %w", target.ID, errSFTPHostKey))
+		case accepted.Load() && opening.Err() != nil:
+			// The server proved the saved key and then stopped answering.
+			return failed(sftpStepSignIn, late())
+		case accepted.Load():
+			return failed(sftpStepSignIn, fmt.Errorf("sources.%s: sign in failed: %w", target.ID, err))
 		case opening.Err() != nil:
 			return failed(sftpStepConnect, late())
-		case !accepted.Load():
-			// The handshake ended before the server proved the saved key, such
-			// as a server that has only a key of another type.
-			return failed(sftpStepHostKey, fmt.Errorf("sources.%s.host_key: %w: %w", target.ID, errSFTPNoHostKey, err))
+		case !greeting.ssh.Load():
+			// Something answered on the port, and it is not an SSH server.
+			return failed(sftpStepConnect, fmt.Errorf("sources.%s: %w: %w", target.ID, errSFTPNotSSH, err))
 		}
-		return failed(sftpStepSignIn, fmt.Errorf("sources.%s: sign in failed: %w", target.ID, err))
+		// The handshake ended before the server proved the saved key, such as
+		// a server that has only a key of another type.
+		return failed(sftpStepHostKey, fmt.Errorf("sources.%s.host_key: %w: %w", target.ID, errSFTPNoHostKey, err))
 	}
 	transport := ssh.NewClient(conn, channels, requests)
 	opened, err := sftpStart(transport)
 	if err != nil {
 		stopOpening()
 		_ = transport.Close()
+		// The key and the account were accepted, so the connection is not to
+		// blame: the start of SFTP is, also when it ran out of time.
 		if opening.Err() != nil {
-			return failed(sftpStepConnect, late())
+			return failed(sftpStepStart, late())
 		}
 		return failed(sftpStepStart, fmt.Errorf("sources.%s: the server did not start SFTP: %w", target.ID, err))
 	}
 	if !stopOpening() {
 		opened.ctx, opened.cancel = context.WithCancel(ctx)
 		_ = opened.Close()
-		return failed(sftpStepConnect, late())
+		return failed(sftpStepStart, late())
 	}
 	opened.ctx, opened.cancel = context.WithTimeout(ctx, target.Timeout)
 	context.AfterFunc(opened.ctx, func() { _ = transport.Close() })
 	return opened, nil
+}
+
+// sftpGreeting watches the first bytes a server sends and notes whether a line
+// of them starts with "SSH-", which is how every SSH server begins. A port
+// that answers with anything else is not an SSH server.
+type sftpGreeting struct {
+	net.Conn
+	ssh  syncatomic.Bool
+	line []byte // the start of the line that is being read, at most four bytes
+	seen int    // bytes looked at; the greeting is in the first few
+}
+
+// sftpGreetingBytes is how far into the answer the greeting is looked for.
+const sftpGreetingBytes = 4096
+
+func (g *sftpGreeting) Read(to []byte) (int, error) {
+	count, err := g.Conn.Read(to)
+	for _, char := range to[:count] {
+		if g.seen >= sftpGreetingBytes || g.ssh.Load() {
+			break
+		}
+		g.seen++
+		switch {
+		case char == '\n':
+			g.line = g.line[:0]
+		case len(g.line) < 4:
+			if g.line = append(g.line, char); string(g.line) == "SSH-" {
+				g.ssh.Store(true)
+			}
+		}
+	}
+	return count, err
 }
 
 // sftpStart asks for the sftp subsystem on one session and for nothing else,

@@ -48,7 +48,9 @@ func sftpCheck(ctx context.Context, target sftpTarget, folder string) sourceHeal
 	return health
 }
 
-// sftpFailedChecks says which check an error of sftpConnect belongs to. It
+// sftpFailedChecks says which check an error of sftpConnect belongs to: the
+// one of the step that was reached. A server that proves its key and then
+// stalls fails "sign in", and a port that is not SSH fails "connect". It
 // goes by the step that sftpConnect names and never by the text of the error:
 // "host key" passes only when NightAgent itself compared the key and it was
 // the saved one.
