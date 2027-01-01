@@ -193,7 +193,7 @@ describe('the connections of an SFTP source', () => {
   it('shows the pool on the status of an SFTP source and nothing for another kind', async () => {
     let sheet = await edit('Depot');
     const status = within(sheet).getByRole('region', { name: 'Source status' });
-    expect(status).toHaveTextContent('Read 1 of 3 in use, limited to 2 · Write 0 of 2 · Health OK');
+    expect(status).toHaveTextContent('Read 1 of 3 in use, 1 idle, limited to 2 · Write 0 of 2 in use, none open · Health OK, 1 idle');
     expect(within(status).getByText(/the server allows no further connection or session/)).toHaveClass('text-bad');
     await press('Close source editor');
     await user.click(await screen.findByRole('button', { name: 'Edit Lab' }));
