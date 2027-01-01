@@ -255,7 +255,10 @@ func (p *sftpPool) takeLocked(c *sftpPoolClass, now time.Time, shut []sftpPoolCo
 	limit, trial := c.size, false
 	if c.limited {
 		limit = c.limit
-		if c.busy >= limit && limit < c.size && !c.trial && !now.Before(c.growAt) {
+		// A class with nothing open does not wait for its growth time while the health connection
+		// holds a place at the server: the trial makes the health connection give way.
+		due := !now.Before(c.growAt) || (limit == 0 && p.healthCanYieldLocked(c))
+		if c.busy >= limit && limit < c.size && !c.trial && due {
 			limit, trial = limit+1, true
 		}
 	}
@@ -276,7 +279,7 @@ func (p *sftpPool) takeLocked(c *sftpPoolClass, now time.Time, shut []sftpPoolCo
 	c.dialling++
 	c.trial = c.trial || trial
 	p.gate.probing = p.gate.probing || probe
-	return sftpPoolGrant{lease: &sftpPoolLease{class: c, probe: probe, trial: trial, gateSeq: p.gate.seq}}, shut
+	return sftpPoolGrant{lease: &sftpPoolLease{class: c, probe: probe, trial: trial, gateSeq: p.gate.seq, epoch: p.epoch}}, shut
 }
 
 // dispatchLocked serves the line from its head for as long as something can be decided.
@@ -318,24 +321,33 @@ func (p *sftpPool) dialled(ctx context.Context, lease *sftpPoolLease, conn sftpP
 		}
 		err = errSFTPPoolClosed
 	}
+	stale := err == nil && p.staleLocked(lease)
+	if stale {
+		shut = append(shut, conn)
+		err = fmt.Errorf("%w: %w", errSFTPPoolDown, p.gate.cause)
+	}
 	if err != nil {
 		c.busy--
 		delete(p.leases, lease)
 	}
 	switch {
 	case err == nil:
-		lease.conn, lease.epoch = conn, p.epoch
+		lease.conn = conn
 		p.gate.reset()
 		for _, other := range p.classes {
 			if other == c || !other.limited {
 				other.lastError, other.lastErrorAt, other.cause = "", time.Time{}, nil
 			}
 		}
-		if lease.trial {
+		switch {
+		case lease.trial:
 			c.limited, c.growStep = false, 0
+		case c.limited:
+			// The limit was counted while this dial was still on its way.
+			c.limit = max(c.limit, c.open(p.epoch))
 		}
-	case p.closed, errors.Is(ctx.Err(), context.Canceled):
-		// The pool ended or the caller gave up; that says nothing about the server.
+	case p.closed, stale, errors.Is(ctx.Err(), context.Canceled):
+		// The pool ended, the caller gave up or the dial is out of date; that says nothing new.
 	default:
 		again, shut = p.dialFailedLocked(c, lease, err, text, now, shut)
 	}
@@ -345,24 +357,39 @@ func (p *sftpPool) dialled(ctx context.Context, lease *sftpPoolLease, conn sftpP
 	return again, err
 }
 
-// dialFailedLocked turns a failed dial into the gate (nothing open, or the server refused the
-// sign in or showed another host key) or into a session limit of the class.
+// dialFailedLocked turns a failed dial into the gate (nothing open, or the server showed another
+// host key) or into a session limit of the class. A refused sign in while another connection of the
+// pool is open counts as a session limit: a server that enforces its limit at the sign in looks the
+// same, and the growth wait of the class bounds the sign-ins.
 func (p *sftpPool) dialFailedLocked(c *sftpPoolClass, lease *sftpPoolLease, err error, text string, now time.Time, shut []sftpPoolConn) (bool, []sftpPoolConn) {
 	c.lastError, c.lastErrorAt, c.cause = text, now, err
 	hostKey := errors.Is(err, errSFTPHostKey)
-	refused := hostKey || errors.Is(err, errSFTPSignIn)
 	if hostKey {
 		p.epoch++ // connections still in use are closed when their call ends
 		for _, other := range p.classes {
 			shut = other.dropIdleLocked(shut)
 		}
 	}
-	open := p.openLocked()
+	open, dialling := p.openLocked(), 0
+	for _, other := range p.classes {
+		dialling += other.dialling
+	}
+	// While another dial is on its way nobody knows yet whether the server only counts its places.
+	refused := hostKey || (open == 0 && dialling == 0 && errors.Is(err, errSFTPSignIn))
 	if refused || open == 0 {
 		p.gate.shut(refused, err, now, lease.gateSeq)
 	}
 	if hostKey || open == 0 {
 		return false, shut
+	}
+	if c.open(p.epoch) == 0 && p.healthCanYieldLocked(c) {
+		// The health connection may hold the only place the server gives: it is closed, and the
+		// call dials once more. The class keeps its state, and a limited one may try at once.
+		shut = p.healthYieldLocked(c, now, shut)
+		if c.limited {
+			c.growAt = now
+		}
+		return true, shut
 	}
 	switch {
 	case !c.limited:
@@ -371,5 +398,5 @@ func (p *sftpPool) dialFailedLocked(c *sftpPoolClass, lease *sftpPoolLease, err 
 		c.growStep = min(c.growStep*2, sftpPoolGrowMax)
 	}
 	c.limited, c.limit, c.growAt = true, c.open(p.epoch), now.Add(c.growStep)
-	return !refused && c.limit > 0, shut
+	return c.limit > 0, shut
 }

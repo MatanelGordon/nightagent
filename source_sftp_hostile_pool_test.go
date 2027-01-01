@@ -125,9 +125,8 @@ func TestSFTPPoolAtAServerWithFewConnections(t *testing.T) {
 	}
 	after := src.PoolState()
 	sftpTestPoolIsClean(t, after)
-	// The pool counts its limit when a connection is refused, which can be
-	// while another one still opens: it says one or two, never more.
-	if limit := after.Read.LimitedTo; after.State != "limited" || limit < 1 || limit > 2 {
+	// Two read connections are open, so the pool is limited to two.
+	if after.State != "limited" || after.Read.LimitedTo != after.Read.Idle+after.Read.InUse {
 		t.Fatalf("the pool at a server that allows two connections: %+v", after)
 	}
 	// One connection for the first read, and at most one attempt of each call.

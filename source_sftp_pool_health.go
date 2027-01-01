@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"time"
 	"unicode/utf8"
 )
@@ -86,4 +87,41 @@ func (p *sftpPool) closeIdle() {
 	}
 	p.mu.Unlock()
 	sftpPoolDrop(shut)
+}
+
+// healthCanYieldLocked says whether the health connection is open and not in a run, so that it can
+// give way to a call of the class c. It never gives way to its own class.
+func (p *sftpPool) healthCanYieldLocked(c *sftpPoolClass) bool {
+	h := p.classes[sftpClassHealth]
+	if c == h {
+		return false
+	}
+	for _, idle := range h.idle {
+		if idle.epoch == p.epoch && !idle.conn.Dead() {
+			return true
+		}
+	}
+	return false
+}
+
+// healthYieldLocked closes the idle health connection for a read or write call whose class has
+// nothing open. The connection is closed, never lent. The health class is limited from here on and
+// dials again on its own growth timer; until then its timed runs fail, so LastHealth never shows an
+// old good run as a new one.
+func (p *sftpPool) healthYieldLocked(c *sftpPoolClass, now time.Time, shut []sftpPoolConn) []sftpPoolConn {
+	h := p.classes[sftpClassHealth]
+	shut = h.dropIdleLocked(shut)
+	h.cause = fmt.Errorf("%w: the health connection gave way to a %s call", errSFTPSessionLimit, c.name)
+	h.lastError, h.lastErrorAt = sftpPoolCut(h.cause.Error()), now
+	// Every time it gives way the health class waits twice as long before it dials again, so a call
+	// that finds it open meets at most one refused dial per wait. Two quiet top waits start over.
+	if p.yieldStep == 0 || now.Sub(p.yieldAt) >= 2*sftpPoolGrowMax {
+		p.yieldStep = sftpPoolGrowFirst
+	} else {
+		p.yieldStep = min(p.yieldStep*2, sftpPoolGrowMax)
+	}
+	p.yieldAt = now
+	h.limited, h.limit, h.growStep = true, 0, p.yieldStep
+	h.growAt = now.Add(h.growStep)
+	return shut
 }
