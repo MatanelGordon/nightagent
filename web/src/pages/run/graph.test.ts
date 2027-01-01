@@ -15,7 +15,7 @@ describe('the links of a step in the run graph', () => {
   const nodes = () => graphForRun(run).nodes;
 
   it('gives a done step its answer, report and output log', () => {
-    expect(nodes()[0]).toMatchObject({ href: '#step/night/1-done.md', answerHref: '#step/night/1-done.md/answer', reportHref: '#report/night/1-done.md', logHref: '#step/night/1-done.md/log' });
+    expect(nodes()[0]).toMatchObject({ href: '#step/night/1-done.md', answerHref: '#step/night/1-done.md/answer', reportHref: '#run/night/1-done.md/report', logHref: '#step/night/1-done.md/log' });
   });
 
   it('gives a failed step its output log only, and a step that has not run nothing', () => {
