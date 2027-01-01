@@ -26,10 +26,9 @@
 
 <script lang="ts">
   import { words } from '../../lib/words';
-  import { bytes } from '../../lib/format';
   import { onMount, tick } from 'svelte';
   import { apiURL, requestJSON } from '../../lib/api';
-  import { plural } from '../../lib/format';
+  import { bytes, plural } from '../../lib/format';
   import { notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
   import { parseHash } from '../../lib/router';
   import { getSources } from '../../lib/sources';
@@ -291,7 +290,7 @@
     loading = true;
     const hadContent = scopeLoaded || dbState.rows > 0;
     error = '';
-    note = '';
+    note = ''; actionNote = '';
     selected = null;
     filter = nextFilter;
     sync();
@@ -693,10 +692,6 @@
     void tick().then(() => frame.querySelector<HTMLElement>('[data-log=open-ask]')?.focus());
   }
 
-  function windowKey(event: KeyboardEvent) {
-    downloadKey(event);
-  }
-
   function downloadKey(event: KeyboardEvent) {
     const menu = frame.querySelector<HTMLElement>('details[open] [aria-label="Download"]');
     if (!menu) return;
@@ -739,10 +734,12 @@
         void refreshCounts();
       }),
       page.on('filter', (event) => {
-        filter = (event as { filter: LogFilter }).filter;
+        const next = (event as { filter: LogFilter }).filter;
+        // The end of a range applies the filter that is set once more: the note of Failed commands stays with it.
+        if (JSON.stringify(next) !== JSON.stringify(filter)) actionNote = '';
+        filter = next;
         const { run, step } = logRoute.params;
         if (scopeLoaded && run && (filter.run !== run || step && filter.step !== step)) leaveScope();
-        actionNote = '';
         listRevision++;
         sync();
       })
@@ -768,7 +765,7 @@
   });
 </script>
 
-<svelte:window on:hashchange={hashChanged} on:keydown={windowKey} on:resize={() => compact = window.innerWidth < 620} />
+<svelte:window on:hashchange={hashChanged} on:keydown={downloadKey} on:resize={() => compact = window.innerWidth < 620} />
 <section bind:this={frame} data-route={route} data-log-page data-scope-loaded={scopeLoaded} aria-label={title} aria-busy={loading || waitingForFirstRange} class={`min-w-0 desk:flex desk:min-h-[calc(100dvh-100px-var(--banner,0px))] desk:flex-col ${askOpen ? 'tab:max-desk:flex tab:max-desk:flex-col desk:pr-[456px]' : ''}`}>
   <!-- On a wide screen Ask is docked at the right and the page leaves it its width; between a phone and that it stands between the bar and the list. It covers no row. -->
   <!-- On a wide screen the page fills the window below the top bar (52px) and inside the padding of main (48px); list and details take what the bars leave. -->

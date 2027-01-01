@@ -1,0 +1,72 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import LogsPage from './LogsPage.svelte';
+import { chat, database, hooks, row } from './page-test-data';
+
+type Answer = { columns: string[]; rows: (string | number)[][]; more: boolean; ms: number };
+const stepAnswer: Answer = { columns: ['started', 'finished', 'session'], rows: [[1, 2, 'kept']], more: false, ms: 0 };
+const sessionCount: Answer = { columns: ['count(*)'], rows: [[1]], more: false, ms: 0 };
+const failedFilter = { run: '2026-12-21_2239', step: '1a-check.md', events: ['session.tool_failed'] };
+const said = /The command that failed in the session of 1a-check/;
+const frame = () => screen.getByRole('region', { name: 'Activity' });
+
+afterEach(() => {
+  window.location.hash = '';
+  localStorage.clear();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe('Activity page races', () => {
+  it('keeps the note of Failed commands when a range that was loading ends after it', async () => {
+    window.history.replaceState(null, '', '#activity');
+    const db = database([row(2)], {
+      query: vi.fn(async (sql: string) => sql.includes('from steps') ? stepAnswer : sessionCount),
+      view: vi.fn(async () => ({ count: 1 }))
+    });
+    const page = hooks(db);
+    const fetcher = vi.fn(async () => Response.json({ rows: 0, bytes: 0, events: [], runs: [] }));
+    render(LogsPage, { controlsOpen: true, engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
+    await waitFor(() => expect(frame()).toHaveAttribute('data-scope-loaded', 'true'));
+    vi.mocked(page.load).mockClear();
+    let finish!: () => void;
+    vi.mocked(db.load).mockImplementation(async (range) => {
+      db.state.range = range;
+      await new Promise<void>((resolve) => { finish = resolve; });
+      return { rows: 1, damaged: 0, reason: null };
+    });
+
+    await userEvent.setup().selectOptions(screen.getByRole('combobox', { name: 'Range' }), 'week');
+    await waitFor(() => expect(page.load).toHaveBeenCalledOnce());
+    await fireEvent.click(await screen.findByText('message 2'));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Failed commands of this step' }));
+    expect(await screen.findByText(said)).toBeVisible();
+
+    // The range ends now and applies the filter that is set: Failed commands, which keeps its note.
+    finish();
+    await waitFor(() => expect(frame()).toHaveAttribute('aria-busy', 'false'));
+    expect(page.setFilter).toHaveBeenLastCalledWith(failedFilter);
+    expect(screen.getByText(said)).toBeVisible();
+  });
+
+  it('takes the note of Failed commands away when a new range is chosen', async () => {
+    window.history.replaceState(null, '', '#activity');
+    const db = database([row(2)], {
+      query: vi.fn(async (sql: string) => sql.includes('from steps') ? stepAnswer : sessionCount),
+      view: vi.fn(async () => ({ count: 1 }))
+    });
+    const page = hooks(db);
+    const fetcher = vi.fn(async () => Response.json({ rows: 0, bytes: 0, events: [], runs: [] }));
+    render(LogsPage, { controlsOpen: true, engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
+    await fireEvent.click(await screen.findByText('message 2'));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Failed commands of this step' }));
+    expect(await screen.findByText(said)).toBeVisible();
+    vi.mocked(page.load).mockClear();
+
+    await userEvent.setup().selectOptions(screen.getByRole('combobox', { name: 'Range' }), 'week');
+    await waitFor(() => expect(page.load).toHaveBeenCalledOnce());
+    await waitFor(() => expect(frame()).toHaveAttribute('aria-busy', 'false'));
+    expect(screen.queryByText(said)).toBeNull();
+  });
+});

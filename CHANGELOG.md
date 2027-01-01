@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Activity: **Failed commands of this step** keeps its note when a range that was still loading ends after it; the note went away and the rows stayed.
 - The web server reads its base path under the same lock as a save of the settings. The service reads it once, before the first request, so no request was answered wrongly; the unguarded read was a data race that the race detector reported in the tests.
 - **One step can have several next steps.** They start together when it ends, side by side while lanes are free ("Prompts at once"), and the others follow in queue order as **Waiting for a free lane**. A failed step affects only the steps behind it.
 - API: 409 `not_last_step` is gone; steps of `GET /api/queue` have `followed_by`, and a step that only waits for a lane has `waits_for: "lane"`, also in `GET /api/runs` and in `night_look`. Before going back to an older release, let prompts that share a parent run, or move the queue to drafts.
