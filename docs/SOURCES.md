@@ -100,13 +100,78 @@ server: it takes no claim there, moves no prompt and copies no answers, so a
 prompt stays in the folder and runs again at the next start until you remove
 it on the server.
 
-NightAgent signs in with a private key and never with a password. The settings
-hold only where the key is: the full path of a key file on the NightAgent
-machine, or the name of an environment variable. The host key of the server is
+What it does today is list the prompts, read one, and check its health.
+
+NightAgent signs in with a private key or with a password (**Sign in with**).
+For a key, the settings hold only where the key is: the full path of a key file
+on the NightAgent machine, or the name of an environment variable. A password
+typed in Settings is stored in the settings file, as the secret key of an S3
+source is; the API and Settings show it only as saved. The environment variable
+`NIGHTAGENT_SOURCE_<ID>_PASSWORD` keeps it out of the file. A saved password is
+never sent to another host, port or host key: change one of them and you type
+the password again. The host key of the server is
 saved with the source, and NightAgent connects only to a server that shows it.
 The test of the connection reports four checks: connect, host key, sign in and
 folder. See the fields in [CONFIG.md](CONFIG.md) and the risks in
 [SFTP sources](../SECURITY.md#sftp-sources).
+
+**Fetch host key** in the form asks the server for its key without signing in
+and saves nothing. It shows the key type and the SHA256 fingerprint. Compare
+the fingerprint with the one the server's administrator gives you, by another
+way than this connection, and only then press **Use this host key**. The test
+of the connection and **Save** are still needed after that.
+
+### What is read
+
+- The prompts are the regular `.md` files directly in the folder. Subfolders,
+  hidden files and names with a control character are left out.
+- A symbolic link is never followed: links are left out of the list, and a
+  read of a name that is a link is refused.
+- A name never leaves the folder: a name with a slash or `..` is refused
+  before anything is sent to the server.
+- A prompt is at most 8 MiB. A folder whose listing is larger than 10000
+  entries or 4 MiB is refused. An error text from the server is cut to 300
+  bytes.
+- The list of waiting prompts is reused for the `refresh_interval` of the
+  source (default `1m`, from `10s` to `1h`). A prompt added on the server
+  shows at the latest after that time.
+
+### The connections of an SFTP source
+
+Each SFTP source keeps its own small set of connections and reuses them:
+
+| Connections | Number                          | Used for                                                   |
+| ----------- | ------------------------------- | ---------------------------------------------------------- |
+| Read        | 3 (`read_connections`, 1 to 8)  | Listing and reading prompts.                               |
+| Write       | 2 (`write_connections`, 1 to 4) | Nothing yet. None is opened while the source is read only. |
+| Health      | 1, fixed                        | The health check and the keep-alive, every 30 seconds.     |
+
+- The kinds never lend to each other. The health connection is never given to
+  a read, so a busy source still reports its health on time.
+- The connections open at the first list or read, not when NightAgent starts.
+  **Test connection** uses one connection of its own and leaves none open.
+- Calls are served first come, first served. At most 64 calls wait per kind;
+  the next one fails at once.
+- The **Time limit** (`timeout`) of the source is the limit of one call: the
+  wait for a free connection, the sign-in and the operation. A call that runs
+  out of time has its connection closed.
+- A read connection that was idle for 2 minutes is closed.
+- A connection that ended is found when it is next used and opened again. The
+  host key is checked on every connect, also on a reconnect.
+- After a failed connect NightAgent waits 1 second, then twice as long each
+  time, up to 1 minute. After a refused sign-in or a changed host key it waits
+  30 seconds, up to 10 minutes: at most 6 sign-ins per hour. Until the wait
+  ends, calls fail at once. One success ends the waiting.
+- A server that allows fewer connections than the source asks for is used
+  with what it allows. The source then says **limited to n**, and tries one
+  more connection after 1 minute, then less often, up to every 10 minutes.
+- Saving settings closes the connections of every SFTP source. They open
+  again at the next use. They also close when NightAgent stops.
+
+The row of the source in **Settings › Sources** shows the state, for example
+"Connections Read 1 of 3 in use, limited to 2 · Write 0 of 2 · Health OK",
+when it connects again, and the last error of each kind. It never shows a
+secret. See [SFTP troubleshooting](#sftp-troubleshooting).
 
 ## Health
 
@@ -454,3 +519,26 @@ guess which one is right.
   NightAgent never removes a complete published run on its own.
 - Before you go back to a release without sources, see
   [Migration](MIGRATION.md#go-back-to-a-release-without-sources).
+
+## SFTP troubleshooting
+
+Read the state on the row of the source in **Settings › Sources**, or
+`status.pool` of `GET /api/sources`:
+
+| State     | Meaning                                                                                       |
+| --------- | --------------------------------------------------------------------------------------------- |
+| `idle`    | Nothing is open yet: the source was not used since the start or the last save.                |
+| `ok`      | The connections work.                                                                         |
+| `limited` | The server allows fewer connections than asked (`limited_to`). The source works, more slowly. |
+| `down`    | The last connect failed. NightAgent waits until `retry_at` before it tries again.             |
+
+| What you see                                                             | Cause and what to do                                                                                                                                                                                                                                                                                                                                                                         |
+| ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The **host key** check fails, the source is down                         | The server shows another key than the saved one. NightAgent does not sign in. Do not just accept the new key: ask the server's administrator for the new fingerprint by another way (`ssh-keygen -lf` on the server's own key file prints it). Then open the source, press **Fetch host key**, compare, **Use this host key**, type the password again if the source has one, test and save. |
+| The **sign in** check fails                                              | The server refused the key or the password, or the connection dropped during the sign-in. NightAgent waits 30 seconds, then longer, up to 10 minutes, so it signs in at most 6 times per hour and does not lock the account. Correct the key or password and save: saving starts afresh.                                                                                                     |
+| "limited to n"                                                           | The server or its limits refuse more connections. On OpenSSH, look at `MaxSessions` and `MaxStartups` in `sshd_config` and at per-user limits. Raise them, or lower `read_connections` to what the server allows.                                                                                                                                                                            |
+| `the server did not answer in time: no connection became free`           | Every read connection was busy for the whole `timeout`. The link is slow or the prompts are large: raise `timeout`, or raise `read_connections` if the server allows more.                                                                                                                                                                                                                   |
+| `too many calls are waiting for a connection`                            | More than 64 calls waited. The server is very slow or does not answer; look at the last error on the row.                                                                                                                                                                                                                                                                                    |
+| `the last connection failed, and the next one is tried later`            | The source is down and waits. The row says when it connects again.                                                                                                                                                                                                                                                                                                                           |
+| `the source is closed, because the settings changed or NightAgent stops` | A call was running while the settings were saved. It works again at the next use.                                                                                                                                                                                                                                                                                                            |
+| Health **Slow**                                                          | A read took more than half of `timeout`. On a slow link raise `timeout`; it covers the wait, the sign-in and the read.                                                                                                                                                                                                                                                                       |

@@ -182,7 +182,7 @@ Put files for `report.md` in `report.files/` beside it. NightAgent refuses links
 
 For compatibility, an upgraded configuration without `folders.schedule_by_name` keeps the earlier behavior: runnable inbox files are also added at every start. Fresh example configurations set it to `false`, so inbox files only wait until you add them to the chain. Use the Drafts tab on the Prompts page, or the [chain API](docs/API.md#queue), to add a waiting file; turn `folders.schedule_by_name` off after that workflow is in use.
 
-Prompts can also wait in other shared folders, in S3-compatible storage and, read only, in a folder on an SFTP server. Add them in **Settings › Sources**; answers can be copied back to a folder or to S3. See [Prompt sources](docs/SOURCES.md).
+Prompts can also wait in other shared folders, in S3-compatible storage and, read only, in a folder on an SFTP server, with a private key or a password and a pinned host key. Add them in **Settings › Sources**; answers can be copied back to a folder or to S3. See [Prompt sources](docs/SOURCES.md).
 
 Files that run by name use `<step><chain>-<slug>.md`. The number is the step and the letter is the chain:
 
