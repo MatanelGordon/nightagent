@@ -41,7 +41,9 @@ describe('chain flow components', () => {
     const rows = Array.from({ length: 8 }, (_, lane) => ({ ...nodes[0], id: String(lane), lane: String(lane), order: 0 }));
     const one = canvasStyle(row.slice(0, 1));
 
-    expect(one).toEqual({ width: '100%', height: 160 });
+    // One row is the card at the zoom of the fit (0.8) and never under 160 px: a band, not a hall (at most 200 px).
+    expect(one).toEqual({ width: '100%', height: Math.max(160, Math.ceil(CHAIN_NODE_SIZE.height / 0.8)) });
+    expect(one.height).toBeLessThanOrEqual(200);
     expect(canvasStyle(row)).toEqual(one);
     expect(canvasStyle(row.slice(0, 1), true)).toEqual(one);
     const two = canvasStyle(rows.slice(0, 2)).height;
