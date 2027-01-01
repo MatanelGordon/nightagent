@@ -3,6 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dismiss, notices } from '../../../lib/notices';
+import { measured } from '../../../lib/flow/test-measured';
 import type { QueueState } from '../../../lib/queue';
 import type { NextRun } from '../../../lib/runs/hours';
 import { now } from '../chain/test-data';
@@ -11,7 +12,7 @@ import { api, empty, json, props, queued, sent, tail } from './test-fixtures';
 
 const zero = '0001-01-01T00:00:00Z';
 const open: NextRun = { read: true, at: '2026-12-27T00:00:00Z', timezone: 'UTC', hours: { open: true, closes: '2026-12-26T07:30:00Z' } };
-const building = { run: '2026-12-26_0000', step: '2a-build.md', chain: 'a', number: 2, status: 'running', started: '2026-12-26T00:14:00Z', next: zero };
+const building = { run: '2026-12-26_0000', step: '2a-build.md', chain: 'a', number: 2, status: 'running', started: '2026-12-26T00:14:00Z', next: zero, requires_success: false };
 const link = { run: building.run, step: building.step };
 const running = { ...empty, steps: [building] };
 const markdown = new File(['# Tests'], 'tests.md', { type: 'text/markdown' });
@@ -183,10 +184,30 @@ describe('Add a prompt after a step that already runs', () => {
   });
 
   it('says that a prompt behind a step of a run with a next step starts in the next run', async () => {
-    const { user } = await choose({ ...empty, steps: [{ ...building, followed_by: ['3a-tests.md'] }] });
+    const { user } = await choose({ ...empty, steps: [{ ...building, followed_by: ['3a-tests.md'], line_goes_on: true }] });
     await user.click(pick('Run after 2a-build.md'));
     expect(hint()).toHaveTextContent('2a-build.md already has a next step: 3a-tests.md. This prompt starts in the next run, after run 2026-12-26_0000.');
     await waitFor(() => expect(whatItWaitsFor()).toHaveTextContent('Runs after 2a-build.md finishes, on a chain of its own.'));
+  });
+
+  it('says that a prompt behind a followed step of a run goes on with its chain while nothing else does', async () => {
+    const { user } = await choose({ ...empty, steps: [{ ...building, followed_by: ['3b-join.md'] }] });
+    await user.click(pick('Run after 2a-build.md'));
+    await waitFor(() => expect(whatItWaitsFor()).toHaveTextContent('Runs after 2a-build.md finishes, as the next step of its chain.'));
+  });
+
+  it('draws the arrows inside a run, and the one to a step that must succeed with its badge, tooltip and name', async () => {
+    const show = measured();
+    const child = { ...building, number: 3, status: 'queued', started: zero, after: ['2a-build.md'] };
+    render(AddPrompt, { props: props({
+      queue: { ...empty, steps: [{ ...building, followed_by: ['3a-strict.md', '3b-docs.md'] }, { ...child, step: '3a-strict.md', requires_success: true }, { ...child, step: '3b-docs.md', chain: 'b' }] }, next: open
+    }) });
+    await show(3, 2);
+    const names = [...document.querySelectorAll('.svelte-flow__edge')].map((arrow) => arrow.getAttribute('aria-label'));
+    expect(new Set(names)).toEqual(new Set(['From 2a-build.md to 3a-strict.md. Runs only if the previous step succeeded', 'From 2a-build.md to 3b-docs.md']));
+    expect(document.querySelectorAll('[data-requires-edge]')).toHaveLength(1);
+    expect(document.querySelector('[data-requires-edge] title')?.textContent).toBe('Runs only if the previous step succeeded');
+    expect(document.querySelector('[data-requires-badge]')).toHaveTextContent('✓ must succeed');
   });
 
   it('lists every prompt on a phone, with its next step where it has one, as targets of 44 px', async () => {

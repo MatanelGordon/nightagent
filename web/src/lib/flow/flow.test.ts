@@ -8,6 +8,7 @@ import ChainNodeView from './ChainNode.svelte';
 import { CHAIN_NODE_SIZE } from './dimensions';
 import FlowCanvas from './FlowCanvas.svelte';
 import PickButton from './PickButton.svelte';
+import { measured } from './test-measured';
 import type { ChainNode } from './types';
 
 const nodes: ChainNode[] = [
@@ -18,32 +19,6 @@ const frameSource = readFileSync(resolve(process.cwd(), 'src/lib/flow/FlowFrame.
 const graphSource = readFileSync(resolve(process.cwd(), 'src/lib/flow/ChainGraph.svelte'), 'utf8');
 
 afterEach(() => { vi.unstubAllGlobals(); localStorage.clear(); });
-
-// measured stands in for the browser's layout: the canvas draws its arrows once every step has a size.
-function measured() {
-  const observed = new Map<Element, { callback: ResizeObserverCallback; observer: ResizeObserver }>();
-  vi.stubGlobal('ResizeObserver', class {
-    constructor(private callback: ResizeObserverCallback) {}
-    observe(target: Element) { observed.set(target, { callback: this.callback, observer: this as unknown as ResizeObserver }); }
-    unobserve() {}
-    disconnect() {}
-  });
-  vi.stubGlobal('DOMMatrixReadOnly', class { m22 = 1; });
-  return async (steps: number, arrows: number) => {
-    let elements: Element[] = [];
-    await waitFor(() => {
-      elements = [...document.querySelectorAll('.svelte-flow__node')];
-      expect(elements).toHaveLength(steps);
-      expect(elements.every((element) => observed.has(element))).toBe(true);
-    });
-    for (const element of elements) Object.defineProperties(element, {
-      offsetWidth: { configurable: true, value: CHAIN_NODE_SIZE.width }, offsetHeight: { configurable: true, value: CHAIN_NODE_SIZE.height }
-    });
-    const first = observed.get(elements[0])!;
-    first.callback(elements.map((target) => ({ target } as ResizeObserverEntry)), first.observer);
-    await waitFor(() => expect(document.querySelectorAll('.svelte-flow__edge')).toHaveLength(arrows));
-  };
-}
 
 describe('chain flow components', () => {
   it('restores a usable ResizeObserver after a test removes its stub', () => {
