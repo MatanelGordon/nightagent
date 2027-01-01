@@ -286,7 +286,7 @@ func TestFanOutDiamond(t *testing.T) {
 				if len(failed) != 0 || told != "" {
 					t.Fatalf("the join is told of a failure that was none: %+v, %q", failed, told)
 				}
-			} else if len(failed) != 1 || failed[0].Step != "left.md" || failed[0].Status != "failed" || !strings.Contains(told, "left failed") || strings.Contains(told, "right") {
+			} else if len(failed) != 1 || failed[0].Step != "left.md" || failed[0].Status != "failed" || !strings.Contains(told, "- left failed") || strings.Contains(told, "- right ") {
 				t.Fatalf("the join is told of %+v: %q", failed, told)
 			}
 		})
