@@ -6,7 +6,8 @@
   import { words } from '../../lib/words';
   import { badge, listProjects, type ProjectList } from './api';
 
-  // The harness folder of the settings, named in the words of an empty list.
+  // The harness folder of the settings, named in the words of an empty list when it is a full path. A relative one,
+  // such as the default ".", is joined to the configuration folder only when a step runs, so it says nothing here.
   export let workdir = '';
   let data: ProjectList | null = null;
   let loading = true;
@@ -39,7 +40,7 @@
   {:else if error}<Notice action="Try again" onclick={() => load()}><p>{error}</p></Notice>
   {:else}
     {#if !items.length}
-      <Empty title="No projects yet"><p class="mt-1 text-muted">Prompts work in the harness folder{#if workdir}, <span class="font-mono break-all">{workdir}</span>,{/if} or in the folder they name. That goes on as before. Make a project to pick a folder by name and to give it a description and defaults.</p></Empty>
+      <Empty title="No projects yet"><p class="mt-1 text-muted">Prompts work in the harness folder{#if workdir.startsWith('/')}, <span class="font-mono break-all">{workdir}</span>,{/if} or in the folder they name. That goes on as before. Make a project to pick a folder by name and to give it a description and defaults.</p></Empty>
     {:else}
       <Table label={words.projects} columns={['Project', 'State']} {rows} keys={items.map((item) => item.id)}>
         <svelte:fragment slot="cell" let:cell let:column let:index>

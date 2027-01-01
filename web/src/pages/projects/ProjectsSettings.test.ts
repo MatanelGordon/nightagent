@@ -69,6 +69,17 @@ describe('the Projects section of Settings', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Prompts work in the harness folder or in the folder they name. That goes on as before.');
   });
 
+  it('names no harness folder in the empty list when the setting is not a full path', async () => {
+    // The default setting is ".": it is joined to the configuration folder only when a step runs.
+    for (const workdir of ['.', 'work']) {
+      answers(json({ etag: '"e"', saved_in: savedIn, items: [] }));
+      const view = render(ProjectsSettings, { workdir });
+      await screen.findByRole('heading', { name: 'No projects yet' });
+      expect(screen.getByRole('status')).toHaveTextContent('Prompts work in the harness folder or in the folder they name. That goes on as before.');
+      view.unmount();
+    }
+  });
+
   it('marks a missing folder', async () => {
     answers(json({ etag: '"e"', saved_in: savedIn, items: [shop, docs] }));
     render(ProjectsSettings, { workdir: '/home/night/work' });
