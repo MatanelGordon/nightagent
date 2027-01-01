@@ -282,6 +282,9 @@ func (e *engine) shutdown(reason string, err error) {
 		}
 		e.mu.Unlock()
 		e.tasks.Wait()
+		// After the last task, so that no call of a run is cut short: the
+		// connections of the sources end here. A failure is reported by it.
+		_ = e.closeAllSources()
 		if err != nil {
 			phase := "running"
 			if !looping {
