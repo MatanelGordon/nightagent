@@ -56,8 +56,10 @@ func TestSourcesHostKeyFetch(t *testing.T) {
 	}
 
 	sftpAuthTestQuiet(t, server)
-	if attempts, offers := server.Attempts.Load(), server.Passwords.Load(); attempts != 0 || offers != 0 {
-		t.Fatalf("the server saw %d sign-in attempts and %d passwords, want none", attempts, offers)
+	// Not even the request "none", with which a client asks what it may use
+	// and which carries the account name, reached the server.
+	if requests, offers := server.Requests.Load(), server.Passwords.Load(); requests != 0 || offers != 0 {
+		t.Fatalf("the server saw %d sign-in requests and %d passwords, want none", requests, offers)
 	}
 	if after := string(mustRead(t, e.s.file)); after != before {
 		t.Fatal("the fetch changed the settings file")
@@ -148,8 +150,8 @@ func TestSourcesHostKeyIsGuarded(t *testing.T) {
 		}
 	}
 	sftpAuthTestQuiet(t, server)
-	if attempts := server.Attempts.Load(); attempts != 0 {
-		t.Fatalf("the server saw %d sign-in attempts", attempts)
+	if requests := server.Requests.Load(); requests != 0 {
+		t.Fatalf("the server saw %d sign-in requests", requests)
 	}
 }
 

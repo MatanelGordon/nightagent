@@ -24,6 +24,7 @@ import (
 type sftpAuthTestServer struct {
 	Address   string
 	HostKey   ssh.PublicKey
+	Requests  syncatomic.Int32 // sign-in requests of any method, the first "none" too
 	Attempts  syncatomic.Int32 // sign-in attempts of any method but "none"
 	Passwords syncatomic.Int32 // passwords that were offered
 	Open      syncatomic.Int32 // connections that have not ended
@@ -65,6 +66,7 @@ func startSFTPAuthTestServer(t *testing.T, password string) *sftpAuthTestServer 
 			return nil, errors.New("wrong password")
 		},
 		AuthLogCallback: func(_ ssh.ConnMetadata, method string, _ error) {
+			server.Requests.Add(1)
 			if method != "none" {
 				server.Attempts.Add(1)
 			}
