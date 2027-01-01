@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { addQueueEntry, deleteQueueEntry, getWaiting, moveToDrafts, QueueClientError, relistSource, updateQueueEntry } from './index';
+import { addQueueEntry, deleteQueueEntry, getWaiting, moveToDrafts, QueueClientError, relistSource, setRequiresSuccess, updateQueueEntry } from './index';
 import type { QueueState } from './types';
 
 const queue: QueueState = { revision: 'aaaaaaaaaaaaaaaa', chains: [], entries: [], by_name: { source: '', waiting: 0 }, issue: null };
@@ -35,6 +35,14 @@ describe('queue client', () => {
     expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toMatchObject({ dry_run: true, new_chain: true });
     const [moved, init] = fetcher.mock.calls[3];
     expect([init?.method, new URL(String(moved)).pathname, init?.body]).toEqual(['POST', '/api/queue/drafts', '{}']);
+  });
+
+  it('setRequiresSuccess sends If-Match and the one field', async () => {
+    const fetcher = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(JSON.stringify({ id: 'one', requires_success: true }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    await expect(setRequiresSuccess('one', true, queue, fetcher)).resolves.toMatchObject({ requires_success: true });
+    const [address, init] = fetcher.mock.calls[0];
+    expect([init?.method, new URL(String(address)).pathname, init?.body]).toEqual(['PUT', '/api/queue/one', '{"requires_success":true}']);
+    expect(new Headers(init?.headers).get('If-Match')).toBe('"aaaaaaaaaaaaaaaa"');
   });
 
   it('keeps stable queue error codes, fields, and retryability', async () => {

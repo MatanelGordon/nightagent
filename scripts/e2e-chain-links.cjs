@@ -152,10 +152,13 @@ async function linked(service) {
     });
     await held(state, 'broken');
     const broken = {run: await runOf(page, api, 'broken.md'), step: 'broken.md'};
+    // By default a prompt runs after a failed step too. This one needs the step to succeed, as the switch
+    // "Last run must succeed" sets it, so the failure holds it.
     await request('/queue', 'POST', {
       name: 'waits.md',
       content: '# Waits\n\nGo on from broken.',
       after_steps: [broken],
+      requires_success: true,
     });
     await page.reload();
     await stands(page, 'waits.md', 'After broken.md');
@@ -177,9 +180,9 @@ async function linked(service) {
       3,
       'the prompt started after a failed step',
     );
-    // Nothing new can wait for the step that failed.
+    // Nothing new that needs its success can wait for the step that failed.
     const refused = await context.request.post(api + '/queue', {
-      data: {name: 'late.md', content: '# Late', after_steps: [broken]},
+      data: {name: 'late.md', content: '# Late', after_steps: [broken], requires_success: true},
     });
     assert.deepEqual([refused.status(), (await refused.json()).code], [409, 'step_failed']);
     await shots(page, 'chain-blocked', () => stands(page, 'waits.md', 'broken failed'));

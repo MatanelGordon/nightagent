@@ -56,6 +56,9 @@
   let selectedItem: WaitingItem | undefined;
   // What the prompt waits for. With nothing picked it waits for nothing and runs on its own.
   let picked = new Set<string>();
+  // The prompt runs only if what it waits for succeeded. Off unless it is turned on, and off again without a pick.
+  let requiresSuccess = false;
+  $: if (picked.size === 0 && requiresSuccess) requiresSuccess = false;
   let checking = false;
   let valid = false;
   let busy = false;
@@ -228,7 +231,8 @@
   function inputFor(): QueueAddInput | null {
     return queueInput({
       ...choice(), after: [...picked].filter((id) => entryByID.has(id)),
-      afterSteps: (queue.steps ?? []).filter((step) => picked.has(stepKey(step))).map(({ run, step }) => ({ run, step }))
+      afterSteps: (queue.steps ?? []).filter((step) => picked.has(stepKey(step))).map(({ run, step }) => ({ run, step })),
+      requiresSuccess: requiresSuccess && picked.size > 0
     });
   }
 
@@ -305,6 +309,14 @@
     const next = new Set(picked);
     next.has(id) ? next.delete(id) : next.add(id);
     picked = next;
+    valid = false;
+    void validateChoice();
+  }
+
+  // The switch changes what NightAgent answers, such as a refusal behind a failed step, so it is asked again.
+  function toggleRequires(value: boolean) {
+    if (fixed || picked.size === 0) return;
+    requiresSuccess = value;
     valid = false;
     void validateChoice();
   }
@@ -547,7 +559,7 @@
     <div role="note" aria-label="Answer destination" class="mt-2 px-4 text-xs text-muted">{#each answers as answer}<p>{answer}</p>{/each}</div>
   {/if}
 
-  <WhatItWaitsFor {queue} {next} {fixed} {picked} displayName={origin ? displayName : ''} {summary} onpick={togglePick} />
+  <WhatItWaitsFor {queue} {next} {fixed} {picked} displayName={origin ? displayName : ''} {summary} onpick={togglePick} requires={requiresSuccess} onrequires={toggleRequires} />
 
   <WhenItRuns
     number={canWait(queue) ? 3 : 2} {sentence} ready={!!origin} {outside} noHours={plan?.code === 'none' && !fault}

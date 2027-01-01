@@ -643,12 +643,13 @@ describe('PromptsPage', () => {
     const canvas = await screen.findByLabelText(/waits for flow canvas/);
     await waitFor(() => expect(canvas.querySelector('[data-flow-canvas]')).toBeInTheDocument());
     await user.click(screen.getAllByRole('button', { name: 'Run after 2a follow-up.md' }).at(-1)!);
-    expect(canvas.querySelector('marker')).toBeNull();
+    const heads = () => canvas.querySelectorAll('marker').length;
+    const before = heads();
     await user.click(screen.getByRole('button', { name: 'Drafts/Shares' }));
     await user.click(await screen.findByRole('option', { name: /merge\.md/ }));
     await waitFor(() => expect(addPrompt()).toBeEnabled());
-    // Only dependency arrows use SVG markers. The chain has no joins yet.
-    await waitFor(() => expect(canvas.querySelector('marker')).toBeInTheDocument());
+    // Every arrow has a head, and a dependency arrow has one of its own. The chain has no joins yet.
+    await waitFor(() => expect(heads()).toBe(before + 1));
   });
 
   it('describes and validates a multi-parent join on the accessible list', async () => {

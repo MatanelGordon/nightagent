@@ -55,13 +55,15 @@ export function graphNodes(state: QueueState, selected: Set<string>, ownChain: b
   }];
 }
 
-export function graphEdges(state: QueueState, selected: Set<string>, connectPrompt: boolean): ChainEdge[] {
+// requires: the new prompt runs only if what it waits for succeeded, so its arrows are the special ones.
+export function graphEdges(state: QueueState, selected: Set<string>, connectPrompt: boolean, requires = false): ChainEdge[] {
   const existing = state.entries.flatMap((entry) => (entry.after ?? []).map((parent) => ({
     id: `${parent}-${entry.id}`, source: parent, target: entry.id,
-    state: (entry.after?.length ?? 0) > 1 ? 'dependency' as const : 'queued' as const
+    state: (entry.after?.length ?? 0) > 1 ? 'dependency' as const : 'queued' as const,
+    ...(entry.requires_success ? { requires: true } : {})
   })));
   if (!connectPrompt) return existing;
-  return [...existing, ...[...selected].map((parent) => ({ id: `${parent}-${NEW}`, source: parent, target: NEW, state: 'dependency' as const }))];
+  return [...existing, ...[...selected].map((parent) => ({ id: `${parent}-${NEW}`, source: parent, target: NEW, state: 'dependency' as const, ...(requires ? { requires } : {}) }))];
 }
 
 function nextLabel(state: QueueState, entry: QueueEntry) {

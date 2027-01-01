@@ -37,6 +37,9 @@ export type RunStep = {
   options?: { max_retries?: number; skip_report?: boolean; model?: string };
   // after_steps: the steps of earlier runs it waited for while it was a prompt of the chain.
   after_steps?: { run: string; step: string }[];
+  // requires_success: it ran only if the step before it succeeded. A run from before this setting has no value,
+  // and that reads as true.
+  requires_success?: boolean;
 };
 
 export type RunOrigin = {
