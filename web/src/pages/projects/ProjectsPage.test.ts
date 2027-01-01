@@ -40,7 +40,7 @@ describe('the Projects page', () => {
     answers(json({ etag: '"e"', saved_in: savedIn, items: [] }));
     render(ProjectsPage, { title: 'Projects' });
     expect(await screen.findByRole('heading', { name: 'No projects yet' })).toBeInTheDocument();
-    expect(screen.getByText(/A project is a named folder that prompts work in\./)).toBeInTheDocument();
+    expect(screen.getByText('A project is a named folder. It does not yet change where a prompt runs. Add the first one with the API: POST /api/projects.')).toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 

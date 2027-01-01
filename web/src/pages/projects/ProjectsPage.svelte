@@ -37,7 +37,7 @@
   <h1 class="sr-only">{title}</h1>
   {#if loading}<Empty title="Loading projects…" state="loading" />
   {:else if error}<Notice class="mt-4" action="Try again" onclick={() => load()}><p>{error}</p></Notice>
-  {:else if !items.length}<Empty title="No projects yet" description="A project is a named folder that prompts work in. Add the first one with the API: POST /api/projects." />
+  {:else if !items.length}<Empty title="No projects yet" description="A project is a named folder. It does not yet change where a prompt runs. Add the first one with the API: POST /api/projects." />
   {:else}
     <p class="text-sm text-muted">{items.length} {items.length === 1 ? 'project' : 'projects'}</p>
     <div class="mt-3">
