@@ -130,12 +130,17 @@ describe('the step card', () => {
   });
 
   it('lets the duration and the usage-limit wait go under the links of a list card, whole', () => {
-    const { list, phone } = renderings(first);
-    for (const inside of [list, phone]) {
-      const times = card(inside).querySelector<HTMLElement>('[data-step-times]')!;
+    const waited = [{ ...first, wait: '1 m 20 s' }, reader, joined, waiting];
+    for (const initialView of ['list', 'flow'] as const) {
+      const view = render(ChainGraph, { label: 'Run', nodes: waited, edges, lanes, initialView });
+      const item = within(view.container).getAllByRole('listitem', { name: new RegExp(`^${first.label}`) })[0];
+      const times = item.querySelector<HTMLElement>('[data-step-times]')!;
       expect(times.parentElement).toHaveClass('flex-wrap', 'max-w-full');
-      expect(times.querySelector('span')).toHaveClass('whitespace-nowrap');
-      expect(times.textContent).toBe('12 s');
+      // Each of the two times stays whole; only the space between them may break.
+      const parts = [...times.children];
+      expect(parts.map((part) => part.textContent)).toEqual(['12 s', '· usage-limit wait 1 m 20 s']);
+      for (const part of parts) expect(part).toHaveClass('whitespace-nowrap');
+      expect(times.textContent).toBe('12 s · usage-limit wait 1 m 20 s');
     }
   });
 });
