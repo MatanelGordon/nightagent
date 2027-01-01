@@ -167,6 +167,18 @@ describe('Logs range requests', () => {
     expect(await loaded(6)).toMatchObject({ preset: 'hour', app: false, ui: true, allSteps: false });
   });
 
+  it('ends the fallback Last 24 hours at the moment of the load, not when the page was opened', async () => {
+    const opened = Date.parse('2026-12-22T09:00:00Z');
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(opened);
+    const { loaded } = frame(undefined, 'all', [run], '#activity?range=hour');
+    await loaded(1);
+    const later = opened + 3 * 3_600_000;
+    clock.mockReturnValue(later);
+    window.location.hash = '#activity';
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    expect(await loaded(2)).toMatchObject({ from: later - 86_400_000, to: later, preset: 'day' });
+  });
+
   it('keeps loaded rows on a menu return and restores their address', async () => {
     const first = frame();
     await first.loaded(1);

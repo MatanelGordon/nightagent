@@ -207,7 +207,9 @@
   }
 
   async function routedRange({ run: runID, step: stepName }: LogFilter): Promise<{ range: LogRange; filter: LogFilter }> {
-    const fallback = { range: { from: openedAt - DAY, to: openedAt, app: true, ui: true, allSteps: true, steps: [], preset: 'day', zone } as LogRange, filter: {} };
+    // The page may be open since the morning: the last 24 hours end at the moment of this load.
+    const now = Date.now();
+    const fallback = { range: { from: now - DAY, to: now, app: true, ui: true, allSteps: true, steps: [], preset: 'day', zone } as LogRange, filter: {} };
     if (!runID) return fallback;
     const status = await requestJSON<StatusResponse>('status?limit=20', options());
     let run = status.runs.find((item) => item.id === runID);
