@@ -10,12 +10,14 @@ describe('the rail', () => {
     render(Rail, {route: parseHash('#runs'), online: true});
     for (const label of [
       ...primaryNavigation.map((item) => item.label),
-      'Projects',
       'Settings',
       'NightAgent',
     ]) {
       expect(screen.getByRole('link', {name: label})).toHaveAttribute('title', label);
     }
+    // Projects is a section of Settings, not a page of its own.
+    expect(screen.queryByRole('link', {name: 'Projects'})).not.toBeInTheDocument();
+    expect(moreNavigation.map((item) => item.label)).toEqual(['Settings']);
   });
 
   it.each([

@@ -199,6 +199,8 @@ async function onPhone({page, goto, request, upload}) {
   }
   await goto('prompts');
   await stands(page, '2b docs.md', 'After 1a plan.md');
+  // Three steps and no toggle on a phone: it shows the List.
+  await page.getByRole('list', {name: 'Queue as a list', exact: true}).waitFor();
   const fits = async (where) =>
     assert.ok(
       await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
