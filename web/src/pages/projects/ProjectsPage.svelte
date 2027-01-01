@@ -30,7 +30,7 @@
   });
 
   $: items = data?.items ?? [];
-  $: rows = items.map((item) => [item.name, item.folder, badge(item.state).label]);
+  $: rows = items.map((item) => [item.name, item.path, badge(item.status.folder).label]);
 </script>
 
 <section data-route="projects" aria-label={title} class="min-w-0 overflow-x-hidden">
@@ -45,7 +45,7 @@
         <svelte:fragment slot="cell" let:cell let:column let:index>
           {#if column === 0}<span class="block">{cell}</span><span class="block font-mono text-xs text-faint">{items[index].id}</span>
           {:else if column === 1}<span class="font-mono break-all">{cell}</span>
-          {:else}<span class="inline-flex items-center gap-2"><i class={`dot ${badge(items[index].state).tone}`}></i>{cell}</span>{/if}
+          {:else}<span class="inline-flex items-center gap-2"><i class={`dot ${badge(items[index].status.folder).tone}`}></i>{cell}</span>{/if}
         </svelte:fragment>
       </Table>
     </div>
