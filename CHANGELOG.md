@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The Queue opens as a **List** while it shows three steps or fewer, and as a **Flow** with more; before, one step stood alone on a canvas. The view is chosen when the Queue is first drawn and does not change while you look. Your own choice of Flow or List is kept in this browser and still wins.
 - Activity: **Failed commands of this step** keeps its note when a range that was still loading ends after it; the note went away and the rows stayed. When you choose a filter or a range while Failed commands still reads the step, your choice stays: the failed commands no longer replace it a moment later.
 - The breadcrumb of a run names the run ("Runs › 2026-12-21_2239"); before it read "Runs › Run".
 - **Drafts** has no visible heading under its tab, like **Queue**: the tab already names it. Screen readers still get the heading.
