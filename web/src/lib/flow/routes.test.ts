@@ -70,7 +70,7 @@ describe('the ways of the arrows', () => {
     expect(widths(routing)).toEqual([72, 72]);
     expect(bands(routing)).toEqual([24]);
     const middle = origin.y + CARD.height / 2;
-    expect(routing.routes.get('a-b')!.points).toEqual([{ x: 332, y: middle }, { x: 404, y: middle }]);
+    expect(routing.routes.get('a-b')!.points).toEqual([{ x: 332, y: middle }, { x: 401, y: middle }]);
     expect(routing.routes.get('b-c')!.label).toEqual({ x: 672, y: middle });
   });
 
@@ -105,7 +105,16 @@ describe('the ways of the arrows', () => {
     for (const id of ['a-b', 'a-c']) expect(way(id).label.y).toBe(way(id).points.at(-1)!.y);
     expect(way('a-c').label.x).toBeGreaterThan(way('a-c').points[1].x + BADGE_WIDTH / 2);
     for (const id of ['b-d', 'c-d']) expect(way(id).label.y).toBe(way(id).points[0].y);
-    expect(way('c-d').label.x).toBeLessThan(way('c-d').points[1].x - 29);
+    expect(way('c-d').label.x).toBeLessThan(way('c-d').points[1].x - 28);
+  });
+
+  it('makes room where the badges of a wide join would stand on the other arrows', () => {
+    const nodes = [at('a', 0, 0), at('b', 0, 1), at('c', 0, 2), at('d', 1, 0)];
+    const edges = [edge('a', 'd', 34), edge('b', 'd', 34), edge('c', 'd', 34)];
+    const routing = routeEdges(nodes, edges, origin);
+    expect(faults(nodes, edges, routing)).toEqual([]);
+    const tracks = ['b-d', 'c-d'].map((id) => routing.routes.get(id)!.points[1].x);
+    for (const item of edges) expect(routing.routes.get(item.id)!.label.x + BADGE_WIDTH / 2).toBeLessThan(Math.min(...tracks));
   });
 
   it('leads an arrow that passes a step through the band between the rows, and straight on where the row is empty', () => {

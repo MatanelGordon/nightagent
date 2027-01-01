@@ -13,7 +13,7 @@
   export let label: string | undefined = undefined;
   export let data: { requires: boolean; path: string; labelX: number; labelY: number };
 
-  const words = 'block w-min rounded-in border border-line-strong bg-ink-900 px-1.5 text-center text-xs leading-tight text-fg';
+  const words = 'block w-min rounded-in border border-line-strong bg-ink-900 px-1 text-center text-xs leading-tight text-fg';
 </script>
 
 {#if data.requires}<g data-requires-edge><title>{requiresWords.tooltip}</title><BaseEdge {id} path={data.path} {markerEnd} {style} /></g>{:else}<BaseEdge {id} path={data.path} {markerEnd} {style} />{/if}

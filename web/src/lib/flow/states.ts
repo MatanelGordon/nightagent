@@ -6,6 +6,9 @@ export const laneWait = {
   text: 'Waiting for a free lane',
   help: 'It is ready. Prompts at once (Settings, Harness) are all in use.'
 } as const;
+// laneWords are those words for the Status of a step that waits for a lane, and nothing for any other step.
+export const laneWords = (step: { status: string; waits_for?: 'lane' }): { label?: string; help?: string } =>
+  step.status === 'queued' && step.waits_for === 'lane' ? { label: laneWait.text, help: laneWait.help } : {};
 
 export const flowStates: Record<FlowState, { word: string; dot: string; icon: string; pill: string }> = {
   running: { word: words.running, icon: 'play', pill: 'text-running bg-running/10', dot: 'bg-running animate-pulse' },

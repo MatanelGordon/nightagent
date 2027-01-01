@@ -1,6 +1,6 @@
 import { depths } from '../../lib/flow/depth';
 import { skipNote } from '../../lib/flow/requires';
-import { laneWait } from '../../lib/flow/states';
+import { laneWords } from '../../lib/flow/states';
 import type { ChainEdge, ChainLane, ChainNode } from '../../lib/flow/types';
 import { reportHash, stepHash } from '../../lib/router';
 import {
@@ -42,7 +42,7 @@ export function graphForRun(run: Run, chipFor?: (step: HistoryStep) => string): 
       order: columns.get(step.name) ?? 0,
       label: step.name,
       state,
-      ...(state === 'queued' && step.waits_for === 'lane' ? { standing: laneWait.text } : {}),
+      standing: laneWords(step).label,
       summary: state === 'waiting' && isTime(step.next) ? `retries in ${duration(new Date(step.next).valueOf() - Date.now())}` : failureReason(step) || step.events?.at(-1)?.note || (step.report === 'ready' ? 'report ready' : undefined),
       chip: chipFor?.(step),
       attempts: step.attempts,

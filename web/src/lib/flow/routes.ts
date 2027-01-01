@@ -17,14 +17,17 @@ const TRACK = 8;
 const SLOT = 6;
 const MARGIN = 20;
 // The room of a badge in a gap: at most BADGE_WIDTH of it is the badge, the rest shows the line and the arrow head.
-export const BADGE_WIDTH = 64;
+export const BADGE_WIDTH = 66;
 const SOURCE_ZONE = BADGE_WIDTH + 8;
 const TARGET_ZONE = BADGE_WIDTH + 16;
-// The last track of a gap without a split, where the badges stand left of the tracks and the gap keeps its size.
+// The place of the track, from the right, in a gap without a split, where the badges stand left of it and the gap
+// keeps its size.
 const LAST_TRACK = 10;
 // Ports of arrows that arrive are a little lower than those that leave, so the two never meet at one height.
 const ARRIVAL = 5.25;
 const CORNER = 6;
+// An arrow ends this far before the card, so that its head is seen.
+const HEAD = 3;
 
 type Way = {
   edge: RouteEdge; from: RouteNode; to: RouteNode;
@@ -130,10 +133,10 @@ function gapOf(uprights: Upright[], badges: { source: boolean; target: boolean }
   const places = stacked(ordered, (a, b) => span(a)[0] <= span(b)[1] && span(b)[0] <= span(a)[1]);
   const tracks = Array.from({ length: Math.max(0, ...places.map((place) => place + 1)) }, (_, track) =>
     ordered.some((item, index) => places[index] === track && item.badge) ? SOURCE_ZONE : TRACK);
-  if (badges.source && tracks.length && !split) {
-    const width = Math.max(COLUMN_GAP, 2 * MARGIN + TRACK * tracks.length);
-    ordered.forEach((item, index) => { item.x = width - LAST_TRACK - TRACK * (tracks.length - 1 - places[index]); });
-    return { width, uprights: new Map(ordered.map((item) => [item.way, item])), sourceBadge: BADGE_WIDTH / 2, targetBadge: BADGE_WIDTH / 2 };
+  // One track beside the badges fits in the gap as it always was.
+  if (badges.source && tracks.length === 1 && !split) {
+    for (const item of ordered) item.x = COLUMN_GAP - LAST_TRACK;
+    return { width: COLUMN_GAP, uprights: new Map(ordered.map((item) => [item.way, item])), sourceBadge: BADGE_WIDTH / 2, targetBadge: BADGE_WIDTH / 2 };
   }
   const before = tracks.length && badges.source ? SOURCE_ZONE : MARGIN;
   const after = tracks.length && badges.target ? TARGET_ZONE : MARGIN;
@@ -199,7 +202,7 @@ export function routeEdges(nodes: RouteNode[], edges: RouteEdge[], origin: Point
 
   const routes = new Map(all.map((way): [string, Route] => {
     const start = { x: edgeOf(way.from.column), y: middle(way.from) + way.leaves };
-    const end = { x: left[way.to.column], y: middle(way.to) + way.arrives };
+    const end = { x: left[way.to.column] - HEAD, y: middle(way.to) + way.arrives };
     if (way.straight || !ways.includes(way)) {
       const last = gaps[lastGap(way)];
       const first = gaps[firstGap(way)];
