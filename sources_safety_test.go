@@ -437,7 +437,8 @@ func TestSourcesSlowFolder(t *testing.T) {
 		must(t, os.Mkdir(filepath.Join(root, "inbox"), 0750))
 		write(t, filepath.Join(root, "inbox", "1a-work.md"), "Work")
 		e, src := folderClaimEngine(t, root)
-		e.sources.Store(replaceTestSource(e.currentSources(), delayedFolderSource{source: src, delay: 700 * time.Millisecond}))
+		// The folder has one second: a short delay leaves most of it to a slow machine.
+		e.sources.Store(replaceTestSource(e.currentSources(), delayedFolderSource{source: src, delay: 250 * time.Millisecond}))
 		started := make(chan error, 1)
 		go func() {
 			e.mu.Lock()
@@ -445,16 +446,25 @@ func TestSourcesSlowFolder(t *testing.T) {
 			e.mu.Unlock()
 			started <- err
 		}()
-		deadline := time.Now().Add(400 * time.Millisecond)
-		free := false
-		for !free && time.Now().Before(deadline) {
-			if e.mu.TryLock() {
-				free = e.startToken != ""
-				e.mu.Unlock()
+		// Look until the start ends, not for a fixed time that a slow machine misses.
+		free, ended := false, false
+		var err error
+		for !free && !ended {
+			select {
+			case err = <-started:
+				ended = true
+			default:
+				if e.mu.TryLock() {
+					free = e.startToken != ""
+					e.mu.Unlock()
+				}
+				time.Sleep(5 * time.Millisecond)
 			}
-			time.Sleep(5 * time.Millisecond)
 		}
-		must(t, <-started)
+		if !ended {
+			err = <-started
+		}
+		must(t, err)
 		if !free {
 			t.Fatal("the engine was locked while a shared folder was read")
 		}

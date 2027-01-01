@@ -167,7 +167,7 @@
 
 <section bind:this={pageElement} data-route={kind} aria-label={title} aria-busy={loading} class="min-w-0">
   {#if loading && !run}
-    <h1 class="sr-only">{title}</h1><p class="py-12 text-center text-muted" role="status">Loading {title.toLocaleLowerCase()}</p>
+    <h1 class="sr-only">{title}</h1><Empty title={`Loading ${title.toLocaleLowerCase()}…`} state="loading" />
   {:else if error && !run}
     <h1 class="sr-only">{title}</h1><Notice action="Try again" onclick={load}><p>{error}</p></Notice>
   {:else if !available && kind === 'report' && step}

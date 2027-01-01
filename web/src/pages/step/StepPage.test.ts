@@ -202,3 +202,13 @@ describe('StepPage', () => {
     expect(header.getByText(`Removed after ${days}.`)).toBeVisible();
   });
 });
+
+describe('step page while it loads', () => {
+  it('waits in the shared loading state, not in a bare line of text', () => {
+    window.location.hash = `#step/2026-12-21_2239/${step.name}`;
+    render(StepPage, { fetcher: () => new Promise<Response>(() => undefined), poll: false, connect: () => (async function* () {})() });
+    const waiting = screen.getByRole('status');
+    expect(waiting).toHaveAttribute('aria-busy', 'true');
+    expect(within(waiting).getByRole('heading', { level: 2, name: 'Loading step…' })).toBeVisible();
+  });
+});
