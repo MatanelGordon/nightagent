@@ -6,7 +6,7 @@ export const fields: ModelField[] = [
   { key: 'url', label: 'URL', help: 'Include http:// or https:// and any API base path.', type: 'url', default: '', required: true },
   { key: 'model', label: 'Model ID', help: 'The name the endpoint expects, such as qwen/qwen3.', type: 'text', default: '', required: true },
   { key: 'token', label: 'Token', help: 'Leave empty when no bearer credential is needed. A saved secret stays masked.', type: 'text', default: '', secret: true },
-  { key: 'context_window', label: 'Context window', help: 'Tokens available to input and output together.', type: 'number', default: 64000 },
+  { key: 'context_window', label: 'Context window', help: 'Tokens available to input and output together.', type: 'number', unit: 'tokens', default: 64000 },
   { key: 'reserved_output', label: 'Reserved output', help: 'Tokens held back for the response.', type: 'number', default: 4096 },
   { key: 'reasoning_effort', label: 'Reasoning effort', help: 'Empty uses the provider default.', type: 'choice', choices: ['', 'low', 'medium', 'high'], default: '' },
   { key: 'temperature', label: 'Temperature', help: 'From 0 to 2.', type: 'decimal', default: 0.2 },
