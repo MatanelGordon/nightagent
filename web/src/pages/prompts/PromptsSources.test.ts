@@ -83,6 +83,8 @@ async function addressAtRest() {
 }
 
 beforeEach(async () => {
+  // These tests read the Flow's list for a phone, also with a few steps: they store that choice.
+  localStorage.setItem('nightagent.flow.view.queue', 'flow');
   location.hash = '#prompts';
   await addressAtRest();
   entries = []; handlers = [];
@@ -96,7 +98,7 @@ beforeEach(async () => {
     return new Response(JSON.stringify(reply.body), { status: reply.status ?? 200, headers: { 'Content-Type': 'application/json', ETag: `"${revision}"` } });
   }));
 });
-afterEach(async () => { vi.useRealTimers(); await addressAtRest(); vi.unstubAllGlobals(); });
+afterEach(async () => { localStorage.removeItem('nightagent.flow.view.queue'); vi.useRealTimers(); await addressAtRest(); vi.unstubAllGlobals(); });
 // A saved or deleted draft says so in a message box: none stays for the next test.
 afterEach(() => { for (const notice of get(notices)) dismiss(notice.id); });
 

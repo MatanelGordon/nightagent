@@ -535,6 +535,9 @@
       const added = await addQueueEntry(input, queue, false);
       // Without a plan it has left the queue before the answer: its run has started.
       notify({ tone: 'success', text: `${label} ${added.entries && added.entries.length > 1 ? 'were' : 'was'} added. ${starts(planOf(added) ?? { code: 'next' }, next)}`.trim(), key: 'add-prompt' });
+      // The Queue chooses List or Flow from what it is given first, so it gets the queue with the new prompt. A read
+      // that fails is told by the page; the prompt is added all the same, so the person still lands on the Queue.
+      await refresh().catch(() => undefined);
       leaving = true;
       ondone('chain');
     } catch (caught) {
