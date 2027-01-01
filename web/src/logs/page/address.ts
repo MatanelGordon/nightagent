@@ -1,6 +1,8 @@
 import type { LogRange } from '../engine';
 
 const DAY = 86_400_000;
+const FRESH_LEAST = 60_000;
+const FRESH_MOST = 5 * 60_000;
 const relativePresets = new Set(['quarter', 'hour', 'six-hours', 'day', 'week']);
 const durations: Record<string, number> = {
   quarter: 15 * 60_000,
@@ -22,7 +24,14 @@ export function sameAddressRange(left: LogRange | null | undefined, right: LogRa
     || String(left.preset || '') !== String(right.preset || '')
     || String(left.zone || '') !== String(right.zone || '')
     || (left.steps || []).join('\n') !== (right.steps || []).join('\n')) return false;
-  if (relativePresets.has(String(right.preset))) return true;
+  if (relativePresets.has(String(right.preset))) {
+    // "Last 15 minutes" read two hours ago is no longer the last 15 minutes. A short visit to another page keeps the rows:
+    // the end may be a tenth of the range old, at least one minute and at most five.
+    const loadedTo = left.to === null || left.to === undefined || left.to === '' ? NaN : Number(left.to);
+    const wantedTo = right.to === null || right.to === undefined || right.to === '' ? NaN : Number(right.to);
+    const fresh = Math.min(FRESH_MOST, Math.max(FRESH_LEAST, durations[String(right.preset)] / 10));
+    return !Number.isFinite(loadedTo) || !Number.isFinite(wantedTo) || Math.abs(wantedTo - loadedTo) <= fresh;
+  }
   return Number(left.from) === Number(right.from) && String(left.to ?? '') === String(right.to ?? '');
 }
 
