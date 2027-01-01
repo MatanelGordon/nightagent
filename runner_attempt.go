@@ -125,6 +125,10 @@ func (e *engine) attempt(ctx context.Context, j job, s *settings, in attemptInpu
 	}
 	input.ContextPath = availableContext(s)
 	if in.session == "" {
+		// No retry: the folder stays refused until a person repairs it.
+		if err := checkedOutputDir(s, input); err != nil {
+			return outcome{err: err, final: true}, end
+		}
 		if input.Preamble, err = newSessionPreamble(s, j, input, in); err != nil {
 			return outcome{err: err}, end
 		}
@@ -259,6 +263,9 @@ func (e *engine) runHarness(ctx context.Context, s *settings, j job, input promp
 		events.emit(stepSessionLost, where{Run: j.run, Step: j.step}, outputName(j.step, "")+" lost its saved session and starts over", withSource(fields{"harness": harnessName(s), "err": attemptError(o)}, in.source))
 		save("")
 		// The fresh session of a join must be given its parents' answers too.
+		if err := checkedOutputDir(s, input); err != nil {
+			return outcome{err: err, final: true}
+		}
 		var err error
 		if input.Preamble, err = newSessionPreamble(s, j, input, in); err != nil {
 			return outcome{err: err}

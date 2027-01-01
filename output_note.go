@@ -131,6 +131,21 @@ func validateOutputDir(s *settings) error {
 	return nil
 }
 
+// checkedOutputDir repeats validateOutputDir for a prompt that is about to be
+// told its output folder, against the file system as it is now: a link made or
+// pointed elsewhere after the settings were loaded is seen here. A prompt
+// without an output folder is not checked. It reads the disk, so it runs
+// outside the lock of the engine.
+func checkedOutputDir(s *settings, p prompt) error {
+	if promptOutputDir(s, p) == "" {
+		return nil
+	}
+	if err := validateOutputDir(s); err != nil {
+		return fmt.Errorf("the prompt was not started, because its output folder is no longer allowed: %w", err)
+	}
+	return nil
+}
+
 // unfollowedFolder refuses the output folder while a folder it must stay out
 // of is behind a link that cannot be followed: nothing says where that folder
 // will be once the target is made, so it could become the output folder.
