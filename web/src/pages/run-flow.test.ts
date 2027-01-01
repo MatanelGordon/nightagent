@@ -225,6 +225,18 @@ describe('run-flow pages', () => {
     for (const state of ['Failed', 'Waiting', 'Done']) expect(within(legend).getByText(state)).toBeVisible();
   });
 
+  it('says on the run page and the step page that a ready step waits for a free lane', async () => {
+    const waiting = { ...run, finished: '0001-01-01T00:00:00Z', steps: [{ ...step, name: '2b-docs.md', status: 'queued', attempts: 0, events: [], waits_for: 'lane' }] };
+    window.location.hash = '#run/2026-12-21_2239';
+    const page = render(RunPage, { fetcher: fetcher(waiting), poll: false });
+    const table = await screen.findByRole('tabpanel');
+    await waitFor(() => expect(within(table).getAllByText('Waiting for a free lane').length).toBeGreaterThan(0));
+    page.unmount();
+    window.location.hash = '#step/2026-12-21_2239/2b-docs.md';
+    render(StepPage, { fetcher: fetcher(waiting), poll: false, connect: () => (async function* () {})() });
+    expect((await screen.findByText('Waiting for a free lane')).closest('[role=status]')).toHaveAttribute('title', 'It is ready. Prompts at once (Settings, Harness) are all in use.');
+  });
+
   it('counts outcomes and describes attempts without ratios', async () => {
     const mixed = { ...run, steps: [{ ...step, options: { max_retries: 2 } }, { ...step, name: 'done.md', status: 'done' }] };
     window.location.hash = `#run/${run.id}`;

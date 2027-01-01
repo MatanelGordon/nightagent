@@ -33,4 +33,13 @@ describe('chain graph layout', () => {
     expect(result.edges.map((edge) => edge.class)).toEqual(['edge-done', 'edge-running', 'edge-blocked', 'edge-dependency']);
     expect(result.edges[3]).toMatchObject({ label: 'needs output', animated: false });
   });
+
+  it('names each arrow by its two steps, with the rule where the second needs a success, and gives it a way', () => {
+    const result = layoutChainGraph([node('a', 'a', 0), node('b', 'a', 1), node('c', 'b', 1)], [{ id: 'a', label: 'Chain a' }, { id: 'b', label: 'Chain b' }], [
+      { id: 'plain', source: 'a', target: 'b' }, { id: 'strict', source: 'a', target: 'c', requires: true }
+    ]);
+    expect(result.edges.map(({ name }) => name)).toEqual(['From 1a-step.md to 2a-step.md', 'From 1a-step.md to 2b-step.md. Runs only if the previous step succeeded']);
+    expect(new Set(result.edges.map(({ path }) => path)).size).toBe(2);
+    expect(result.edges.every(({ path, labelX, labelY }) => path.startsWith('M') && labelX > 408 && labelY > 48)).toBe(true);
+  });
 });

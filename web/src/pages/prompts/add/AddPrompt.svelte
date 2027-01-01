@@ -20,7 +20,7 @@
   } from './form';
   import PromptFilePicker from './PromptFilePicker.svelte';
   import RerunFiles from './RerunFiles.svelte';
-  import { canWait, pickable } from './graph';
+  import { canWait, lineGoesOn, pickable } from './graph';
   import WhatItWaitsFor from './WhatItWaitsFor.svelte';
   import WhenItRuns from './WhenItRuns.svelte';
   export let queue: QueueState;
@@ -101,7 +101,7 @@
   $: seen = JSON.stringify([initialized, queue.revision, (queue.steps ?? []).map(stepKey), next.at, next.hours?.open, next.nightly?.code, activeRun]);
   $: askAgain(seen);
   $: {
-    origin; checking; error; valid; picked; displayName; entryByID;
+    origin; checking; error; valid; picked; displayName; entryByID; queue; requiresSuccess;
     summary = choiceSummary();
   }
   // Run now changes something only while the prompt would not start by itself right away: as the service says of
@@ -220,9 +220,12 @@
     if (!valid) return 'Checking this choice…';
     const labels = pickedLabels();
     if (labels.length === 0) return fixed ? 'They keep the links between them and wait for nothing else.' : 'Waits for nothing.';
-    if (labels.length === 1) return `Runs after ${labels[0]} finishes, as the next step of its chain.`;
+    if (labels.length === 1) {
+      const entry = entryByID.get([...picked][0]);
+      return `Runs after ${entry ? `${entry.label} ${entry.name}` : labels[0]} finishes, ${lineGoesOn(queue, picked) ? 'as the next step of its chain' : 'on a chain of its own'}.`;
+    }
     const parents = labels.length === 2 ? `${labels[0]} and ${labels[1]}` : `${labels.slice(0, -1).join(', ')}, and ${labels.at(-1)}`;
-    return `A join. It waits for ${parents}, then starts a new session given every one of their answers. If one of them fails, the join is skipped, as any step after a failed one is.`;
+    return `A join. It waits for ${parents}, then starts a new session given every one of their answers.${requiresSuccess ? ' If one of them fails, it is skipped.' : ''}`;
   }
 
   function choice() {
@@ -325,12 +328,12 @@
     void validateChoice();
   }
 
-  const queueChanged = (caught: unknown) => caught instanceof QueueClientError && ['queue_changed', 'not_last_step'].includes(caught.code);
+  const queueChanged = (caught: unknown) => caught instanceof QueueClientError && caught.code === 'queue_changed';
   const needsName = (caught: unknown) => caught instanceof QueueClientError && historyNeedsName(caught.code);
 
   function errorMessage(caught: unknown) {
     if (!(caught instanceof QueueClientError)) return 'The prompt could not be added. Try again or check the Activity page.';
-    if (queueChanged(caught)) return 'The queue changed while you were choosing. Picks that are no longer last steps were removed, and NightAgent checks again.';
+    if (queueChanged(caught)) return 'The queue changed while you were choosing. Picks that are no longer there were removed, and NightAgent checks again.';
     if (caught.code === 'name_taken') return 'That name is already in the queue. Choose another name.';
     if (sources.length && (caught.code === 'source_unavailable' || caught.code === 'source_gone')) {
       return sourceProblem(caught.code, origin, source, sources);
@@ -349,9 +352,10 @@
     notify({ tone: 'error', text: message, key: 'add-prompt' });
   }
 
-  function prunePickedToTails() {
-    const tails = pickable(queue);
-    const next = new Set([...picked].filter((id) => tails.has(id)));
+  // A pick goes only when its step is gone: a prompt may have several next steps.
+  function dropGonePicks() {
+    const there = pickable(queue);
+    const next = new Set([...picked].filter((id) => there.has(id)));
     if (next.size !== picked.size) picked = next;
   }
 
@@ -368,7 +372,7 @@
 
   // A step that ended meanwhile can no longer be picked.
   function askAgain(_seen: string) {
-    prunePickedToTails();
+    dropGonePicks();
     if (!refreshing) void validateChoice(true, unchecked);
   }
 
@@ -405,7 +409,7 @@
       if (recheck && queueChanged(caught)) {
         notify({ tone: 'error', text: error, key: 'add-prompt' });
         await refresh();
-        prunePickedToTails();
+        dropGonePicks();
         error = '';
         await validateChoice(false);
       }
@@ -528,7 +532,7 @@
       showActionProblem(caught);
       if (queueChanged(caught)) {
         await refresh();
-        prunePickedToTails();
+        dropGonePicks();
         await validateChoice(false);
       }
     }

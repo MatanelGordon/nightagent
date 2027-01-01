@@ -1,4 +1,6 @@
+import { depths } from '../../lib/flow/depth';
 import { skipNote } from '../../lib/flow/requires';
+import { laneWords } from '../../lib/flow/states';
 import type { ChainEdge, ChainLane, ChainNode } from '../../lib/flow/types';
 import { reportHash, stepHash } from '../../lib/router';
 import {
@@ -30,28 +32,17 @@ export function graphForRun(run: Run, chipFor?: (step: HistoryStep) => string): 
   }
 
   const byName = new Map(steps.map((step) => [step.name, step]));
-  const depths = new Map<string, number>();
-  const visiting = new Set<string>();
-  function depth(name: string): number {
-    const known = depths.get(name);
-    if (known !== undefined) return known;
-    if (visiting.has(name)) return 0;
-    visiting.add(name);
-    const parentDepths = (parents.get(name) ?? []).filter((parent) => byName.has(parent)).map(depth);
-    visiting.delete(name);
-    const value = parentDepths.length ? Math.max(...parentDepths) + 1 : 0;
-    depths.set(name, value);
-    return value;
-  }
+  const columns = depths(steps.map((step) => step.name), (name) => parents.get(name) ?? []);
 
   const nodes = steps.map((step): ChainNode => {
     const state = stepState(step.status);
     return {
       id: step.name,
       lane: step.chain || 'default',
-      order: depth(step.name),
+      order: columns.get(step.name) ?? 0,
       label: step.name,
       state,
+      standing: laneWords(step).label,
       summary: state === 'waiting' && isTime(step.next) ? `retries in ${duration(new Date(step.next).valueOf() - Date.now())}` : failureReason(step) || step.events?.at(-1)?.note || (step.report === 'ready' ? 'report ready' : undefined),
       chip: chipFor?.(step),
       attempts: step.attempts,

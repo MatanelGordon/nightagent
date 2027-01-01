@@ -157,4 +157,29 @@ describe('the queue as one graph', () => {
     const again = graphOf({ runs: [structuredClone(working)], queue: structuredClone(queue), now: now + 6000 });
     expect(again).toEqual(first);
   });
+
+  it('stands the steps behind a split one column right of it, and the join right of both', () => {
+    const plan = entry(1, { last: false });
+    const build = entry(2, { after: [plan.id], last: false });
+    const docs = entry(3, { chain: 'b', label: '2b', after: [plan.id], requires_success: true, last: false });
+    const check = entry(4, { chain: 'b', label: '3b', after: [docs.id], last: false });
+    const join = entry(5, { after: [build.id, check.id], requires_success: true });
+    const view = graphOf({ queue: chainOf([plan, build, docs, check, join]) });
+    expect(new Map(view.nodes.map(({ id, order, row }) => [id, [order, row]]))).toEqual(new Map([
+      [plan.id, [0, 0]], [build.id, [1, 0]], [join.id, [3, 0]], [docs.id, [1, 1]], [check.id, [2, 1]]
+    ]));
+    expect(view.edges.map(({ source, target, requires }) => [source, target, !!requires])).toEqual([
+      [plan.id, build.id, false], [plan.id, docs.id, true], [docs.id, check.id, false], [build.id, join.id, true], [check.id, join.id, true]
+    ]);
+  });
+
+  it('says that a ready step of a run waits for a free lane, and keeps the other words for the other waits', () => {
+    const split = (more = {}) => run('2026-12-26_0000', [
+      step('1a-plan.md', 'done', { finished: '2026-12-26T00:12:00Z' }), step('2a-build.md', 'running', { started: '2026-12-26T00:14:00Z', after: ['1a-plan.md'] } as object),
+      step('2b-docs.md', 'queued', { after: ['1a-plan.md'], waits_for: 'lane' } as object), step('3b-check.md', 'queued', { after: ['2b-docs.md'] } as object)
+    ], more);
+    const stands = (shown: ReturnType<typeof split>) => graphOf({ runs: [shown] }).nodes.slice(2).map(({ standing, state }) => [standing, state]);
+    expect(stands(split())).toEqual([['Waiting for a free lane', 'queued'], ['After 2b-docs.md', 'queued']]);
+    expect(stands(split({ paused: true }))[0]).toEqual(['Paused', 'queued']);
+  });
 });
