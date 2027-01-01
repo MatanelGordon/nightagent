@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"unicode"
@@ -86,6 +87,9 @@ func validateOutputDir(s *settings) error {
 			return errors.New("harness.output_dir must not contain \"..\"")
 		}
 	}
+	if link := danglingLink(outputDir(s)); link != "" {
+		return fmt.Errorf("harness.output_dir must not be or pass through a symbolic link whose target does not exist (%s): it could later point into a folder of NightAgent", link)
+	}
 	dir := resolvedPath(outputDir(s))
 	home := resolvedPath(filepath.Dir(s.file))
 	if !filepath.IsAbs(value) && !containsFold(home, dir) {
@@ -140,6 +144,24 @@ func resolvedPath(path string) string {
 			return path
 		}
 		rest = filepath.Join(filepath.Base(existing), rest)
+	}
+}
+
+// danglingLink is the first symbolic link on the path, from its end up, that
+// cannot be followed: its target is missing or it goes in a circle. Such a
+// link hides where the path will lead once the target is made, so
+// resolvedPath cannot answer for it. "" means there is none; elements that
+// simply do not exist yet are no link.
+func danglingLink(path string) string {
+	for at := absolutePath(path); ; at = filepath.Dir(at) {
+		if info, err := os.Lstat(at); err == nil && info.Mode()&os.ModeSymlink != 0 {
+			if _, err := filepath.EvalSymlinks(at); err != nil {
+				return at
+			}
+		}
+		if filepath.Dir(at) == at {
+			return ""
+		}
 	}
 }
 
