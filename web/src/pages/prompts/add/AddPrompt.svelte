@@ -34,6 +34,8 @@
   export let ondone: (tab?: 'chain' | 'waiting', source?: string) => void = () => undefined;
   export let oncancel: () => void = () => undefined;
   const choosePromptFirst = 'Choose a prompt first.';
+  // missing says what no prompt is chosen for: nothing was picked, or what was written lacks its name or its text.
+  let missing = choosePromptFirst;
   const pageActive = resolveLoadsOnDestroy('add-prompt-sources');
   let initialized = '';
   let source = '';
@@ -110,7 +112,7 @@
   $: if (timing === 'immediate' && !outside && !checking) timing = '';
   $: footerLabel = timing === 'draft' ? 'Save draft' : timing === 'immediate' || plan?.code === 'next' && !plan.behind ? 'Run now' : 'Add to queue';
   $: canSubmit = !!origin && (timing === 'draft' ? !draftReason : timing === 'immediate' ? outside : valid);
-  $: sentence = !origin ? choosePromptFirst : checking ? 'Checking…' : plan ? starts(plan, next) : error ? '' : 'Checking…';
+  $: sentence = !origin ? missing : checking ? 'Checking…' : plan ? starts(plan, next) : error ? '' : 'Checking…';
   function initializeRoute(route: Record<string, string>, signature: string) {
     initialized = signature;
     leaving = false;
@@ -150,6 +152,7 @@
 
   function clearChoice() {
     origin = '';
+    missing = choosePromptFirst;
     timing = '';
     source = '';
     file = '';
@@ -214,7 +217,7 @@
   function pickedLabels() { return [...picked].map(labelFor); }
 
   function choiceSummary() {
-    if (!origin) return choosePromptFirst;
+    if (!origin) return missing;
     if (checking) return 'Checking this choice…';
     if (error) return '';
     if (!valid) return 'Checking this choice…';
@@ -248,11 +251,13 @@
     writtenContent = content;
     const trimmed = value.trim();
     const wrongName = /^[.]|[\\/]/.test(trimmed);
+    const wrongNameText = 'Enter a name without slashes or a leading dot.';
     name = trimmed && !/\.md$/i.test(trimmed) ? trimmed + '.md' : trimmed;
     origin = name && content.trim() && !wrongName ? 'write' : '';
+    missing = wrongName ? wrongNameText : !trimmed && content.trim() ? 'Give the prompt a name.' : trimmed && !content.trim() ? 'Write the prompt text.' : choosePromptFirst;
     if (!origin) {
       void validateChoice();
-      error = wrongName ? 'Enter a name without slashes or a leading dot.' : '';
+      error = wrongName ? wrongNameText : '';
       return;
     }
     checkSoon();

@@ -286,7 +286,7 @@ Each start takes everything in the chain that can run at that moment into one ru
 
 | Choice | Effect |
 | --- | --- |
-| **When working hours open** / **Add to queue** | **Add to queue** queues it to start during working hours. |
+| **When working hours open** / **Add to queue** | **Add to queue** queues it to start during working hours. While the button is off, the line above it says why: no prompt is chosen, or a written prompt lacks its name ("Give the prompt a name.") or its text. |
 | **Run now** | Starts only this prompt, in a run of its own, and leaves the chain as it is. It is offered while working hours are closed. While another run is unfinished, this one waits and starts when that run ends. |
 | **Save draft** | Keeps the prompt as a waiting file. |
 

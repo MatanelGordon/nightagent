@@ -1,5 +1,5 @@
 import { get } from 'svelte/store';
-import { render, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dismiss, notices } from '../../../lib/notices';
@@ -41,6 +41,31 @@ describe('Add a prompt before a file is chosen', () => {
 
     expect(screen.getAllByText('Choose a prompt first.').length).toBeGreaterThan(0);
     expect(screen.queryByText(/drop a Markdown file first/)).toBeNull();
+  });
+
+  it('says what a written prompt still lacks beside the disabled button', async () => {
+    const user = userEvent.setup();
+    render(AddPrompt, { props: props({ queue: empty }) });
+    const write = async (label: string, value: string) => fireEvent.input(screen.getByLabelText(label), { target: { value } });
+
+    await write('Prompt text', '# Review the release');
+    expect(button('Add to queue')).toBeDisabled();
+    expect(whenItStarts()).toHaveTextContent('Give the prompt a name.');
+    expect(screen.queryByText('Choose a prompt first.')).toBeNull();
+
+    await write('Prompt text', '');
+    await write('Name', 'Release');
+    expect(button('Add to queue')).toBeDisabled();
+    expect(whenItStarts()).toHaveTextContent('Write the prompt text.');
+
+    await write('Prompt text', '# Review the release');
+    await write('Name', 'a/b');
+    expect(button('Add to queue')).toBeDisabled();
+    expect(whenItStarts()).toHaveTextContent('Enter a name without slashes or a leading dot.');
+
+    // Another source has nothing written: it asks for a prompt again.
+    await user.click(button('Upload'));
+    expect(whenItStarts()).toHaveTextContent('Choose a prompt first.');
   });
 });
 

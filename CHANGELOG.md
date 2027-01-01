@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+
 - On a phone, the card of a step with a usage-limit wait shows its duration and the wait whole, under the links; before they ran past the edge of the card.
 - On a phone these are targets of 44 px: the name of a step on its card, the run's link in the Queue, the name of a run in Runs, and **Advanced** in Settings.
 - **One step can have several next steps.** They start together when it ends, side by side while lanes are free ("Prompts at once"), and the others follow in queue order as **Waiting for a free lane**. A failed step affects only the steps behind it.
