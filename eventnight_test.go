@@ -46,7 +46,7 @@ var nightPrompts = map[string]string{
 	"1a-done.md":    "Do the work",
 	"1b-retried.md": "FAIL-ONCE Do the work",
 	"1c-failed.md":  "---\nmax_retries: 0\n---\nFAIL-ALWAYS Do the work",
-	"2c-follows.md": "Do the follow-up",
+	"2c-follows.md": "---\nrequires_success: true\n---\nDo the follow-up",
 }
 
 // theNight are the records of the night at info, by step; "" holds the

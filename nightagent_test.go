@@ -243,7 +243,7 @@ func TestFullNight(t *testing.T) {
 	s := testSettings(t, nil)
 	prompts(t, s, map[string]string{
 		"1a-budget.md": "[BUDGET:2] Wait twice", "2a-next.md": "Then continue",
-		"1b-fail.md": "[FAIL] Simulate ordinary failure", "2b-skipped.md": "Do not launch",
+		"1b-fail.md": "[FAIL] Simulate ordinary failure", "2b-skipped.md": "---\nrequires_success: true\n---\nDo not launch",
 		"1c-long.md": "[LONG] Create a large stream",
 	})
 	if _, err := os.Stat(s.list("harness", "command")[0]); err != nil {

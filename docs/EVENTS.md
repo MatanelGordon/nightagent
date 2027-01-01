@@ -363,12 +363,14 @@ What to do:
 
 ### `step.skipped`
 
-**info**. An earlier step of the chain failed or was canceled.
+**info**. A step it waits for was canceled or skipped, or failed while this step requires success.
 
 | Field | Meaning |
 |---|---|
 | `chain` | The chain of the step. |
-| `because` | The step of the chain that failed or was canceled. |
+| `because` | The first step before it that failed, was canceled or was skipped. |
+| `reason` (optional) | parent_failed, parent_canceled or parent_skipped: how the step it waits for ended. Records from before requires_success have none. |
+| `requires_success` (optional) | Whether the step runs only if every step it waits for succeeded. Records from before requires_success have none. |
 | `source` (optional) | The source the prompt came from. Left out for NightAgent's own inbox. |
 
 ### `step.not_started`

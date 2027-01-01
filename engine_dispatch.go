@@ -101,7 +101,7 @@ func (e *engine) advance(r *run, owner bool, now time.Time) bool {
 	changed := false
 	save := func() error { return e.persist(r) }
 	parents := runParents(r)
-	state := make([]string, len(r.Steps))
+	verdicts := make([]parentsVerdict, len(r.Steps))
 	because := make([]string, len(r.Steps))
 	active := map[string]bool{}
 	for _, p := range r.Steps {
@@ -115,25 +115,15 @@ func (e *engine) advance(r *run, owner bool, now time.Time) bool {
 		if e.fault != nil {
 			return false
 		}
-		previous, blockedBy := "", ""
-		for _, parent := range parents[i] {
-			switch state[parent] {
-			case "blocked":
-				if previous != "blocked" {
-					previous, blockedBy = "blocked", because[parent]
-				}
-			case "pending":
-				if previous == "" {
-					previous = "pending"
-				}
-			}
-		}
+		verdict, decider, end := stepVerdict(r, i, parents[i], verdicts)
+		verdicts[i], because[i] = verdict, skipCause(r, decider, because)
 		idle := !terminal(p.Status) && e.workers[job{r.ID, p.Name}] == nil
 		stopped := !r.Stop.IsZero() && !now.Before(r.Stop)
 		moved := true
 		switch {
-		case previous == "blocked" && (idle || p.Status == "not_started"):
-			transition(r, p, change{event: stepSkipped, state: "skipped", note: "Earlier step in this chain failed or was canceled", message: fmt.Sprintf("%s was skipped, because %s did not finish", stepTitle(p), outputName(blockedBy, "")), fields: fields{"chain": p.Chain, "because": blockedBy}, save: save}, now)
+		case verdict == verdictSkip && (idle || p.Status == "not_started"):
+			code, note := skipReason(end)
+			transition(r, p, change{event: stepSkipped, state: "skipped", note: note, message: skipMessage(p, r.Steps[decider], end), fields: fields{"chain": p.Chain, "because": because[i], "reason": code, "requires_success": p.requiresSuccess()}, save: save}, now)
 		case !idle:
 			moved = false
 		case p.Attempts == 0 && stopped && goesOn(r) && r.Paused:
@@ -150,36 +140,14 @@ func (e *engine) advance(r *run, owner bool, now time.Time) bool {
 		case p.Status == "waiting_for_budget" && !r.Cutoff.IsZero() && !now.Before(r.Cutoff):
 			e.queueReport(p)
 			transition(r, p, change{event: stepFailed, state: "failed", note: "Budget retry cutoff reached", message: stepTitle(p) + " failed, because the usage limit did not end before the cutoff", fields: endedByTime(p, "cutoff", "the cutoff came while the step waited for a usage limit", now), save: save}, now)
-		case previous == "" && owner && !r.Paused && !p.Next.After(now) && (active[p.Chain] || len(active) < e.s.integer("chains", "max_parallel_chains")):
+		case verdict == verdictRun && owner && !r.Paused && !p.Next.After(now) && (active[p.Chain] || len(active) < e.s.integer("chains", "max_parallel_chains")):
 			active[p.Chain] = true
 			e.launch(r, p, now)
 		default:
 			moved = false
 		}
 		changed = changed || moved
-		switch p.Status {
-		case "failed", "canceled", "skipped":
-			state[i] = "blocked"
-			because[i] = blockedBy
-			if because[i] == "" {
-				because[i] = p.Name
-			}
-		case "not_started", "moved":
-			state[i] = previous
-			if state[i] == "" {
-				state[i] = "pending"
-			}
-		case "done":
-			state[i] = previous
-			because[i] = blockedBy
-		default:
-			allDone = false
-			state[i] = previous
-			if state[i] == "" {
-				state[i] = "pending"
-			}
-			because[i] = blockedBy
-		}
+		allDone = allDone && terminal(p.Status)
 	}
 	if e.fault != nil {
 		return false

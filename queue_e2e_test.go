@@ -116,7 +116,7 @@ func TestQueueJoinEndToEnd(t *testing.T) {
 		failedID := queuePostedID(t, failed, failedBody)
 		other, otherBody := queuePost(t, e, queueUpload("other.md", "Other work", `"new_chain":true`))
 		otherID := queuePostedID(t, other, otherBody)
-		join, joinBody := queuePost(t, e, queueUpload("skipped.md", "Never run", fmt.Sprintf(`"after":[%q,%q]`, failedID, otherID)))
+		join, joinBody := queuePost(t, e, queueUpload("skipped.md", "Never run", fmt.Sprintf(`"after":[%q,%q],"requires_success":true`, failedID, otherID)))
 		queuePostedID(t, join, joinBody)
 
 		id := startQueueRun(t, e)

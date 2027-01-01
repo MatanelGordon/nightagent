@@ -37,7 +37,7 @@ step.done info duration_s attempts waits commits? files_changed? answer_bytes so
 step.waiting warn exit_code? waits retry_at source?
 step.retrying warn phase git? exit_code? failures max_retries retry_at last_lines? source?
 step.failed error cause phase? git? exit_code? attempts waits duration_s answer_saved last_lines? source?
-step.skipped info chain because source?
+step.skipped info chain because reason? requires_success? source?
 step.not_started warn chain stop_at source?
 step.canceled info was source?
 step.requeued info action leftover? source?
