@@ -52,6 +52,30 @@ describe('the queue as one graph', () => {
     expect(view.nodes.find((node) => node.id === waits.id)?.standing).toBe('After 2a-build.md');
   });
 
+  it('marks the edge of a prompt that requires success, and says on the prompt that the setting can be changed', () => {
+    const first = entry(1, { last: false });
+    const plain = entry(2, { after: [first.id], last: false });
+    const strict = entry(3, { after: [plain.id], requires_success: true });
+    const view = graphOf({ queue: chainOf([first, plain, strict]) });
+
+    expect(view.edges.map(({ target, requires }) => [target, requires])).toEqual([[plain.id, undefined], [strict.id, true]]);
+    expect(view.nodes.map(({ canToggle, requiresSuccess }) => [canToggle, requiresSuccess])).toEqual([[undefined, undefined], [true, false], [true, true]]);
+  });
+
+  it('labels the edge into a prompt that a failed step holds with the reason', () => {
+    const failed = run('2026-12-26_0000', [step('1a-plan.md', 'failed')]);
+    const link = { run: failed.id, step: '1a-plan.md' };
+    const held = (reason: string) => entry(2, { after_steps: [link], requires_success: true, when: { code: 'blocked', issue: '1a-plan failed', reason, step: link, retry: true } });
+    const edge = (reason: string) => graphOf({ runs: [failed], queue: chainOf([held(reason)]) }).edges.find((item) => item.target === held(reason).id);
+
+    expect(edge('parent_failed')).toMatchObject({ state: 'blocked', requires: true, reason: 'Skipped: the previous step failed', label: 'Skipped: the previous step failed' });
+    expect(edge('parent_canceled')?.label).toBe('Skipped: the previous step was canceled');
+    expect(edge('parent_skipped')?.label).toBe('Skipped: the previous step was skipped');
+    // A step that did not start or is gone has no such sentence: the prompt says what is wrong where it stands.
+    expect(edge('parent_gone')).toMatchObject({ state: 'queued', requires: true });
+    expect(edge('parent_gone')?.label).toBeUndefined();
+  });
+
   it('draws what a step waited for in the run before, and no line to a run that is not shown', () => {
     const later = run('2026-12-26_0016', [step('1a-later.md', 'queued', { after_steps: [{ run: working.id, step: '3a-tests.md' }, { run: '2026-12-01_0000', step: 'old.md' }] })]);
     const view = graphOf({ runs: [later, working] });
