@@ -16,6 +16,7 @@
     'schedule-new': () => import('./pages/schedules/NewSchedulePage.svelte'),
     schedule: () => import('./pages/schedules/SchedulePage.svelte'),
     'schedule-edit': () => import('./pages/schedules/EditSchedulePage.svelte'),
+    projects: () => import('./pages/projects/ProjectsPage.svelte'),
     settings: () => import('./pages/settings/SettingsPage.svelte'),
     logs: () => import('./pages/logs/LogsPage.svelte'),
     'logs-run': () => import('./pages/logs/LogsRunPage.svelte'),
