@@ -37,6 +37,8 @@ type sftpPool struct {
 	healthAt   time.Time
 	healthErr  error
 	done       chan struct{}
+	calls      int
+	drained    chan struct{}
 	healthDone chan struct{} // nil until the first call started the health goroutine
 }
 
@@ -92,6 +94,10 @@ func (p *sftpPool) do(ctx context.Context, class sftpConnClass, first bool, fn f
 	if p.dial == nil {
 		return errors.New("the SFTP source has no way to connect")
 	}
+	if !p.enter() {
+		return errSFTPPoolClosed
+	}
+	defer p.leave()
 	base, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	call, stop := context.WithTimeout(base, p.callTimeout)
@@ -113,6 +119,36 @@ func (p *sftpPool) do(ctx context.Context, class sftpConnClass, first bool, fn f
 		}
 		return p.run(call, lease, fn)
 	}
+}
+
+// enter counts a call in: calls is the number of Do calls that did not return yet, and Close waits
+// on drained until the last of them did.
+func (p *sftpPool) enter() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.closed {
+		return false
+	}
+	p.calls++
+	return true
+}
+
+func (p *sftpPool) leave() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.calls--
+	if p.calls == 0 && p.drained != nil {
+		close(p.drained)
+		p.drained = nil
+	}
+}
+
+// staleLocked says whether a dial that just connected began before the host key changed or before
+// a refused sign in shut the gate. Such a connection is closed: it is no proof that the server is
+// the saved one, and only the one dial after the wait of the gate may open the gate again.
+func (p *sftpPool) staleLocked(lease *sftpPoolLease) bool {
+	shut := !p.gate.until.IsZero() && p.gate.lastRefused
+	return lease.epoch != p.epoch || (shut && lease.gateSeq != p.gate.seq)
 }
 
 // run calls fn and gives the slot back. A call that ended late has its connection closed under it.
@@ -208,7 +244,7 @@ func (p *sftpPool) LastHealth() (at time.Time, err error) {
 }
 
 // Close ends the pool: waiters and running calls end with errSFTPPoolClosed, every connection is
-// closed, and it returns when the health goroutine ended or ctx did.
+// closed, and it returns when the health goroutine and every dial and call in flight ended, or ctx did.
 func (p *sftpPool) Close(ctx context.Context) error {
 	var shut []sftpPoolConn
 	var running []*sftpPoolLease
@@ -231,19 +267,24 @@ func (p *sftpPool) Close(ctx context.Context) error {
 			}
 		}
 	}
-	healthDone := p.healthDone
+	if p.calls > 0 && p.drained == nil {
+		p.drained = make(chan struct{})
+	}
+	healthDone, drained := p.healthDone, p.drained
 	p.mu.Unlock()
 	for _, lease := range running {
 		lease.shut()
 	}
 	sftpPoolDrop(shut)
-	if healthDone == nil {
-		return nil
+	for _, ended := range []<-chan struct{}{healthDone, drained} {
+		if ended == nil {
+			continue
+		}
+		select {
+		case <-ended:
+		case <-ctx.Done():
+			return fmt.Errorf("the SFTP source did not close in time: %w", ctx.Err())
+		}
 	}
-	select {
-	case <-healthDone:
-		return nil
-	case <-ctx.Done():
-		return fmt.Errorf("the SFTP source did not close in time: %w", ctx.Err())
-	}
+	return nil
 }

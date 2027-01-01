@@ -110,6 +110,18 @@ type sftpPoolFakeDial struct {
 	open  map[sftpConnClass]int
 	most  map[sftpConnClass]int
 	conns []*sftpPoolFakeConn
+	held  map[int]chan struct{} // dials that wait until the test lets them go
+}
+
+// holdDial makes dial n wait, whatever its context says, until the returned channel is closed.
+func (d *sftpPoolFakeDial) holdDial(n int) chan struct{} {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.held == nil {
+		d.held = map[int]chan struct{}{}
+	}
+	d.held[n] = make(chan struct{})
+	return d.held[n]
 }
 
 func newSFTPPoolFakeDial() *sftpPoolFakeDial {
@@ -118,10 +130,17 @@ func newSFTPPoolFakeDial() *sftpPoolFakeDial {
 
 func (d *sftpPoolFakeDial) Dial(_ context.Context, class sftpConnClass) (sftpPoolConn, error) {
 	d.mu.Lock()
-	defer d.mu.Unlock()
 	d.dials++
+	n := d.dials
+	wait := d.held[n]
+	d.mu.Unlock()
+	if wait != nil {
+		<-wait
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	if d.fail != nil {
-		if err := d.fail(d.dials, class); err != nil {
+		if err := d.fail(n, class); err != nil {
 			return nil, err
 		}
 	}

@@ -279,7 +279,7 @@ func (p *sftpPool) takeLocked(c *sftpPoolClass, now time.Time, shut []sftpPoolCo
 	c.dialling++
 	c.trial = c.trial || trial
 	p.gate.probing = p.gate.probing || probe
-	return sftpPoolGrant{lease: &sftpPoolLease{class: c, probe: probe, trial: trial, gateSeq: p.gate.seq}}, shut
+	return sftpPoolGrant{lease: &sftpPoolLease{class: c, probe: probe, trial: trial, gateSeq: p.gate.seq, epoch: p.epoch}}, shut
 }
 
 // dispatchLocked serves the line from its head for as long as something can be decided.
@@ -321,13 +321,18 @@ func (p *sftpPool) dialled(ctx context.Context, lease *sftpPoolLease, conn sftpP
 		}
 		err = errSFTPPoolClosed
 	}
+	stale := err == nil && p.staleLocked(lease)
+	if stale {
+		shut = append(shut, conn)
+		err = fmt.Errorf("%w: %w", errSFTPPoolDown, p.gate.cause)
+	}
 	if err != nil {
 		c.busy--
 		delete(p.leases, lease)
 	}
 	switch {
 	case err == nil:
-		lease.conn, lease.epoch = conn, p.epoch
+		lease.conn = conn
 		p.gate.reset()
 		for _, other := range p.classes {
 			if other == c || !other.limited {
@@ -341,8 +346,8 @@ func (p *sftpPool) dialled(ctx context.Context, lease *sftpPoolLease, conn sftpP
 			// The limit was counted while this dial was still on its way.
 			c.limit = max(c.limit, c.open(p.epoch))
 		}
-	case p.closed, errors.Is(ctx.Err(), context.Canceled):
-		// The pool ended or the caller gave up; that says nothing about the server.
+	case p.closed, stale, errors.Is(ctx.Err(), context.Canceled):
+		// The pool ended, the caller gave up or the dial is out of date; that says nothing new.
 	default:
 		again, shut = p.dialFailedLocked(c, lease, err, text, now, shut)
 	}
@@ -365,8 +370,12 @@ func (p *sftpPool) dialFailedLocked(c *sftpPoolClass, lease *sftpPoolLease, err 
 			shut = other.dropIdleLocked(shut)
 		}
 	}
-	open := p.openLocked()
-	refused := hostKey || (open == 0 && errors.Is(err, errSFTPSignIn))
+	open, dialling := p.openLocked(), 0
+	for _, other := range p.classes {
+		dialling += other.dialling
+	}
+	// While another dial is on its way nobody knows yet whether the server only counts its places.
+	refused := hostKey || (open == 0 && dialling == 0 && errors.Is(err, errSFTPSignIn))
 	if refused || open == 0 {
 		p.gate.shut(refused, err, now, lease.gateSeq)
 	}
