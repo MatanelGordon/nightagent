@@ -238,14 +238,18 @@ describe('Activity page lifecycle', () => {
     expect(asked()).toBe(5);
   });
 
-  it('does not load a range that ends in the future around a record of a moment ago', async () => {
+  it.each([
+    ['ends an hour after a record of three days ago', '2026-12-21T11:50:00Z', '2026-12-21T10:50:00Z', '2026-12-21T12:50:00Z'],
+    ['has no end, and none in the future, around a record of a moment ago', '2026-12-24T11:50:00Z', '2026-12-24T10:50:00Z', null],
+    ['has no end and starts in the past when the record is ahead of this clock', '2026-12-24T14:00:00Z', '2026-12-24T11:00:00Z', null]
+  ])('Load around it %s', async (_name, newest, from, to) => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const now = Date.parse('2026-12-24T12:00:00Z');
     vi.setSystemTime(now);
     const db = database([]);
     const page = hooks(db);
     const fetcher = vi.fn(async (input: RequestInfo | URL) => /\/logs$/.test(String(input).split('?')[0])
-      ? Response.json({ timezone: 'UTC', log: { newest: '2026-12-24T11:50:00Z' } }) : metadata(input));
+      ? Response.json({ timezone: 'UTC', log: { newest } }) : metadata(input));
     window.history.replaceState(null, '', '#activity');
     const view = render(LogsPage, { controlsOpen: true, engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
 
@@ -253,9 +257,15 @@ describe('Activity page lifecycle', () => {
     await waitFor(() => expect(page.load).toHaveBeenCalledOnce());
 
     const loaded = vi.mocked(page.load).mock.calls[0][0];
-    expect(Number(loaded.from)).toBe(Date.parse('2026-12-24T10:50:00Z'));
-    expect(Number(loaded.to)).toBeLessThanOrEqual(Date.now());
-    expect(Number(loaded.to)).toBeGreaterThanOrEqual(now);
+    // The address refuses a start or an end after now, and the server an end that is not after the start.
+    expect(Number(loaded.from)).toBeLessThanOrEqual(Math.min(now, Date.parse(newest)));
+    expect(new Date(Number(loaded.from)).toISOString()).toBe(new Date(from).toISOString());
+    if (to === null) expect(loaded.to).toBeNull();
+    else {
+      expect(Number(loaded.to)).toBe(Date.parse(to));
+      expect(Number(loaded.to)).toBeLessThanOrEqual(now);
+    }
+    expect(loaded.preset).toBe('custom');
     view.unmount();
   });
 
