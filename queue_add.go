@@ -15,25 +15,12 @@ func (e *engine) buildQueueAdditions(q *queueState, input queuePostInput, candid
 	if len(candidates) == 1 && input.HistorySteps == nil {
 		after, err := queueResolve(next, input.After)
 		if err == nil {
-			err = e.checkStepLinks(next, input.AfterSteps, nil, addRequires(input, candidates[0]))
+			err = e.checkStepLinks(input.AfterSteps, nil, addRequires(input, candidates[0]))
 		}
 		if err != nil {
 			return queueBuild{}, err
 		}
-		chain := queueNewChain(next)
-		if !input.NewChain {
-			parents := map[string]bool{}
-			for _, id := range after {
-				parents[id] = true
-			}
-			for _, entry := range next.Entries {
-				if parents[entry.ID] {
-					chain = entry.Chain
-					break
-				}
-			}
-		}
-		entry := newQueueAPIEntry(next, candidates[0], chain, after)
+		entry := newQueueAPIEntry(next, candidates[0], queueLineFor(next, after, ""), after)
 		entry.AfterSteps = slices.Clone(input.AfterSteps)
 		entry.RequiresSuccess = addRequires(input, candidates[0])
 		e.carryOn(next, &entry)
@@ -53,7 +40,7 @@ func (e *engine) buildQueueAdditions(q *queueState, input queuePostInput, candid
 				after = append(after, id)
 			}
 		}
-		chain := queueHistoryChain(next, after, chains[candidate.chain])
+		chain := queueLineFor(next, after, chains[candidate.chain])
 		if chains[candidate.chain] == "" {
 			chains[candidate.chain] = chain
 		}

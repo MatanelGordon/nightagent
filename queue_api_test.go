@@ -193,7 +193,10 @@ func testQueueAPIAfter(t *testing.T) {
 			queueWant(t, queueCall(t, e, http.MethodPost, "/api/queue", body), http.StatusBadRequest, "invalid_request")
 		})
 	}
-	queueWant(t, queueCall(t, e, http.MethodPost, "/api/queue", queueUpload("used.md", "Used", `"after":["`+oneID+`"]`)), http.StatusConflict, "not_last_step")
+	used := queueWant(t, queueCall(t, e, http.MethodPost, "/api/queue", queueUpload("used.md", "Used", `"after":["`+oneID+`"]`)), http.StatusCreated, "")
+	if label := used["entry"].(map[string]any)["label"]; label != "2b" {
+		t.Fatalf("a second prompt behind one is %v", label)
+	}
 	queueWant(t, queueCall(t, e, http.MethodPost, "/api/queue", queueUpload("unknown.md", "Unknown", `"after":["9z"]`)), http.StatusConflict, "unknown_step")
 }
 
@@ -297,13 +300,16 @@ func testQueueAPIRace(t *testing.T) {
 	close(start)
 	wg.Wait()
 	slices.Sort(codes)
-	if !slices.Equal(codes, []int{http.StatusCreated, http.StatusConflict}) {
+	if !slices.Equal(codes, []int{http.StatusCreated, http.StatusCreated}) {
 		t.Fatalf("concurrent posts answered %v: %v", codes, answers)
 	}
+	labels := []string{}
 	for _, answer := range answers {
-		if answer["code"] != nil && answer["code"] != "not_last_step" {
-			t.Fatalf("loser answered %v", answer)
-		}
+		labels = append(labels, fmt.Sprint(answer["entry"].(map[string]any)["label"]))
+	}
+	slices.Sort(labels)
+	if !slices.Equal(labels, []string{"2a", "2b"}) {
+		t.Fatalf("both prompts behind the root are %v", labels)
 	}
 }
 

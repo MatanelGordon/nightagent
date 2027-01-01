@@ -156,20 +156,22 @@ func stepNumber(r *run, i int) int {
 	return number
 }
 
-// followed says whether a step of r or a prompt of q already waits for step i.
-func followed(q *queueState, r *run, i int) bool {
-	for _, parents := range runParents(r) {
-		if slices.Contains(parents, i) {
-			return true
+// followersOf names the steps of r and the prompts of q that wait for step i.
+// parents are the runParents of r.
+func followersOf(q *queueState, r *run, parents [][]int, i int) []string {
+	var names []string
+	for at, p := range r.Steps {
+		if slices.Contains(parents[at], i) {
+			names = append(names, p.Name)
 		}
 	}
 	ref := stepRef{r.ID, r.Steps[i].Name}
 	for _, entry := range q.Entries {
 		if slices.Contains(entry.AfterSteps, ref) {
-			return true
+			names = append(names, entry.Name)
 		}
 	}
-	return false
+	return names
 }
 
 // queueStepView is a step of a run that a new prompt can wait for.
@@ -180,10 +182,14 @@ type queueStepView struct {
 	Status  string    `json:"status"`
 	Started time.Time `json:"started"`
 	Next    time.Time `json:"next"`
+	// FollowedBy are the files of the steps of its run and of the prompts of the
+	// chain that wait for it already.
+	FollowedBy []string `json:"followed_by,omitempty"`
+	WaitsFor   string   `json:"waits_for,omitempty"` // as in stepView
 }
 
-// pickableSteps are the last steps of every unfinished run that have not
-// ended and that nothing waits for yet, the oldest run first. It takes e.mu.
+// pickableSteps are the steps of every unfinished run that have not ended, the
+// oldest run first. Several prompts can wait for the same one. It takes e.mu.
 func (e *engine) pickableSteps(q *queueState) []queueStepView {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -193,9 +199,10 @@ func (e *engine) pickableSteps(q *queueState) []queueStepView {
 		if !r.Finished.IsZero() {
 			continue
 		}
+		parents, waits := runParents(r), e.laneWaits(r)
 		for i, p := range r.Steps {
-			if !terminal(p.Status) && !followed(q, r, i) {
-				steps = append(steps, queueStepView{stepRef{r.ID, p.Name}, p.Chain, stepNumber(r, i), p.Status, p.Started, p.Next})
+			if !terminal(p.Status) {
+				steps = append(steps, queueStepView{stepRef{r.ID, p.Name}, p.Chain, stepNumber(r, i), p.Status, p.Started, p.Next, followersOf(q, r, parents, i), waitWord(waits, p)})
 			}
 		}
 	}
@@ -210,10 +217,9 @@ func linkError(status int, code string, i int, message string) *scheduleError {
 }
 
 // checkStepLinks refuses a step that a prompt cannot wait for: one that does
-// not exist, one that will not be done by itself, and one that something
-// waits for already. A step that is done is simply met. keep are the links the
-// prompt has already. The caller holds e.mu.
-func (e *engine) checkStepLinks(q *queueState, refs, keep []stepRef, requires bool) error {
+// not exist, and one that will not be done by itself. A step that is done is
+// simply met. keep are the links the prompt has already. The caller holds e.mu.
+func (e *engine) checkStepLinks(refs, keep []stepRef, requires bool) error {
 	for i, ref := range refs {
 		if !safeName(ref.Run) || !safeName(ref.Step) || slices.Index(refs, ref) != i {
 			return invalidRequest("after_steps must name each step of a run once.")
@@ -221,38 +227,43 @@ func (e *engine) checkStepLinks(q *queueState, refs, keep []stepRef, requires bo
 		if slices.Contains(keep, ref) {
 			continue
 		}
-		r := e.getRun(ref.Run)
-		at := -1
-		if r != nil {
-			at = slices.IndexFunc(r.Steps, func(p *step) bool { return p.Name == ref.Step })
-		}
-		if at < 0 {
+		if r := e.getRun(ref.Run); r == nil || r.getStep(ref.Step) == nil {
 			return linkError(http.StatusConflict, "unknown_step", i, fmt.Sprintf("after_steps[%d] names no step of a run", i))
 		}
 		if link := e.stepLink(ref); link.refuses(requires) {
 			return linkError(http.StatusConflict, "step_failed", i, link.issue+", so nothing can wait for it.")
-		}
-		if followed(q, r, at) {
-			return linkError(http.StatusConflict, "not_last_step", i, fmt.Sprintf("after_steps[%d] is not a last step", i))
 		}
 	}
 	return nil
 }
 
 // carryOn puts a prompt that waits only for steps of runs on the line of the
-// first of them, with the next number, when that letter is free in the chain.
-// With or without the letter it carries on that line of the run, which names
-// its {branch} (lines.go). The caller holds e.mu.
+// first of them whose line nothing carries on yet, with its letter when that is
+// free in the chain. With or without the letter it carries on that line of the
+// run, which names its {branch} (lines.go). When each of the lines goes on
+// already, the prompt starts a line of its own. Its number comes next in every
+// case, and a new letter is not one of that run, where it would look like the
+// line of another step. The caller holds e.mu.
 func (e *engine) carryOn(q *queueState, entry *queueEntry) {
 	if len(entry.After) > 0 || len(entry.AfterSteps) == 0 {
 		return
 	}
-	r := e.getRun(entry.AfterSteps[0].Run)
-	at := slices.IndexFunc(r.Steps, func(p *step) bool { return p.Name == entry.AfterSteps[0].Step })
-	if line := r.Steps[at].Chain; !slices.Contains(q.Chains, line) {
-		entry.Chain, entry.Number = line, stepNumber(r, at)+1
+	ref, free := e.freeLine(q, entry.AfterSteps)
+	r := e.getRun(ref.Run)
+	at := slices.IndexFunc(r.Steps, func(p *step) bool { return p.Name == ref.Step })
+	entry.Number = stepNumber(r, at) + 1
+	if free {
+		entry.Line = e.stepLine(ref)
+		if letter := r.Steps[at].Chain; !slices.Contains(q.Chains, letter) {
+			entry.Chain = letter
+			return
+		}
 	}
-	entry.Line = e.stepLine(entry.AfterSteps[0])
+	letters := slices.Clone(q.Chains)
+	for _, p := range r.Steps {
+		letters = append(letters, p.Chain)
+	}
+	entry.Chain = queueNewChain(&queueState{Chains: letters})
 }
 
 // queueRelink changes the steps of runs that a prompt waits for. Run anyway
@@ -275,7 +286,7 @@ func (e *engine) queueRelink(w http.ResponseWriter, id, tag string, refs []stepR
 		return nil, 0, newScheduleError(http.StatusNotFound, "not_found", "This prompt is not in the chain.")
 	}
 	entry := &next.Entries[at]
-	err := e.checkStepLinks(e.queue, refs, entry.AfterSteps, entry.RequiresSuccess)
+	err := e.checkStepLinks(refs, entry.AfterSteps, entry.RequiresSuccess)
 	if err == nil {
 		was := len(entry.AfterSteps)
 		entry.AfterSteps, next.Revision = slices.Clone(refs), newQueueRevision()
@@ -283,9 +294,11 @@ func (e *engine) queueRelink(w http.ResponseWriter, id, tag string, refs []stepR
 			entry.AfterSteps = nil
 		}
 		// A prompt stays on the line it carries on, also when Run anyway takes
-		// its wait away. One without a line carries on that of the first step.
+		// its wait away. One without a line takes one as a new prompt does (carryOn).
 		if entry.Line == nil && len(entry.After) == 0 && len(refs) > 0 {
-			entry.Line = e.stepLine(refs[0])
+			if ref, free := e.freeLine(e.queue, refs); free {
+				entry.Line = e.stepLine(ref)
+			}
 		}
 		if err = e.queueCommit(next, nil); err == nil {
 			events.emit(queueChanged, where{}, fmt.Sprintf("%s now waits for %d steps of runs instead of %d", entry.Name, len(refs), was), fields{"entry": id, "file": entry.Name, "bytes": entry.Bytes, "after_steps": len(refs)})

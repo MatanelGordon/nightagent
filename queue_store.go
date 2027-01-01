@@ -11,6 +11,8 @@ import (
 	"strings"
 )
 
+// queueVersion stays 2 with several prompts behind one: the file has no new
+// key, and a release that allows only one refuses such a chain by itself.
 const queueVersion = 2
 
 type queueDisk struct {
@@ -24,6 +26,9 @@ var (
 	renameQueue     = os.Rename
 	writeQueue      = saveQueue
 	syncQueueFolder = syncFolder
+	// checkLoadedQueue checks the queue file at the start. Tests replace it with
+	// the rule of the release before.
+	checkLoadedQueue = queueCheck
 )
 
 func queuePath(s *settings) string { return filepath.Join(queueDir(s), "queue.json") }
@@ -105,7 +110,7 @@ func (e *engine) loadQueueState(removal *sourceRemoval) error {
 		}
 		q := &queueState{Revision: disk.Revision, Chains: disk.Chains, Entries: disk.Entries}
 		if err == nil {
-			err = queueCheck(q)
+			err = checkLoadedQueue(q)
 		}
 		if err == nil && disk.Version == 1 {
 			err = queueKeepsOldRule(e.s, q)
@@ -155,12 +160,10 @@ func (e *engine) dropTakenQueueEntries() error {
 			next, ids = queueLinked(next, took, r.ID), append(ids, took...)
 		}
 	}
-	for _, id := range ids {
-		next = queueWithout(next, id)
-	}
 	if len(ids) == 0 {
 		return nil
 	}
+	next = queueWithout(next, ids...)
 	if err := writeQueue(e.s, next); err != nil {
 		return err
 	}
@@ -410,8 +413,8 @@ func (e *engine) queueRemoveFrom(next *queueState, ids []string, take bool) ([]s
 		if _, ok := removed[id]; !ok {
 			return nil, fmt.Errorf("queue entry %s not found", id)
 		}
-		next = queueWithout(next, id)
 	}
+	next = queueWithout(next, ids...)
 	action := "remove"
 	if take {
 		action = "take"

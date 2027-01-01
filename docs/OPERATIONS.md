@@ -23,6 +23,8 @@ Steps of a run that made no attempt before the hours closed no longer end as **N
 
 Going back to the release before this one: it reads the same `results/.queue` and `results/.last-schedule`, and runs what waits at its next nightly start. It refuses a `queue.json` in which a prompt waits for a step of a run, carries on a line of one or went on from one (`after_steps`, `number`, `line`, `went_on`). Before you go back, let those prompts run, or move the chain to drafts (**Prompts › Move to drafts**).
 
+The same holds for a chain in which several prompts wait for the same one. A release that allows one next step per step refuses the whole `queue.json`: it writes `queue.state_failed` with an error such as `entries X and Y both follow Z`, the chain is unavailable, and nothing starts. It leaves the file and the prompts as they are, so the newer release reads them again. Before you go back, let the prompts that share a step run, remove all but one of them, or move the chain to drafts, and let a run with such steps finish. A chain without them needs nothing.
+
 ### Rebuild the VM
 
 Settings, sources and keys are in `/opt/nightagent/config` and nowhere else. They survive a restart and a new installation, but not a new disk, unless that folder is on private storage that survives. [Keep your sources when the VM is rebuilt](SOURCES.md#keep-your-sources-when-the-vm-is-rebuilt) has the steps, including the one that stops the service from starting on an empty folder. The installer keeps the settings of such a folder. If they belong to a number that has no account on the new VM, it gives that number's files to the service account and says so.

@@ -68,8 +68,8 @@ func TestChainLink(t *testing.T) {
 	if entry["chain"] != "c1" || entry["label"] != "2c1" || when["code"] != "after" || fmt.Sprint(when["after"]) != "[first.md]" {
 		t.Fatalf("the prompt behind a step that runs: %v", entry)
 	}
-	if left := queueWant(t, queueCall(t, e, http.MethodGet, "/api/queue", ""), http.StatusOK, "")["steps"].([]any); len(left) != 0 {
-		t.Fatalf("a step that a prompt waits for can still be picked: %v", left)
+	if left := queueWant(t, queueCall(t, e, http.MethodGet, "/api/queue", ""), http.StatusOK, "")["steps"].([]any); len(left) != 1 || fmt.Sprint(left[0].(map[string]any)["followed_by"]) != "[second.md]" {
+		t.Fatalf("a step that a prompt waits for can be picked and says so: %v", left)
 	}
 	chainTick(e, saturday(s, "00:02:00"))
 	wantChainRuns(t, e, 1, "first.md")
@@ -169,13 +169,15 @@ func TestChainLinkRefused(t *testing.T) {
 	}{
 		"a run that does not exist":        {"2020-01-01_0000", "first.md", "unknown_step", http.StatusConflict},
 		"a step that does not exist":       {run, "none.md", "unknown_step", http.StatusConflict},
-		"a step that is not the last one":  {run, "first.md", "not_last_step", http.StatusConflict},
-		"a step another prompt waits for":  {run, "other.md", "not_last_step", http.StatusConflict},
 		"a name that is no name of a step": {run, "../x.md", "invalid_request", http.StatusBadRequest},
 	} {
 		t.Run(name, func(t *testing.T) {
 			queueWant(t, queueCall(t, e, http.MethodPost, "/api/queue", afterStep("new.md", c.run, c.step)), c.status, c.code)
 		})
+	}
+	// A step that something waits for already is no reason to refuse.
+	for name, step := range map[string]string{"behind-first.md": "first.md", "behind-other.md": "other.md"} {
+		queueWant(t, queueCall(t, e, http.MethodPost, "/api/queue", afterStep(name, run, step)), http.StatusCreated, "")
 	}
 	stepEnds(t, e, run, "second.md", "failed", saturday(s, "00:02:00"))
 	answer := queueWant(t, queueCall(t, e, http.MethodPost, "/api/queue", afterStep("new.md", run, "second.md")), http.StatusConflict, "step_failed")
