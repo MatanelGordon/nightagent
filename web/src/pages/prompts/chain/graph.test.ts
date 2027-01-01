@@ -52,6 +52,15 @@ describe('the queue as one graph', () => {
     expect(view.nodes.find((node) => node.id === waits.id)?.standing).toBe('After 2a-build.md');
   });
 
+  it.each([
+    ['runs after it when it does not need its success', { requires_success: false }, 'Next'],
+    ['still stands behind it when it needs its success', { requires_success: true }, 'After 1a-plan.md'],
+    ['still stands behind it in a run from before the setting', {}, 'After 1a-plan.md']
+  ])('a step behind a failed step %s', (_, more, standing) => {
+    const broken = run('2026-12-26_0000', [step('1a-plan.md', 'failed'), step('2a-build.md', 'queued', more)]);
+    expect(graphOf({ runs: [broken] }).nodes.find((node) => node.label === '2a-build.md')?.standing).toBe(standing);
+  });
+
   it('marks the edge of a prompt that requires success, and says on the prompt that the setting can be changed', () => {
     const first = entry(1, { last: false });
     const plain = entry(2, { after: [first.id], last: false });
