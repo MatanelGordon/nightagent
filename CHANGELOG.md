@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- The Queue no longer shows a drop zone. Drag a Markdown file anywhere over the Prompts page (Queue or Drafts) and drop it to add it; **Add a prompt** is the one button. A flow canvas has the colour of the page and is as high as its steps need (160 px for one row of steps instead of 260 to 360), and the rules under a draft and under the header of its editor end where the text ends.
+- The Queue no longer shows a drop zone. Drag a Markdown file anywhere over the Prompts page (Queue or Drafts) and drop it to add it; **Add a prompt** is the one button. A flow canvas has the colour of the page and is as high as its steps need (under 200 px for one row of steps instead of 260 to 360), and the rules under a draft and under the header of its editor end where the text ends.
 - Flow, List and the phone list draw each step as the same card, with the links Answer, Report and Output log, what the step waits for in words, and, above the Flow canvas, how far each chain came or after which step it stopped.
 - The step page, the report and the page viewer show the same loading state as the rest of the app while they load.
 - Activity: coming back to a preset range such as "Last 15 minutes" after more than a few minutes loads the range again instead of showing the rows of the first visit (rows are reused while their end is at most a tenth of the range old, between 1 and 5 minutes). **Load around it** on an empty range no longer loads a range that ends in the future. A page in a hidden tab no longer asks the server for log information every minute; it asks once when the tab is shown again.
