@@ -88,3 +88,82 @@ func skipRoot(r *run, decider int, end, cause string) (*step, string) {
 func skipMessage(p, decider *step, end string) string {
 	return fmt.Sprintf("%s was skipped, because %s %s", stepTitle(p), stepTitle(decider), skipVerb(end))
 }
+
+// The same rule holds over runs. A step of a run that took a prompt of the
+// chain behind a step of an earlier run (AfterSteps) waited for that step, and
+// is asked about it again whenever it would start: at a Retry or a Rerun.
+
+// earlierLink is a step of an earlier run that a step waited for, as it counts
+// for that step.
+type earlierLink struct {
+	ref stepRef
+	stepLink
+}
+
+// earlierLinks are the steps of earlier runs that p waited for, as they count
+// for it (stepLink.as). A step whose run is no longer in the history says
+// nothing. Neither does a failed one to a step from before requires_success:
+// such a run skipped after every failure, so that step ran behind a failure it
+// was meant to go on from. The caller holds e.mu.
+func (e *engine) earlierLinks(p *step, known map[stepRef]stepLink) []earlierLink {
+	var links []earlierLink
+	for _, ref := range p.AfterSteps {
+		link := e.linkThrough(ref, known).as(p.requiresSuccess())
+		if link.status == "gone" || link.status == "failed" && p.RequiresSuccess == nil {
+			continue
+		}
+		links = append(links, earlierLink{ref, link})
+	}
+	return links
+}
+
+// earlierVerdict asks afterParents about the steps of earlier runs that p
+// waited for. held is the one that decided a skip, else nil.
+func (e *engine) earlierVerdict(p *step, known map[stepRef]stepLink) (verdict parentsVerdict, held *earlierLink) {
+	links := e.earlierLinks(p, known)
+	ends := make([]string, len(links))
+	for i, link := range links {
+		ends[i] = link.status
+	}
+	verdict, at := afterParents(p.requiresSuccess(), ends)
+	if at < 0 {
+		return verdict, nil
+	}
+	return verdict, &links[at]
+}
+
+// overRuns takes what the run says about its step p (stepVerdict) over runs. A
+// step that its run lets run or wait also asks the steps of earlier runs: a
+// skip there skips it, and a step that has not ended there lets it wait. held
+// is the step of an earlier run that skips p, its own or that of the step
+// before it in the run (decider) which ran and only passes it on; earlier has
+// those of the steps before p.
+func (e *engine) overRuns(r *run, p *step, verdict parentsVerdict, decider int, end string, earlier []*earlierLink, known map[stepRef]stepLink) (parentsVerdict, *earlierLink) {
+	if verdict == verdictSkip {
+		if r.Steps[decider].Status != end {
+			return verdict, earlier[decider]
+		}
+		return verdict, nil
+	}
+	switch over, held := e.earlierVerdict(p, known); over {
+	case verdictSkip:
+		return verdictSkip, held
+	case verdictWait:
+		return verdictWait, nil
+	}
+	return verdict, nil
+}
+
+// verdictsOf are the verdicts for every step of r as it stands now, over runs,
+// and for each step that an earlier run skips the step of that run. What holds
+// a step holds those behind it in the run, as in stepVerdict. runVerdicts stays
+// the rule of one run, which stepCounts asks. The caller holds e.mu.
+func (e *engine) verdictsOf(r *run) (verdicts []parentsVerdict, earlier []*earlierLink) {
+	parents, known := runParents(r), map[stepRef]stepLink{}
+	verdicts, earlier = make([]parentsVerdict, len(r.Steps)), make([]*earlierLink, len(r.Steps))
+	for i, p := range r.Steps {
+		verdict, decider, end := stepVerdict(r, i, parents[i], verdicts)
+		verdicts[i], earlier[i] = e.overRuns(r, p, verdict, decider, end, earlier, known)
+	}
+	return verdicts, earlier
+}
