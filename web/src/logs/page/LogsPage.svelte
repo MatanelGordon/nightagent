@@ -26,10 +26,9 @@
 
 <script lang="ts">
   import { words } from '../../lib/words';
-  import { bytes } from '../../lib/format';
   import { onMount, tick } from 'svelte';
   import { apiURL, requestJSON } from '../../lib/api';
-  import { plural } from '../../lib/format';
+  import { bytes, plural } from '../../lib/format';
   import { notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
   import { parseHash } from '../../lib/router';
   import { getSources } from '../../lib/sources';
@@ -116,6 +115,7 @@
   let hiddenSelected = false;
   let requestedRange: LogRange | null = null;
   let rangeRequest = 0;
+  let filterRequest = 0;
   let scopeLoaded = false;
   let replacingRows = false;
   let infoRequest = 0;
@@ -291,9 +291,9 @@
     loading = true;
     const hadContent = scopeLoaded || dbState.rows > 0;
     error = '';
-    note = '';
+    note = ''; actionNote = '';
     selected = null;
-    filter = nextFilter;
+    filter = nextFilter; filterRequest++;
     sync();
     let loadFailed = false;
     let outcome: Awaited<ReturnType<typeof page.load>> | undefined;
@@ -390,7 +390,7 @@
   async function applyFilter(next: LogFilter, keepSelected = false) {
     const origin = logRoute;
     if (!isActive(origin)) return;
-    filter = next;
+    filter = next; filterRequest++;
     if (!keepSelected) selected = null;
     actionNote = '';
     try { await page.setFilter(filter); if (!isActive(origin)) return; resolve('filter:logs'); }
@@ -594,13 +594,15 @@
 
   async function failedCommands(row: LogRow) {
     const origin = logRoute;
+    const request = ++filterRequest; // A filter or a range chosen meanwhile is newer: this then changes nothing.
+    const current = () => isActive(origin) && request === filterRequest;
     actionNote = '';
     let partialSession = '';
     const run = String(row.run || '');
     const step = String(row.step || '');
     if (!run || !step) return;
     const metadata = await stepMetadata(row);
-    if (!isActive(origin)) return;
+    if (!current()) return;
     const outputKey = `${run}/${step}`;
     const output = outputStatus(row, stepOutputs, outputKey, String(metadata?.[2] || ''), zone);
     selected = null;
@@ -608,11 +610,11 @@
     if (output.state === 'cut') partialSession = stepOutputs[outputKey] ? output.message : 'it reached its limit.';
     const hasSession = await db.query(`select count(*) from logs where run = '${run.replaceAll("'", "''")}' and step = '${step.replaceAll("'", "''")}' and ref like 's:%'`, { owner: 'page', limit: 1 })
       .then((answer) => Number(answer.rows[0]?.[0]) > 0, () => false);
-    if (!isActive(origin)) return;
+    if (!current()) return;
     if (!hasSession || db.state.partial.includes(`${run}/${step}`)) {
       try {
         const added = await page.addStep(run, step);
-        if (!isActive(origin)) return;
+        if (!current()) return;
         if (added.reason && !added.added) {
           if (hasSession && db.state.partial.includes(`${run}/${step}`)) partialSession = added.message || added.reason;
           else {
@@ -623,18 +625,18 @@
         if (added.reason && added.added) partialSession = added.message || added.reason;
         if (added.session === 'cut' && !partialSession) partialSession = 'it reached its limit.';
       } catch (caught) {
-        if (!isActive(origin)) return;
+        if (!current()) return;
         actionNote = `The session of ${step.replace(/\.md$/, '')} could not be added: ${caught instanceof Error ? caught.message : String(caught)}`;
         return;
       }
     }
     let answer = await page.setFilter({ run, step, events: ['session.tool_failed'] });
-    if (!isActive(origin)) return;
+    if (!current()) return;
     filter = { run, step, events: ['session.tool_failed'] };
     if (!answer.count) {
       filter = { run, step, sql: `select id from logs where run = '${run.replaceAll("'", "''")}' and step = '${step.replaceAll("'", "''")}' and area = 'session' order by ts desc, id desc limit 20` };
       answer = await page.setFilter(filter);
-      if (!isActive(origin)) return;
+      if (!current()) return;
       actionNote = partialSession
         ? `No command failed in the part of this session that could be loaded. Its last 20 rows are shown instead. Only part of the session could be added: ${partialSession}`
         : 'No command failed in this session. Its last 20 rows are shown instead.';
@@ -644,7 +646,7 @@
     }
     if (!await refreshCounts(origin)) return;
     await tick();
-    if (!isActive(origin)) return;
+    if (!current()) return;
     frame.querySelector<HTMLElement>('[data-area=list] [role=row][data-id]')?.focus();
   }
 
@@ -693,10 +695,6 @@
     void tick().then(() => frame.querySelector<HTMLElement>('[data-log=open-ask]')?.focus());
   }
 
-  function windowKey(event: KeyboardEvent) {
-    downloadKey(event);
-  }
-
   function downloadKey(event: KeyboardEvent) {
     const menu = frame.querySelector<HTMLElement>('details[open] [aria-label="Download"]');
     if (!menu) return;
@@ -739,10 +737,12 @@
         void refreshCounts();
       }),
       page.on('filter', (event) => {
-        filter = (event as { filter: LogFilter }).filter;
+        const next = (event as { filter: LogFilter }).filter;
+        // The end of a range applies the filter that is set once more: the note of Failed commands stays with it.
+        if (JSON.stringify(next) !== JSON.stringify(filter)) actionNote = '';
+        filter = next;
         const { run, step } = logRoute.params;
         if (scopeLoaded && run && (filter.run !== run || step && filter.step !== step)) leaveScope();
-        actionNote = '';
         listRevision++;
         sync();
       })
@@ -768,7 +768,7 @@
   });
 </script>
 
-<svelte:window on:hashchange={hashChanged} on:keydown={windowKey} on:resize={() => compact = window.innerWidth < 620} />
+<svelte:window on:hashchange={hashChanged} on:keydown={downloadKey} on:resize={() => compact = window.innerWidth < 620} />
 <section bind:this={frame} data-route={route} data-log-page data-scope-loaded={scopeLoaded} aria-label={title} aria-busy={loading || waitingForFirstRange} class={`min-w-0 desk:flex desk:min-h-[calc(100dvh-100px-var(--banner,0px))] desk:flex-col ${askOpen ? 'tab:max-desk:flex tab:max-desk:flex-col desk:pr-[456px]' : ''}`}>
   <!-- On a wide screen Ask is docked at the right and the page leaves it its width; between a phone and that it stands between the bar and the list. It covers no row. -->
   <!-- On a wide screen the page fills the window below the top bar (52px) and inside the padding of main (48px); list and details take what the bars leave. -->
