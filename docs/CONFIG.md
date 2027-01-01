@@ -505,8 +505,10 @@ A project is a named folder of this machine, such as **Shop site** for `/srv/sho
 Projects are not settings. They are saved in `.projects/projects.json` in the results folder (`folders.results`), and `nightagent.yaml` has no key for them. Add and remove them with the [API](API.md#projects); do not edit the file by hand while NightAgent runs.
 
 - The folder must exist. NightAgent does not create the folder of a project and never deletes it or a file in it: removing a project removes only its entry.
-- The folder must be in the Data folder, beside the settings file, in the home folder of the service account, or in another top folder that does not belong to the system; in a container, in the Data folder or on a volume. Hidden folders are refused.
-- The file holds every field of a project, also those that nothing uses yet (`description`, `decisions`, `defaults` and the others), each with its default. `state` in the file is the state of the project, `active`; the state of the folder is looked up for each answer and is not stored.
+- A project chooses a folder and is not a sandbox: a prompt that works in it can still reach whatever the service account can. So any folder of the machine can be a project, a hidden one too. The path is stored with its links resolved.
+- Refused are the whole disk (`/`) and a folder that is one of NightAgent's own, is inside one or contains one: the Data folder and the folders of Settings, the folder of the settings file, the folder of the projects file and a folder that holds keys of NightAgent. The default `harness.workdir` is the folder of the settings file, so that folder cannot be a project.
+- Two projects cannot have the same folder. A folder inside the folder of another project, or around it, is allowed with a warning.
+- The file holds every field of a project, also those that nothing uses yet (`description`, `decisions`, `defaults` and the others), as they were sent or with their defaults. `state` in the file is the state of the project, `active`; the state of the folder is looked up for each answer and is not stored.
 - In this release a project does not change how a prompt runs. A prompt still works in `harness.workdir`, or in the `workdir` of its front matter.
 - An earlier release does not read the file and does not take `.projects` for a run, so going back needs no step.
 
