@@ -21,6 +21,11 @@
 
   const nodeTypes = { chain: ChainNodeView };
   $: layout = layoutChainGraph(nodes, lanes, edges);
+  // The canvas is as high as its steps need at full size, with the room the fit leaves around them: one row of
+  // steps is a low band and not a hall. Graphs that reach the ceiling keep the height, and so the zoom, they had.
+  $: tops = layout.nodes.map((node) => node.position.y);
+  $: extent = tops.length ? Math.max(...tops) - Math.min(...tops) + CHAIN_NODE_SIZE.height : 0;
+  $: height = Math.min(Math.max(Math.ceil(extent / 0.8), 160), tall ? 720 : 620);
   $: flowNodes = layout.nodes.map((node) => ({
     id: node.id,
     type: 'chain',
@@ -59,7 +64,7 @@
     {minZoom}
     edges={flowEdges}
     {nodeTypes}
-    style={`width:100%;height:${Math.min(Math.max(layout.height, 260), 620) + (tall ? 100 : 0)}px;`}
+    style={`width:100%;height:${height}px;`}
   />
 {/key}
 

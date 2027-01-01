@@ -28,20 +28,27 @@ describe('chain flow components', () => {
     expect(() => new ResizeObserver(() => undefined)).not.toThrow();
   });
 
-  it('fills its container with one step and with many, and adds 100 pixels of height only when it is tall', () => {
+  it('is as high as its steps need: a low band for one row, and up to a ceiling that only a tall one raises', () => {
     vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
     const canvasStyle = (shown: ChainNode[], tall?: boolean) => {
-      const view = render(FlowCanvas, { label: 'Run', nodes: shown, lanes: [{ id: 'a', label: 'Chain a' }], edges: [], tall });
+      const lanes = [...new Set(shown.map((node) => node.lane))].map((id) => ({ id, label: `Chain ${id}` }));
+      const view = render(FlowCanvas, { label: 'Run', nodes: shown, lanes, edges: [], tall });
       const { width, height } = view.container.querySelector<HTMLElement>('[data-flow-canvas]')!.style;
       view.unmount();
       return { width, height: Number.parseFloat(height) };
     };
-    const many = Array.from({ length: 12 }, (_, order) => ({ ...nodes[0], id: String(order), order }));
-    const regular = canvasStyle(nodes.slice(0, 1));
+    const row = Array.from({ length: 12 }, (_, order) => ({ ...nodes[0], id: String(order), lane: 'a', order }));
+    const rows = Array.from({ length: 8 }, (_, lane) => ({ ...nodes[0], id: String(lane), lane: String(lane), order: 0 }));
+    const one = canvasStyle(row.slice(0, 1));
 
-    expect(regular.width).toBe('100%');
-    expect(canvasStyle(many)).toEqual(regular);
-    expect(canvasStyle(nodes, true)).toEqual({ width: '100%', height: regular.height + 100 });
+    expect(one).toEqual({ width: '100%', height: 160 });
+    expect(canvasStyle(row)).toEqual(one);
+    expect(canvasStyle(row.slice(0, 1), true)).toEqual(one);
+    const two = canvasStyle(rows.slice(0, 2)).height;
+    expect(two).toBeGreaterThan(one.height);
+    expect(two).toBeLessThan(620);
+    expect(canvasStyle(rows).height).toBe(620);
+    expect(canvasStyle(rows, true).height).toBe(720);
   });
 
   it('fits the graph again when it gets another column or chain, and keeps it for anything else', async () => {
