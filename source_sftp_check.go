@@ -19,7 +19,8 @@ func sftpDetail(err error) string {
 }
 
 // sftpCheck opens one connection and reports the health checks "connect",
-// "host key", "sign in" and "folder", up to the first that fails. Every step
+// "host key", "sign in" and "folder", up to the first that fails. A server
+// that lets the account in and does not start SFTP fails "sign in". Every step
 // has a time limit, and the connection is closed before it returns.
 func sftpCheck(ctx context.Context, target sftpTarget, folder string) sourceHealth {
 	started := time.Now()
@@ -69,7 +70,9 @@ func sftpFailedChecks(err error, took int64) []sourceCheck {
 	case sftpStepSignIn:
 		return []sourceCheck{connected, passed("host key"), failed("sign in")}
 	case sftpStepStart:
-		return []sourceCheck{connected, passed("host key"), passed("sign in"), failed("folder")}
+		// The account may sign in and may not use SFTP. That is a matter of
+		// the account, not of the folder, so it is not a failed folder check.
+		return []sourceCheck{connected, passed("host key"), failed("sign in")}
 	}
 	// The key could not be loaded, so nothing was sent to the server.
 	return []sourceCheck{failed("sign in")}

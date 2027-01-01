@@ -119,7 +119,18 @@ func sftpKeyFile(name string) ([]byte, error) {
 	if err != nil {
 		return nil, errSFTPKeyRead
 	}
-	defer file.Close()
+	raw, err := sftpKeyOf(file)
+	if closeErr := file.Close(); err == nil && closeErr != nil {
+		for i := range raw {
+			raw[i] = 0
+		}
+		return nil, errSFTPKeyRead
+	}
+	return raw, err
+}
+
+// sftpKeyOf reads the open key file after it checked the file itself.
+func sftpKeyOf(file *os.File) ([]byte, error) {
 	info, err := file.Stat()
 	if err != nil || !info.Mode().IsRegular() {
 		return nil, errSFTPKeyRead

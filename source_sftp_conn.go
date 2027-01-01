@@ -80,11 +80,12 @@ type sftpConn struct {
 }
 
 func (c *sftpConn) Close() error {
-	c.cancel()
-	// The transport closes first: the client waits for its reader when it
-	// closes, and that reader ends only when the server or the socket does.
-	_ = c.session.Close()
+	// The socket closes first, so that nothing below can wait for a server
+	// that stopped reading or answering: the session would send its end, and
+	// the client waits for its reader, which ends only with the socket.
 	err := c.transport.Close()
+	_ = c.session.Close()
+	c.cancel()
 	_ = c.Client.Close()
 	if err == nil || errors.Is(err, net.ErrClosed) || errors.Is(err, io.EOF) {
 		return nil

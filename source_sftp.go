@@ -17,7 +17,7 @@ var sftpSourceFields = []sourceField{
 	{Key: "host", Label: "Host", Help: "The name or address of the SFTP server.", Type: "text", Required: true, Default: ""},
 	{Key: "port", Label: "Port", Help: "", Type: "number", Default: 22},
 	{Key: "user", Label: "User", Help: "", Type: "text", Required: true, Default: ""},
-	{Key: "path", Label: "Folder", Help: "The folder on the server that holds the prompts. Absolute.", Type: "text", Required: true, Default: ""},
+	{Key: "path", Label: "Folder", Help: "Where the prompts are on the server, as a full path such as /prompts.", Type: "text", Required: true, Default: ""},
 	{Key: "host_key", Label: "Host key", Help: "The server's public key as one line, such as ssh-ed25519 AAAA…. NightAgent connects only to a server that shows this key.", Type: "text", Required: true, Default: ""},
 	{Key: "key_file", Label: "Private key file", Help: "A file on this machine. NightAgent reads it when it connects and never stores its content.", Type: "path", Default: ""},
 	{Key: "key_env", Label: "Private key variable", Help: "The name of an environment variable that holds the key.", Type: "text", Default: ""},

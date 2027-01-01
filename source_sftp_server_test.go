@@ -28,6 +28,7 @@ type sftpTestServer struct {
 	SignIns   syncatomic.Int32 // public key offers that reached the server
 	NotSFTP   syncatomic.Int32 // channel requests other than the sftp subsystem
 	Open      syncatomic.Int32 // connections that have not ended
+	NoSFTP    syncatomic.Bool  // the account may sign in, the subsystem is refused
 	mu        sync.Mutex
 	conns     []net.Conn
 	handlers  sftp.Handlers
@@ -187,7 +188,7 @@ func (s *sftpTestServer) accept() {
 func (s *sftpTestServer) serve(raw net.Conn) {
 	defer s.waitGroup.Done()
 	defer s.Open.Add(-1)
-	defer raw.Close()
+	defer func() { _ = raw.Close() }()
 	_, channels, requests, err := ssh.NewServerConn(raw, s.config)
 	if err != nil {
 		return
@@ -210,6 +211,10 @@ func (s *sftpTestServer) serve(raw net.Conn) {
 				isSFTP := request.Type == "subsystem" && len(request.Payload) > 4 && string(request.Payload[4:]) == "sftp"
 				if !isSFTP {
 					s.NotSFTP.Add(1)
+				}
+				if isSFTP && s.NoSFTP.Load() {
+					_ = request.Reply(false, nil)
+					continue
 				}
 				_ = request.Reply(isSFTP, nil)
 				if isSFTP {

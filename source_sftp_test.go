@@ -47,12 +47,12 @@ func TestSFTPConnectUsesOnlyTheSubsystem(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer again.Close()
+	t.Cleanup(func() { _ = again.Close() })
 	stored, err := again.Open("/first.md")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer stored.Close()
+	t.Cleanup(func() { _ = stored.Close() })
 	content, err := io.ReadAll(stored)
 	if err != nil || string(content) != "hello" {
 		t.Fatalf("content = %q, %v", content, err)
@@ -207,7 +207,7 @@ func TestSFTPConnectionClosesWhenTheContextEnds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Close()
+	t.Cleanup(func() { _ = conn.Close() })
 	cancel()
 	deadline := time.Now().Add(5 * time.Second)
 	for {

@@ -244,3 +244,23 @@ func TestSFTPHostKeyCheckIgnoresWhatTheServerSays(t *testing.T) {
 		}
 	}
 }
+
+// TestSFTPAccountWithoutSFTP: a server that lets the key in and refuses the
+// sftp subsystem fails the check "sign in", and the folder is not blamed.
+func TestSFTPAccountWithoutSFTP(t *testing.T) {
+	public, private := sftpTestKey(t)
+	server := startSFTPTestServer(t, public)
+	server.NoSFTP.Store(true)
+	src := sftpTestSource(t, server, sftpTestKeyFile(t, private), "/prompts", 5*time.Second)
+	health := src.Check(context.Background())
+	if got := sftpTestChecks(health); got != "connect ok, host key ok, sign in failed" || health.OK {
+		t.Fatalf("checks = %q, ok = %v", got, health.OK)
+	}
+	if detail := health.Checks[2].Detail; !strings.Contains(detail, "the server did not start SFTP") {
+		t.Fatalf("the sign in check says %q", detail)
+	}
+	if _, err := src.List(context.Background()); err == nil {
+		t.Fatal("a listing worked without SFTP")
+	}
+	sftpTestClosed(t, server)
+}
