@@ -25,6 +25,17 @@ export const kinds: SourceList['kinds'] = [
     { key: 'session_token', label: 'Session token', help: 'The token that came with a temporary key.', type: 'text', default: '', secret: true },
     { key: 'ca_file', label: 'CA file', help: 'The full path of a PEM file.', type: 'path', default: '' },
     { key: 'refresh_interval', label: 'Refresh interval', help: 'How long the list of waiting prompts is kept.', type: 'duration', default: '1m' }
+  ] },
+  // No field of sftp is a secret: the private key stays in a file or a variable outside the configuration.
+  { name: 'sftp', label: 'SFTP', fields: [
+    { key: 'host', label: 'Host', help: 'The name or address of the SFTP server.', type: 'text', default: '', required: true },
+    { key: 'port', label: 'Port', help: '', type: 'number', default: 22 },
+    { key: 'user', label: 'User', help: '', type: 'text', default: '', required: true },
+    { key: 'path', label: 'Folder', help: 'The folder on the server that holds the prompts. Absolute.', type: 'text', default: '', required: true },
+    { key: 'host_key', label: 'Host key', help: 'The server’s public key as one line, such as ssh-ed25519 AAAA…. NightAgent connects only to a server that shows this key.', type: 'text', default: '', required: true },
+    { key: 'key_file', label: 'Private key file', help: 'A file on this machine. NightAgent reads it when it connects and never stores its content.', type: 'path', default: '' },
+    { key: 'key_env', label: 'Private key variable', help: 'The name of an environment variable that holds the key.', type: 'text', default: '' },
+    { key: 'outputs', label: 'Answers folder', help: 'Leave it empty. An SFTP source is read only for now and copies no answers.', type: 'text', default: '' }
   ] }
 ];
 

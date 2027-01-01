@@ -13,10 +13,14 @@ export function draftFrom(source: Source): SourceDraft {
   return draft;
 }
 
+// readOnlyKind says whether a kind only reads prompts for now. The service refuses such a source without read only.
+export const readOnlyKind = (name: string) => name === 'sftp';
+
 export function newDraft(kind: SourceKind): SourceDraft {
+  const readOnly = readOnlyKind(kind.name);
   return {
     id: '', kind: kind.name, name: '', enabled: true,
-    schedule_by_name: false, snapshot: 'move', read_only: false, timeout: '30s',
+    schedule_by_name: false, snapshot: readOnly ? 'keep' : 'move', read_only: readOnly, timeout: '30s',
     fields: Object.fromEntries(kind.fields.map((field) => [field.key, clone(field.default)]))
   };
 }
@@ -81,7 +85,7 @@ export function refusedField(message: string, draft: SourceDraft, kind: SourceKi
   }
   if (!message.startsWith(`${start}.`)) return {};
   const [, key, rest] = /^([a-z_]+)[\s:]+(.*)$/s.exec(message.slice(start.length + 1)) ?? [];
-  const labels: Record<string, string> = { id: 'ID', name: 'Name', timeout: 'Time limit', ...Object.fromEntries(kind.fields.map((field) => [field.key, field.label])) };
+  const labels: Record<string, string> = { id: 'ID', name: 'Name', timeout: 'Time limit', read_only: 'Read only', ...Object.fromEntries(kind.fields.map((field) => [field.key, field.label])) };
   return key && labels[key] ? { [key]: `${labels[key]} ${rest}`.replace(/\.?$/, '.') } : {};
 }
 

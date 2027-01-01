@@ -6,7 +6,7 @@
 <br>
 
 [![Version](https://img.shields.io/badge/version-0.2.0-f2b84b?style=flat-square&labelColor=161936)](CHANGELOG.md)
-[![Go](https://img.shields.io/badge/go-1.25%2B-00ADD8?style=flat-square&logo=go&logoColor=white&labelColor=161936)](go.mod)
+[![Go](https://img.shields.io/badge/go-1.26%2B-00ADD8?style=flat-square&logo=go&logoColor=white&labelColor=161936)](go.mod)
 ![Linux amd64 and arm64](https://img.shields.io/badge/linux-amd64%20%7C%20arm64-9b9fff?style=flat-square&logo=linux&logoColor=white&labelColor=161936)
 ![Runs fully offline](https://img.shields.io/badge/runtime-fully%20offline-4fd18b?style=flat-square&labelColor=161936)
 ![Runs Claude Code, Codex, Copilot and Pi](https://img.shields.io/badge/runs-Claude%20Code%20%7C%20Codex%20%7C%20Copilot%20%7C%20Pi-d97757?style=flat-square&labelColor=161936)
@@ -182,7 +182,7 @@ Put files for `report.md` in `report.files/` beside it. NightAgent refuses links
 
 For compatibility, an upgraded configuration without `folders.schedule_by_name` keeps the earlier behavior: runnable inbox files are also added at every start. Fresh example configurations set it to `false`, so inbox files only wait until you add them to the chain. Use the Drafts tab on the Prompts page, or the [chain API](docs/API.md#queue), to add a waiting file; turn `folders.schedule_by_name` off after that workflow is in use.
 
-Prompts can also wait in other shared folders and in S3-compatible storage. Add them in **Settings › Sources**; answers can be copied back there. See [Prompt sources](docs/SOURCES.md).
+Prompts can also wait in other shared folders, in S3-compatible storage and, read only, in a folder on an SFTP server. Add them in **Settings › Sources**; answers can be copied back to a folder or to S3. See [Prompt sources](docs/SOURCES.md).
 
 Files that run by name use `<step><chain>-<slug>.md`. The number is the step and the letter is the chain:
 
@@ -328,7 +328,7 @@ Run any of them as `nightagent -config PATH COMMAND`. Add `-environment PATH` be
 
 Every pull request to `main` runs the unit tests, the browser tests and a linter per language. `make lint` checks your changes, `make fmt` fixes formatting, and [CONTRIBUTING.md](CONTRIBUTING.md) explains the setup, the checks and how to open a pull request.
 
-You need Go 1.25 or later and Node 24; releases are built with Go 1.26.12 and Node 24.24 (the 0.2.0 zip in `release/` was built with Go 1.26.11). Install the locked UI dependencies once with `npm --prefix web ci`. Go dependencies are vendored and `GOPROXY` is off; npm uses the cache you configure, and the development zip ships the cache needed for an offline install.
+You need Go 1.26 or later and Node 24; releases are built with Go 1.26.12 and Node 24.24 (the 0.2.0 zip in `release/` was built with Go 1.26.11). Install the locked UI dependencies once with `npm --prefix web ci`. Go dependencies are vendored and `GOPROXY` is off; npm uses the cache you configure, and the development zip ships the cache needed for an offline install.
 
 ```sh
 npm --prefix web ci # install the locked UI dependencies

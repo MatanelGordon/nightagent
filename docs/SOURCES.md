@@ -1,7 +1,7 @@
 # Prompt sources
 
 NightAgent can read waiting Markdown prompts from its own inbox, from shared
-folders and from S3-compatible storage. Each such place is a source: a library
+folders, from S3-compatible storage and from a folder on an SFTP server. Each such place is a source: a library
 of files that wait until you schedule them. The local `archive`, `results` and
 `responses` folders keep the originals of every run. Answers are copied back to
 a source only when that source has an outputs location.
@@ -47,8 +47,8 @@ only to people you would give the service account to.
 **Settings › Sources** lists the sources, the built-in one first. The page also
 names the settings file that holds them. Changes apply without a restart.
 
-**Add source** asks for the kind first: a shared folder or S3-compatible
-storage. Settings that rarely change, such as the inbox and outputs locations
+**Add source** asks for the kind first: a shared folder, S3-compatible
+storage or SFTP. Settings that rarely change, such as the inbox and outputs locations
 and the time limit, are under **More options**.
 
 A connection is tested before it is saved. A new source, or a change to where
@@ -89,6 +89,24 @@ enabled shares and buckets, grouped by source.
 For a prompt already in Drafts or a share, **Save draft** is available only
 after the list confirms that no copy is queued and no start takes the prompt
 by name.
+
+## SFTP
+
+An SFTP source reads the `.md` files of one folder on a server you reach over
+SSH. It is read only for now: **Read only** is always on for this kind in
+Settings, and the answers folder stays empty (in the settings file, set
+`read_only: true`, or the source is refused). NightAgent then writes nothing to the
+server: it takes no claim there, moves no prompt and copies no answers, so a
+prompt stays in the folder and runs again at the next start until you remove
+it on the server.
+
+NightAgent signs in with a private key and never with a password. The settings
+hold only where the key is: the full path of a key file on the NightAgent
+machine, or the name of an environment variable. The host key of the server is
+saved with the source, and NightAgent connects only to a server that shows it.
+The test of the connection reports four checks: connect, host key, sign in and
+folder. See the fields in [CONFIG.md](CONFIG.md) and the risks in
+[SFTP sources](../SECURITY.md#sftp-sources).
 
 ## Health
 
