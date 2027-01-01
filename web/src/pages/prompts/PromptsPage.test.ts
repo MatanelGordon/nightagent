@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { tick } from 'svelte';
 import { get } from 'svelte/store';
@@ -44,6 +44,12 @@ const opening = '2026-12-23T22:30:00Z';
 const whenItStarts = () => screen.getByRole('status', { name: 'When it starts' });
 const whatItWaitsFor = () => screen.getByRole('status', { name: 'What it waits for' });
 const addPrompt = () => screen.getByRole('button', { name: 'Add to queue' });
+// leave: the file leaves from for to (null: it leaves the window). jsdom has no DragEvent to carry relatedTarget.
+async function leave(from: Element, to: Element | null) {
+  const event = createEvent.dragLeave(from, { dataTransfer: { types: ['Files'], files: [] } });
+  Object.defineProperty(event, 'relatedTarget', { value: to });
+  await fireEvent(from, event);
+}
 // jsdom applies no CSS, so the graph and its list for a phone both name a prompt: these take the first.
 const details = async (name: string) => (await screen.findAllByRole('button', { name: `Details ${name}` }))[0];
 
@@ -537,14 +543,76 @@ describe('PromptsPage', () => {
     await fireEvent.dragEnter(page, files);
     expect(overlay()).toHaveTextContent('Drop the Markdown file to add it as a prompt');
     await fireEvent.dragEnter(inside, files);
-    await fireEvent.dragLeave(page, files);
+    await leave(page, inside);
     expect(overlay()).not.toBeNull();
-    await fireEvent.dragLeave(inside, files);
+    await leave(inside, document.body);
+    expect(overlay()).toBeNull();
+
+    // An element that is removed under the pointer never says that the file left it: the page does not count
+    // on it, and the file that leaves the window (it goes to nothing) hides the overlay.
+    await fireEvent.dragEnter(page, files);
+    await fireEvent.dragEnter(inside, files);
+    await leave(page, null);
+    expect(overlay()).toBeNull();
+    // A file that is still held over the page shows the overlay again.
+    await fireEvent.dragOver(inside, files);
+    expect(overlay()).not.toBeNull();
+    await leave(inside, null);
     expect(overlay()).toBeNull();
 
     await fireEvent.dragEnter(page, files);
     await fireEvent.keyDown(window, { key: 'Escape' });
     expect(overlay()).toBeNull();
+  });
+
+  it('takes a file dropped on Drafts, and leaves a file dropped on Add a prompt to its picker', async () => {
+    location.hash = '#prompts/waiting';
+    const { container } = render(PromptsPage, { props: { params: { tab: 'waiting' }, poll: false } });
+    await screen.findByRole('button', { name: 'Edit merge.md' });
+    const page = container.querySelector<HTMLElement>('[data-route="prompts"]')!;
+    const dataTransfer = { types: ['Files'], files: [new File(['# Dropped'], 'dropped.md', { type: 'text/markdown' })] };
+    await fireEvent.dragEnter(page, { dataTransfer });
+    expect(container.querySelector('[data-drop-overlay]')).not.toBeNull();
+    await fireEvent.drop(page, { dataTransfer });
+    const heading = await screen.findByRole('heading', { name: 'Add a prompt' });
+    await waitFor(() => expect(within(heading.closest('section')!).getByRole('group', { name: 'Chosen prompt' })).toHaveTextContent('dropped.md'));
+
+    // On Add a prompt the page takes nothing: no overlay, and the drop is left to the picker.
+    const other = { types: ['Files'], files: [new File(['# Other'], 'other.md', { type: 'text/markdown' })] };
+    await fireEvent.dragEnter(page, { dataTransfer: other });
+    expect(container.querySelector('[data-drop-overlay]')).toBeNull();
+    const drop = createEvent.drop(page, { dataTransfer: other });
+    await fireEvent(page, drop);
+    expect(drop.defaultPrevented).toBe(false);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(within(heading.closest('section')!).getByRole('group', { name: 'Chosen prompt' })).toHaveTextContent('dropped.md');
+  });
+
+  it('forgets a dropped file when the person keeps editing, so a draft queued later is that draft', async () => {
+    const user = userEvent.setup();
+    location.hash = '#prompts/waiting';
+    const { container } = render(PromptsPage, { props: { params: { tab: 'waiting' }, poll: false } });
+    await user.click(await screen.findByRole('button', { name: 'Edit merge.md' }));
+    await user.type(await screen.findByLabelText('Prompt text'), ' and more');
+    const page = container.querySelector<HTMLElement>('[data-route="prompts"]')!;
+    const dataTransfer = { types: ['Files'], files: [new File(['# A'], 'a.md', { type: 'text/markdown' })] };
+    await fireEvent.drop(page, { dataTransfer });
+    const question = await screen.findByRole('alertdialog', { name: 'Discard unsaved prompt changes?' });
+
+    // Under the question the page takes no file and shows no overlay.
+    await fireEvent.dragEnter(page, { dataTransfer });
+    expect(container.querySelector('[data-drop-overlay]')).toBeNull();
+    await fireEvent.drop(page, { dataTransfer });
+    expect(screen.getAllByRole('alertdialog')).toHaveLength(1);
+
+    await user.click(within(question).getByRole('button', { name: 'Keep editing' }));
+    expect(screen.getByLabelText('Prompt text')).toHaveValue('# Merge both answers and more');
+    await user.click(screen.getByRole('button', { name: 'Add to the queue…' }));
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Discard and leave' }));
+    const heading = await screen.findByRole('heading', { name: 'Add a prompt' });
+    const chosenPrompt = () => within(heading.closest('section')!).getByRole('group', { name: 'Chosen prompt' });
+    await waitFor(() => expect(chosenPrompt()).toHaveTextContent('merge.md'));
+    expect(chosenPrompt()).not.toHaveTextContent('a.md');
   });
 
   it('carries a file dropped on the page into the Add flow', async () => {

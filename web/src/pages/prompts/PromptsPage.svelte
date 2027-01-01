@@ -71,8 +71,9 @@
   let timer: ReturnType<typeof setInterval> | undefined;
   type PageRead = { queue?: QueueState; next: NextRun };
   let activeLoad: Promise<PageRead> | null = null;
-  // dragDepth counts the elements of the page a dragged file is over: above zero the page says it takes the file.
-  let dragDepth = 0;
+  // dragging: a file is held over the page, which then says that it takes the file.
+  let dragging = false;
+  let page: HTMLElement;
 
   $: if (params !== receivedParams) { receivedParams = params; explicitParams = Object.keys(params).length > 0; routeParams = { ...params }; }
   $: tab = routeParams.tab === 'waiting' || routeParams.tab === 'add' ? routeParams.tab : 'chain';
@@ -276,20 +277,48 @@
 
   // Only a file is taken: a text selection or a link that is dragged over the page is none. Add a prompt has its
   // own place for a file.
-  const carriesFile = (event: DragEvent) => tab !== 'add' && [...(event.dataTransfer?.types ?? [])].includes('Files');
-  function dragEnter(event: DragEvent) { if (carriesFile(event)) { event.preventDefault(); dragDepth += 1; } }
-  function dragOver(event: DragEvent) { if (carriesFile(event)) event.preventDefault(); }
-  function dragLeave(event: DragEvent) { if (carriesFile(event) && dragDepth > 0) dragDepth -= 1; }
-  function dropFile(event: DragEvent) {
-    if (!carriesFile(event)) return;
+  const hasFile = (event: DragEvent) => [...(event.dataTransfer?.types ?? [])].includes('Files');
+  const carriesFile = (event: DragEvent) => tab !== 'add' && hasFile(event) && !modalOpen();
+  // An open sheet or dialog has the page: a file dropped then opens nothing and replaces nothing.
+  const modalOpen = () => !!document.querySelector('[aria-modal="true"]');
+  function refuse(event: DragEvent) {
+    if (tab === 'add' || !hasFile(event)) return;
     event.preventDefault();
-    dragDepth = 0;
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'none';
+    dragging = false;
+  }
+  // Entering and staying show the overlay; it is not counted, because an element that the poll removes under the
+  // pointer never says that the file left it.
+  function dragOver(event: DragEvent) {
+    if (!carriesFile(event)) { refuse(event); return; }
+    event.preventDefault();
+    dragging = true;
+  }
+  // The file left the page when what it goes to is not in the page (nothing, when it leaves the window).
+  function dragLeave(event: DragEvent) {
+    const to = event.relatedTarget;
+    if (!(to instanceof Node && page?.contains(to))) dragging = false;
+  }
+  function dropFile(event: DragEvent) {
+    if (!carriesFile(event)) { refuse(event); return; }
+    event.preventDefault();
+    dragging = false;
     const file = event.dataTransfer?.files?.[0];
     if (file) openAdd(file);
   }
-  const endDrag = () => { dragDepth = 0; };
+  const endDrag = () => { dragging = false; };
 
-  function openAdd(file?: File) { pendingFile = file ?? null; initialHistoryContent = null; go('#prompts/add', { tab: 'add' }); }
+  // The file is kept only once the page really leaves for Add a prompt: after "Keep editing" none is left behind.
+  function openAdd(file?: File) {
+    requestCurrentLeave(() => {
+      pendingFile = file ?? null;
+      initialHistoryContent = null;
+      settled = null;
+      editing = false;
+      routeParams = { tab: 'add' };
+      navigateAfterState('#prompts/add');
+    });
+  }
   // from is the source that holds the file now: the Inbox for a device file kept waiting.
   function finishAdd(next?: 'chain' | 'waiting', from = chosen) {
     pendingFile = null;
@@ -299,6 +328,7 @@
   }
   function scheduleWaiting(item: WaitingItem) {
     const from = waiting?.source || (sources.length ? 'default' : 'inbox');
+    pendingFile = null;
     go(`#prompts/add/waiting/${encodeURIComponent(from)}/${encodeURIComponent(item.name)}`, { tab: 'add', source: from, name: item.name });
   }
 
@@ -353,9 +383,9 @@
 <svelte:window on:keydown={(event) => { if (event.key === 'Escape') endDrag(); }} on:blur={endDrag} on:drop={endDrag} on:dragend={endDrag} />
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<section data-route="prompts" aria-label={title} aria-busy={loading || (tab === 'waiting' && waitingLoading)} class="relative min-w-0" on:dragenter={dragEnter} on:dragover={dragOver} on:dragleave={dragLeave} on:drop={dropFile}>
-  <!-- It takes no pointer events, so the file is never "over" it and it cannot flicker. -->
-  {#if dragDepth > 0}<div class="pointer-events-none absolute inset-0 z-20 flex min-h-40 items-start justify-center rounded-panel border border-dashed border-accent bg-ink-950/80 px-4 pt-16 text-center" data-drop-overlay><p class="text-sm font-medium text-fg" role="status">Drop the Markdown file to add it as a prompt</p></div>{/if}
+<section data-route="prompts" aria-label={title} aria-busy={loading || (tab === 'waiting' && waitingLoading)} class="relative min-w-0" bind:this={page} on:dragenter={dragOver} on:dragover={dragOver} on:dragleave={dragLeave} on:drop={dropFile}>
+  <!-- It takes no pointer events, so the file is never "over" it and it cannot flicker. Its sentence stays in view on a scrolled page. -->
+  {#if dragging}<div class="pointer-events-none absolute inset-0 z-20 flex min-h-40 items-start justify-center rounded-panel border border-dashed border-accent bg-ink-950/80 px-4 pt-16 text-center" data-drop-overlay><p class="sticky top-16 text-sm font-medium text-fg" role="status">Drop the Markdown file to add it as a prompt</p></div>{/if}
   <h1 class="sr-only">{title}</h1>
   <div class="flex flex-wrap items-end justify-between gap-3">
     <Tabs label="Prompt views" value={shownTab} tabs={[{ value: 'chain', label: 'Queue', count: queueCount }, { value: 'waiting', label: words.drafts, count: waitingCount }]} onchange={selectTab} />
