@@ -217,6 +217,7 @@ Review the project and write a short implementation plan.
 | `max_retries` | Retries after an ordinary failure. `0` turns them off. |
 | `extra_args` | Extra arguments for this prompt's command. |
 | `skip_report` | Skip the automatic report. You can still ask for one later. |
+| `requires_success` | `true`: run only if every step it waits for succeeded, else it is skipped. By default a step also runs after a failed one. |
 
 **Runs** is the one place for what has run. **By run** has a row for each run, led by the names of its prompts; a click on the row opens the run, and each step there has its answer, its report and its output log. **By prompt** has a row for each prompt that ran, with a search that filters while you type and stays in the address.
 
