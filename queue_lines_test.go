@@ -245,7 +245,7 @@ func TestQueueSpliceSplit(t *testing.T) {
 		"the root of a diamond":                      {diamond, []string{"1"}, "1a 2, 1b 3, 2a 4<2+3"},
 		"a link that a person picked":                {[]string{"1 a", "2 a 1", "3 b 1", "4 a 1 2 3"}, []string{"3"}, "1a 1, 2a 2<1, 3a 4<1+2"},
 		"a parent that nothing else implies":         {[]string{"1 a", "2 b", "3 a 1", "4 c 2", "5 a 3 2"}, []string{"3"}, "1a 1, 1b 2, 2b 4<2, 2a 5<1+2"},
-		"an added link that another one implies":      {[]string{"1 a", "2 a 1", "3 a 1 2", "4 a 3"}, []string{"3"}, "1a 1, 2a 2<1, 3a 4<2"},
+		"an added link that another one implies":     {[]string{"1 a", "2 a 1", "3 a 1 2", "4 a 3"}, []string{"3"}, "1a 1, 2a 2<1, 3a 4<2"},
 		"a child of a split with a child of its own": {[]string{"1 a", "2 a 1", "3 b 1", "4 a 2"}, []string{"2"}, "1a 1, 2b 3<1, 2a 4<1"},
 	} {
 		t.Run(name, func(t *testing.T) {
