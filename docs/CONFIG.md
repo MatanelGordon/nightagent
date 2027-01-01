@@ -90,7 +90,7 @@ The `s3` kind adds these keys. [S3 sources](SOURCES-S3.md) explains them, with t
 | `ca_file` | empty | PEM file with more certificate authorities to trust. |
 | `refresh_interval` | `1m` | How long a list of waiting prompts is reused, from 10 seconds to 1 hour. The Prompts page may ask [more often](SOURCES.md#health). |
 
-The `sftp` kind reads prompts from a folder on an SFTP server. It signs in with a private key only, and the key itself is never in this file.
+The `sftp` kind reads prompts from a folder on an SFTP server. It signs in with a private key only, and the key itself is never in this file. The kind is read only for now: set `read_only: true` and leave `outputs` empty, or the settings are refused. NightAgent then takes no claim on the server, moves no prompt and writes no answer there, so a prompt stays in the folder and runs again at the next start until you remove it.
 
 | Key | Default | Effect |
 | --- | --- | --- |
@@ -99,11 +99,11 @@ The `sftp` kind reads prompts from a folder on an SFTP server. It signs in with 
 | `user` | required | User to sign in as. |
 | `path` | required | Folder on the server that holds the prompts. Absolute. |
 | `host_key` | required | The server's public key as one line, such as `ssh-ed25519 AAAA…`. NightAgent connects only to a server that shows this key. |
-| `key_file` | empty | File on this machine with the private key. NightAgent reads it when it connects and never stores its content. A key with a passphrase is not supported. |
+| `key_file` | empty | Full path of a file on this machine with the private key, at most 64 KiB and outside the folders of NightAgent. NightAgent reads it when it connects and never stores its content. A key with a passphrase is not supported. |
 | `key_env` | empty | Name of an environment variable that holds the private key, in upper case, such as `NIGHTAGENT_SFTP_KEY`. |
-| `outputs` | empty | Folder for copies of the answers. Empty makes no copies. |
+| `outputs` | empty | Leave it empty: an SFTP source copies no answers yet. |
 
-Set exactly one of `key_file` and `key_env`. To get the host key line, run `ssh-keyscan -t ed25519 sftp.example.org` and copy the part after the host name. Then compare its fingerprint with the one the server's owner gives you (`ssh-keygen -lf` on the server's own key file prints it) before you trust it: the scan alone proves nothing about who answered. When the server later shows another key, the source stops with an error until you save the new line. See [SFTP sources](../SECURITY.md#sftp-sources) for the risks.
+Set exactly one of `key_file` and `key_env`. The prompts are the regular `.md` files directly in `path`, each at most 8 MiB; links, folders and hidden files are left out, and a folder whose listing is larger than 10000 entries or 4 MiB is refused. Every connection ends after the `timeout` of the source. To get the host key line, run `ssh-keyscan -t ed25519 sftp.example.org` and copy the part after the host name. Then compare its fingerprint with the one the server's owner gives you (`ssh-keygen -lf` on the server's own key file prints it) before you trust it: the scan alone proves nothing about who answered. When the server later shows another key, the source stops with an error until you save the new line. See [SFTP sources](../SECURITY.md#sftp-sources) for the risks.
 
 Override a source key with `NIGHTAGENT_SOURCE_<ID>_<KEY>`, in upper case and with hyphens in the ID as underscores. For example, `NIGHTAGENT_SOURCE_TEAM_ENABLED=false` and `NIGHTAGENT_SOURCE_TEAM_TIMEOUT=45s` override the example above, and `NIGHTAGENT_SOURCE_LAB_MINIO_SECRET_ACCESS_KEY` sets the secret of the source `lab-minio`. Every key in the tables above has such a variable, but not `id` and `kind`. A variable changes a source that is in the file. It cannot add one, and `path`, `region` and `bucket` must be in the file as well. `nightagent validate` fails on source variables that match no configured source or key, which catches misspellings.
 

@@ -26,7 +26,8 @@ An SFTP source lets a remote folder start work on this machine. Know these point
 - **The private key stays outside the configuration.** The configuration holds only the path of a key file or the name of an environment variable. The key is never written to the file, the API, the logs or the UI. Protect the key file with the file permissions of the service user.
 - **Use a key that can do only SFTP in one folder.** On the server, limit the account with `ForceCommand internal-sftp` and `ChrootDirectory`, so a stolen key gives no shell and no other files.
 - **Whoever can write to that folder can run prompts on this machine.** Give write access to the folder only to people you would let run commands here.
-- **Answers are written back.** Everyone who can read the answers folder on the server sees them. Leave `outputs` empty when that is not wanted.
+- **Nothing is written to the server.** The source is read only for now: it needs `read_only: true`, takes no claim, moves no prompt and copies no answers. A prompt stays in the folder until someone removes it there, and runs again at the next start.
+- **The server is not trusted.** NightAgent opens only the SFTP subsystem, never a shell. It reads regular files directly in the folder, follows no symbolic link, and ends a connection that sends more than it accepts or does not answer within the `timeout` of the source.
 
 ## If you find a secret in the repository
 

@@ -256,8 +256,9 @@ history:
 #     # Exactly one of key_file and key_env. The key itself never goes into this file.
 #     key_file: /home/night/.ssh/nightagent_ed25519
 #     key_env: ''
-#     outputs: /answers
-#     read_only: false
+#     # An SFTP source only reads for now: read_only must be true and outputs empty.
+#     outputs: ''
+#     read_only: true
 #     timeout: 30s
 
 folders:

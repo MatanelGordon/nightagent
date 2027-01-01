@@ -35,7 +35,7 @@ export const kinds: SourceList['kinds'] = [
     { key: 'host_key', label: 'Host key', help: 'The server’s public key as one line, such as ssh-ed25519 AAAA…. NightAgent connects only to a server that shows this key.', type: 'text', default: '', required: true },
     { key: 'key_file', label: 'Private key file', help: 'A file on this machine. NightAgent reads it when it connects and never stores its content.', type: 'path', default: '' },
     { key: 'key_env', label: 'Private key variable', help: 'The name of an environment variable that holds the key.', type: 'text', default: '' },
-    { key: 'outputs', label: 'Answers folder', help: 'The folder below it that gets the answers.', type: 'text', default: '' }
+    { key: 'outputs', label: 'Answers folder', help: 'Leave it empty. An SFTP source is read only for now and copies no answers.', type: 'text', default: '' }
   ] }
 ];
 
