@@ -287,6 +287,40 @@ func TestOutputDirRefusedAtLoad(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "nightagent.yaml")
 	write(t, file, "server: {username: op}\nfolders: {share: share}\nharness: {output_dir: share/inbox}\n")
 	t.Setenv("NIGHTAGENT_SERVER_PASSWORD", "x")
+// A folder of NightAgent behind a link that cannot be followed hides where it
+// will be, so the output folder cannot be told apart from it: it is refused,
+// and names the setting to repair.
+func TestOutputDirValidationUnfollowedFolders(t *testing.T) {
+	s := quietSettings(t, nil)
+	home := filepath.Dir(s.file)
+	linkOrSkip(t, filepath.Join(home, "data", "ctx"), filepath.Join(home, "ctx"))
+	linkOrSkip(t, filepath.Join(home, "data", "notes"), filepath.Join(home, "notes"))
+	refused := func(setting string) {
+		t.Helper()
+		err := validateOutputDir(s)
+		if err == nil || !strings.HasPrefix(err.Error(), "harness.output_dir") || !strings.Contains(err.Error(), setting) {
+			t.Errorf("an output folder with %s behind a link without a target gave %v", setting, err)
+		}
+	}
+	// Nothing changes for an installation that does not use the setting.
+	s.values["folders"]["context"] = filepath.Join(home, "ctx", "shared")
+	if err := validateOutputDir(s); err != nil {
+		t.Errorf("no output folder was refused: %v", err)
+	}
+	// Once data/ctx is made, data/ctx/shared is the context folder.
+	s.values["harness"]["output_dir"] = filepath.Join(home, "data", "ctx", "shared")
+	refused("folders.context")
+	s.values["harness"]["output_dir"] = "elsewhere"
+	refused("folders.context")
+	s.values["folders"]["context"] = ""
+	if err := validateOutputDir(s); err != nil {
+		t.Errorf("%q was refused with the context folder off: %v", "elsewhere", err)
+	}
+	s.values["harness"]["night_note"] = "notes/night-note.txt"
+	s.values["harness"]["output_dir"] = "data/notes"
+	refused("harness.night_note")
+}
+
 	if _, err := loadSettings(file); err == nil || !strings.HasPrefix(err.Error(), "harness.output_dir") {
 		t.Fatalf("a settings file with the inbox as output folder gave %v", err)
 	}
