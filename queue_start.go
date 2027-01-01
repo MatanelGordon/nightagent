@@ -32,6 +32,7 @@ func (e *engine) queuePrompts() ([]prompt, error) {
 		parsed.Name, parsed.Chain, parsed.Slug = entry.Name, entry.Chain, strings.TrimSuffix(entry.Name, filepath.Ext(entry.Name))
 		parsed.Entry, parsed.Source, parsed.File, parsed.RerunOf = entry.ID, entry.Source, entry.File, entry.RerunOf
 		parsed.AfterSteps, parsed.Number, parsed.Line = entry.AfterSteps, numbers[entry.ID], lines[entry.ID]
+		parsed.RequiresSuccess = entry.RequiresSuccess
 		if entry.Files != nil {
 			manifest := *entry.Files
 			parsed.Files = &manifest

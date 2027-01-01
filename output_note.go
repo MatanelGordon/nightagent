@@ -60,9 +60,13 @@ func withOutputDir(s *settings, p prompt) prompt {
 }
 
 // newSessionPreamble is what stands before the prompt of a new session: the
-// files note, the output note and the join note, in that order.
+// files note, the output note, the note about failed steps before it and the
+// join note, in that order.
 func newSessionPreamble(s *settings, j job, input prompt, in attemptInput) (string, error) {
 	preamble, err := joinPreamble(s, j, in)
+	if err == nil {
+		preamble, err = withParentNote(s, in.failed, preamble)
+	}
 	if err != nil {
 		return "", err
 	}

@@ -72,6 +72,12 @@ type step struct {
 	Publish *publishState `json:"publish,omitempty"`
 	// Detached keeps a queued prompt local after its source is removed.
 	Detached bool `json:"detached,omitempty"`
+	// RequiresSuccess says that it runs only if every step it waits for
+	// succeeded. A run from before this key has none, which reads as true.
+	RequiresSuccess *bool `json:"requires_success,omitempty"`
+	// FailedParents are the steps it waited for that had failed when its first
+	// session started (parent_saved.go).
+	FailedParents []failedParent `json:"failed_parents,omitempty"`
 }
 
 // rerunOf names the step of an earlier run whose archived prompt a step runs

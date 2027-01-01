@@ -36,7 +36,7 @@ func stepEnds(t *testing.T, e *engine, id, name, state string, now time.Time) {
 
 // afterStep is the body that adds a prompt which waits for a step of a run.
 func afterStep(name, run, step string) string {
-	body, _ := json.Marshal(map[string]any{"name": name, "content": "Work of " + name, "after_steps": []stepRef{{run, step}}})
+	body, _ := json.Marshal(map[string]any{"name": name, "content": "Work of " + name, "after_steps": []stepRef{{run, step}}, "requires_success": true})
 	return string(body)
 }
 
@@ -68,8 +68,8 @@ func TestChainLink(t *testing.T) {
 	if entry["chain"] != "c1" || entry["label"] != "2c1" || when["code"] != "after" || fmt.Sprint(when["after"]) != "[first.md]" {
 		t.Fatalf("the prompt behind a step that runs: %v", entry)
 	}
-	if left := queueWant(t, queueCall(t, e, http.MethodGet, "/api/queue", ""), http.StatusOK, "")["steps"].([]any); len(left) != 0 {
-		t.Fatalf("a step that a prompt waits for can still be picked: %v", left)
+	if left := queueWant(t, queueCall(t, e, http.MethodGet, "/api/queue", ""), http.StatusOK, "")["steps"].([]any); len(left) != 1 || fmt.Sprint(left[0].(map[string]any)["followed_by"]) != "[second.md]" {
+		t.Fatalf("a step that a prompt waits for can be picked and says so: %v", left)
 	}
 	chainTick(e, saturday(s, "00:02:00"))
 	wantChainRuns(t, e, 1, "first.md")
@@ -169,13 +169,15 @@ func TestChainLinkRefused(t *testing.T) {
 	}{
 		"a run that does not exist":        {"2020-01-01_0000", "first.md", "unknown_step", http.StatusConflict},
 		"a step that does not exist":       {run, "none.md", "unknown_step", http.StatusConflict},
-		"a step that is not the last one":  {run, "first.md", "not_last_step", http.StatusConflict},
-		"a step another prompt waits for":  {run, "other.md", "not_last_step", http.StatusConflict},
 		"a name that is no name of a step": {run, "../x.md", "invalid_request", http.StatusBadRequest},
 	} {
 		t.Run(name, func(t *testing.T) {
 			queueWant(t, queueCall(t, e, http.MethodPost, "/api/queue", afterStep("new.md", c.run, c.step)), c.status, c.code)
 		})
+	}
+	// A step that something waits for already is no reason to refuse.
+	for name, step := range map[string]string{"behind-first.md": "first.md", "behind-other.md": "other.md"} {
+		queueWant(t, queueCall(t, e, http.MethodPost, "/api/queue", afterStep(name, run, step)), http.StatusCreated, "")
 	}
 	stepEnds(t, e, run, "second.md", "failed", saturday(s, "00:02:00"))
 	answer := queueWant(t, queueCall(t, e, http.MethodPost, "/api/queue", afterStep("new.md", run, "second.md")), http.StatusConflict, "step_failed")
@@ -212,7 +214,7 @@ func TestChainLinkStays(t *testing.T) {
 // for. The one behind it takes its number and waits for the same step.
 func TestChainLinkInherited(t *testing.T) {
 	e, s, run, second := linkedChain(t)
-	body, _ := json.Marshal(map[string]any{"name": "third.md", "content": "Third", "after": []string{second}})
+	body, _ := json.Marshal(map[string]any{"name": "third.md", "content": "Third", "after": []string{second}, "requires_success": true})
 	queueWant(t, queueCall(t, e, http.MethodPost, "/api/queue", string(body)), http.StatusCreated, "")
 	stepEnds(t, e, run, "first.md", "failed", saturday(s, "00:03:00"))
 	queueWant(t, queueCall(t, e, http.MethodDelete, "/api/queue/"+second, "{}"), http.StatusOK, "")
@@ -275,7 +277,9 @@ func TestChainLinkRetryOffered(t *testing.T) {
 			e, s := chainEngine(t, nil)
 			first := queuedPrompt(1, "first.md", "a", "upload", "", "First")
 			e.mu.Lock()
-			withQueue(t, e, first, queuedPrompt(2, "second.md", "a", "upload", "", "Second", first.entry.ID))
+			second := queuedPrompt(2, "second.md", "a", "upload", "", "Second", first.entry.ID)
+			second.entry.RequiresSuccess = true
+			withQueue(t, e, first, second)
 			e.mu.Unlock()
 			chainTick(e, saturday(s, "00:01:00"))
 			run := newestRun(e)

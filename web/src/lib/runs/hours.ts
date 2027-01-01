@@ -1,6 +1,6 @@
 // When things run, in words. NightAgent decides it and says it in /api/status and /api/queue: nothing here
 // computes a time. Every page takes its words about it from this file.
-import { flowStates } from '../flow/states';
+import { flowStates, laneWait } from '../flow/states';
 import { near, nightly } from '../format';
 import type { WaitingItem, When } from '../queue/types';
 import type { StatusResponse } from '../timeline/run-data';
@@ -105,7 +105,7 @@ export function starts(when: When | undefined, next: NextRun, now?: number): str
   }
 }
 
-type StandingStep = { status: string; started?: string; finished?: string; next?: string };
+type StandingStep = { status: string; started?: string; finished?: string; next?: string; waits_for?: 'lane' };
 
 // stepStanding says where a step of a run stands. after: the steps it still waits for.
 export function stepStanding(step: StandingStep, run: { after: string[]; paused: boolean }, next: NextRun, now?: number): string {
@@ -120,7 +120,7 @@ export function stepStanding(step: StandingStep, run: { after: string[]; paused:
     case 'running': return `Running since${at(step.started)}`;
     case 'waiting_for_budget': return validTime(step.next) ? `Waits for the usage limit until${at(step.next)}` : 'Waits for the usage limit';
     case 'retrying': return validTime(step.next) ? `Tries again${at(step.next)}` : 'Tries again soon';
-    default: return run.after.length ? `After ${listed(run.after)}` : run.paused ? 'Paused' : 'Next';
+    default: return run.after.length ? `After ${listed(run.after)}` : run.paused ? 'Paused' : step.waits_for === 'lane' ? laneWait.text : 'Next';
   }
 }
 

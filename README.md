@@ -50,7 +50,7 @@ waits out usage limits, resumes the same session, and has a report ready by morn
     </td>
     <td width="50%" valign="top">
       <h3>⛓️ Chains, in order and in parallel</h3>
-      Link a step after one parent, or join several chains after all their last steps finish. Independent chains run in parallel, and you choose how many lanes run at once.
+      Link a step after another one, let several steps follow the same one and run side by side, or join several again. You choose how many prompts run at once.
     </td>
   </tr>
   <tr>
@@ -195,7 +195,7 @@ inbox/
 
 Files that don't match, such as `notes.md`, are listed as ignored while running by name is on. A duplicate step in a chain blocks the run, so you notice before night falls. With running by name off, any safe `.md` file may wait in the inbox. The pattern itself is configurable.
 
-Prompts of the chain use explicit links instead of their file names. A new chain has no parent; a next step follows one last entry; a join follows two or more last entries. The join starts after all parents finish, in a fresh session whose preamble includes their answers. A failed, canceled or skipped parent skips the join and everything after it. A prompt can also follow a step that already runs: it starts in a run of its own when that step is done, and when the step fails it stays in the chain and says so, with **Retry** for the step and **Run anyway** for the prompt. Steps that made no attempt before the working hours closed go back to the chain and start when the hours open again. Runs saved before this feature still use the file-name chain order exactly as before.
+Prompts of the chain use explicit links instead of their file names. A new chain has no parent; a next step follows one entry; several next steps can follow the same one and start together when it ends; a join follows two or more entries. The join starts after all parents finish, in a fresh session whose preamble includes their answers. When a step fails, the steps behind it run all the same and are told what failed; a step with **Last run must succeed** (`requires_success: true`) is skipped instead, and a canceled or skipped parent skips what follows in both cases. A prompt can also follow a step that already runs: it starts in a run of its own when that step has ended, and when the step was canceled, or failed while the prompt needs its success, it stays in the chain and says so, with **Retry** for the step and **Run anyway** for the prompt. Steps that made no attempt before the working hours closed go back to the chain and start when the hours open again. Runs saved before this feature still use the file-name chain order exactly as before.
 
 A prompt can start with optional YAML front matter:
 
@@ -217,6 +217,7 @@ Review the project and write a short implementation plan.
 | `max_retries` | Retries after an ordinary failure. `0` turns them off. |
 | `extra_args` | Extra arguments for this prompt's command. |
 | `skip_report` | Skip the automatic report. You can still ask for one later. |
+| `requires_success` | `true`: run only if every step it waits for succeeded, else it is skipped. By default a step also runs after a failed one. |
 
 **Runs** is the one place for what has run. **By run** has a row for each run, led by the names of its prompts; a click on the row opens the run, and each step there has its answer, its report and its output log. **By prompt** has a row for each prompt that ran, with a search that filters while you type and stays in the address.
 

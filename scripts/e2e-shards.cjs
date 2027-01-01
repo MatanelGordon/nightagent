@@ -31,5 +31,6 @@ module.exports = [
   {scripts: ['hours'], logs: ['sql', 'settings', 'uifix']},
   // chain waits for working hours that really close, which takes about two minutes.
   {scripts: ['chain'], logs: ['chat', 'chat-calls', 'db', 'models', 'models-canvas']},
-  {scripts: [], logs: ['frame', 'night', 'loads']},
+  // queue-requires and queue-fanout are in the shard that had no script when the first of them was added.
+  {scripts: ['queue-requires', 'queue-fanout'], logs: ['frame', 'night', 'loads']},
 ];

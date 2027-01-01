@@ -32,6 +32,10 @@ export type ChainNode = {
   chip?: string;
   // pickLabel: the accessible name of the pick button, such as "Run after 2b retry-docs.md".
   pickLabel?: string;
+  // requiresSuccess: it runs only if the step before it succeeded. canToggle: that can be changed here, as for a
+  // prompt of the queue that waits for something.
+  requiresSuccess?: boolean;
+  canToggle?: boolean;
 };
 
 export type ChainEdge = {
@@ -40,6 +44,10 @@ export type ChainEdge = {
   target: string;
   state?: EdgeState;
   label?: string;
+  // requires: the target runs only if the source succeeded, which is drawn as the thick arrow with a check mark.
+  requires?: boolean;
+  // reason: why the target was skipped or is held, in words, such as "Skipped: the previous step failed".
+  reason?: string;
 };
 
 export type ChainLane = {
@@ -50,5 +58,6 @@ export type ChainLane = {
 };
 
 export type PositionedNode = ChainNode & { position: { x: number; y: number } };
-export type PositionedEdge = ChainEdge & { class: string; animated: boolean };
+// name: what the arrow says to a screen reader. path, labelX and labelY: the way it takes (routes.ts).
+export type PositionedEdge = ChainEdge & { class: string; animated: boolean; name: string; path: string; labelX: number; labelY: number };
 export type ChainLayout = { nodes: PositionedNode[]; edges: PositionedEdge[]; width: number; height: number };

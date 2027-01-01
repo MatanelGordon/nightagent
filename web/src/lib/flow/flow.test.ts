@@ -8,6 +8,7 @@ import ChainNodeView from './ChainNode.svelte';
 import { CHAIN_NODE_SIZE } from './dimensions';
 import FlowCanvas from './FlowCanvas.svelte';
 import PickButton from './PickButton.svelte';
+import { measured } from './test-measured';
 import type { ChainNode } from './types';
 
 const nodes: ChainNode[] = [
@@ -97,7 +98,7 @@ describe('chain flow components', () => {
 
     await view.rerender({ node: { ...step, selectable: false } });
     expect(button).toBeDisabled();
-    expect(button).toHaveAccessibleName('1a-budget.md cannot be picked: only the last step of a chain can');
+    expect(button).toHaveAccessibleName('1a-budget.md cannot be picked');
     expect(button).not.toHaveAttribute('aria-pressed');
     expect(button).toHaveTextContent(/^Pick$/);
   });
@@ -202,8 +203,8 @@ describe('chain flow components', () => {
     unmount();
     const { container } = render(ChainNodeView, { id: 'two', data: { node: { ...nodes[0], selectable: false }, selectable: true }, selected: false, standalone: true });
     expect(screen.queryByRole('button', { name: /select|run after/i })).toBeNull();
-    expect(screen.getByRole('button', { name: /cannot be picked: only the last step of a chain can/ })).toHaveClass('nodrag', 'nopan');
-    expect(screen.getByRole('button', { name: /cannot be picked: only the last step of a chain can/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /cannot be picked$/ })).toHaveClass('nodrag', 'nopan');
+    expect(screen.getByRole('button', { name: /cannot be picked$/ })).toBeDisabled();
     expect(container.querySelector('article')).toHaveClass('border-dashed');
   });
 
@@ -304,6 +305,110 @@ describe('chain flow components', () => {
     expect(link).toHaveFocus();
   });
 
+  it('draws the two arrows differently without colour, and says the rule on the special one', async () => {
+    const observed = new Map<Element, { callback: ResizeObserverCallback; observer: ResizeObserver }>();
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) { observed.set(target, { callback: this.callback, observer: this as unknown as ResizeObserver }); }
+      unobserve() {}
+      disconnect() {}
+    });
+    vi.stubGlobal('DOMMatrixReadOnly', class { m22 = 1; });
+    const held = 'Skipped: the previous step was canceled';
+    const four: ChainNode[] = [
+      ...nodes, { id: 'three', lane: 'a', order: 2, label: '3a-strict.md', state: 'canceled' },
+      { id: 'four', lane: 'a', order: 3, label: '4a-after.md', state: 'skipped' }
+    ];
+    render(FlowCanvas, {
+      label: 'Arrows', nodes: four, lanes: [{ id: 'a', label: 'Chain a' }],
+      edges: [
+        { id: 'plain', source: 'one', target: 'two' }, { id: 'strict', source: 'two', target: 'three', requires: true },
+        { id: 'held', source: 'three', target: 'four', state: 'blocked', label: held, reason: held }
+      ]
+    });
+    let nodeElements: Element[] = [];
+    await waitFor(() => {
+      nodeElements = [...document.querySelectorAll('.svelte-flow__node')];
+      expect(nodeElements).toHaveLength(4);
+      expect(nodeElements.every((element) => observed.has(element))).toBe(true);
+    });
+    for (const element of nodeElements) {
+      Object.defineProperties(element, {
+        offsetWidth: { configurable: true, value: CHAIN_NODE_SIZE.width },
+        offsetHeight: { configurable: true, value: CHAIN_NODE_SIZE.height }
+      });
+    }
+    const measurement = observed.get(nodeElements[0])!;
+    measurement.callback(nodeElements.map((target) => ({ target } as ResizeObserverEntry)), measurement.observer);
+    await waitFor(() => expect(document.querySelectorAll('.svelte-flow__edge')).toHaveLength(3));
+
+    const strict = document.querySelector<SVGGElement>('.svelte-flow__edge.edge-requires')!;
+    const plain = document.querySelector<SVGGElement>('.svelte-flow__edge.edge-queued:not(.edge-requires)')!;
+    // The special arrow: its accessible name and hover text, a thick line, a closed head and a badge in words.
+    expect(strict).toHaveAttribute('aria-label', 'From 2a-follow-up.md to 3a-strict.md. Runs only if the previous step succeeded');
+    expect(plain).toHaveAttribute('aria-label', 'From 1a-budget.md to 2a-follow-up.md');
+    expect(strict.querySelector('title')?.textContent).toBe('Runs only if the previous step succeeded');
+    const line = (edge: Element) => edge.querySelector<SVGPathElement>('path.svelte-flow__edge-path')!;
+    expect(line(strict).getAttribute('style')).toContain('stroke-width: 2.5');
+    expect(line(plain).getAttribute('style')).not.toContain('stroke-width');
+    expect(line(strict).getAttribute('marker-end')).toContain('arrowclosed');
+    expect(line(plain).getAttribute('marker-end')).toMatch(/arrow(?!closed)/);
+    const badge = document.querySelector<HTMLElement>('[data-requires-badge]')!;
+    expect(badge.textContent).toBe('✓ must succeed');
+    expect(badge).toHaveAttribute('title', 'Runs only if the previous step succeeded');
+    expect(plain.querySelector('title')).toBeNull();
+    // Both lines have the same colour: only the shape and the words differ.
+    const colour = (edge: Element) => line(edge).getAttribute('style')!.match(/stroke: ([^;]+)/)![1];
+    expect(colour(strict)).toBe(colour(plain));
+
+    // An arrow that runs anyway and says why its step was skipped: the reason in words, and not the rule.
+    const skipped = document.querySelector<SVGGElement>('.svelte-flow__edge.edge-blocked')!;
+    expect(document.querySelector('[data-edge-reason]')).toHaveTextContent(held);
+    expect(document.querySelector('[data-edge-reason]')).not.toHaveAttribute('title');
+    expect(skipped.querySelector('title')).toBeNull();
+    expect(skipped).toHaveAttribute('aria-label', 'From 3a-strict.md to 4a-after.md');
+    expect(line(skipped).getAttribute('marker-end')).toMatch(/arrow(?!closed)/);
+    expect(line(skipped).getAttribute('style')).toContain('stroke-dasharray');
+  });
+
+  it('gives every arrow of a split and of a join a way of its own, and the special one its badge each time', async () => {
+    const show = measured();
+    const plan = { ...nodes[0], id: 'plan', label: '1a plan.md' };
+    const all: ChainNode[] = [plan, { ...plan, id: 'build', order: 1, label: '2a build.md' }, { ...plan, id: 'docs', lane: 'b', order: 1, label: '2b docs.md' }, { ...plan, id: 'join', order: 2, label: '3a join.md' }];
+    render(FlowCanvas, {
+      label: 'Diamond', nodes: all, lanes: [{ id: 'a', label: 'Chain a' }, { id: 'b', label: 'Chain b' }],
+      edges: [
+        { id: 'p-b', source: 'plan', target: 'build' }, { id: 'p-d', source: 'plan', target: 'docs', requires: true },
+        { id: 'b-j', source: 'build', target: 'join', requires: true }, { id: 'd-j', source: 'docs', target: 'join', requires: true }
+      ]
+    });
+    await show(4, 4);
+    const arrows = [...document.querySelectorAll('.svelte-flow__edge')];
+    const ways = arrows.map((arrow) => arrow.querySelector('path.svelte-flow__edge-path')!.getAttribute('d'));
+    expect(new Set(ways).size).toBe(4);
+    const rule = '. Runs only if the previous step succeeded';
+    expect(new Set(arrows.map((arrow) => arrow.getAttribute('aria-label')))).toEqual(new Set([
+      'From 1a plan.md to 2a build.md', `From 1a plan.md to 2b docs.md${rule}`, `From 2a build.md to 3a join.md${rule}`, `From 2b docs.md to 3a join.md${rule}`
+    ]));
+    expect(document.querySelectorAll('[data-requires-edge]')).toHaveLength(3);
+    const badges = [...document.querySelectorAll<HTMLElement>('[data-requires-badge]')];
+    expect(badges).toHaveLength(3);
+    expect(new Set(badges.map((badge) => badge.closest<HTMLElement>('.svelte-flow__edge-label')!.style.transform)).size).toBe(3);
+  });
+
+  it('shows a legend of the two arrows beside the canvas whenever it has a line', async () => {
+    const graph = { label: 'Run graph', nodes, lanes: [{ id: 'a', label: 'Chain a' }] };
+    const view = render(ChainGraph, { ...graph, edges: [{ id: 'edge', source: 'one', target: 'two' }] });
+    const legend = within(view.container).getByRole('list', { name: 'Arrows' });
+    expect(within(legend).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      'Thin arrow: runs when the previous step ends, also after a failure',
+      'Thick arrow with ✓: runs only if the previous step succeeded'
+    ]);
+    expect(legend).toHaveClass('flex-wrap');
+    await view.rerender({ ...graph, edges: [] });
+    expect(within(view.container).queryByRole('list', { name: 'Arrows' })).toBeNull();
+  });
+
   it('names every dependency of a joined step in the list representation', () => {
     const joined = [
       { ...nodes[0], id: 'parent-one', label: 'Parent one' },
@@ -338,5 +443,12 @@ describe('chain flow components', () => {
     await waitFor(() => expect(screen.getByLabelText('Run graph flow canvas')).toBeInTheDocument());
     const vertical = screen.getByRole('list', { name: 'Run graph as a vertical flow' });
     expect(within(vertical).getByRole('list', { name: 'Chain a steps, in order' }).children).toHaveLength(2);
+  });
+
+  it('says on a step that waits for a free lane what that means', () => {
+    render(ChainNodeView, { id: 'two', data: { node: { ...nodes[1], state: 'queued', standing: 'Waiting for a free lane' } }, selected: false, standalone: true });
+    expect(screen.getByText('Waiting for a free lane')).toBeVisible();
+    expect(screen.getByRole('status')).toHaveAttribute('title', 'It is ready. Prompts at once (Settings, Harness) are all in use.');
+    expect(screen.getByRole('status').querySelector('use')).toHaveAttribute('href', '#i-clock');
   });
 });

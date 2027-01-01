@@ -19,6 +19,7 @@
   import Empty from '../../lib/ui/Empty.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
   import Menu from '../../lib/ui/Menu.svelte';
+  import { laneWords } from '../../lib/flow/states';
   import Status from '../../lib/ui/Status.svelte';
   import Tabs from '../../lib/ui/Tabs.svelte';
   import Switch from '../../lib/ui/Switch.svelte';
@@ -253,7 +254,7 @@
   {:else}
     <header class="grid gap-y-2 border-b border-line pb-5 desk:grid-cols-[minmax(0,max-content)_minmax(0,1fr)_auto] desk:items-center desk:gap-x-3">
       <h1 class="page-title min-w-0 break-all" title={step.name}>{step.name}</h1>
-      <p class="flex flex-wrap items-center gap-x-3 gap-y-1"><Status state={stepState(step.status)} /><span class="text-xs text-faint">Attempt <span class="font-mono text-muted">{step.attempts}</span>{#if maximumAttempts !== undefined}{' of '}<span class="font-mono text-muted">{maximumAttempts}</span>{/if}</span></p>
+      <p class="flex flex-wrap items-center gap-x-3 gap-y-1"><Status state={stepState(step.status)} {...laneWords(step)} /><span class="text-xs text-faint">Attempt <span class="font-mono text-muted">{step.attempts}</span>{#if maximumAttempts !== undefined}{' of '}<span class="font-mono text-muted">{maximumAttempts}</span>{/if}</span></p>
       <div bind:this={actionsElement} data-run-actions class="mt-1 flex w-full flex-wrap items-start gap-1 max-tab:[&_a]:min-h-11 max-tab:[&_button]:min-h-11 desk:col-start-3 desk:row-span-3 desk:row-start-1 desk:mt-0 desk:ml-5 desk:w-auto desk:self-start">
         {#if finished && step.status !== 'moved'}
           <button type="button" class={step.status === 'failed' && shown.value === 'retry' ? 'btn-primary' : 'btn'} title={inPlaceTiming} disabled={shown.disabled} on:click={() => choose(shown.value)}><Icon name={shown.icon} />{shown.label}</button>

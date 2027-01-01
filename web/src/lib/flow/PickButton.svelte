@@ -25,7 +25,7 @@
     disabled={!available}
     class={`nodrag nopan relative z-10 mt-1 self-start max-tab:min-h-11 max-tab:px-4 disabled:cursor-not-allowed ${look} ${picked ? 'hover:bg-accent/25' : available ? 'hover:border-accent/60 hover:bg-ink-600' : ''}`}
     aria-pressed={available ? picked : undefined}
-    aria-label={available ? node.pickLabel ?? `Select ${node.label}` : `${node.label} cannot be picked: only the last step of a chain can`}
+    aria-label={available ? node.pickLabel ?? `Select ${node.label}` : `${node.label} cannot be picked`}
     on:click={() => onpick(node.id)}
   >{#if picked}<Icon name="check" />Picked{:else}Pick{/if}</button>
 {/if}
