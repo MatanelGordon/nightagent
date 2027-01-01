@@ -24,7 +24,7 @@
 </script>
 
 {#if !standalone}<Handle type="target" position={Position.Left} class="!size-1.5 !border-0 !bg-line-strong" />{/if}
-<article class={`relative flex flex-col rounded-panel border border-t-[3px] border-line ${node.state === 'failed' ? 'bg-bad/10' : 'bg-ink-800'} px-3 pb-2.5 pt-3 ${border} ${picked ? 'ring-2 ring-accent' : ''} ${unavailable ? 'border-dashed' : ''}`} style={`width:${CHAIN_NODE_SIZE.width}px;height:${CHAIN_NODE_SIZE.height}px;`}>
+<article class={`relative flex flex-col rounded-panel border border-t-[3px] border-line ${node.state === 'failed' ? 'bg-bad/10' : 'bg-ink-800'} px-3 py-2 ${border} ${picked ? 'ring-2 ring-accent' : ''} ${unavailable ? 'border-dashed' : ''}`} style={`width:${CHAIN_NODE_SIZE.width}px;height:${CHAIN_NODE_SIZE.height}px;`}>
   <StepCard {node} dense waits={data.waits} name={accessible} selectable={!!data.selectable} chosen={picked} onopen={data.onopen} onpick={() => data.onselect?.(id)} />
 </article>
 {#if !standalone}<Handle type="source" position={Position.Right} class="!size-1.5 !border-0 !bg-line-strong" />{/if}
