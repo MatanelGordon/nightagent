@@ -103,7 +103,7 @@ func (e *engine) advance(r *run, owner bool, now time.Time) bool {
 	parents := runParents(r)
 	verdicts := make([]parentsVerdict, len(r.Steps))
 	because := make([]string, len(r.Steps))
-	held, lanes := lanesHeld(r), e.s.integer("chains", "max_parallel_chains")
+	held, lanes := e.lanesHeld(r), e.s.integer("chains", "max_parallel_chains")
 	allDone := true
 	var back []int // the steps that go on in the chain
 	for i, p := range r.Steps {
