@@ -51,7 +51,9 @@ func equalSecret(a, b string) bool {
 	return subtle.ConstantTimeCompare(ah[:], bh[:]) == 1
 }
 func (e *engine) handler() http.Handler {
-	base := e.s.str("server", "base_path")
+	e.mu.Lock()
+	base := e.s.str("server", "base_path") // A save keeps it until the restart.
+	e.mu.Unlock()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/healthz" && r.Method == "GET" {
 			e.health(w)

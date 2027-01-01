@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -77,6 +78,34 @@ func TestSettingsSavesWithOneTagDoNotOverwriteEachOther(t *testing.T) {
 	}
 	if count[http.StatusOK] != 1 || count[http.StatusPreconditionFailed] != len(bodies)-1 {
 		t.Fatalf("the saves answered %v", codes)
+	}
+}
+
+// The service makes its handler once, before the first request. A test makes
+// one for each request, so it must be safe to make one while a save runs.
+func TestSettingsAreSavedWhileAHandlerIsMade(t *testing.T) {
+	e := modelsAPIEngine(t, "budget:\n  max_retries: 3\n")
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				e.handler()
+			}
+		}
+	}()
+	for retries := 4; retries < 14; retries++ {
+		if answer := send(e, http.MethodPut, "/api/settings", fmt.Sprintf(`{"budget":{"max_retries":%d}}`, retries), nil); answer.Code != http.StatusOK {
+			t.Errorf("the save of %d answered %d: %s", retries, answer.Code, answer.Body.String())
+		}
+	}
+	close(stop)
+	<-stopped
+	if got := e.pending.integer("budget", "max_retries"); got != 13 {
+		t.Fatalf("max_retries = %d after the saves", got)
 	}
 }
 
