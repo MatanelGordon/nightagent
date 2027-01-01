@@ -717,7 +717,39 @@ async function main() {
         await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
         name + ' overflows at 390 px',
       );
+      if (name === 'runs') {
+        // The name of a run's row is a target of 44 px on a phone.
+        const link = await page.getByRole('link', {name: '1a-budget.md +3', exact: true}).boundingBox();
+        assert.ok(link.height >= 44, 'the link of a run is ' + link.height + ' px high at 390 px');
+      }
       if (name === 'run') {
+        // The foot of a card with a usage-limit wait: the links stay one line and the times are whole, inside
+        // the card. The name of each step is a target of 44 px.
+        const cards = await page.locator('[data-step-card]:visible').evaluateAll((all) =>
+          all.map((card) => {
+            const edge = card.getBoundingClientRect().right;
+            const height = (element) => Math.round(element.getBoundingClientRect().height);
+            return {
+              step: card.querySelector('a').textContent,
+              name: height(card.querySelector('a')),
+              links: Math.max(...[...card.querySelectorAll('[data-step-links] a')].map(height)),
+              inside: [...card.querySelectorAll('[data-step-links] *')].every(
+                (part) => part.getBoundingClientRect().right <= edge + 0.5,
+              ),
+              times: card.querySelector('[data-step-times]').textContent,
+            };
+          }),
+        );
+        console.log('step cards at 390 px: ' + JSON.stringify(cards));
+        assert.ok(
+          cards.some((card) => /usage-limit wait/.test(card.times)),
+          'no card with a usage-limit wait at 390 px',
+        );
+        for (const card of cards) {
+          assert.ok(card.name >= 44, card.step + ': the name is ' + card.name + ' px high');
+          assert.ok(card.links >= 44, card.step + ': a link of the foot is ' + card.links + ' px high');
+          assert.ok(card.inside, card.step + ': the foot runs past the card at 390 px');
+        }
         // A phone keeps the list of steps alone: the switch between Flow and List is off the screen.
         assert.equal(
           await page.locator('[data-view-toggle]').first().isVisible(),

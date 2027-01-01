@@ -137,6 +137,8 @@ describe('ChainTab', () => {
     const status = view.container.querySelector<HTMLElement>('[data-chain-status]')!;
 
     expect(within(status).getByRole('link', { name: working.id })).toHaveAttribute('href', `#run/${working.id}`);
+    // On a phone the link is a target of 44 px.
+    expect(within(status).getByRole('link', { name: working.id })).toHaveClass('max-tab:min-h-11');
     expect(status).toHaveTextContent('1 of 3 steps finished');
     expect(status).toHaveTextContent('Since 00:00');
     await user.click(within(status).getByRole('button', { name: 'Pause' }));
