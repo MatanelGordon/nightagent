@@ -17,9 +17,9 @@ import (
 	"github.com/pkg/sftp"
 )
 
-// sftpHostileLister makes the test server hostile for two folders: /endless
-// has a listing that never stops, and every question about /hang gets no
-// answer until the test ends.
+// sftpHostileLister makes the test server hostile for three folders: /endless
+// has a listing that never stops, every question about /hang gets no answer
+// until the test ends, and every question about /long fails with a long text.
 type sftpHostileLister struct {
 	inner   sftp.FileLister
 	release chan struct{}
@@ -33,6 +33,8 @@ func (l sftpHostileLister) Filelist(request *sftp.Request) (sftp.ListerAt, error
 		return nil, os.ErrNotExist
 	case request.Filepath == "/endless" && request.Method == "List":
 		return sftpEndless{l.listed}, nil
+	case strings.HasPrefix(request.Filepath, "/long"):
+		return nil, errSFTPTestLong
 	}
 	return l.inner.Filelist(request)
 }
@@ -42,7 +44,39 @@ func (l sftpHostileLister) Lstat(request *sftp.Request) (sftp.ListerAt, error) {
 		<-l.release
 		return nil, os.ErrNotExist
 	}
+	if strings.HasPrefix(request.Filepath, "/long") {
+		return nil, errSFTPTestLong
+	}
 	return l.inner.(sftp.LstatFileLister).Lstat(request)
+}
+
+// errSFTPTestLong is what the hostile server answers about /long: a failure
+// whose text is 250 KiB, close to the largest packet the client accepts.
+var errSFTPTestLong = errors.New(strings.Repeat("long ", 50<<10))
+
+// TestSFTPLongServerErrorIsCut: a server can make the text of each failure
+// 250 KiB long. The waiting list keeps one error per file, and last_error and
+// the log take it too, so what leaves the source is cut to a few hundred bytes.
+func TestSFTPLongServerErrorIsCut(t *testing.T) {
+	server, keyFile, _ := startHostileSFTPServer(t)
+	src := sftpTestSource(t, server, keyFile, "/long", 5*time.Second)
+	short := func(what string, err error) {
+		t.Helper()
+		if err == nil {
+			t.Fatalf("%s worked", what)
+		}
+		if size := len(err.Error()); size > sftpDetailLimit+len("…") {
+			t.Fatalf("the error of %s is %d bytes long", what, size)
+		}
+		if !strings.Contains(err.Error(), "long long") {
+			t.Fatalf("the error of %s is not the one of the server: %v", what, err)
+		}
+	}
+	_, err := src.List(context.Background())
+	short("List", err)
+	_, _, err = src.Read(context.Background(), sourceEntry{Name: "a.md"})
+	short("Read", err)
+	sftpTestClosed(t, server)
 }
 
 type sftpEndless struct{ listed *syncatomic.Int64 }

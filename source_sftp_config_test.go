@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -68,8 +70,12 @@ func TestSFTPConfigCheck(t *testing.T) {
 		{"path with dots", "path", "/prompts/../etc", "sources.remote.path must be an absolute folder"},
 		{"path with a slash at the end", "path", "/prompts/", "sources.remote.path must be an absolute folder"},
 		{"path with a backslash", "path", "/prompts\\x", "sources.remote.path must be an absolute folder"},
-		{"outputs that leaves the folder", "outputs", "../answers", "sources.remote.outputs"},
-		{"absolute outputs", "outputs", "/answers", "sources.remote.outputs"},
+		{"user with a space", "user", "night agent", "sources.remote.user must be one account name"},
+		{"user of two lines", "user", "night\nroot", "sources.remote.user must be one account name"},
+		{"user that is too long", "user", strings.Repeat("n", 65), "sources.remote.user must be one account name"},
+		{"a key as the user", "user", "-----BEGINOPENSSHPRIVATE KEY-----b3BlbnNzaC1rZXktdjEA", "sources.remote.user must be one account name"},
+		{"outputs that leaves the folder", "outputs", "../answers", "sources.remote.outputs must be empty"},
+		{"absolute outputs", "outputs", "/answers", "sources.remote.outputs must be empty"},
 		{"host key that is no key", "host_key", "ssh-ed25519 nothing", "sources.remote.host_key must be one public key line"},
 		{"no host key", "host_key", "", "sources.remote.host_key must be one public key line"},
 		{"both keys", "key_env", "NIGHT_KEY", "sources.remote.key_file and key_env cannot both be set"},
@@ -86,6 +92,10 @@ func TestSFTPConfigCheck(t *testing.T) {
 			err := checkSFTPSource(config, nil)
 			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("error = %v, want one with %q", err, c.want)
+			}
+			// The error of user never repeats what was typed there.
+			if text, ok := c.value.(string); ok && c.key == "user" && text != "" && strings.Contains(err.Error(), text) {
+				t.Fatalf("the error repeats the value: %v", err)
 			}
 		})
 	}
@@ -184,5 +194,25 @@ func TestSFTPKeyFileFieldIsNoKey(t *testing.T) {
 	config.Fields["key_file"] = filepath.Join(t.TempDir(), "key")
 	if err := checkSFTPSource(config, s); err != nil {
 		t.Fatalf("a key file elsewhere: %v", err)
+	}
+}
+
+// A server shapes the text of its errors and can make each 250 KiB long. What
+// leaves the source is cut, and it stays the same error for errors.Is.
+func TestSFTPErrorsThatLeaveTheSourceAreShort(t *testing.T) {
+	long := fmt.Errorf("sftp: %q (SSH_FX_FAILURE): %w", strings.Repeat("x", 250<<10), context.DeadlineExceeded)
+	short := sftpShort(long)
+	if len(short.Error()) > sftpDetailLimit+len("…") {
+		t.Fatalf("the error is %d bytes long", len(short.Error()))
+	}
+	if !errors.Is(short, context.DeadlineExceeded) {
+		t.Fatalf("the cut error is no longer what it was: %v", short)
+	}
+	if wrapped := fmt.Errorf("sources.remote: %w", short); len(wrapped.Error()) > sftpDetailLimit+64 {
+		t.Fatalf("a caller that wraps the error gets %d bytes", len(wrapped.Error()))
+	}
+	brief := errors.New("the folder is missing")
+	if sftpShort(brief) != brief || sftpShort(nil) != nil {
+		t.Fatal("a short error and no error must stay as they are")
 	}
 }

@@ -45,13 +45,33 @@ func (s *sftpSource) Config() sourceConfig { return s.config }
 func (s *sftpSource) with(ctx context.Context, do func(*sftpConn) error) error {
 	conn, err := sftpConnect(ctx, s.target)
 	if err != nil {
-		return err
+		return sftpShort(err)
 	}
 	err = conn.problem(do(conn))
 	if closeErr := conn.Close(); err == nil {
 		err = closeErr
 	}
-	return err
+	return sftpShort(err)
+}
+
+// sftpShortError is an error of the source with its text cut to what
+// sftpDetail shows. The server shapes these texts (a status message can be
+// 256 KiB), and they are kept per file in the waiting list, in last_error and
+// in log records. What the error is (errors.Is and errors.As) stays.
+type sftpShortError struct {
+	text string
+	err  error
+}
+
+func (e *sftpShortError) Error() string { return e.text }
+func (e *sftpShortError) Unwrap() error { return e.err }
+
+// sftpShort cuts the text of an error that leaves the source.
+func sftpShort(err error) error {
+	if err == nil || len(err.Error()) <= sftpDetailLimit {
+		return err
+	}
+	return &sftpShortError{text: sftpDetail(err), err: err}
 }
 
 func (s *sftpSource) List(ctx context.Context) ([]sourceEntry, error) {
@@ -104,12 +124,7 @@ func (s *sftpSource) Remove(context.Context, string) error { return errSFTPReadO
 
 // Publish copies nothing. The settings refuse an answers folder for this kind,
 // so a step of this source never waits for a copy.
-func (s *sftpSource) Publish(context.Context, outputSet) error {
-	if fieldText(s.config.Fields["outputs"]) == "" {
-		return nil
-	}
-	return errSFTPReadOnly
-}
+func (s *sftpSource) Publish(context.Context, outputSet) error { return nil }
 
 func (s *sftpSource) Check(ctx context.Context) sourceHealth {
 	return sftpCheck(ctx, s.target, s.folder)

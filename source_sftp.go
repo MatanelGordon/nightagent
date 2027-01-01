@@ -24,6 +24,9 @@ var sftpSourceFields = []sourceField{
 	{Key: "outputs", Label: "Answers folder", Help: "Leave it empty. An SFTP source is read only for now and copies no answers.", Type: "text", Default: ""},
 }
 
+// sftpUserLimit is the longest account name the settings accept.
+const sftpUserLimit = 64
+
 // checkSFTPSource checks the fields without opening a connection or reading
 // the key. Its errors name the field and never quote a key or a variable.
 func checkSFTPSource(config sourceConfig, s *settings) error {
@@ -61,19 +64,17 @@ func sftpTargetOf(config sourceConfig) (sftpTarget, error) {
 		port = number
 	}
 	user := fieldText(config.Fields["user"])
-	if user == "" || sftpHasControl(user) {
+	if user == "" {
 		return sftpTarget{}, fmt.Errorf("sources.%s.user is required", id)
+	}
+	// A key pasted into the wrong field must not be saved, shown or sent to
+	// the server as a name, so the error never repeats the value.
+	if len(user) > sftpUserLimit || strings.ContainsFunc(user, unicode.IsSpace) || sftpHasControl(user) || strings.Contains(user, "PRIVATE KEY") {
+		return sftpTarget{}, fmt.Errorf("sources.%s.user must be one account name of at most %d bytes, without spaces", id, sftpUserLimit)
 	}
 	folder := fieldText(config.Fields["path"])
 	if !path.IsAbs(folder) || path.Clean(folder) != folder || strings.Contains(folder, "\\") || sftpHasControl(folder) {
 		return sftpTarget{}, fmt.Errorf("sources.%s.path must be an absolute folder without . or .. parts or a slash at the end", id)
-	}
-	if outputs := fieldText(config.Fields["outputs"]); outputs != "" {
-		for _, part := range strings.Split(strings.TrimSuffix(outputs, "/"), "/") {
-			if sftpName(part) != nil {
-				return sftpTarget{}, fmt.Errorf("sources.%s.outputs must be a folder below sources.%s.path, without . or .. parts", id, id)
-			}
-		}
 	}
 	hostKey, err := sftpHostKey(id, fieldText(config.Fields["host_key"]))
 	if err != nil {
