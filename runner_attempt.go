@@ -71,7 +71,7 @@ func (e *engine) launch(r *run, p *step, now time.Time) {
 			lanes[ref.Step] = earlier.getStep(ref.Step).Chain
 		}
 	}
-	in := attemptInput{session: session, branch: stepBranch(e.s, r, p), digest: p.Digest, source: p.Source, options: p.Options, files: p.Files, parents: parents, lanes: lanes, at: now, cancel: stop}
+	in := attemptInput{session: session, branch: stepBranch(e.s, r, p), digest: p.Digest, source: p.Source, options: p.Options, files: p.Files, parents: parents, failed: e.failedParents(parents), lanes: lanes, at: now, cancel: stop}
 	s := e.s
 	e.tasks.Add(1)
 	go func() {
@@ -92,6 +92,8 @@ type attemptInput struct {
 	lanes                           map[string]string
 	at                              time.Time
 	cancel                          context.CancelCauseFunc
+	// failed are those of parents that failed (parent_note.go).
+	failed []parentEnd
 }
 
 var makeJoinNote = joinNote

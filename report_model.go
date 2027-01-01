@@ -25,6 +25,8 @@ type reportModel struct {
 	usage                modelUsage
 	tokenizerUnavailable bool
 	at                   where // the step of a report, for the records of its calls
+	// previous are the lines about failed steps before the step (parent_note.go).
+	previous string
 }
 
 type hiddenModelClientError struct {

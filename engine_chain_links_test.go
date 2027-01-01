@@ -36,7 +36,7 @@ func stepEnds(t *testing.T, e *engine, id, name, state string, now time.Time) {
 
 // afterStep is the body that adds a prompt which waits for a step of a run.
 func afterStep(name, run, step string) string {
-	body, _ := json.Marshal(map[string]any{"name": name, "content": "Work of " + name, "after_steps": []stepRef{{run, step}}})
+	body, _ := json.Marshal(map[string]any{"name": name, "content": "Work of " + name, "after_steps": []stepRef{{run, step}}, "requires_success": true})
 	return string(body)
 }
 
@@ -212,7 +212,7 @@ func TestChainLinkStays(t *testing.T) {
 // for. The one behind it takes its number and waits for the same step.
 func TestChainLinkInherited(t *testing.T) {
 	e, s, run, second := linkedChain(t)
-	body, _ := json.Marshal(map[string]any{"name": "third.md", "content": "Third", "after": []string{second}})
+	body, _ := json.Marshal(map[string]any{"name": "third.md", "content": "Third", "after": []string{second}, "requires_success": true})
 	queueWant(t, queueCall(t, e, http.MethodPost, "/api/queue", string(body)), http.StatusCreated, "")
 	stepEnds(t, e, run, "first.md", "failed", saturday(s, "00:03:00"))
 	queueWant(t, queueCall(t, e, http.MethodDelete, "/api/queue/"+second, "{}"), http.StatusOK, "")
@@ -275,7 +275,9 @@ func TestChainLinkRetryOffered(t *testing.T) {
 			e, s := chainEngine(t, nil)
 			first := queuedPrompt(1, "first.md", "a", "upload", "", "First")
 			e.mu.Lock()
-			withQueue(t, e, first, queuedPrompt(2, "second.md", "a", "upload", "", "Second", first.entry.ID))
+			second := queuedPrompt(2, "second.md", "a", "upload", "", "Second", first.entry.ID)
+			second.entry.RequiresSuccess = true
+			withQueue(t, e, first, second)
 			e.mu.Unlock()
 			chainTick(e, saturday(s, "00:01:00"))
 			run := newestRun(e)

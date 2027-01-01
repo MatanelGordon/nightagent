@@ -142,7 +142,7 @@ var _ = addEventCases(
 	}},
 	eventCase{event: "step.skipped", variant: "after a failure", cause: func(t *testing.T, got *capturedEvents) {
 		s := quietSettings(t, func(c config) { c["budget"]["max_retries"] = 0 })
-		e, id := startNight(t, s, map[string]string{"1a-fail.md": "[FAIL] Fail", "2a-next.md": "Next", "3a-last.md": "Last"})
+		e, id := startNight(t, s, map[string]string{"1a-fail.md": "[FAIL] Fail", "2a-next.md": "---\nrequires_success: true\n---\nNext", "3a-last.md": "Last"})
 		finish(t, e, id, ended)
 		for _, name := range []string{"2a-next.md", "3a-last.md"} {
 			if skipped := oneAbout(t, got, "step.skipped", name); !is(skipped, "because", "1a-fail.md") || !is(skipped, "chain", "a") {

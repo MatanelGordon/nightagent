@@ -158,6 +158,8 @@ type stepLook struct {
 	Branch   string     `json:"branch,omitempty"`
 	Answer   bool       `json:"has_answer,omitempty"`
 	Cursor   string     `json:"cursor,omitempty"`
+	// RequiresSuccess says that it runs only if every step it waits for succeeded.
+	RequiresSuccess bool `json:"requires_success,omitempty"`
 }
 
 // stepState names a state as the tools do.
@@ -190,7 +192,7 @@ func (e *engine) runLookOf(r *run) runLook {
 
 // stepLookOf is a step in few words. The caller holds e.mu.
 func stepLookOf(p *step) stepLook {
-	view := stepLook{Step: p.Name, State: stepState(p.Status), After: p.After, Attempts: p.Attempts, Started: optionalTime(p.Started), Finished: optionalTime(p.Finished), Report: p.Report}
+	view := stepLook{Step: p.Name, State: stepState(p.Status), After: p.After, Attempts: p.Attempts, Started: optionalTime(p.Started), Finished: optionalTime(p.Finished), Report: p.Report, RequiresSuccess: p.requiresSuccess()}
 	if !terminal(p.Status) {
 		view.RetryAt = optionalTime(p.Next)
 	}
@@ -346,6 +348,8 @@ type entryLook struct {
 	Files  int       `json:"files,omitempty"`
 	Added  time.Time `json:"added"`
 	When   queueWhen `json:"when"`
+	// RequiresSuccess says that it runs only if every step it waits for succeeded.
+	RequiresSuccess bool `json:"requires_success,omitempty"`
 }
 
 // queueLook takes e.mu, for when each prompt starts.
@@ -357,7 +361,7 @@ func (e *engine) queueLook(s *settings, q *queueState) []entryLook {
 	}
 	list := make([]entryLook, 0, len(views))
 	for _, view := range views {
-		item := entryLook{Entry: view.ID, Label: view.Label, Name: view.Name, Title: view.Title, Source: view.Source, Added: view.Added, When: view.When}
+		item := entryLook{Entry: view.ID, Label: view.Label, Name: view.Name, Title: view.Title, Source: view.Source, Added: view.Added, When: view.When, RequiresSuccess: view.RequiresSuccess}
 		for _, id := range view.After {
 			item.After = append(item.After, labels[id])
 		}

@@ -350,10 +350,12 @@ var (
 			sourceOfStep,
 		}})
 	stepSkipped = define(eventDef{Name: "step.skipped", Level: "info",
-		Meaning: "An earlier step of the chain failed or was canceled",
+		Meaning: "A step it waits for was canceled or skipped, or failed while this step requires success",
 		Fields: []fieldDef{
 			field("chain", "The chain of the step"),
-			field("because", "The step of the chain that failed or was canceled"),
+			field("because", "The first step before it that failed, was canceled or was skipped"),
+			field("reason?", "parent_failed, parent_canceled or parent_skipped: how the step it waits for ended. Records from before requires_success have none"),
+			field("requires_success?", "Whether the step runs only if every step it waits for succeeded. Records from before requires_success have none"),
 			sourceOfStep,
 		}})
 	stepNotStarted = define(eventDef{Name: "step.not_started", Level: "warn",
