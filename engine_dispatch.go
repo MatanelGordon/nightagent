@@ -95,8 +95,8 @@ func (e *engine) dispatch(now time.Time) {
 // advance moves the steps of an unfinished run on: it skips those behind a
 // failed step, ends those that ran out of time, launches the next ones while
 // lanes are free (engine_lanes.go), and finishes the run when every step has
-// ended. owner says whether the run may launch steps. Each change is saved before its record; after a save that
-// failed (e.fault), nothing more moves.
+// ended. owner says whether the run may launch steps. Each change is saved
+// before its record; after a save that failed (e.fault), nothing more moves.
 func (e *engine) advance(r *run, owner bool, now time.Time) bool {
 	changed := false
 	save := func() error { return e.persist(r) }
