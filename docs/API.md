@@ -28,6 +28,7 @@ Prepend `server.base_path` to API, UI and file routes. `GET /healthz` is also av
 | DELETE /api/sources/{id} | Send `{}` with `If-Match`, or say what happens to its prompts in the chain, see [Remove a source](#remove-a-source). The built-in `default` source cannot be removed. Prompts, outputs and claims in a removed source stay there. |
 | POST /api/sources/reorder | Send `{"ids":["team","lab"]}` with `If-Match` to set the display order. |
 | POST /api/sources/test | Tests a draft source and returns its checks, and a `test_id` for saving it when all pass. This does not save the draft or block status requests. |
+| POST /api/sources/host-key | Asks an SSH server for its host key, for a source of kind `sftp`. It signs in nowhere and saves nothing, see [Fetch a host key](#fetch-a-host-key). |
 | GET, PUT, DELETE /api/sources/{id}/prompts/{name} | Reads, saves, renames or removes one prompt in a source. The collection route lists that source's prompts. |
 | POST /api/sources/{id}/prompts/reorder | Send two names as for `/api/prompts/reorder`. Only folder sources support reordering. Answers 409 `prompt_held` while a start or another NightAgent has one of the prompts, `prompt_changed` when one was replaced meanwhile, and `name_taken` when a new name is in use. |
 | GET /api/settings/assist | Whether the Settings assistant can be used, and the instructions that ship with NightAgent. `{ready, code?, reason?, model?, host?, default_prompt, request_chars, prompt_chars, reply, timeout?}`. |
@@ -115,6 +116,48 @@ Each check has `name`, `ok`, `latency_ms` and, when it failed, `detail`. The nam
 Send `test_id` beside the other keys of the object in the POST or PUT that saves it. It is valid for 10 minutes and one successful save, is lost at a restart, and fits only the tested values: ID, kind, every field of the kind after defaults and environment, `read_only` and `timeout`. A new source, or a PUT that changes one of these, answers 409 `source_test_required` without a matching `test_id`. A PUT that changes only `name`, `enabled`, `priority`, `schedule_by_name` or `snapshot` needs none, nor does `default`.
 
 Testing and saving answer 409 `credentials_required` when a masked secret would go to a changed `endpoint` or `ca_file`. Send the secret itself then. A secret from the environment may go only to an endpoint that is empty (AWS), unchanged, or also set by the environment.
+
+For a source of kind `sftp`, the same 409 `credentials_required` answers when a masked `password` would go to a changed `host`, `port` or `host_key`. Send the password itself then.
+
+### Fetch a host key
+
+`POST /api/sources/host-key` takes `{"host":"sftp.example.com","port":22}`; `port` may be left out and is then 22. NightAgent connects, reads the key that the server shows, and ends the connection before any sign-in. Nothing is saved, no setting changes, and no key or password is read. Only one fetch runs at a time, and it has 10 seconds.
+
+```json
+{
+  "host": "sftp.example.com",
+  "port": 22,
+  "type": "ssh-ed25519",
+  "fingerprint": "SHA256:…",
+  "host_key": "ssh-ed25519 AAAA…"
+}
+```
+
+The answer proves nothing about who answered. Compare `fingerprint` with the one the server's administrator gives before you save `host_key` in a source.
+
+| Code | Meaning |
+| --- | --- |
+| 400 | `host` is not the name or address of a server, or `port` is not from 1 to 65535. |
+| 429 `host_key_busy` | Another host key is being fetched. Try again in a moment. |
+| 502 `host_key_unavailable` | The server cannot be reached, is not an SSH server, or showed no key. |
+| 504 `host_key_timeout` | The server did not answer within 10 seconds. |
+
+### Connections of an SFTP source
+
+The fields of kind `sftp` are `host`, `port`, `user`, `path`, `host_key`, `auth`, `key_file`, `key_env`, `password` (secret, masked), `outputs`, `read_connections`, `write_connections` and `refresh_interval`, see [CONFIG.md](CONFIG.md).
+
+An item of kind `sftp` in `GET /api/sources` has `status.pool`, the state of its connections. Other kinds do not have it. Reading it asks the server nothing.
+
+```json
+{
+  "state": "limited",
+  "read": {"size": 3, "in_use": 1, "idle": 1, "reconnecting": 0, "waiting": 0, "limited_to": 2, "last_error": "the server allows no further connection or session", "last_error_at": "2027-01-01T03:00:00Z", "retry_at": "2027-01-01T03:01:00Z"},
+  "write": {"size": 2, "in_use": 0, "idle": 0, "reconnecting": 0, "waiting": 0},
+  "health": {"size": 1, "in_use": 0, "idle": 1, "reconnecting": 0, "waiting": 0}
+}
+```
+
+`state` is `idle` (nothing open yet), `ok`, `limited` (the server allows fewer connections than `size`; `limited_to` says how many) or `down` (the last connect failed; `retry_at` is when the next one is tried). `last_error` is at most 300 bytes and holds no secret. `limited_to`, `last_error`, `last_error_at` and `retry_at` are left out when they do not apply.
 
 ### Order the sources
 

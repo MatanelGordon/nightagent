@@ -154,6 +154,77 @@ describe('the source sheet', () => {
   });
 });
 
+describe('an SFTP source', () => {
+  const fill = async () => {
+    await add('SFTP');
+    await user.type(box('Name'), 'Depot');
+    await user.type(box('Host'), 'sftp.example.org');
+    await user.type(box('User'), 'night');
+    await user.type(box('Folder'), '/prompts');
+  };
+
+  it('draws its fields for a private key, the answers folder under more options, and no masked key', async () => {
+    render(SourcesSettings);
+    await user.click(await screen.findByRole('button', { name: 'Add source' }));
+    await press('SFTP A folder on a server you reach over SSH, with a private key or a password.');
+    const sheet = screen.getByRole('dialog');
+    for (const name of ['Host', 'User', 'Folder', 'Host key', 'Private key file', 'Private key variable']) expect(box(name)).toBeVisible();
+    expect(within(sheet).getByLabelText('Port')).toHaveValue(22);
+    expect(screen.getByText('More options').closest('details')).toContainElement(box('Answers folder'));
+    expect(within(sheet).queryByRole('button', { name: /^(Replace|Clear) / })).toBeNull();
+    expect(sheet.querySelector('input[type="password"]')).toBeNull();
+  });
+
+  it('needs the host key before it asks the service', async () => {
+    await fill();
+    await press('Test connection');
+    expect(box('Host key')).toHaveAccessibleDescription(/Host key is needed\./);
+    expect(server.bodies('POST', 'sources/test')).toHaveLength(0);
+  });
+
+  it('shows at the key file that one of the two keys is needed', async () => {
+    await fill();
+    await user.type(box('Host key'), 'ssh-ed25519 AAAAexample');
+    server.state.once['POST sources/test'] = [() => json({ error: 'sources.depot.key_file or key_env must be set', code: 'invalid_request' }, 400)];
+    await press('Test connection');
+    await waitFor(() => expect(box('Private key file')).toHaveAttribute('aria-invalid', 'true'));
+    expect(box('Private key file')).toHaveAccessibleDescription(/Private key file or key_env must be set\./);
+  });
+});
+
+describe('an SFTP source is read only', () => {
+  it('starts read only, with the switch locked on, and sends it so', async () => {
+    render(SourcesSettings);
+    await user.click(await screen.findByRole('button', { name: 'Add source' }));
+    await press('SFTP A folder on a server you reach over SSH, with a private key or a password.');
+    const readOnly = screen.getByRole('switch', { name: 'Read only' });
+    expect(readOnly).toBeChecked();
+    expect(readOnly).toBeDisabled();
+    await user.type(box('Name'), 'Depot');
+    await user.type(box('Host'), 'sftp.example.org');
+    await user.type(box('User'), 'night');
+    await user.type(box('Folder'), '/prompts');
+    await user.type(box('Host key'), 'ssh-ed25519 AAAAexample');
+    await press('Test connection');
+    await waitFor(() => expect(server.bodies('POST', 'sources/test').at(-1)).toEqual(expect.objectContaining({ kind: 'sftp', read_only: true, snapshot: 'keep' })));
+  });
+
+  it('shows a refusal of read only at the switch', async () => {
+    render(SourcesSettings);
+    await user.click(await screen.findByRole('button', { name: 'Add source' }));
+    await press('SFTP A folder on a server you reach over SSH, with a private key or a password.');
+    await user.type(box('Name'), 'Depot');
+    await user.type(box('Host'), 'sftp.example.org');
+    await user.type(box('User'), 'night');
+    await user.type(box('Folder'), '/prompts');
+    await user.type(box('Host key'), 'ssh-ed25519 AAAAexample');
+    server.state.once['POST sources/test'] = [() => json({ error: 'sources.depot.read_only must be true: an SFTP source only reads prompts for now', code: 'invalid_request' }, 400)];
+    await press('Test connection');
+    expect(await screen.findByText(/Read only must be true: an SFTP source only reads prompts for now\./)).toBeVisible();
+    expect(screen.queryByText(/The test could not run/)).toBeNull();
+  });
+});
+
 describe('what happens to a file taken by name', () => {
   const removed = () => screen.getByRole('radio', { name: /^Remove it from the source/ });
   const kept = () => screen.getByRole('radio', { name: /^Keep it there/ });
