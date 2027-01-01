@@ -6,6 +6,8 @@
     address: string;
     range: import('../engine').LogRange;
   }>();
+  // When the page was left or its tab hidden, for the rows of a relative range (staleAfterAway).
+  const leftAt = new WeakMap<object, number>();
   type ControlState = { view: 'list' | 'sql'; filter: import('../engine').LogFilter };
   const controlStates = new WeakMap<object, ControlState>();
 
@@ -40,7 +42,7 @@
   import { type CountsResult, type LogFilter, type LogRange, type LogRow, type LogsDB, type LogsInfo, type LogsPageHooks } from '../engine';
   import { loadMonaco } from '../monaco';
   import SqlTab from '../sql/SqlTab.svelte';
-  import { logsHash, rangeFromAddress, sameAddressRange } from './address';
+  import { logsHash, rangeFromAddress, renewedRange, sameAddressRange, staleAfterAway } from './address';
   import Details from './Details.svelte';
   import Filters from './Filters.svelte';
   import { tuckedCount } from './filter-view';
@@ -205,7 +207,18 @@
   }
 
   function tabShown() {
-    if (document.hidden || !infoDue || disposed) return;
+    if (disposed) return;
+    if (document.hidden) {
+      if (!leftAt.has(engine)) leftAt.set(engine, Date.now());
+      return;
+    }
+    const left = leftAt.get(engine);
+    leftAt.delete(engine);
+    // Follow brings the new rows itself; a range that waits for an answer or is being read is left alone.
+    if (scopeLoaded && !following && !loading && !pending && !requestedRange && logRoute.id === 'logs' && staleAfterAway(db.state.range, left)) {
+      changeRange(renewedRange(db.state.range!), filter);
+    }
+    if (!infoDue) return;
     infoDue = false;
     void readInfo();
   }
@@ -328,6 +341,16 @@
     const address = origin.hash;
     try {
       const loaded = loadedTargets.get(engine);
+      // One rule for every way back: after a long time away the rows of a relative range are read again.
+      const stale = preserveLoaded && Boolean(db.state.load) && staleAfterAway(db.state.range, leftAt.get(engine));
+      if (preserveLoaded) leftAt.delete(engine);
+      if (stale && address === '#activity') {
+        const renewed = renewedRange(db.state.range!);
+        replaceLogsAddress(logsHash(renewed));
+        origin = logRoute;
+        await load(renewed, {});
+        return;
+      }
       if (preserveLoaded && db.state.load && address === '#activity') {
         replaceLogsAddress(db.state.range ? logsHash(db.state.range) : '#activity');
         origin = logRoute;
@@ -343,12 +366,12 @@
           replaceLogsAddress(canonical);
           origin = logRoute;
         }
-        if (db.state.load && sameAddressRange(db.state.range, target.range)) {
+        if (db.state.load && !stale && sameAddressRange(db.state.range, target.range)) {
           if (await refreshCounts(origin)) scopeLoaded = true;
           return;
         }
       } else {
-        if (db.state.load && loaded?.address === address && sameAddressRange(db.state.range, loaded.range)) {
+        if (db.state.load && !stale && loaded?.address === address && sameAddressRange(db.state.range, loaded.range)) {
           if (await refreshCounts(origin)) scopeLoaded = true;
           return;
         }
@@ -733,6 +756,7 @@
     document.addEventListener('visibilitychange', tabShown);
     return () => {
       document.removeEventListener('visibilitychange', tabShown);
+      if (!leftAt.has(engine)) leftAt.set(engine, Date.now());
       off.forEach((stop) => stop());
       page.leave();
       if (followTimer !== undefined) window.clearTimeout(followTimer);
