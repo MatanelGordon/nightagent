@@ -3,25 +3,27 @@ package main
 import (
 	"cmp"
 	"fmt"
-	"slices"
 )
 
 // How a run asks the one rule of requires_success.go about its steps.
 
 // stepVerdict asks afterParents for step i of a run. parents are the steps it
 // waits for, and verdicts what was decided for the steps before it. What holds
-// a step holds those behind it: behind a done step that waits, because a step
-// before it runs again, they wait too, and behind a step that should not have
-// run they are skipped. decider is the step that decided a skip and end what
+// a step holds those behind it: behind a step that waits, because a step
+// before it runs again, they wait too where its end would let them run (done,
+// or failed for a step that does not require success), and behind a done step
+// that should not have run they are skipped. A step that has not ended, did
+// not start or went on in the chain keeps its own status: those behind it
+// wait. decider is the step that decided a skip and end what
 // it counts as, else -1.
 func stepVerdict(r *run, i int, parents []int, verdicts []parentsVerdict) (verdict parentsVerdict, decider int, end string) {
 	ends := make([]string, len(parents))
 	for at, parent := range parents {
 		ends[at] = r.Steps[parent].Status
 		switch {
-		case verdicts[parent] == verdictSkip && !slices.Contains([]string{"failed", "canceled", "skipped"}, ends[at]):
+		case verdicts[parent] == verdictSkip && ends[at] == "done":
 			ends[at] = "skipped"
-		case verdicts[parent] == verdictWait && ends[at] == "done":
+		case verdicts[parent] == verdictWait && (ends[at] == "done" || ends[at] == "failed" && !r.Steps[i].requiresSuccess()):
 			ends[at] = ""
 		}
 	}
@@ -48,6 +50,18 @@ func skipCause(r *run, decider int, because []string) string {
 		return ""
 	}
 	return cmp.Or(because[decider], r.Steps[decider].Name)
+}
+
+// skipRoot is the step a skip is told with, and how it ended: decider, or,
+// when decider is done and only passes on what holds it, the step named cause
+// that did not end well. So nobody reads "the previous step was skipped"
+// about a step that is done.
+func skipRoot(r *run, decider int, end, cause string) (*step, string) {
+	p := r.Steps[decider]
+	if root := r.getStep(cause); p.Status == "done" && root != nil && root != p {
+		return root, root.Status
+	}
+	return p, end
 }
 
 // skipMessage says in a record that p is skipped, because the step decider

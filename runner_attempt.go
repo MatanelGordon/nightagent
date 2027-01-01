@@ -40,6 +40,9 @@ func (e *engine) launch(r *run, p *step, now time.Time) {
 	}
 	session := p.Session
 	p.Attempts++
+	if before.Attempts == 0 {
+		p.FailedParents = savedParents(r.ID, e.failedParents(stepParents(r, p)))
+	}
 	if p.Started.IsZero() {
 		p.Started = now
 	}

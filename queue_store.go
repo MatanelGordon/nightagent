@@ -369,6 +369,9 @@ func (e *engine) queueReplace(next *queueState, id, staged string) error {
 	if before.Name != after.Name {
 		data["was"] = before.Name
 	}
+	if before.RequiresSuccess != after.RequiresSuccess {
+		data["requires_success"] = after.RequiresSuccess
+	}
 	events.emit(queueChanged, where{}, after.Name+" changed in the chain", data)
 	return nil
 }

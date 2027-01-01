@@ -50,8 +50,11 @@ func TestParentNoteWhy(t *testing.T) {
 		t.Fatalf("one line: %q", got)
 	}
 	got := cutLine(strings.Repeat("é", 400), 501)
-	if got != strings.Repeat("é", 250)+" [cut]" {
+	if got != strings.Repeat("é", 247)+" [cut]" {
 		t.Fatalf("cut to %d bytes: %q", len(got), got)
+	}
+	if got = cutLine(strings.Repeat("x", 600), parentWhyBytes); len(got) != parentWhyBytes || !strings.HasSuffix(got, " [cut]") {
+		t.Fatalf("a long error is %d bytes with its mark: %q", len(got), got)
 	}
 }
 

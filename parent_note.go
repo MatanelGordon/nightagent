@@ -50,12 +50,15 @@ func (e *engine) failedParents(parents []stepRef) []parentEnd {
 	return failed
 }
 
-// cutLine is text on one line without control characters, cut to limit bytes
-// at a character.
+// cutMark ends a text that was cut.
+const cutMark = " [cut]"
+
+// cutLine is text on one line without control characters, cut at a character
+// so that it is at most limit bytes with its mark.
 func cutLine(text string, limit int) string {
 	text = strings.Join(strings.Fields(oneLine(text)), " ")
 	if len(text) > limit {
-		text = string(validJoinPrefix([]byte(text), limit)) + " [cut]"
+		text = string(validJoinPrefix([]byte(text), max(limit-len(cutMark), 0))) + cutMark
 	}
 	return text
 }

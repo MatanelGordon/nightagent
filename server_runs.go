@@ -198,6 +198,9 @@ func directPrompts(candidates []queueCandidate, entries []queueEntry, staged map
 		parsed.Source = entry.Source
 		parsed.File = entry.File
 		parsed.RerunOf = entry.RerunOf
+		// As queuePrompts does for a run from the chain: the entry decides, so a
+		// step of a run from before the key keeps the rule of then.
+		parsed.RequiresSuccess = entry.RequiresSuccess
 		for _, parent := range entry.After {
 			parsed.After = append(parsed.After, byID[parent].Name)
 		}

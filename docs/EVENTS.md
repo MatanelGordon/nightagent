@@ -222,7 +222,7 @@ What to do:
 |---|---|
 | `done` | Steps that finished. |
 | `failed` | Steps that failed. |
-| `skipped` | Steps skipped because an earlier one of the chain did not finish. |
+| `skipped` | Steps skipped because a step before them was canceled or skipped, or failed while they require success. |
 | `canceled` | Steps that the operator canceled. |
 | `not_started` | Steps that the stop time kept from starting. |
 | `moved` (optional) | Steps that made no attempt before the working hours closed and went on in the chain; records of earlier releases have none. |

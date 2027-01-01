@@ -25,7 +25,6 @@ func (e *engine) launchReport(r *run, p *step) {
 	s := e.s
 	model := e.model(s)
 	model.at = where{Run: r.ID, Step: p.Name}
-	model.previous = parentReportLines(e.failedParents(stepParents(r, p)))
 	copyStep := *p
 	copyStep.Events = append([]event(nil), p.Events...)
 	e.tasks.Add(1)
@@ -131,7 +130,6 @@ func makeReport(ctx context.Context, s *settings, j job, p step, model *reportMo
 		gaps.add("answer", "the answer could not be read: "+err.Error())
 	}
 	final := reportText(string(raw))
-	input.WriteString(model.previous)
 	warnings := readSession(&input, filepath.Join(root, ".state", j.step+".log"), p, final, &gaps)
 	input.WriteString("\nFinal result:\n")
 	input.WriteString(final)

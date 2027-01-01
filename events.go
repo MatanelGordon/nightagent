@@ -251,7 +251,7 @@ var (
 		Fields: []fieldDef{
 			field("done", "Steps that finished"),
 			field("failed", "Steps that failed"),
-			field("skipped", "Steps skipped because an earlier one of the chain did not finish"),
+			field("skipped", "Steps skipped because a step before them was canceled or skipped, or failed while they require success"),
 			field("canceled", "Steps that the operator canceled"),
 			field("not_started", "Steps that the stop time kept from starting"),
 			field("moved?", "Steps that made no attempt before the working hours closed and went on in the chain; records of earlier releases have none"),
