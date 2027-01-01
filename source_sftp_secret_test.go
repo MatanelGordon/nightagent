@@ -16,18 +16,6 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// sftpTestNeedsPassword skips a test of the password sign in while the kind
-// has no field for it.
-func sftpTestNeedsPassword(t *testing.T) {
-	t.Helper()
-	for _, field := range sftpSourceFields {
-		if field.Key == "password" {
-			return
-		}
-	}
-	t.Skip("the kind sftp has no field password: the password sign in is not in this tree")
-}
-
 // sftpTestPassword makes a password for one test. No other text looks like it,
 // so finding it anywhere is a leak.
 func sftpTestPassword(t *testing.T) string {
@@ -53,7 +41,7 @@ func sftpTestPasswordSource(t *testing.T, server *sftpTestServer, password, fold
 	}}
 	opened, err := openSFTPSource(config, sourceEnv{})
 	must(t, err)
-	return opened.(*sftpSource)
+	return sftpTestEnds(t, opened.(*sftpSource))
 }
 
 // sftpSwept is every text the app gave out for a source during a test.
@@ -99,10 +87,7 @@ func (s *sftpSwept) use(what string, src source) {
 // it holds the secret of an S3 source.
 func TestSFTPSecretSweep(t *testing.T) {
 	t.Run("key", func(t *testing.T) { sftpSecretSweep(t, false) })
-	t.Run("password", func(t *testing.T) {
-		sftpTestNeedsPassword(t)
-		sftpSecretSweep(t, true)
-	})
+	t.Run("password", func(t *testing.T) { sftpSecretSweep(t, true) })
 }
 
 func sftpSecretSweep(t *testing.T, withPassword bool) {
@@ -145,8 +130,8 @@ func sftpSecretSweep(t *testing.T, withPassword bool) {
 	fetchHostKey := func(what string) {
 		t.Helper()
 		status, answer := request(what+": host key", http.MethodPost, "/api/sources/host-key", fmt.Sprintf(`{"host":%q,"port":%s}`, host, port), "")
-		if status == http.StatusOK && answer["host_key"] == "" {
-			t.Fatalf("%s: the fetch of the host key answered without a key", what)
+		if key, _ := answer["host_key"].(string); status != http.StatusOK || !strings.HasPrefix(key, "ssh-ed25519 ") {
+			t.Fatalf("%s: the fetch of the host key answered %d: %v", what, status, answer)
 		}
 	}
 
@@ -174,6 +159,9 @@ func sftpSecretSweep(t *testing.T, withPassword bool) {
 		request(what+": draft test", http.MethodPost, "/api/sources/test", body(false), "")
 	}
 	round("well")
+	if listed := swept.texts["the API: well: list"]; len(listed) != 1 || !strings.Contains(listed[0], `"pool"`) {
+		t.Fatalf("the list of the sources shows no pool, so its state is not searched: %v", listed)
+	}
 	if entries, err := src.List(context.Background()); err != nil {
 		t.Fatalf("the saved source does not list while the server is well: %v (%d entries)", err, len(entries))
 	}
@@ -251,7 +239,6 @@ func sftpSecretSweep(t *testing.T, withPassword bool) {
 // password offers it once for each connection, offers no key, and says
 // nothing of the password when the server refuses it.
 func TestSFTPPasswordSignInAtAHostileServer(t *testing.T) {
-	sftpTestNeedsPassword(t)
 	password := sftpTestPassword(t)
 	server := startSFTPTestServer(t, nil)
 	server.SetPassword(password)

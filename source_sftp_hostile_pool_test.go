@@ -9,17 +9,6 @@ import (
 	"time"
 )
 
-// sftpTestPoolOf returns the state of the pool of a source, and skips the
-// test while the source has none.
-func sftpTestPoolOf(t *testing.T, src *sftpSource) func() sftpPoolState {
-	t.Helper()
-	pooled, ok := any(src).(interface{ PoolState() sftpPoolState })
-	if !ok {
-		t.Skip("the SFTP source has no connection pool in this tree")
-	}
-	return pooled.PoolState
-}
-
 // sftpTestPoolIsClean fails when the state of a pool holds a long text.
 func sftpTestPoolIsClean(t *testing.T, state sftpPoolState) {
 	t.Helper()
@@ -95,12 +84,10 @@ func TestSFTPReconnectMeetsAnotherHostKey(t *testing.T) {
 	if server.SignIns.Load() != signIns || server.Passwords.Load() != passwords {
 		t.Fatalf("a sign in was tried after the host key changed: %d keys, %d passwords", server.SignIns.Load()-signIns, server.Passwords.Load()-passwords)
 	}
-	if pooled, ok := any(src).(interface{ PoolState() sftpPoolState }); ok {
-		state := pooled.PoolState()
-		sftpTestPoolIsClean(t, state)
-		if state.State == "ok" {
-			t.Fatalf("the pool says %q after the host key was refused", state.State)
-		}
+	state := src.PoolState()
+	sftpTestPoolIsClean(t, state)
+	if state.State != "down" {
+		t.Fatalf("the pool says %q after the host key was refused", state.State)
 	}
 	sftpTestLeft(t, server, src)
 }
@@ -111,7 +98,6 @@ func TestSFTPReconnectMeetsAnotherHostKey(t *testing.T) {
 func TestSFTPPoolAtAServerWithFewConnections(t *testing.T) {
 	server, keyFile, _ := startSFTPHostileFiles(t)
 	src := sftpTestSource(t, server, keyFile, "/names", 5*time.Second)
-	state := sftpTestPoolOf(t, src)
 	server.MaxOpen.Store(2)
 	must(t, sftpTestReadGood(src))
 
@@ -137,13 +123,12 @@ func TestSFTPPoolAtAServerWithFewConnections(t *testing.T) {
 		sftpTestShort(t, "a failed read", err.Error())
 		t.Errorf("a read failed at a server that allows two connections: %v", err)
 	}
-	after := state()
+	after := src.PoolState()
 	sftpTestPoolIsClean(t, after)
-	if after.State == "down" {
-		t.Fatalf("the pool is down while connections work: %+v", after)
-	}
-	if limited := after.Read.LimitedTo; limited < 0 || limited > 2 {
-		t.Fatalf("the read connections are limited to %d at a server that allows two", limited)
+	// The pool counts its limit when a connection is refused, which can be
+	// while another one still opens: it says one or two, never more.
+	if limit := after.Read.LimitedTo; after.State != "limited" || limit < 1 || limit > 2 {
+		t.Fatalf("the pool at a server that allows two connections: %+v", after)
 	}
 	// One connection for the first read, and at most one attempt of each call.
 	if connects := server.Connects.Load(); connects > 1+calls {
@@ -157,12 +142,10 @@ func TestSFTPPoolAtAServerWithFewConnections(t *testing.T) {
 // password, further calls fail without another offer, so a wrong password is
 // not tried again and again at the server.
 func TestSFTPPoolWaitsAfterARefusedPassword(t *testing.T) {
-	sftpTestNeedsPassword(t)
 	server := startSFTPTestServer(t, nil)
 	server.SetPassword(sftpTestPassword(t))
 	wrong := sftpTestPassword(t)
 	src := sftpTestPasswordSource(t, server, wrong, "/", 5*time.Second)
-	state := sftpTestPoolOf(t, src)
 
 	started := time.Now()
 	for range 6 {
@@ -183,7 +166,7 @@ func TestSFTPPoolWaitsAfterARefusedPassword(t *testing.T) {
 	if offers := server.Passwords.Load(); offers < 1 || offers > 2 {
 		t.Fatalf("the server saw %d passwords for six calls", offers)
 	}
-	after := state()
+	after := src.PoolState()
 	sftpTestPoolIsClean(t, after)
 	for _, text := range []string{after.Read.LastError, after.Write.LastError, after.Health.LastError} {
 		if strings.Contains(text, wrong) {

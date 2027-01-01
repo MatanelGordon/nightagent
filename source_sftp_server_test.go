@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/pem"
@@ -34,6 +35,8 @@ type sftpTestServer struct {
 
 	// The hostile modes. A number counts connections from 1, and 0 is off.
 	Hang              syncatomic.Bool  // the sign in works, then nothing is answered
+	Flood             syncatomic.Bool  // the sign in works, then requests come without end
+	Flooded           syncatomic.Int64 // requests of the flood that were sent
 	RefuseConnFrom    syncatomic.Int32 // this connection and every later one is closed at once
 	RefuseSessionFrom syncatomic.Int32 // on this connection and every later one no session opens
 	MaxOpen           syncatomic.Int32 // a connection beyond this many open ones is closed at once
@@ -130,7 +133,21 @@ func sftpTestSource(t *testing.T, server *sftpTestServer, keyFile, folder string
 	if err != nil {
 		t.Fatal(err)
 	}
-	return opened.(*sftpSource)
+	return sftpTestEnds(t, opened.(*sftpSource))
+}
+
+// sftpTestEnds closes a source at the end of its test, so that the pool of a
+// source that was used leaves no goroutine and no connection behind.
+func sftpTestEnds(t *testing.T, src *sftpSource) *sftpSource {
+	t.Helper()
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := src.Close(ctx); err != nil {
+			t.Logf("closing the source at the end of the test: %v", err)
+		}
+	})
+	return src
 }
 
 func sftpTestKeyFile(t *testing.T, content []byte) string {
@@ -257,6 +274,13 @@ func (s *sftpTestServer) serve(raw net.Conn, number, open int32) {
 		return
 	}
 	go ssh.DiscardRequests(requests)
+	for s.Flood.Load() {
+		// No channel is answered either: the client gets only requests.
+		if _, _, err := conn.SendRequest("flood@example.com", false, make([]byte, 16<<10)); err != nil {
+			return
+		}
+		s.Flooded.Add(1)
+	}
 	if s.Hang.Load() {
 		_ = conn.Wait() // no channel is answered until the client leaves
 		return

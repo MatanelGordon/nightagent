@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -12,7 +13,7 @@ import (
 // ends in a short error within the time limit, and leaves no connection.
 func TestSFTPHostileFilesAreRefused(t *testing.T) {
 	server, keyFile, files := startSFTPHostileFiles(t)
-	read := func(folder, name string, timeout time.Duration, want ...string) error {
+	failing := func(folder, name string, timeout time.Duration, want ...string) error {
 		t.Helper()
 		src := sftpTestSource(t, server, keyFile, folder, timeout)
 		err := sftpTestHeld(t, server, src, "reading "+folder+"/"+name, func() error {
@@ -33,8 +34,27 @@ func TestSFTPHostileFilesAreRefused(t *testing.T) {
 		return err
 	}
 
+	// read is failing for the cases that look at nothing but the wanted text.
+	read := func(folder, name string, timeout time.Duration, want ...string) {
+		t.Helper()
+		if err := failing(folder, name, timeout, want...); err == nil {
+			t.Fatalf("%s/%s was read", folder, name)
+		}
+	}
+
 	t.Run("a listing of 20 000 names", func(t *testing.T) {
 		src := sftpTestSource(t, server, keyFile, "/many", 5*time.Second)
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		defer func() {
+			// What the refused listing cost: every entry is held for a moment.
+			runtime.ReadMemStats(&after)
+			used := (after.TotalAlloc - before.TotalAlloc) >> 20
+			t.Logf("the refused listing of %d names allocated %d MiB", sftpHostileManyNames, used)
+			if used > 256 {
+				t.Errorf("the refused listing allocated %d MiB", used)
+			}
+		}()
 		err := sftpTestHeld(t, server, src, "the listing", func() error {
 			entries, err := src.List(context.Background())
 			if len(entries) != 0 {
@@ -70,7 +90,7 @@ func TestSFTPHostileFilesAreRefused(t *testing.T) {
 	})
 
 	t.Run("one byte a second", func(t *testing.T) {
-		if err := read("/drip", "a.md", time.Second); !sftpTestLate(err) {
+		if err := failing("/drip", "a.md", time.Second); !sftpTestLate(err) {
 			t.Fatalf("the slow file: %v, want the time limit", err)
 		}
 	})
@@ -91,6 +111,12 @@ func TestSFTPHostileFilesAreRefused(t *testing.T) {
 			t.Fatal("the read after the cut made no new connection")
 		}
 		sftpTestLeft(t, server, src)
+	})
+
+	// A prompt is read only when the open file is the one that was looked at
+	// before. A server that cannot say what the open file is gets no read.
+	t.Run("no answer about the open file", func(t *testing.T) {
+		read("/nofstat", "a.md", 5*time.Second, "cannot be read")
 	})
 
 	t.Run("two links in a loop", func(t *testing.T) {
@@ -188,6 +214,32 @@ func TestSFTPServerThatHangsAfterSignIn(t *testing.T) {
 	}
 }
 
+// TestSFTPServerThatFloodsRequests: a server that signs in and then sends
+// requests without end, and never opens the session, is left at the time
+// limit. This is the shape of a flood, not a copy of a known attack.
+func TestSFTPServerThatFloodsRequests(t *testing.T) {
+	public, private := sftpTestKey(t)
+	server := startSFTPTestServer(t, public)
+	server.Flood.Store(true)
+	keyFile := sftpTestKeyFile(t, private)
+	src := sftpTestSource(t, server, keyFile, "/prompts", time.Second)
+	if err := sftpTestHeld(t, server, src, "List", func() error {
+		_, err := src.List(context.Background())
+		return err
+	}); !sftpTestLate(err) {
+		t.Fatalf("List: %v, want the time limit", err)
+	}
+	src = sftpTestSource(t, server, keyFile, "/prompts", time.Second)
+	started := time.Now()
+	if health := src.Check(context.Background()); health.OK || time.Since(started) > 3*time.Second {
+		t.Fatalf("Check = %+v after %s", health, time.Since(started))
+	}
+	sftpTestLeft(t, server, src)
+	if server.Flooded.Load() == 0 {
+		t.Fatal("no request of the flood was sent, so the case proves nothing")
+	}
+}
+
 // TestSFTPServerThatRefuses: a server that closes every connection at once,
 // and one that signs in and opens no session, fail each operation quickly
 // and keep nothing open.
@@ -202,15 +254,20 @@ func TestSFTPServerThatRefuses(t *testing.T) {
 			refuse(server)
 			keyFile := sftpTestKeyFile(t, private)
 			src := sftpTestSource(t, server, keyFile, "/prompts", 2*time.Second)
-			sftpTestHeld(t, server, src, "List", func() error {
+			// What the server refuses is never blamed on the saved host key.
+			if err := sftpTestHeld(t, server, src, "List", func() error {
 				_, err := src.List(context.Background())
 				return err
-			})
+			}); errors.Is(err, errSFTPHostKey) {
+				t.Fatalf("List blames the host key: %v", err)
+			}
 			src = sftpTestSource(t, server, keyFile, "/prompts", 2*time.Second)
-			sftpTestHeld(t, server, src, "Read", func() error {
+			if err := sftpTestHeld(t, server, src, "Read", func() error {
 				_, _, err := src.Read(context.Background(), sourceEntry{Name: "a.md"})
 				return err
-			})
+			}); errors.Is(err, errSFTPHostKey) {
+				t.Fatalf("Read blames the host key: %v", err)
+			}
 			src = sftpTestSource(t, server, keyFile, "/prompts", 2*time.Second)
 			health := src.Check(context.Background())
 			if health.OK {

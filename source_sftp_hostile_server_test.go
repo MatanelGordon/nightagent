@@ -23,6 +23,7 @@ import (
 //	        prompt may have, grows.md has another size once it is open
 //	/drip   a.md comes one byte a second
 //	/cut    a.md: the server closes the connection in the middle of it
+//	/nofstat a.md: the server does not answer the question about an open file
 //
 // It counts what reached it, so that a test can say what was never asked.
 type sftpHostileFiles struct {
@@ -88,9 +89,14 @@ func (h *sftpHostileFiles) info(name string, opened bool) (os.FileInfo, bool, er
 		return sftpHostileInfo{name: name[strings.LastIndex(name, "/")+1:], size: size, mode: 0644}, true, nil
 	}
 	switch name {
-	case "/many", "/names", "/loop", "/lie", "/drip", "/cut":
+	case "/many", "/names", "/loop", "/lie", "/drip", "/cut", "/nofstat":
 		return sftpHostileInfo{name: name[1:], mode: os.ModeDir | 0755}, true, nil
 	case "/names/good.md":
+		return file(4)
+	case "/nofstat/a.md":
+		if opened {
+			return nil, true, sftp.ErrSSHFxOpUnsupported
+		}
 		return file(4)
 	case "/lie/small.md", "/drip/a.md":
 		return file(10)
@@ -151,7 +157,7 @@ func (h *sftpHostileFiles) Fileread(request *sftp.Request) (io.ReaderAt, error) 
 	h.Asked.Add(1)
 	h.Opened.Add(1)
 	switch request.Filepath {
-	case "/names/good.md":
+	case "/names/good.md", "/nofstat/a.md":
 		return strings.NewReader("good"), nil
 	case "/lie/small.md":
 		return sftpHostileBody{files: h}, nil
@@ -209,17 +215,13 @@ func startSFTPHostileFiles(t *testing.T) (*sftpTestServer, string, *sftpHostileF
 	return server, sftpTestKeyFile(t, private), files
 }
 
-// sftpTestLeft closes the source, when it is one that keeps connections, and
-// waits until the server has no connection left.
+// sftpTestLeft closes the sources, which keep their connections until then,
+// and waits until the server has no connection left.
 func sftpTestLeft(t *testing.T, server *sftpTestServer, sources ...*sftpSource) {
 	t.Helper()
 	for _, src := range sources {
-		closer, keeps := any(src).(interface{ Close(context.Context) error })
-		if !keeps {
-			continue
-		}
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		err := closer.Close(ctx)
+		err := src.Close(ctx)
 		cancel()
 		if err != nil {
 			t.Fatalf("closing the source: %v", err)
