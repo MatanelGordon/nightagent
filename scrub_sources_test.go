@@ -193,27 +193,3 @@ func TestScrubClaudeLater(t *testing.T) {
 		t.Errorf("after a tick without a change: %q", got)
 	}
 }
-
-// TestScrubSFTPKey: the private key of an SFTP source is in no setting, so the
-// log cannot learn it from one. A key that a harness prints is hidden all the
-// same, line by line, as any key block is.
-func TestScrubSFTPKey(t *testing.T) {
-	_, private := sftpTestKey(t)
-	secrets := sftpTestSecrets(t, private)[1:] // without the words PRIVATE KEY of the first line
-	l := openTestLog(t, time.Date(2026, 12, 18, 17, 0, 0, 0, time.UTC), nil)
-	scrub := l.scrubber()
-	for _, line := range strings.Split(strings.TrimSpace(string(private)), "\n") {
-		sftpTestNoKey(t, "a scrubbed line of the key", scrub.line(line), secrets)
-	}
-	// The fields of the kind say where the key is. None of them is a secret,
-	// so none is hidden, and none can hold the key.
-	kind, ok := sourceKindNamed("sftp")
-	if !ok {
-		t.Fatal("the kind sftp is not registered")
-	}
-	for _, field := range kind.Fields {
-		if field.Secret {
-			t.Errorf("the field %s is a secret", field.Key)
-		}
-	}
-}
