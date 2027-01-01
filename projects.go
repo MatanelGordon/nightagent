@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 )
 
@@ -36,7 +37,8 @@ func projectsPath(s *settings) string {
 
 // readProjects returns the projects and the tag of the file. A missing file is
 // an empty list, and a read makes neither the file nor its folder. A file of
-// another version or with an unknown key is an error and stays as it is.
+// another version, with an unknown key, or with an ID that the API does not
+// write (empty, malformed or repeated) is an error and stays as it is.
 func readProjects(s *settings) (projectsDisk, string, error) {
 	empty := projectsDisk{Version: projectsVersion, Projects: []project{}}
 	b, err := os.ReadFile(projectsPath(s))
@@ -57,6 +59,14 @@ func readProjects(s *settings) (projectsDisk, string, error) {
 	}
 	if disk.Projects == nil {
 		disk.Projects = []project{}
+	}
+	for i, p := range disk.Projects {
+		if !sourceIDPattern.MatchString(p.ID) {
+			return empty, "", fmt.Errorf("project %d has the ID %q, which is not a project ID", i+1, p.ID)
+		}
+		if slices.ContainsFunc(disk.Projects[:i], func(other project) bool { return other.ID == p.ID }) {
+			return empty, "", fmt.Errorf("the project ID %q is there more than once", p.ID)
+		}
 	}
 	return disk, projectsTag(b), nil
 }

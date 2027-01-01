@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -46,6 +47,37 @@ func TestProjectsStoreRoundTrip(t *testing.T) {
 	must(t, err)
 	if tag != `"`+digest(b)+`"` {
 		t.Errorf("the tag %s is not the digest of the file", tag)
+	}
+}
+
+// The API writes only IDs that it can address, one entry for each. A file with
+// another ID was edited by hand, and is refused as it is.
+func TestProjectsStoreRefusesBadIDs(t *testing.T) {
+	entry := func(id string) string {
+		return `{"id":"` + id + `","name":"A","folder":"/a","created":"2026-05-04T03:02:01Z"}`
+	}
+	for name, entries := range map[string]string{
+		"an empty ID":      entry(""),
+		"a malformed ID":   entry("Shop site"),
+		"a repeated ID":    entry("a") + "," + entry("b") + "," + entry("a"),
+		"an ID too long":   entry("a" + strings.Repeat("b", 32)),
+		"no ID at all":     `{"name":"A","folder":"/a","created":"2026-05-04T03:02:01Z"}`,
+		"a digit in front": entry("2shops"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := quietSettings(t, nil)
+			content := `{"version":1,"projects":[` + entries + `]}`
+			must(t, os.MkdirAll(filepath.Dir(projectsPath(s)), 0700))
+			must(t, os.WriteFile(projectsPath(s), []byte(content), 0600))
+			if disk, _, err := readProjects(s); err == nil {
+				t.Fatalf("the file was read: %+v", disk.Projects)
+			}
+			after, err := os.ReadFile(projectsPath(s))
+			must(t, err)
+			if !bytes.Equal(after, []byte(content)) {
+				t.Errorf("the file changed to %s", after)
+			}
+		})
 	}
 }
 
