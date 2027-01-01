@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -130,6 +131,45 @@ func validateOutputDir(s *settings) error {
 	}
 	return nil
 }
+
+// checkedOutputDir repeats validateOutputDir for a prompt that is about to be
+// told its output folder, against the file system as it is now: a link made or
+// pointed elsewhere after the settings were loaded is seen here. A prompt
+// without an output folder is not checked. It reads the disk, so it runs
+// outside the lock of the engine, and waits no longer than folderCheckTime and
+// ctx: a network share that died can block such a call for good. The look can
+// go on after that, so it reads only s, which is not written once it is loaded.
+func checkedOutputDir(ctx context.Context, s *settings, p prompt) error {
+	if promptOutputDir(s, p) == "" {
+		return nil
+	}
+	limited, cancel := context.WithTimeout(ctx, folderCheckTime)
+	defer cancel()
+	var refusal error
+	err := folderChecks.answer(limited, outputCheckKey(s), func() error { refusal = outputDirRefusal(s); return nil })
+	switch {
+	case ctx.Err() != nil: // canceled, or NightAgent stops
+		return ctx.Err()
+	case err != nil: // also when too many looks at folders wait already
+		return fmt.Errorf("the prompt was not started, because its output folder (harness.output_dir) did not answer within %s: check that the disk or the network share is there", folderCheckTime)
+	case refusal != nil:
+		return fmt.Errorf("the prompt was not started, because its output folder is no longer allowed: %w", refusal)
+	}
+	return nil
+}
+
+// outputDirRefusal is validateOutputDir, and says where the folder leads now
+// when that is not the path of the setting: the owner sees that it is a link.
+func outputDirRefusal(s *settings) error {
+	err := validateOutputDir(s)
+	if dir, real := outputDir(s), resolvedPath(outputDir(s)); err != nil && real != dir {
+		return fmt.Errorf("%w (harness.output_dir is %s, which now leads to %s)", err, dir, real)
+	}
+	return err
+}
+
+// outputCheckKey names the look at the output folder of s in folderChecks.
+func outputCheckKey(s *settings) string { return "output " + outputDir(s) }
 
 // unfollowedFolder refuses the output folder while a folder it must stay out
 // of is behind a link that cannot be followed: nothing says where that folder
