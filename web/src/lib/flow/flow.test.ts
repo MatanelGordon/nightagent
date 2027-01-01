@@ -313,15 +313,22 @@ describe('chain flow components', () => {
       disconnect() {}
     });
     vi.stubGlobal('DOMMatrixReadOnly', class { m22 = 1; });
-    const three: ChainNode[] = [...nodes, { id: 'three', lane: 'a', order: 2, label: '3a-strict.md', state: 'queued' }];
+    const held = 'Skipped: the previous step was canceled';
+    const four: ChainNode[] = [
+      ...nodes, { id: 'three', lane: 'a', order: 2, label: '3a-strict.md', state: 'canceled' },
+      { id: 'four', lane: 'a', order: 3, label: '4a-after.md', state: 'skipped' }
+    ];
     render(FlowCanvas, {
-      label: 'Arrows', nodes: three, lanes: [{ id: 'a', label: 'Chain a' }],
-      edges: [{ id: 'plain', source: 'one', target: 'two' }, { id: 'strict', source: 'two', target: 'three', requires: true }]
+      label: 'Arrows', nodes: four, lanes: [{ id: 'a', label: 'Chain a' }],
+      edges: [
+        { id: 'plain', source: 'one', target: 'two' }, { id: 'strict', source: 'two', target: 'three', requires: true },
+        { id: 'held', source: 'three', target: 'four', state: 'blocked', label: held, reason: held }
+      ]
     });
     let nodeElements: Element[] = [];
     await waitFor(() => {
       nodeElements = [...document.querySelectorAll('.svelte-flow__node')];
-      expect(nodeElements).toHaveLength(3);
+      expect(nodeElements).toHaveLength(4);
       expect(nodeElements.every((element) => observed.has(element))).toBe(true);
     });
     for (const element of nodeElements) {
@@ -332,10 +339,10 @@ describe('chain flow components', () => {
     }
     const measurement = observed.get(nodeElements[0])!;
     measurement.callback(nodeElements.map((target) => ({ target } as ResizeObserverEntry)), measurement.observer);
-    await waitFor(() => expect(document.querySelectorAll('.svelte-flow__edge')).toHaveLength(2));
+    await waitFor(() => expect(document.querySelectorAll('.svelte-flow__edge')).toHaveLength(3));
 
     const strict = document.querySelector<SVGGElement>('.svelte-flow__edge.edge-requires')!;
-    const plain = document.querySelector<SVGGElement>('.svelte-flow__edge:not(.edge-requires)')!;
+    const plain = document.querySelector<SVGGElement>('.svelte-flow__edge.edge-queued:not(.edge-requires)')!;
     // The special arrow: its accessible name and hover text, a thick line, a closed head and a badge in words.
     expect(strict).toHaveAttribute('aria-label', 'Runs only if the previous step succeeded');
     expect(strict.querySelector('title')?.textContent).toBe('Runs only if the previous step succeeded');
@@ -351,6 +358,15 @@ describe('chain flow components', () => {
     // Both lines have the same colour: only the shape and the words differ.
     const colour = (edge: Element) => line(edge).getAttribute('style')!.match(/stroke: ([^;]+)/)![1];
     expect(colour(strict)).toBe(colour(plain));
+
+    // An arrow that runs anyway and says why its step was skipped: the reason in words, and not the rule.
+    const skipped = document.querySelector<SVGGElement>('.svelte-flow__edge.edge-blocked')!;
+    expect(document.querySelector('[data-edge-reason]')).toHaveTextContent(held);
+    expect(document.querySelector('[data-edge-reason]')).not.toHaveAttribute('title');
+    expect(skipped.querySelector('title')).toBeNull();
+    expect(skipped).not.toHaveAttribute('aria-label', 'Runs only if the previous step succeeded');
+    expect(line(skipped).getAttribute('marker-end')).toMatch(/arrow(?!closed)/);
+    expect(line(skipped).getAttribute('style')).toContain('stroke-dasharray');
   });
 
   it('shows a legend of the two arrows beside the canvas whenever it has a line', async () => {
