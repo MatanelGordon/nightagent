@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -182,7 +183,144 @@ func TestOutputDirValidationLinks(t *testing.T) {
 	}
 }
 
+// linkOrSkip makes a symbolic link, or skips the test where none can be made.
+func linkOrSkip(t *testing.T, target, link string) {
+	t.Helper()
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("no symbolic links here: %v", err)
+	}
+}
+
+// A link whose target is not there yet cannot be followed, so nothing says
+// where the folder will be once the target is made: it is refused.
+func TestOutputDirValidationDanglingLinks(t *testing.T) {
+	s := quietSettings(t, nil)
+	home := filepath.Dir(s.file)
+	must(t, os.MkdirAll(filepath.Join(home, "real"), 0o755))
+	linkOrSkip(t, filepath.Join(home, "later"), filepath.Join(home, "out"))
+	linkOrSkip(t, filepath.Join(home, "share", "not-yet"), filepath.Join(home, "real", "deep"))
+	linkOrSkip(t, filepath.Join(home, "circle"), filepath.Join(home, "circle"))
+	// A link to a link whose target is missing cannot be followed either.
+	linkOrSkip(t, filepath.Join(home, "out"), filepath.Join(home, "chain"))
+	// A link that can be followed: what is missing behind it is no link.
+	linkOrSkip(t, filepath.Join(home, "real"), filepath.Join(home, "good"))
+	for _, value := range []string{"out", "out/new", filepath.Join(home, "out"), "real/deep", "real/deep/a/b", "circle/x", "chain", "chain/new"} {
+		s.values["harness"]["output_dir"] = value
+		if err := validateOutputDir(s); err == nil || !strings.HasPrefix(err.Error(), "harness.output_dir") || !strings.Contains(err.Error(), "symbolic link") {
+			t.Errorf("a link without a target, %q, gave %v", value, err)
+		}
+	}
+	// Folders that are simply not there yet, with no link on the way, stay allowed.
+	for _, value := range []string{"real/new", "real/new/deeper", "fresh/a/b", "good/new", "good/new/deeper"} {
+		s.values["harness"]["output_dir"] = value
+		if err := validateOutputDir(s); err != nil {
+			t.Errorf("%q was refused: %v", value, err)
+		}
+	}
+	// What the gap allowed: the target is made later and the folder is the inbox.
+	must(t, os.MkdirAll(folderPath(s, "inbox"), 0o755))
+	linkOrSkip(t, folderPath(s, "inbox"), filepath.Join(home, "share", "not-yet"))
+	s.values["harness"]["output_dir"] = "real/deep"
+	if err := validateOutputDir(s); err == nil || !strings.HasPrefix(err.Error(), "harness.output_dir") {
+		t.Errorf("a chain of links to the inbox gave %v", err)
+	}
+}
+
+// The Settings page saves through PUT /api/settings: a refused folder comes
+// back as the refusal and neither the file nor the running settings take it.
+func TestOutputDirRefusedBySettingsAPI(t *testing.T) {
+	s := quietSettings(t, nil)
+	e := idleEngine(t, s)
+	home := filepath.Dir(s.file)
+	bodies := map[string]string{"the inbox": `{"harness":{"output_dir":"share/inbox"}}`, "a parent": `{"harness":{"output_dir":"../out"}}`}
+	if err := os.Symlink(filepath.Join(home, "later"), filepath.Join(home, "out")); err == nil {
+		bodies["a link without a target"] = `{"harness":{"output_dir":"out/new"}}`
+	}
+	for name, body := range bodies {
+		response := send(e, "PUT", "/api/settings", body, nil)
+		if response.Code != 400 || !strings.Contains(response.Body.String(), "harness.output_dir must") {
+			t.Errorf("%s: %d %s", name, response.Code, response.Body)
+		}
+		if b, err := os.ReadFile(s.file); err == nil && strings.Contains(string(b), "output_dir") {
+			t.Errorf("%s: the refused folder was written: %s", name, b)
+		}
+		if view := send(e, "GET", "/api/settings", "", nil).Body.String(); strings.Contains(view, "share/inbox") || strings.Contains(view, "../out") || strings.Contains(view, "out/new") {
+			t.Errorf("%s: the refused folder is in the settings: %s", name, view)
+		}
+	}
+	if response := send(e, "PUT", "/api/settings", `{"harness":{"output_dir":"made"}}`, nil); response.Code != 200 {
+		t.Fatalf("a good folder: %d %s", response.Code, response.Body)
+	}
+	next, err := loadSettings(s.file)
+	must(t, err)
+	if got := next.str("harness", "output_dir"); got != "made" {
+		t.Errorf("after the save the file has %q", got)
+	}
+}
+
+// A step whose output folder cannot be saved in run.json is not started: the
+// attempt returns the error and cancels with errStateNotSaved.
+func TestOutputDirNotSaved(t *testing.T) {
+	s := quietSettings(t, func(c config) { c["harness"]["output_dir"] = "/tmp/night" })
+	e := idleEngine(t, s)
+	r := persistedGraphRun(t, e, s)
+	// A folder with something in it where run.json belongs: the save cannot replace it.
+	must(t, os.Remove(e.statePath(r.ID)))
+	must(t, os.MkdirAll(filepath.Join(e.statePath(r.ID), "in-the-way"), 0o755))
+	var cause error
+	o, _ := e.attempt(context.Background(), job{r.ID, r.Steps[0].Name}, s, attemptInput{at: time.Now(), cancel: func(err error) { cause = err }})
+	if o.err == nil || !strings.Contains(o.err.Error(), "save the output folder of the step") {
+		t.Fatalf("the attempt gave %v", o.err)
+	}
+	if !errors.Is(cause, errStateNotSaved) {
+		t.Errorf("the attempt was cancelled with %v", cause)
+	}
+	if o.session != "" {
+		t.Errorf("the harness was started: session %q", o.session)
+	}
+	e.mu.Lock()
+	kept := e.getRun(r.ID).getStep(r.Steps[0].Name).OutputDir
+	e.mu.Unlock()
+	if kept != "" {
+		t.Errorf("the step kept the unsaved folder %q", kept)
+	}
+}
+
 // The check must run where the settings file is loaded, not only by itself.
+// A folder of NightAgent behind a link that cannot be followed hides where it
+// will be, so the output folder cannot be told apart from it: it is refused,
+// and names the setting to repair.
+func TestOutputDirValidationUnfollowedFolders(t *testing.T) {
+	s := quietSettings(t, nil)
+	home := filepath.Dir(s.file)
+	linkOrSkip(t, filepath.Join(home, "data", "ctx"), filepath.Join(home, "ctx"))
+	linkOrSkip(t, filepath.Join(home, "data", "notes"), filepath.Join(home, "notes"))
+	refused := func(setting string) {
+		t.Helper()
+		err := validateOutputDir(s)
+		if err == nil || !strings.HasPrefix(err.Error(), "harness.output_dir") || !strings.Contains(err.Error(), setting) {
+			t.Errorf("an output folder with %s behind a link without a target gave %v", setting, err)
+		}
+	}
+	// Nothing changes for an installation that does not use the setting.
+	s.values["folders"]["context"] = filepath.Join(home, "ctx", "shared")
+	if err := validateOutputDir(s); err != nil {
+		t.Errorf("no output folder was refused: %v", err)
+	}
+	// Once data/ctx is made, data/ctx/shared is the context folder.
+	s.values["harness"]["output_dir"] = filepath.Join(home, "data", "ctx", "shared")
+	refused("folders.context")
+	s.values["harness"]["output_dir"] = "elsewhere"
+	refused("folders.context")
+	s.values["folders"]["context"] = ""
+	if err := validateOutputDir(s); err != nil {
+		t.Errorf("%q was refused with the context folder off: %v", "elsewhere", err)
+	}
+	s.values["harness"]["night_note"] = "notes/night-note.txt"
+	s.values["harness"]["output_dir"] = "data/notes"
+	refused("harness.night_note")
+}
+
 func TestOutputDirRefusedAtLoad(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "nightagent.yaml")
 	write(t, file, "server: {username: op}\nfolders: {share: share}\nharness: {output_dir: share/inbox}\n")

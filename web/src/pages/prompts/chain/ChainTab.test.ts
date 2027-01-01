@@ -257,6 +257,8 @@ describe('ChainTab', () => {
     expect(waiting).toHaveTextContent(/retries in/);
     expect(within(waiting).queryByRole('button', { name: 'Retry' })).toBeNull();
 
+    // The whole Queue, its Flow node and its List card included, offers the retry of the failed step once.
+    expect(screen.getAllByRole('button', { name: 'Retry' })).toHaveLength(1);
     await user.click(within(failed).getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(get(notices).find(({ key }) => key?.startsWith('retry-step:'))).toMatchObject({
       text: 'The step could not be retried. Try again or check the Activity page.', detail: 'another run is active'

@@ -1,0 +1,94 @@
+import { cleanup, render, screen, within } from '@testing-library/svelte';
+import { afterEach, describe, expect, it } from 'vitest';
+import ChainGraph from './ChainGraph.svelte';
+import ChainNodeView from './ChainNode.svelte';
+import { waitsFor } from './sentences';
+import type { ChainEdge, ChainLane, ChainNode } from './types';
+
+const first: ChainNode = {
+  id: 'facts', lane: 'b', order: 0, label: '1-moon-facts.md', state: 'done', duration: '12 s',
+  href: '#step/run/1-moon-facts.md', answerHref: '#step/run/1-moon-facts.md/answer',
+  reportHref: '#report/run/1-moon-facts.md', logHref: '#step/run/1-moon-facts.md/log'
+};
+const reader: ChainNode = { ...first, id: 'reader', label: '1-moon-reader.md', href: '#step/run/1-moon-reader.md' };
+const joined: ChainNode = {
+  id: 'fails', lane: 'b', order: 1, label: '5-moon-fails-on-purpose.md', state: 'failed', attempts: 2, maxAttempts: 3,
+  href: '#step/run/5-moon-fails-on-purpose.md', logHref: '#step/run/5-moon-fails-on-purpose.md/log'
+};
+const waiting: ChainNode = { id: 'last', lane: 'b', order: 2, label: '6-moon-last.md', state: 'queued', href: '#step/run/6-moon-last.md' };
+const nodes = [first, reader, joined, waiting];
+const edges: ChainEdge[] = [
+  { id: 'a', source: 'facts', target: 'fails' }, { id: 'b', source: 'reader', target: 'fails' }, { id: 'c', source: 'fails', target: 'last' }
+];
+const lanes: ChainLane[] = [{ id: 'b', label: 'Chain B', summary: 'stopped after 5-moon-fails-on-purpose.md failed' }];
+const sentence = 'After 1-moon-facts.md and 1-moon-reader.md';
+
+// The three renderings of one step: the Flow node, the List card and the phone card.
+function renderings(node: ChainNode) {
+  const flow = render(ChainNodeView, { id: node.id, data: { node, waits: waitsFor(node, nodes, edges) }, selected: false, standalone: true });
+  const list = render(ChainGraph, { label: 'Run', nodes, edges, lanes, initialView: 'list' });
+  const phone = render(ChainGraph, { label: 'Run', nodes, edges, lanes, initialView: 'flow' });
+  const item = (view: typeof list, name: string) => within(within(view.container).getByRole('list', { name })).getByRole('listitem', { name: new RegExp(`^${node.label}`) });
+  return {
+    flow: flow.container.querySelector<HTMLElement>('article')!,
+    list: item(list, 'Run as a list'),
+    phone: item(phone, 'Run as a vertical flow')
+  };
+}
+
+const card = (inside: HTMLElement) => inside.querySelector<HTMLElement>('[data-step-card]')!;
+// The Flow node is the small one: the size of the name and the link over the whole card are all that differ.
+const markup = (inside: HTMLElement) => card(inside).innerHTML.replace(/<!--.*?-->/g, '').replace(/ aria-label="[^"]*"/g, '').replace(/ (text-xs|after:absolute after:inset-0) link/, ' link');
+
+describe('the step card', () => {
+  afterEach(cleanup);
+
+  it('has the links Answer, Report and Output log and the status in the Flow node, the List card and the phone card', () => {
+    for (const [name, inside] of Object.entries(renderings(first))) {
+      const scope = within(card(inside));
+      expect(scope.getByRole('link', { name: 'Answer' }), name).toHaveAttribute('href', '#step/run/1-moon-facts.md/answer');
+      expect(scope.getByRole('link', { name: 'Report' }), name).toHaveAttribute('href', '#report/run/1-moon-facts.md');
+      expect(scope.getByRole('link', { name: 'Output log' }), name).toHaveAttribute('href', '#step/run/1-moon-facts.md/log');
+      // The status is the last thing of the first row, beside the name, in each of them.
+      expect(card(inside).firstElementChild!.lastElementChild, name).toBe(scope.getByRole('status'));
+      expect(scope.getByRole('status'), name).toHaveTextContent('Done');
+    }
+  });
+
+  it('draws the same markup in all three', () => {
+    for (const step of [first, joined, waiting]) {
+      const { flow, list, phone } = renderings(step);
+      expect(markup(list)).toBe(markup(phone));
+      expect(markup(flow)).toBe(markup(list));
+      cleanup();
+    }
+  });
+
+  it('invents no link: a step without an answer or a report has none, and one that has not run has no link but its name', () => {
+    for (const [name, inside] of Object.entries(renderings(joined))) {
+      const scope = within(card(inside));
+      expect(scope.queryByRole('link', { name: 'Answer' }), name).toBeNull();
+      expect(scope.queryByRole('link', { name: 'Report' }), name).toBeNull();
+      expect(scope.getByRole('link', { name: 'Output log' }), name).toBeVisible();
+      expect(scope.getByText('Attempt 2 (max 3)'), name).toBeVisible();
+    }
+    cleanup();
+    for (const inside of Object.values(renderings(waiting))) expect(within(card(inside)).getAllByRole('link')).toHaveLength(1);
+  });
+
+  it('says what a step waits for in the same words in Flow and in both lists', () => {
+    expect(waitsFor(joined, nodes, edges)).toBe(sentence);
+    for (const [name, inside] of Object.entries(renderings(joined))) {
+      expect(card(inside).querySelector('[data-step-waits]'), name).toHaveTextContent(sentence);
+    }
+  });
+
+  it('says why a chain stopped above the Flow canvas and in both lists', () => {
+    const flow = render(ChainGraph, { label: 'Run', nodes, edges, lanes, initialView: 'flow' });
+    expect(within(flow.container).getByRole('list', { name: 'Run chains' })).toHaveTextContent('Chain B · stopped after 5-moon-fails-on-purpose.md failed');
+    expect(within(flow.container).getByRole('list', { name: 'Run as a vertical flow' })).toHaveTextContent('stopped after 5-moon-fails-on-purpose.md failed');
+    cleanup();
+    render(ChainGraph, { label: 'Run', nodes, edges, lanes, initialView: 'list' });
+    expect(screen.getByRole('list', { name: 'Run as a list' })).toHaveTextContent('stopped after 5-moon-fails-on-purpose.md failed');
+  });
+});

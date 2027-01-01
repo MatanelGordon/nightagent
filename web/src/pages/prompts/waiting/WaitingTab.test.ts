@@ -45,6 +45,16 @@ describe('WaitingTab', () => {
     expect(row('plan.md').getByText('Draft')).toBeVisible();
   });
 
+  it('draws the rules under a row and under the editor header as wide as their text, not wider', async () => {
+    render(WaitingTab, { props: { waiting: list([item('plan.md')]), name: 'plan.md' } });
+    const header = (await screen.findByRole('heading', { name: 'plan.md' })).closest('header')!;
+    for (const ruled of [screen.getByRole('button', { name: 'Edit plan.md' }).closest('li')!, header]) {
+      // The rule is inset by what the text is inset by, at each width.
+      expect(ruled).not.toHaveClass('border-b');
+      expect(ruled).toHaveClass('px-4', 'after:inset-x-4', 'tab:px-6', 'tab:after:inset-x-6', 'after:border-b');
+    }
+  });
+
   it('distinguishes a blocked file from a draft', () => {
     const waiting = list([item('1a-plan.md', { blocked: true })], true);
     render(WaitingTab, { props: { waiting, next: planned } });

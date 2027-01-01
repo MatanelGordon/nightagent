@@ -96,6 +96,25 @@ async function insideHours(service) {
     assert.equal(await button(page, 'Run now').count(), 0, 'Run now shows inside working hours');
     await shots(page, 'chain-empty', () => heading(page, 'The queue is empty').waitFor());
 
+    // The page shows no place to drop a file until a file is dragged over it.
+    const overlay = page.locator('[data-drop-overlay]');
+    const drag = (type) =>
+      page.locator('[data-route=prompts]').evaluate((target, type) => {
+        const dataTransfer = new DataTransfer();
+        dataTransfer.items.add(new File(['# Dragged'], 'dragged.md', {type: 'text/markdown'}));
+        target.dispatchEvent(new DragEvent(type, {dataTransfer, bubbles: true, cancelable: true}));
+      }, type);
+    assert.equal(await overlay.count(), 0, 'the drop overlay shows at rest');
+    assert.equal(
+      await page.locator('[data-route=prompts] input[type=file]').count(),
+      0,
+      'the Queue still has a drop zone of its own',
+    );
+    await drag('dragenter');
+    await overlay.waitFor();
+    await drag('dragleave');
+    await overlay.waitFor({state: 'detached'});
+
     // A prompt that is added starts by itself.
     await upload('first.md', '# First\n\n[HOLD:first]\n');
     await whenItStarts(page).filter({hasText: 'Starts right away.'}).waitFor();
@@ -115,6 +134,24 @@ async function insideHours(service) {
     const first = decodeURIComponent((await runLink(page).getAttribute('href')).slice(5));
     await stands(page, 'first.md', /Running since/);
     await page.getByRole('tab', {name: /^Queue\s*1$/}).waitFor();
+    // One step stands in a low band on the page's own ground, not in a grey hall.
+    const ground = await page.locator('[data-flow-canvas]').evaluate((canvas) => {
+      const colour = (element) => getComputedStyle(element).backgroundColor;
+      const dots = canvas.querySelector('.svelte-flow__background');
+      return {
+        height: canvas.offsetHeight,
+        flow: colour(canvas.querySelector('.svelte-flow')),
+        dots: dots ? colour(dots) : '',
+        page: colour(document.body),
+      };
+    });
+    console.log('flow canvas with one step:', JSON.stringify(ground));
+    assert.ok(ground.height <= 200, `one step has a canvas ${ground.height} px high`);
+    assert.equal(ground.flow, ground.page, 'the flow canvas is not on the ground of the page');
+    assert.ok(
+      ['', 'rgba(0, 0, 0, 0)', ground.page].includes(ground.dots),
+      `the dots of the canvas are on ${ground.dots}`,
+    );
     assert.deepEqual(await names(), [], 'the prompt that runs is still ahead in the chain');
     for (const control of ['Pause', 'Stop'])
       await button(page.locator('[data-chain-status]'), control).waitFor();

@@ -136,8 +136,8 @@ func TestHookFailures(t *testing.T) {
 	failing, _ := hookScript(t, "echo 'a word of the script'\nexit 3\n")
 	slow := filepath.Join(t.TempDir(), "slow.sh")
 	must(t, os.WriteFile(slow, []byte("#!/bin/sh\nsleep 30\n"), 0700))
-	gone := httptest.NewServer(http.NotFoundHandler())
-	gone.Close()
+	// Not the port of a server that was closed: the next server can be given that one.
+	const nobody = "http://127.0.0.1:1"
 	sample := feedEvent{At: time.Now(), Event: "step_finished", Run: "r1", Step: "-rf.md", Status: "done"}
 	on := []string{"step_finished"}
 	for _, test := range []struct {
@@ -152,7 +152,7 @@ func TestHookFailures(t *testing.T) {
 		{"too slow", hookConfig{Events: on, Command: []string{slow}, Timeout: "1s"}, false, "timeout", "longer than 1s"},
 		{"switched off", hookConfig{Events: on, Command: []string{failing}}, true, "commands_off", "mcp.hook_commands"},
 		{"an option", hookConfig{Events: on, Command: []string{failing, "{step}"}}, false, "bad_argument", "begins with -"},
-		{"nobody there", hookConfig{Events: on, URL: gone.URL + "/secret-path"}, false, "unreachable", "could not be reached"},
+		{"nobody there", hookConfig{Events: on, URL: nobody + "/secret-path"}, false, "unreachable", "could not be reached"},
 		{"refused", hookConfig{Events: on, URL: newHookReceiver(t, http.StatusForbidden).URL}, false, "http_status", "answered 403"},
 		{"a redirect", hookConfig{Events: on, URL: newHookReceiver(t, http.StatusFound).URL}, false, "http_status", "answered 302"},
 	} {

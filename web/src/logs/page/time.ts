@@ -1,6 +1,8 @@
 import type { TimeValue } from '../engine';
 import { clock, dateTimeParts, instant } from '../../lib/format';
 
+const DAY = 86_400_000;
+
 export function partsOf(value: TimeValue, zone: string): Record<string, string> {
   return dateTimeParts(value, { timeZone: zone }) ?? {};
 }
@@ -19,7 +21,12 @@ export function timeOfWall(text: string, zone: string): number {
     const part = partsOf(at, zone);
     return Date.UTC(+part.year, +part.month - 1, +part.day, +part.hour, +part.minute, +part.second) - Math.floor(at / 1000) * 1000;
   };
-  return utc - offset(utc - offset(utc));
+  // The zone's offsets a day before and a day after give every instant this clock time can be.
+  const candidates = [...new Set([offset(utc - DAY), offset(utc + DAY)])].map((shift) => utc - shift);
+  const shown = candidates.filter((at) => utc - at === offset(at));
+  // A time the clock shows twice is the first one, as the server and the schedule read it.
+  // A time the clock skips is read with the offset of before the change: 02:30 becomes 03:30.
+  return shown.length ? Math.min(...shown) : Math.max(...candidates);
 }
 
 export function shortTime(value: TimeValue, zone: string, seconds = false): string {
@@ -30,7 +37,4 @@ export function clockTime(value: TimeValue, zone: string, milliseconds = false):
   return clock(value, { timeZone: zone, seconds: true, milliseconds, abbreviation: false });
 }
 
-export function availableZones(): string[] {
-  const supported = (Intl as typeof Intl & { supportedValuesOf?: (key: 'timeZone') => string[] }).supportedValuesOf?.('timeZone') ?? [];
-  return [...new Set(['UTC', Intl.DateTimeFormat().resolvedOptions().timeZone, ...supported])].filter(Boolean).sort();
-}
+export { availableZones } from '../../lib/ui/zones';

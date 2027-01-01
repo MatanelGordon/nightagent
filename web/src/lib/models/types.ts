@@ -5,6 +5,7 @@ export type ModelField = {
   label: string;
   help: string;
   type: 'text' | 'url' | 'number' | 'decimal' | 'choice' | 'duration' | string;
+  unit?: string;
   choices?: string[];
   default: unknown;
   secret?: boolean;

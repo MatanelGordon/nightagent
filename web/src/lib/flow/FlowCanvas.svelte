@@ -4,6 +4,7 @@
   import FlowFrame from './FlowFrame.svelte';
   import { CHAIN_NODE_SIZE } from './dimensions';
   import { layoutChainGraph } from './layout';
+  import { waitsFor } from './sentences';
   import type { ChainEdge, ChainLane, ChainNode } from './types';
 
   export let label: string;
@@ -21,13 +22,18 @@
 
   const nodeTypes = { chain: ChainNodeView };
   $: layout = layoutChainGraph(nodes, lanes, edges);
+  // The canvas is as high as its steps need at full size, with the room the fit leaves around them: one row of
+  // steps is a low band and not a hall. Graphs that reach the ceiling keep the height, and so the zoom, they had.
+  $: tops = layout.nodes.map((node) => node.position.y);
+  $: extent = tops.length ? Math.max(...tops) - Math.min(...tops) + CHAIN_NODE_SIZE.height : 0;
+  $: height = Math.min(Math.max(Math.ceil(extent / 0.8), 160), tall ? 720 : 620);
   $: flowNodes = layout.nodes.map((node) => ({
     id: node.id,
     type: 'chain',
     position: node.position,
     initialWidth: CHAIN_NODE_SIZE.width,
     initialHeight: CHAIN_NODE_SIZE.height,
-    data: { node, selectable, onselect, onopen },
+    data: { node, waits: waitsFor(node, nodes, edges), selectable, onselect, onopen },
     selected: node.selected,
     draggable: false,
     // Picking goes through each node's own button; xyflow's click-to-select would drift from it.
@@ -59,7 +65,7 @@
     {minZoom}
     edges={flowEdges}
     {nodeTypes}
-    style={`width:100%;height:${Math.min(Math.max(layout.height, 260), 620) + (tall ? 100 : 0)}px;`}
+    style={`width:100%;height:${height}px;`}
   />
 {/key}
 

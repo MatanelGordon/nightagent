@@ -31,7 +31,7 @@
   export let next: NextRun = noNextRun;
   export let loading = false;
   export let error = '';
-  export let onadd: (file?: File) => void = () => undefined;
+  export let onadd: () => void = () => undefined;
   export let onrefresh: () => Promise<QueueState | void> = async () => undefined;
   const pageActive = resolveLoadsOnDestroy('queue');
 
@@ -174,11 +174,6 @@
     event.preventDefault();
     event.stopPropagation();
     requestLeave(() => { window.location.hash = anchor.hash; });
-  }
-
-  function dropped(event: DragEvent) {
-    const file = event.dataTransfer?.files?.[0];
-    if (file) onadd(file);
   }
 
   async function refreshConflictRevision() {
@@ -324,11 +319,6 @@
 <section class="mt-5 min-w-0" aria-labelledby="chain-heading" aria-busy={loading}>
   <h2 id="chain-heading" class="sr-only">Queue</h2>
   <ChainStatus {runs} {next} takes={runNow && queue ? taken(queue) : ''} onchanged={onrefresh} />
-
-  <label class="mt-4 flex min-h-16 cursor-pointer items-center justify-center gap-3 rounded-panel border border-dashed border-line-strong bg-ink-950/40 px-4 py-3 text-center text-sm text-muted hover:border-accent/60 hover:text-fg" on:dragover|preventDefault on:drop|preventDefault={dropped}>
-    <span aria-hidden="true" class="pointer-coarse:hidden">↑</span><span class="pointer-coarse:hidden" data-drop-copy>Drop a Markdown file to add it, or <span class="link">choose one</span></span><span class="hidden link pointer-coarse:inline">Add a Markdown file</span>
-    <input class="sr-only" type="file" accept=".md,text/markdown" aria-label="Add a Markdown file to the queue" on:change={(event) => { const file = event.currentTarget.files?.[0]; if (file) onadd(file); }}>
-  </label>
 
   {#if loading && !queue}<Empty title="Loading the queue…" state="loading" />
   {:else if error && !queue}<div class="mt-4 rounded-panel border border-bad/40 bg-bad/10 px-4 py-3" role="alert"><p class="text-bad">{error}</p><button type="button" class="btn mt-3" on:click={onrefresh}>Try again</button></div>

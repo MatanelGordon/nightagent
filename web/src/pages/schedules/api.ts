@@ -1,5 +1,6 @@
 import { requestJSON, requestResponse } from '../../lib/api';
 import { actionErrorDetail } from '../../lib/notices';
+import { availableZones } from '../../lib/ui/zones';
 
 export type ScheduleIssue = { code?: string; error: string; fields?: Record<string, string> };
 export type RunRef = { id: string; step: string; status: string; started?: string; scheduled_for?: string };
@@ -24,7 +25,8 @@ export type ScheduleHistory = RunRef & { revision: string; timezone: string; sum
 export const listSchedules = (query: Record<string, string> = {}) =>
   requestJSON<ScheduleList>(`schedules?${new URLSearchParams({ ...query, limit: '50' })}`);
 
-export const zones = () => ['UTC', ...(Intl.supportedValuesOf?.('timeZone') ?? [])];
+// zones is the list of the shared time-zone control, the same in Working hours, Schedules and Activity.
+export const zones = availableZones;
 
 export function uiState(value: string): 'running' | 'queued' | 'waiting' | 'done' | 'failed' | 'skipped' | 'canceled' {
   if (['running', 'queued', 'waiting', 'done', 'failed', 'skipped', 'canceled'].includes(value)) return value as ReturnType<typeof uiState>;
