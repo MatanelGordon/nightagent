@@ -125,8 +125,16 @@ of the connection and **Save** are still needed after that.
 
 - The prompts are the regular `.md` files directly in the folder. Subfolders,
   hidden files and names with a control character are left out.
-- A symbolic link is never followed: links are left out of the list, and a
-  read of a name that is a link is refused.
+- A symbolic link is left out of the list, and a read of a name that is a
+  link is refused. NightAgent looks at the name before and after the read, and
+  the opened file must have the size and time it saw before.
+- This check has a limit. SFTP (protocol version 3) has no way to open a file
+  without following a link. Someone who can write in the folder at the same
+  moment can swap a file for a link between the checks, and NightAgent then
+  reads another file that the SFTP account may read. So give the source an
+  account that can read only its folder (on OpenSSH, `ChrootDirectory` with
+  `ForceCommand internal-sftp`), and let nobody you do not trust write in that
+  folder.
 - A name never leaves the folder: a name with a slash or `..` is refused
   before anything is sent to the server.
 - A prompt is at most 8 MiB. A folder whose listing is larger than 10000
@@ -542,3 +550,12 @@ Read the state on the row of the source in **Settings › Sources**, or
 | `the last connection failed, and the next one is tried later`            | The source is down and waits. The row says when it connects again.                                                                                                                                                                                                                                                                                                                           |
 | `the source is closed, because the settings changed or NightAgent stops` | A call was running while the settings were saved. It works again at the next use.                                                                                                                                                                                                                                                                                                            |
 | Health **Slow**                                                          | A read took more than half of `timeout`. On a slow link raise `timeout`; it covers the wait, the sign-in and the read.                                                                                                                                                                                                                                                                       |
+
+**A server that limits connections.** Reads and writes come first. When the
+server allows fewer connections than the source wants, the health connection
+gives way: it is closed, never lent to a read or a write. The row then shows
+the kind as **limited to n**, and the source
+tries by itself to open more: after 60 seconds, then twice as long each time,
+up to every 10 minutes. To end the limit, set `MaxSessions`, `MaxStartups` and
+the limits per account on the server to at least `read_connections` +
+`write_connections` + 1, or lower `read_connections` and `write_connections`.
