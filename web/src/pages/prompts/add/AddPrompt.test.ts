@@ -388,6 +388,8 @@ describe('AddPrompt', () => {
     expect(await screen.findByText('41 B · Device title')).toBeVisible();
     expect(text).toHaveBeenCalledOnce();
 
+    await waitFor(() => expect(button('Add to queue')).toBeEnabled());
+
     const picker = screen.getByRole('heading', { name: 'The prompt' }).closest('section');
     if (!picker) throw new Error('The file picker was not found.');
     await fireEvent.drop(picker, { dataTransfer: { files: [new File(['pixels'], 'picture.png', { type: 'image/png' })] } });
@@ -396,6 +398,17 @@ describe('AddPrompt', () => {
     expect(screen.getAllByRole('alert')).toHaveLength(1);
     expect(screen.queryByText('picture.png')).not.toBeInTheDocument();
     expect(within(picker).getByText('device.md')).toBeVisible();
+    // The earlier file is still the choice, so it can still be added.
+    expect(button('Add to queue')).toBeEnabled();
+  });
+
+  it('names a refused file that was dropped on the page inside the upload area', async () => {
+    render(AddPrompt, { props: props({ queue: empty, sources: [share, lab], initialFile: new File(['pixels'], 'picture.png', { type: 'image/png' }) }) });
+    const picker = screen.getByRole('heading', { name: 'The prompt' }).closest('section');
+    if (!picker) throw new Error('The file picker was not found.');
+    expect(await within(picker).findByRole('alert')).toHaveTextContent('picture.png is not a .md file. Choose a Markdown file.');
+    expect(within(picker).getByText('Drop a Markdown file here')).toBeInTheDocument();
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
   });
 
   it('names a file that is not Markdown inside the drop zone', async () => {

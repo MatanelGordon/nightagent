@@ -39,6 +39,7 @@
 
   $: if (selectedFile) mode = 'shared';
   $: if (device) mode = 'device';
+  $: if (fileError) mode = 'device'; // A refused file is named in the upload area, also when it was dropped on the page.
   $: enabled = sources.filter((source) => source.enabled);
   $: inboxSource = enabled.find((source) => source.builtin);
   $: added = enabled.filter((source) => !source.builtin);

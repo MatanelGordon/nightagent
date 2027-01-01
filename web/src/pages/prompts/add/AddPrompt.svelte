@@ -136,6 +136,7 @@
     timing = '';
     plan = undefined;
     error = '';
+    fileError = '';
     valid = false;
     showRename = false;
     historyRename = '';
@@ -298,8 +299,7 @@
     fileError = '';
     if (!chosen.name.toLowerCase().endsWith('.md')) {
       fileError = `${chosen.name} is not a .md file. Choose a Markdown file.`;
-      valid = false;
-      return;
+      return; // A file chosen before stays the choice and can still be added.
     }
     let content: string;
     try { content = await chosen.text(); }
