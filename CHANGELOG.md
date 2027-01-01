@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The breadcrumb of a run names the run ("Runs › 2026-12-21_2239"); before it read "Runs › Run".
+- **Drafts** has no visible heading under its tab, like **Queue**: the tab already names it. Screen readers still get the heading.
 - **Add a prompt** says "picture.png is not a .md file. Choose a Markdown file." inside the upload area, where the file was dropped or chosen; before it was a banner above the form that pushed the form down.
 - A row of **Drafts** no longer carries the word "Draft": every row of that tab is one. A row still says when its file starts, or that a copy is in the queue.
 - The web server reads its base path under the same lock as a save of the settings. The service reads it once, before the first request, so no request was answered wrongly; the unguarded read was a data race that the race detector reported in the tests.
