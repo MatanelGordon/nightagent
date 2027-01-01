@@ -3,7 +3,24 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const css = readFileSync(resolve(process.cwd(), 'src/app.css'), 'utf8');
+const tokens = readFileSync(resolve(process.cwd(), 'src/tokens.css'), 'utf8');
 const app = readFileSync(resolve(process.cwd(), 'src/App.svelte'), 'utf8');
+
+describe('the tokens', () => {
+  it('come from tokens.css right after Tailwind, and app.css sets no colour of its own', () => {
+    expect(css.indexOf('@import "tailwindcss";')).toBeGreaterThanOrEqual(0);
+    expect(css.replace(/\r/g, '').split('\n').filter((line) => line.startsWith('@import')).slice(0, 2)).toEqual(['@import "tailwindcss";', '@import "./tokens.css";']);
+    expect(css).not.toMatch(/--color-[\w-]+:|--shadow-float:/);
+  });
+
+  it('say the night palette: a cool accent, and yellow only as a warning', () => {
+    const value = (name: string) => new RegExp(`--color-${name}: (#[0-9a-f]{6});`).exec(tokens)?.[1];
+    expect(value('ink-900')).toBe('#080c18');
+    expect(value('accent')).toBe('#8fdcff');
+    expect(value('warn')).toBe('#f2cf9a');
+    expect(tokens).not.toMatch(/#f2b84b|#ffcd70/i);
+  });
+});
 
 describe('shared selected states', () => {
   it.each([
