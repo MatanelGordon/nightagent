@@ -82,7 +82,7 @@ func (f chainFacts) when(entry queueEntry, names map[string]string) queueWhen {
 		return queueWhen{Code: "blocked", Issue: hold.issue, Step: &ref, Retry: f.steps[ref].retry, Reason: hold.reason}
 	}
 	for _, ref := range entry.AfterSteps {
-		if link := f.steps[ref]; !link.met && link.status != "failed" {
+		if link := f.steps[ref].as(entry.RequiresSuccess); !link.met && link.status != "failed" {
 			after = append(after, ref.Step)
 		}
 	}

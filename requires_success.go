@@ -39,6 +39,13 @@ func afterParents(requiresSuccess bool, ends []string) (verdict parentsVerdict, 
 	return verdict, -1
 }
 
+// letsRun says whether a step that ended as end lets the one behind it run, as
+// far as that step goes.
+func letsRun(requiresSuccess bool, end string) bool {
+	verdict, _ := afterParents(requiresSuccess, []string{end})
+	return verdict == verdictRun
+}
+
 // skipReason names why a step is skipped after a step that ended as end: the
 // code for the API and the events, and the note a person reads.
 func skipReason(end string) (code, note string) {

@@ -9,15 +9,19 @@ import "time"
 // lanes of that run are those of the machine.
 
 // holdsLane says whether a step with that status is at work, also while it
-// waits for a usage limit or for its next attempt.
+// waits for a usage limit or for its next attempt. A step whose worker still
+// runs holds its lane too, whatever its status (lanesHeld).
 func holdsLane(status string) bool {
 	return status == "running" || status == "waiting_for_budget" || status == "retrying"
 }
 
-func lanesHeld(r *run) int {
-	held := 0
+// lanesHeld counts the lanes that are not free for r: its steps at work, and
+// each step whose worker has not ended yet, such as one that was canceled, also
+// in a run that finished meanwhile. The caller holds e.mu.
+func (e *engine) lanesHeld(r *run) int {
+	held := len(e.workers)
 	for _, p := range r.Steps {
-		if holdsLane(p.Status) {
+		if holdsLane(p.Status) && e.workers[job{r.ID, p.Name}] == nil {
 			held++
 		}
 	}
@@ -34,7 +38,7 @@ func (e *engine) laneWaits(r *run) map[string]bool {
 		return nil
 	}
 	var waits map[string]bool
-	free := e.s.integer("chains", "max_parallel_chains") - lanesHeld(r)
+	free := e.s.integer("chains", "max_parallel_chains") - e.lanesHeld(r)
 	for i, verdict := range runVerdicts(r) {
 		p := r.Steps[i]
 		if p.Status != "queued" || verdict != verdictRun || p.Next.After(now) || e.workers[job{r.ID, p.Name}] != nil {

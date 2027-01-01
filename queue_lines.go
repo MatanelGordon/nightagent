@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 )
 
@@ -161,10 +162,16 @@ func queueBehind(q *queueState, ids []string) (prompts map[string]bool, steps ma
 // for what it waited for, in the chain and in runs, and the one behind it on
 // its line takes its place there.
 func queueWithout(q *queueState, ids ...string) *queueState {
+	return queueWithoutSteps(q, func(stepRef) []stepRef { return nil }, ids...)
+}
+
+// queueWithoutSteps is queueWithout for a caller that knows the runs: before
+// gives the steps that a step of a run waited for in its run.
+func queueWithoutSteps(q *queueState, before func(stepRef) []stepRef, ids ...string) *queueState {
 	next := cloneQueue(q)
 	removed := false
 	for _, id := range ids {
-		removed = queueSplice(next, id) || removed
+		removed = queueSplice(next, before, id) || removed
 	}
 	if removed {
 		queueSettleLines(next)
@@ -174,9 +181,10 @@ func queueWithout(q *queueState, ids ...string) *queueState {
 }
 
 // queueSplice takes the prompt id out of next, which queueSettleLines must
-// follow. It leaves out a link that another step of the same prompt implies, so
-// that a join gets none that nobody picked. A link it has stays.
-func queueSplice(next *queueState, id string) bool {
+// follow. It leaves out a link that another step of the same prompt implies, one
+// it has or one it gets, so that a join gets none that nobody picked. A link it
+// has stays.
+func queueSplice(next *queueState, stepsBefore func(stepRef) []stepRef, id string) bool {
 	at := slices.IndexFunc(next.Entries, func(entry queueEntry) bool { return entry.ID == id })
 	if at < 0 {
 		return false
@@ -195,11 +203,21 @@ func queueSplice(next *queueState, id string) bool {
 			continue
 		}
 		kept := slices.Delete(slices.Clone(entry.After), at, at+1)
-		prompts, steps := queueBehind(before, kept)
-		added := slices.DeleteFunc(slices.Clone(gone.After), func(parent string) bool { return prompts[parent] })
+		added := slices.DeleteFunc(slices.Clone(gone.After), func(parent string) bool {
+			others := slices.DeleteFunc(slices.Clone(gone.After), func(other string) bool { return other == parent })
+			prompts, _ := queueBehind(before, slices.Concat(kept, others))
+			return prompts[parent]
+		})
+		_, steps := queueBehind(before, slices.Concat(kept, gone.After))
+		implied := maps.Clone(steps)
+		for _, ref := range slices.Concat(slices.Collect(maps.Keys(steps)), entry.AfterSteps, gone.AfterSteps) {
+			for _, earlier := range stepsBefore(ref) {
+				implied[earlier] = true
+			}
+		}
 		entry.After = slices.Insert(kept, at, added...)
 		for _, ref := range gone.AfterSteps {
-			if !steps[ref] && !slices.Contains(entry.AfterSteps, ref) {
+			if !implied[ref] && !slices.Contains(entry.AfterSteps, ref) {
 				entry.AfterSteps = append(entry.AfterSteps, ref)
 			}
 		}
@@ -222,13 +240,16 @@ func queueSplice(next *queueState, id string) bool {
 // in which every prompt has one successor at most has no letter that starts
 // behind another, and the release before several successors can read it. Of two
 // prompts that start the same letter, the one that carries on a line of a run
-// keeps it.
+// keeps it. The {branch} goes with the letter: a prompt that moves to the letter
+// of the one before it takes its line of a run too, and no line of a run is on
+// two letters. So two prompts that can run side by side never carry on the same.
 func queueSettleLines(next *queueState) {
 	order := queueOrder(next)
 	chains, goesOn, behind := map[string]string{}, map[string]bool{}, map[string]string{}
 	for _, entry := range next.Entries {
 		chains[entry.ID] = entry.Chain
 	}
+	was := maps.Clone(chains)
 	for _, ownLetter := range []bool{true, false} {
 		for _, i := range order {
 			entry := next.Entries[i]
@@ -257,12 +278,22 @@ func queueSettleLines(next *queueState) {
 		next.Chains = append(next.Chains, chain)
 		chains[next.Entries[i].ID], used[chain] = chain, true
 	}
+	letters := map[runLine]string{}
 	for _, i := range order {
 		entry := &next.Entries[i]
 		if parent := behind[entry.ID]; parent != "" {
-			chains[entry.ID] = chains[parent]
+			if chains[entry.ID] = chains[parent]; was[parent] != entry.Chain {
+				entry.Line = nil
+			}
 		}
 		entry.Chain = chains[entry.ID]
+		if entry.Line != nil {
+			if letter := letters[*entry.Line]; letter != "" && letter != entry.Chain {
+				entry.Line = nil
+				continue
+			}
+			letters[*entry.Line] = entry.Chain
+		}
 	}
 	next.Chains = slices.DeleteFunc(next.Chains, func(chain string) bool { return !used[chain] })
 }

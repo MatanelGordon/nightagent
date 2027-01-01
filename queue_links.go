@@ -25,6 +25,34 @@ type stepLink struct {
 	retry bool   // Retry of the step would be accepted now; only chainFacts asks (canRetry)
 	// status is how the step stands, or "gone" without it (requires_success.go)
 	status string
+	// counts is what the step counts as instead, when it is done or failed but
+	// the steps before it do not let it run now (stepCounts); else nil.
+	counts *stepLink
+}
+
+// as is the link for a prompt that requires success or not. As inside a run,
+// what holds the step holds the prompt where its end would let it run.
+func (l stepLink) as(requires bool) stepLink {
+	if l.counts != nil && letsRun(requires, l.status) {
+		return *l.counts
+	}
+	return l
+}
+
+// stepCounts is what step p of r, which ended by itself, counts as for a prompt
+// of the chain, or nil for its own end. The run decides it (verdictNow): while
+// a step before it runs again it has not ended, and after that one was canceled
+// it counts as skipped. A run from before requires_success skipped after every
+// failure, so a failed step before p that ran all the same says nothing there.
+func stepCounts(r *run, p *step) *stepLink {
+	verdict, root, end := verdictNow(r, slices.Index(r.Steps, p))
+	switch {
+	case verdict == verdictWait:
+		return &stepLink{}
+	case verdict == verdictSkip && (p.RequiresSuccess != nil || end != "failed"):
+		return &stepLink{issue: fmt.Sprintf("%s should not have run, because %s %s", stepTitle(p), stepTitle(root), skipVerb(end)), status: "skipped"}
+	}
+	return nil
 }
 
 // stepLink looks at the step now. A run that is no longer in the history
@@ -37,9 +65,9 @@ func (e *engine) stepLink(ref stepRef) stepLink {
 	p := r.getStep(ref.Step)
 	switch p.Status {
 	case "done":
-		return stepLink{met: true, status: p.Status}
+		return stepLink{met: true, status: p.Status, counts: stepCounts(r, p)}
 	case "failed":
-		return stepLink{issue: stepTitle(p) + " failed", status: p.Status}
+		return stepLink{issue: stepTitle(p) + " failed", status: p.Status, counts: stepCounts(r, p)}
 	case "canceled":
 		return stepLink{issue: stepTitle(p) + " was canceled", status: p.Status}
 	case "skipped":
@@ -62,6 +90,24 @@ func (e *engine) canRetry(ref stepRef) bool {
 	}
 	_, err := e.requeues(r, r.getStep(ref.Step), "retry")
 	return err == nil
+}
+
+// stepsBefore are the steps that step ref waited for in its run, directly or
+// through others. The caller holds e.mu.
+func (e *engine) stepsBefore(ref stepRef) []stepRef {
+	r := e.getRun(ref.Run)
+	if r == nil {
+		return nil
+	}
+	at := slices.IndexFunc(r.Steps, func(p *step) bool { return p.Name == ref.Step })
+	if at < 0 {
+		return nil
+	}
+	var steps []stepRef
+	for _, i := range runAncestors(r, at) {
+		steps = append(steps, stepRef{r.ID, r.Steps[i].Name})
+	}
+	return steps
 }
 
 // stepLinks looks at every step that a prompt of q waits for. The caller holds e.mu.
@@ -100,7 +146,7 @@ func (e *engine) linksKey() string {
 	var key strings.Builder
 	for _, entry := range e.queue.Entries {
 		for _, ref := range entry.AfterSteps {
-			link := e.stepLink(ref)
+			link := e.stepLink(ref).as(entry.RequiresSuccess)
 			fmt.Fprintf(&key, "%s/%s=%t,%s;", ref.Run, ref.Step, link.met, link.issue)
 		}
 	}
@@ -128,7 +174,7 @@ func queueLinked(q *queueState, ids []string, run string) *queueState {
 			if before, goes := taken[parent]; goes {
 				entry.AfterSteps, entry.Number = append(entry.AfterSteps, stepRef{run, before.Name}), numbers[entry.ID]
 				if entry.Line == nil && before.Chain == entry.Chain {
-					if entry.Line = lines[parent]; entry.Line == nil {
+					if entry.Line = lines[entry.ID]; entry.Line == nil {
 						entry.Line = &runLine{run, before.Chain}
 					}
 				}
@@ -186,6 +232,12 @@ type queueStepView struct {
 	// chain that wait for it already.
 	FollowedBy []string `json:"followed_by,omitempty"`
 	WaitsFor   string   `json:"waits_for,omitempty"` // as in stepView
+	// After are the files of the steps of its own run that it waits for.
+	After           []string `json:"after,omitempty"`
+	RequiresSuccess bool     `json:"requires_success"`
+	// LineGoesOn says that something carries on its line already, so a further
+	// prompt behind it gets a chain of its own.
+	LineGoesOn bool `json:"line_goes_on,omitempty"`
 }
 
 // pickableSteps are the steps of every unfinished run that have not ended, the
@@ -201,9 +253,15 @@ func (e *engine) pickableSteps(q *queueState) []queueStepView {
 		}
 		parents, waits := runParents(r), e.laneWaits(r)
 		for i, p := range r.Steps {
-			if !terminal(p.Status) {
-				steps = append(steps, queueStepView{stepRef{r.ID, p.Name}, p.Chain, stepNumber(r, i), p.Status, p.Started, p.Next, followersOf(q, r, parents, i), waitWord(waits, p)})
+			if terminal(p.Status) {
+				continue
 			}
+			ref := stepRef{r.ID, p.Name}
+			view := queueStepView{stepRef: ref, Chain: p.Chain, Number: stepNumber(r, i), Status: p.Status, Started: p.Started, Next: p.Next, FollowedBy: followersOf(q, r, parents, i), WaitsFor: waitWord(waits, p), RequiresSuccess: p.requiresSuccess(), LineGoesOn: e.lineGoesOn(q, ref)}
+			for _, parent := range parents[i] {
+				view.After = append(view.After, r.Steps[parent].Name)
+			}
+			steps = append(steps, view)
 		}
 	}
 	return steps
@@ -230,7 +288,7 @@ func (e *engine) checkStepLinks(refs, keep []stepRef, requires bool) error {
 		if r := e.getRun(ref.Run); r == nil || r.getStep(ref.Step) == nil {
 			return linkError(http.StatusConflict, "unknown_step", i, fmt.Sprintf("after_steps[%d] names no step of a run", i))
 		}
-		if link := e.stepLink(ref); link.refuses(requires) {
+		if link := e.stepLink(ref).as(requires); link.refuses(requires) {
 			return linkError(http.StatusConflict, "step_failed", i, link.issue+", so nothing can wait for it.")
 		}
 	}
