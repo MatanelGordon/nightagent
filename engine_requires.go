@@ -101,6 +101,15 @@ type earlierLink struct {
 	stepLink
 }
 
+// holds says that the link holds a step: what it counts as, then what follows
+// for the held step, then the run that the link is a step of. The issue can
+// name a step of a run before that one, since shouldNotHaveRun tells only the
+// first step of a cause, so the run is told of the link and never of the issue.
+// It gives no advice: the Retry of the link can be refused as well.
+func (l *earlierLink) holds(then string) string {
+	return fmt.Sprintf("%s%s (%s is a step of run %s)", l.issue, then, outputName(l.ref.Step, ""), l.ref.Run)
+}
+
 // earlierLinks are the steps of earlier runs that p waited for, as they count
 // for it (stepLink.as). A step whose run is no longer in the history says
 // nothing. Neither does a failed one to a step from before requires_success:
@@ -161,7 +170,7 @@ func (e *engine) overRuns(r *run, p *step, verdict parentsVerdict, decider int, 
 // when a step of the run does (decider, end and cause as skipRoot takes them).
 func skipWords(r *run, p *step, decider int, end, cause string, held *earlierLink) (rootEnd, message, because string) {
 	if held != nil {
-		return held.status, fmt.Sprintf("%s was skipped, because %s in run %s", stepTitle(p), held.issue, held.ref.Run), held.ref.Step
+		return held.status, stepTitle(p) + " was skipped, because " + held.holds(""), held.ref.Step
 	}
 	root, rootEnd := skipRoot(r, decider, end, cause)
 	return rootEnd, skipMessage(p, root, rootEnd), cause
