@@ -38,7 +38,7 @@ describe('parseHash', () => {
     ['#schedules/new', 'schedule-new', 'New schedule'],
     ['#schedules/release-watch', 'schedule', 'Schedule'],
     ['#schedules/release-watch/edit', 'schedule-edit', 'Edit schedule'],
-    ['#projects', 'projects', 'Projects'],
+    ['#settings/projects', 'settings', 'Settings'],
     ['#settings', 'settings', 'Settings'],
     ['#settings/sources', 'settings', 'Settings'],
     ['#settings/models', 'settings', 'Settings'],
@@ -142,6 +142,14 @@ describe('parseHash', () => {
     expect(parseHash('#settings/nope')).toMatchObject({ id: 'not-found', section: 'none', unknown: true });
   });
 
+  // Projects was a page of its own for one release: the owner chose a section of Settings.
+  it('leads the Projects page of the earlier version to its section of Settings', () => {
+    expect(parseHash('#projects')).toMatchObject({ id: 'settings', section: 'settings', hash: '#settings/projects', params: { section: 'projects' }, unknown: false });
+    expect(parseHash('#settings/projects')).toMatchObject({ id: 'settings', section: 'settings', params: { section: 'projects' } });
+    expect(settingsSections).toContain('projects');
+    expect(parseHash('#projects/shop')).toMatchObject({ id: 'not-found', unknown: true });
+  });
+
   it('builds and reads the Settings section and model view in one place', () => {
     expect(settingsAddress('models', 'list')).toBe('#settings/models');
     expect(settingsAddress('models', 'canvas')).toBe('#settings/models/canvas');
@@ -224,7 +232,7 @@ describe('createHashRouter', () => {
     const router = createHashRouter(window);
     router.start();
     expect(window.location.hash).toBe('#runs/prompts?in=r1');
-    for (const [old, now] of [['#prompts/history/r1/1a-x.md', '#runs/prompts/r1/1a-x.md'], ['#prompts/history', '#runs/prompts'], ['#responses', '#runs']]) {
+    for (const [old, now] of [['#prompts/history/r1/1a-x.md', '#runs/prompts/r1/1a-x.md'], ['#prompts/history', '#runs/prompts'], ['#responses', '#runs'], ['#projects', '#settings/projects']]) {
       window.history.replaceState(null, '', `/${old}`);
       window.dispatchEvent(new HashChangeEvent('hashchange'));
       expect(window.location.hash).toBe(now);

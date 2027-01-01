@@ -21,6 +21,7 @@
   import ConnectSettings from './ConnectSettings.svelte';
   import ModelsSettings from './ModelsSettings.svelte';
   import SourcesSettings from './SourcesSettings.svelte';
+  import ProjectsSettings from '../projects/ProjectsSettings.svelte';
   import SettingFieldLabel from './SettingFieldLabel.svelte';
 
   import { daysValue, otherEntries, pickedDays, samePicks } from './schedule-window';
@@ -410,10 +411,11 @@
       <nav class={`min-w-0 tab:sticky tab:top-[76px] tab:self-start ${listed ? '' : 'max-tab:hidden'}`} aria-label="Settings sections"><ul role="tablist" aria-label="Settings" class="-mx-4 border-y border-line tab:mx-0 tab:space-y-0.5 tab:border-0">{#each sections as item}<li role="presentation" class="border-b border-line/60 tab:border-0"><button type="button" role="tab" id={`tab-${item.id}`} aria-controls={`panel-${item.id}`} aria-selected={section === item.id} tabindex={section === item.id ? 0 : -1} aria-label={item.title} class={`flex min-h-14 w-full items-center gap-3 px-4 text-left hover:bg-ink-800 tab:h-9 tab:min-h-0 tab:rounded-ctl tab:px-2.5 ${section === item.id ? 'bg-ink-700 text-fg' : 'text-muted'}`} aria-current={section === item.id ? 'true' : undefined} on:click={() => openSection(item.id)} on:keydown={(event) => sectionKey(event, item.id)}><span class="min-w-0 flex-1"><span class="block text-sm font-medium tab:text-sm">{item.title}</span><span class="block truncate text-xs text-faint tab:hidden">{item.description}</span></span>{#if keysFor(draft, item.id).some((key) => pending.includes(key))}<i class="dot bg-muted" aria-label="Unsaved changes"></i>{/if}<Icon name="chevron-right" size="tab:hidden" /></button></li>{/each}</ul></nav>
       <div class={`min-w-0 ${listed ? 'max-tab:hidden' : ''}`} data-section-page>
         <button type="button" class="btn-quiet -ml-2 mb-3 min-h-11 tab:hidden" data-section-back on:click={backToList}><Icon name="back" />All settings</button>
-        <div role="tabpanel" id={`panel-${section}`} class={section === 'models' && modelsView === 'canvas' ? '' : section === 'sources' || section === 'models' || section === 'folders' || section === 'mcp' ? 'max-w-[760px]' : 'max-w-[600px]'} aria-labelledby={`tab-${section}`}><h2 id={`settings-${section}`} class="page-title scroll-mt-20">{current.title}</h2><p class="mt-1 text-sm text-muted">{current.description}</p>
+        <div role="tabpanel" id={`panel-${section}`} class={section === 'models' && modelsView === 'canvas' ? '' : section === 'sources' || section === 'projects' || section === 'models' || section === 'folders' || section === 'mcp' ? 'max-w-[760px]' : 'max-w-[600px]'} aria-labelledby={`tab-${section}`}><h2 id={`settings-${section}`} class="page-title scroll-mt-20">{current.title}</h2><p class="mt-1 text-sm text-muted">{current.description}</p>
           <!-- Changed folders stay on the page behind the other sections, so that their check goes on for the save bar. -->
           {#if section === 'folders' || folderState.paths}<div hidden={section !== 'folders'}><FoldersSettings bind:this={foldersPage} values={draft} {saved} environment={data.environment} {fieldError} onvalue={setValue} onstate={(state) => { if (state.blocked !== folderState.blocked || state.paths !== folderState.paths) folderState = state; }} /></div>{/if}
           {#if section === 'sources'}<SourcesSettings onready={() => sectionReady('sources')} onschedule={() => show('schedule')} />
+          {:else if section === 'projects'}<ProjectsSettings workdir={String(saved.harness?.workdir ?? '')} />
           {:else if section === 'appearance'}<ThemePicker value={themeOf(draft)} saved={themeOf(saved)} lockedBy={data.environment['ui.theme'] ?? ''} onchange={(name) => setValue('ui.theme', name)} />
           {:else if section === 'mcp'}<ConnectSettings values={draft.mcp ?? {}} changed={new Set([...changed].filter((key) => key.startsWith('mcp.')))} environment={data.environment} refused={fieldError?.key.startsWith('mcp.') ? fieldError : null} onchange={setValue} />
           {:else}

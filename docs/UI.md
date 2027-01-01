@@ -101,12 +101,11 @@ One step can have several next steps. They start together when it ends, as far a
 - **Add a prompt.** Every prompt of the queue and every step of an unfinished run that has not ended can be picked. Behind a pick that already has a next step a note (`data-add-split`) says so: "1a plan.md already has a next step: 2a build.md. Both start when it ends, side by side if a lane is free." Behind a step of a run it says that the prompt starts in the next run, and for a join that it runs once everything it waits for has ended. It names two next steps at most and counts the others, and leaves out those that the new prompt waits for itself, because they are picked or a pick waits for them; with none left there is no note. Whether the prompt goes on with the chain of a pick or starts one of its own is what NightAgent does: behind steps of runs it goes on with the first pick without `line_goes_on`. The arrows inside a run come from `after` of its steps, and `requires_success` makes them the special ones. The list of a phone shows `next: 2a build.md` in the place of `last`.
 - **A pick** is dropped only when its step is gone, not when the step gets a next step meanwhile.
 
-## Projects page
+## Projects in Settings
 
-**Projects** (`#projects`, `web/src/pages/projects/ProjectsPage.svelte`) lists the projects of `GET /api/projects`. It only reads: a project is added and removed with the [API](API.md#projects).
+**Settings › Projects** (`#settings/projects`, `web/src/pages/projects/ProjectsSettings.svelte`) lists the projects of `GET /api/projects`. It only reads: a project is added and removed with the [API](API.md#projects), and the line under the list says so ("Add one with the API: POST /api/projects. A project does not yet change where a prompt runs.").
 
-- **Navigation.** The link stands at the foot of the desktop rail, above **Settings**, and on a phone under **More**. Both come from `moreNavigation` in `web/src/shell/navigation.ts`.
-- **List.** The shared `Table` named **Projects** with the columns **Name** (with the ID under it), **Folder** and **State**, and the number of projects above it. Below 640 px each row is a card and a long path wraps.
-- **State.** A dot and a word for `status.folder`, the folder as it is now: OK, Folder missing, Cannot be opened, Not checked. The word says it, not the colour alone. The **Folder** column shows `path`.
-- **Saved in.** The line under the list names the file that holds the projects.
-- **Empty, loading and errors.** "No projects yet" with one sentence on what a project is; "Loading projects…"; an error from the API in a `Notice` with **Try again**. The page loads once when it opens and does not ask again by itself.
+- **Place.** Projects is a section of Settings, after **Sources**, and is read when the section opens. It has no settings, so the save bar does not react to it. The main menu has no entry for it, and the earlier address `#projects` leads to `#settings/projects`. On a phone it is a page of its own with **All settings** above it.
+- **List.** The shared `Table` named **Projects** with the columns **Project** (the name, with the ID and the path under it in the mono font) and **State**. Below 640 px each row is a card and a long path wraps.
+- **State.** A dot and a word for `status.folder`, the folder as it is now: OK, Folder missing, Cannot be opened, Not checked. The word says it, not the colour alone.
+- **Empty, loading and errors.** "No projects yet" with the folder that prompts work in without a project (the harness folder of `harness.workdir`, named when one is set); "Loading projects…"; an error from the API in a `Notice` with **Try again**. The section does not ask again by itself.

@@ -42,7 +42,7 @@ const routes = [
   ['#schedules/new', 'schedule-new', 'New schedule'],
   ['#schedules/shell', 'schedule', 'Schedule', 'Shell browser check'],
   ['#schedules/shell/edit', 'schedule-edit', 'Edit schedule', 'Edit Shell browser check'],
-  ['#projects', 'projects', 'Projects'],
+  ['#settings/projects', 'settings', 'Settings'],
   ['#settings', 'settings', 'Settings'],
   ['#settings/sources', 'settings', 'Settings'],
   ['#settings/models', 'settings', 'Settings'],
@@ -58,6 +58,7 @@ const routes = [
 const moved = [
   ['#responses', '#runs'],
   ['#prompts/history', '#runs/prompts'],
+  ['#projects', '#settings/projects'],
   ['#logs?range=hour', '#activity?range=hour'],
 ];
 const sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));

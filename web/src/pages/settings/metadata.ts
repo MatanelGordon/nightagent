@@ -15,6 +15,7 @@ export const sections: Section[] = [
   { id: 'folders', title: 'Folders & history', description: 'Where NightAgent keeps prompts, answers, reports and past prompts.' },
   { id: 'server', title: 'Server', description: 'Listener, login and reverse-proxy path.' },
   { id: 'sources', title: 'Sources', description: 'Places where prompts wait: shared folders and S3 buckets.' },
+  { id: 'projects', title: 'Projects', description: 'A project is a name for a folder that prompts can work in. Any folder will do; git is not needed. Projects are optional: prompts without one run as always.' },
   { id: 'assistant', title: 'Assistant instructions', description: 'What the assistant is told before it proposes settings from a sentence.' },
   { id: 'mcp', title: 'Connect an AI', description: 'Let a Claude session or another MCP client see and use NightAgent, and call out when something happened.' }
 ];
