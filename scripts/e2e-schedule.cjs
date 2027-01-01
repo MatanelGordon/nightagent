@@ -21,8 +21,6 @@ async function runCase(browser, basePath, port) {
         external.push(request.url());
     });
     const page = await context.newPage();
-    // The Queue opens as a List with three steps or fewer; this script looks at the Flow.
-    await page.addInitScript(() => localStorage.setItem('nightagent.flow.view.queue', 'flow'));
     page.on('pageerror', (error) => errors.push(String(error)));
     page.on('console', (message) => {
       if (message.type() === 'error' && !/status of (409|412)/.test(message.text()))

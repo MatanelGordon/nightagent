@@ -29,8 +29,6 @@ async function fits(page) {
 async function exercise({context, app, api}) {
   const errors = [];
   const page = await context.newPage();
-  // The Queue opens as a List with three steps or fewer; this script begins in the Flow.
-  await page.addInitScript(() => localStorage.setItem('nightagent.flow.view.queue', 'flow'));
   page.on('pageerror', (error) => errors.push(String(error)));
   await page.emulateMedia({reducedMotion: 'reduce'});
   const phone = page.viewportSize().width === 390;
@@ -69,10 +67,8 @@ async function exercise({context, app, api}) {
     assert.equal(second.entry.requires_success, false, 'a new prompt runs anyway by default');
     await page.goto(app + '#prompts');
 
-    const list = page.getByRole('list', {
-      name: phone ? 'Queue as a vertical flow' : 'Queue as a list',
-      exact: true,
-    });
+    // Two steps: the Queue opens as a List, and that is the list a phone shows, since it has no toggle.
+    const list = page.getByRole('list', {name: 'Queue as a list', exact: true});
     const toggle = list.getByRole('switch', {name: NAME, exact: true});
     const view = (name) => page.getByRole('button', {name, exact: true}).click();
     const shows = (value) =>
