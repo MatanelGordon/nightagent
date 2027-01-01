@@ -72,6 +72,7 @@
   let leaving = false;
   let pendingLeave: (() => void) | null = null;
   let error = '';
+  let fileError = '';
   let summary = '';
   let showRename = false;
   let historyRename = '';
@@ -161,6 +162,7 @@
     name = '';
     uploadContent = '';
     error = '';
+    fileError = '';
     showRename = false;
     void validateChoice();
   }
@@ -293,8 +295,9 @@
   async function chooseUpload(chosen: File | undefined) {
     if (!chosen || busy) return;
     if (origin && origin !== 'upload') clearChoice();
+    fileError = '';
     if (!chosen.name.toLowerCase().endsWith('.md')) {
-      error = `${chosen.name} is not a .md file. Choose a Markdown file.`;
+      fileError = `${chosen.name} is not a .md file. Choose a Markdown file.`;
       valid = false;
       return;
     }
@@ -563,7 +566,7 @@
     <RerunFiles run={historyRun} steps={historySteps} editable={editingHistory} editContent={historyContent} dirty={historyContent !== historyOriginalContent} {sources} {stepSources} onedit={(content) => { historyContent = content; checkSoon(); }} />
   {:else}
     <PromptFilePicker
-      bind:this={picker} {sources} {device} {writtenName} {writtenContent} onwrite={writePrompt}
+      bind:this={picker} {sources} {device} {fileError} {writtenName} {writtenContent} onwrite={writePrompt}
       selectedSource={origin === 'waiting' ? source : ''} selectedFile={origin === 'waiting' ? file : ''}
       bind:selectedItem
       onwaiting={chooseWaiting} onupload={chooseUpload} onclear={clearChoice}

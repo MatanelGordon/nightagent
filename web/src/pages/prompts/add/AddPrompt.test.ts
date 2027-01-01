@@ -391,8 +391,26 @@ describe('AddPrompt', () => {
     const picker = screen.getByRole('heading', { name: 'The prompt' }).closest('section');
     if (!picker) throw new Error('The file picker was not found.');
     await fireEvent.drop(picker, { dataTransfer: { files: [new File(['pixels'], 'picture.png', { type: 'image/png' })] } });
-    expect(await screen.findByRole('alert')).toHaveTextContent('picture.png is not a .md file. Choose a Markdown file.');
+    // The error is where the file was dropped, and it names the file.
+    expect(await within(picker).findByRole('alert')).toHaveTextContent('picture.png is not a .md file. Choose a Markdown file.');
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
     expect(screen.queryByText('picture.png')).not.toBeInTheDocument();
+    expect(within(picker).getByText('device.md')).toBeVisible();
+  });
+
+  it('names a file that is not Markdown inside the drop zone', async () => {
+    const user = userEvent.setup();
+    render(AddPrompt, { props: props({ queue: empty, sources: [share, lab] }) });
+    await user.click(screen.getByRole('button', { name: 'Upload' }));
+    const zone = (await screen.findByText('Drop a Markdown file here')).parentElement;
+    if (!zone) throw new Error('The drop zone was not found.');
+    await fireEvent.drop(zone, { dataTransfer: { files: [new File(['MZ'], 'bad.exe')] } });
+    expect(await within(zone).findByRole('alert')).toHaveTextContent('bad.exe is not a .md file');
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+
+    await user.upload(screen.getByLabelText('Choose a Markdown file'), new File(['# Good\n'], 'good.md', { type: 'text/markdown' }));
+    expect(await screen.findByText('good.md')).toBeVisible();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('shows the answer destination as a note under the prompt, with no fourth step', async () => {
