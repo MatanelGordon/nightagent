@@ -190,8 +190,25 @@ describe('Activity page lifecycle', () => {
 
     hidden.mockReturnValue(false);
     document.dispatchEvent(new Event('visibilitychange'));
-    await waitFor(() => expect(asked()).toBe(2));
+    await waitFor(() => expect(page.setInfo).toHaveBeenCalledTimes(2));
+    expect(asked()).toBe(2);
+
+    // One chain of polls goes on: a second one would ask twice in the next minute.
+    await vi.advanceTimersByTimeAsync(60_000);
+    await waitFor(() => expect(page.setInfo).toHaveBeenCalledTimes(3));
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(asked()).toBe(3);
+
+    hidden.mockReturnValue(true);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(asked()).toBe(3);
+    const removed = vi.spyOn(document, 'removeEventListener');
     view.unmount();
+    expect(removed).toHaveBeenCalledWith('visibilitychange', expect.any(Function));
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(asked()).toBe(3);
   });
 
   it('keeps one chain of polls when Try again is pressed, and none after leaving', async () => {
