@@ -119,5 +119,9 @@
   :global([data-flow-canvas] .svelte-flow) { --xy-background-color: var(--color-ink-900); background-color: var(--color-ink-900); }
   :global(.svelte-flow__controls) { border: 1px solid var(--color-line); box-shadow: none; }
   :global(.svelte-flow__controls-button) { width: var(--spacing-control-compact); height: var(--spacing-control-compact); color: var(--color-muted); background: var(--color-ink-800); border-color: var(--color-line); fill: var(--color-muted); }
-  @media (width < 800px) { :global(.svelte-flow__controls-button) { width: 44px; height: 44px; } }
+  /* Under 800 px the four buttons are 44 px each: the canvas is never lower than they and their margins need. */
+  @media (width < 800px) {
+    :global(.svelte-flow__controls-button) { width: 44px; height: 44px; }
+    :global([data-flow-canvas]) { min-height: calc(4 * 44px + 40px); }
+  }
 </style>

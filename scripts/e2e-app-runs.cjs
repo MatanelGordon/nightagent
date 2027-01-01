@@ -242,7 +242,7 @@ async function main() {
     assert.equal(new URL(page.url()).hash, '#prompts');
     await held(temp, 'review', timeout);
     await page.locator('[data-chain-status]').getByRole('button', {name: 'Pause'}).waitFor();
-    // The canvas of the chain fills its container and is at least 100 px taller than the Run canvas.
+    // The canvas of the chain fills its container; both canvases are as high as their rows need (see below).
     const chainCanvas = page.locator('[aria-label="Queue flow canvas"] [data-flow-canvas]');
     await chainCanvas.waitFor();
     const chainCanvasBox = await chainCanvas.boundingBox();
@@ -392,10 +392,46 @@ async function main() {
     await checkCanvas(page, runCanvas, 'run-1280');
     const runCanvasBox = await runCanvas.boundingBox();
     assert.ok(runCanvasBox, 'Run canvas has no layout box');
+    // A canvas is as high as its rows need, from 160 px up to its ceiling (Run 620 px, Queue 720 px): for the
+    // same rows the Queue canvas is never lower than the Run canvas.
     assert.ok(
-      chainCanvasBox.height >= runCanvasBox.height + 100,
-      'The canvas of the chain is not 100 px taller than the Run canvas',
+      runCanvasBox.height >= 160 && runCanvasBox.height <= 620,
+      `The Run canvas is ${runCanvasBox.height} px high, outside 160 to 620 px`,
     );
+    assert.ok(
+      chainCanvasBox.height >= 160 && chainCanvasBox.height <= 720,
+      `The canvas of the chain is ${chainCanvasBox.height} px high, outside 160 to 720 px`,
+    );
+    assert.ok(
+      chainCanvasBox.height >= runCanvasBox.height,
+      'The canvas of the chain is lower than the Run canvas',
+    );
+    // Between 620 and 799 px the zoom buttons are 44 px each: a canvas of one row (165 px by its rows) stays
+    // high enough to hold them all.
+    const beforeNarrow = page.viewportSize();
+    await page.setViewportSize({width: 700, height: 900});
+    const toolbar = await runCanvas.evaluate(async (canvas) => {
+      const controls = canvas.querySelector('.svelte-flow__controls');
+      if (!controls) return null;
+      const height = canvas.style.height;
+      canvas.style.height = '165px';
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+      const outer = canvas.getBoundingClientRect();
+      const inner = controls.getBoundingClientRect();
+      canvas.style.height = height;
+      return {
+        canvas: Math.round(outer.height),
+        controls: Math.round(inner.height),
+        inside: inner.top >= outer.top && inner.bottom <= outer.bottom,
+      };
+    });
+    if (toolbar)
+      assert.ok(
+        toolbar.inside && toolbar.controls >= 4 * 44,
+        `The zoom buttons are cut off in a one-row canvas at 700 px: ${JSON.stringify(toolbar)}`,
+      );
+    console.log('One-row canvas at 700 px: ' + JSON.stringify(toolbar));
+    await page.setViewportSize(beforeNarrow);
     await page.getByRole('button', {name: 'Run again', exact: true}).click();
     const runAgainMenu = page.getByRole('menu', {name: 'Run again'});
     await runAgainMenu.getByRole('menuitem', {name: 'All prompts'}).click();
