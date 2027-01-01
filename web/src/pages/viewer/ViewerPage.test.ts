@@ -1,12 +1,12 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from '../../App.svelte';
 // App imports a page when its address is first opened. The pages of this file are imported here, so that compiling
 // them is not part of a test's wait.
 import '../step/StepPage.svelte';
-import './PagePage.svelte';
-import './ReportPage.svelte';
+import PagePage from './PagePage.svelte';
+import ReportPage from './ReportPage.svelte';
 import { lacksAnswer } from './embed';
 import type { RunStep } from '../../lib/timeline/run-data';
 
@@ -246,5 +246,15 @@ describe('viewer focus', () => {
     expect(await screen.findByRole('link', { name: 'Page', current: 'page' })).toHaveFocus();
     expect(location.hash).toBe(pageHash);
     if (when === 'before') finish();
+  });
+});
+
+describe('viewer while it loads', () => {
+  it.each([['report', ReportPage, 'Loading report…'], ['page', PagePage, 'Loading page…']] as const)('waits for a %s in the shared loading state', (kind, page, text) => {
+    window.location.hash = `#${kind}/${run.id}/${step.name}`;
+    render(page, { fetcher: () => new Promise<Response>(() => undefined), poll: false });
+    const waiting = screen.getByRole('status');
+    expect(waiting).toHaveAttribute('aria-busy', 'true');
+    expect(within(waiting).getByRole('heading', { level: 2, name: text })).toBeVisible();
   });
 });
