@@ -48,8 +48,8 @@ Prepend `server.base_path` to API, UI and file routes. `GET /healthz` is also av
 | POST /api/folders/check | Send `{"folders":{"inbox":"todo"}}`. The same answer for these folders, without saving or creating anything. `changes` lists what a save would do: `from`, `to`, whether it `creates` the folder and how many entries stay behind (`stays`). An issue with the level `error` on a changed folder makes `PUT /api/settings` answer 400. |
 | GET /api/fs/dirs | The folders inside `path`, for the folder picker: `folders`, `places` (where it can start), `writable`, and `more` when there are over 500. Without `path` it is the Data folder; a path that does not exist gives its nearest folder. Never lists files, links or hidden folders. Answers 403 `place_refused` outside the places. |
 | POST /api/fs/dirs | Send `{"path":"/mnt/nightagent/inbox"}`. Creates the folder and those above it inside one of the places, and answers 201. |
-| GET /api/projects | The [projects](#projects): `items` in the order they were added, each with `id`, `name`, `folder`, `created` and the `state` of its folder, plus `etag` (also the `ETag` header) and `saved_in`. |
-| POST /api/projects | Send `{"name":"Shop site","folder":"/srv/shop"}` with `If-Match`. Adds a project for a folder that exists and answers 201 with the item. `id` is optional. |
+| GET /api/projects | The [projects](#projects): `items` in the order they were added, each with its stored fields (`id`, `name`, `path` and the others) and `status.folder`, plus `etag` (also the `ETag` header), `saved_in`, `machines`, `managed_root`, `disk` and `issue`. |
+| POST /api/projects | Send `{"name":"Shop site","from":{"kind":"folder","path":"/srv/shop"}}` with `If-Match`. Adds a project for a folder that exists and answers 201 with the item. `id` is optional. |
 | DELETE /api/projects/{id} | Send `{}` with `If-Match`. Takes the project out of the list and answers with the list. The folder and its files are not touched. |
 | POST /api/test/harness | Send `{}`. Runs a tiny prompt with the saved settings. Returns the harness name, its answer and latency. `/api/test/claude` still works. |
 | POST /api/test/vllm | Send `{}`. Returns model name, connection result, and latency. |
@@ -240,34 +240,45 @@ Deleting a model with locked environment fields answers 409 `locked_by_environme
 
 A project is a named folder of the machine that NightAgent runs on. The list is saved in `saved_in`, the file `.projects/projects.json` in the results folder, not in `nightagent.yaml`. In this release a project is only listed: it does not yet change where a prompt runs.
 
-`GET /api/projects` returns an `ETag` header and the same quoted value in `etag`, plus `saved_in` and `items`. `items` is `[]` when there is no project. An item has this shape:
+`GET /api/projects` returns an `ETag` header and the same quoted value in `etag`, plus `saved_in` and `items`. `items` is `[]` when there is no project. The list also has `machines` (`[]`), `managed_root` (`""`), `disk` (`null`) and `issue` (`null`): nothing fills them in this release. An item has this shape:
 
 ```json
 {
   "id": "shop-site",
   "name": "Shop site",
-  "folder": "/srv/shop",
+  "machine": "",
+  "path": "/srv/shop",
+  "description": "",
+  "context": "",
+  "decisions": "normal",
+  "defaults": {"model": "", "timeout": "", "max_retries": null, "extra_args": []},
+  "one_at_a_time": true,
+  "managed": false,
+  "origin": {"kind": "folder"},
+  "temporary": null,
+  "state": "active",
   "created": "2026-12-28T02:00:00Z",
-  "state": "ready"
+  "edited": "2026-12-28T02:00:00Z",
+  "status": {"folder": "ok"}
 }
 ```
 
-`state` is the folder as it is now, in the words of `GET /api/folders`: `ready`, `read_only`, `missing`, `not_folder`, `denied` or `no_answer`. A folder that was removed after the project was added stays in the list as `missing`.
+`path` is the folder. `status.folder` is the folder as it is now: `ok`, `missing`, `unreadable` (a file is in its place, or NightAgent may not open it) or `unchecked` (it did not answer in time). A folder that was removed after the project was added stays in the list as `missing`. `state` is the state of the project, not of its folder, and is `active` for every project of this release. The other fields are stored with their defaults and change nothing yet: `machine` (`""` is this machine), `description`, `context`, `decisions` (`normal`), `defaults` (`max_retries` `null` means the value of Settings), `one_at_a_time`, `managed`, `origin`, `temporary` and `edited`, which is `created` until a project can be changed.
 
-`POST /api/projects` takes `{name,folder,id}`. `name` has 1 to 80 characters and no control character. `id` starts with a small letter and has at most 32 small letters, digits and hyphens; without it NightAgent makes one from the name ("Shop site" becomes `shop-site`). `folder` is a full path to a folder that exists: NightAgent never creates or deletes the folder of a project. It must be inside one of the places of the folder picker (`GET /api/fs/dirs`), and not hidden. `DELETE /api/projects/{id}` removes only the entry. There is no PUT yet.
+`POST /api/projects` takes `{name,id,from}`, and `from` is `{"kind":"folder","path":"/srv/shop"}`. The kinds `empty` and `clone` answer 422 `invalid_project` with `fields.from`: this release makes a project only for a folder that is there already. `name` has 1 to 80 characters and no control character. `id` starts with a small letter and has at most 32 small letters, digits and hyphens; without it NightAgent makes one from the name ("Shop site" becomes `shop-site`). `from.path` is a full path to a folder that exists: NightAgent never creates or deletes the folder of a project. It must be inside one of the places of the folder picker (`GET /api/fs/dirs`), and not hidden. `DELETE /api/projects/{id}` removes only the entry. There is no PUT yet.
 
 POST and DELETE require the current ETag in `If-Match`. A missing tag answers 428 `precondition_required`, and a tag of an earlier list answers 412 `projects_changed`: read the list again and repeat the change. The tag is made from the file, so an edit by hand changes it too.
 
 | Status and code | When |
 | --- | --- |
-| 422 `invalid_project` | A name, ID or folder that breaks the rules above, a folder that does not exist or is a file, or a path through a link that leads nowhere. `fields` names `name`, `id` or `folder`. |
+| 422 `invalid_project` | A name, ID or folder that breaks the rules above, a folder that does not exist or is a file, or a path through a link that leads nowhere. `fields` names `name`, `id`, `path` or `from`. |
 | 403 `place_refused` | The folder is outside the places of the folder picker, is hidden, or holds keys of NightAgent. |
 | 403 `denied` | The service account may not open the folder. |
 | 503 `no_answer` | The folder did not answer in time, for example on a network share that is down. |
 | 409 `project_exists` | Another project has this ID, this name or this folder. Capitals do not count for the name, and not for the folder either: `/srv/Shop` and `/srv/shop` cannot both be projects. Folders are compared where their links lead; the folder of a project that does not answer in time is compared as it is written. `fields` names which. A folder inside the folder of another project is allowed. |
 | 409 `too_many` | There are 50 projects already. |
 | 404 `not_found` | No project has this ID, or the route does not exist. |
-| 500 `projects_unreadable` | The file is damaged or was written by a later release. An entry with an empty or malformed ID, or two entries with one ID, count as damage too. NightAgent leaves it as it is and writes `request.failed`. The rest of NightAgent works as before. |
+| 500 `projects_unreadable` | The file is damaged or was written by a later release. An entry with an empty or malformed ID, two entries with one ID, and an entry with a `state`, `decisions` or `origin.kind` that this release does not know count as damage too. NightAgent leaves it as it is and writes `request.failed`. The rest of NightAgent works as before. |
 
 ## Connect an AI
 

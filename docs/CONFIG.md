@@ -506,6 +506,7 @@ Projects are not settings. They are saved in `.projects/projects.json` in the re
 
 - The folder must exist. NightAgent does not create the folder of a project and never deletes it or a file in it: removing a project removes only its entry.
 - The folder must be in the Data folder, beside the settings file, in the home folder of the service account, or in another top folder that does not belong to the system; in a container, in the Data folder or on a volume. Hidden folders are refused.
+- The file holds every field of a project, also those that nothing uses yet (`description`, `decisions`, `defaults` and the others), each with its default. `state` in the file is the state of the project, `active`; the state of the folder is looked up for each answer and is not stored.
 - In this release a project does not change how a prompt runs. A prompt still works in `harness.workdir`, or in the `workdir` of its front matter.
 - An earlier release does not read the file and does not take `.projects` for a run, so going back needs no step.
 
