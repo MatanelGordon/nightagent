@@ -144,10 +144,11 @@ func TestOutputTold(t *testing.T) {
 }
 
 // folderChecks has room for 64 folders. The steps of a whole night that wait for
-// one dead share take one place in it, so every other look goes on.
+// one dead share take two places in it, for the checks and the counts, so every other look goes on.
 func TestOutputFolderGate(t *testing.T) {
 	s := tellingSettings(t, "harness", nil)
 	blockedFolderCheck(t, s, outputDir(s), 20*time.Millisecond)
+	blockedLook(t, "count "+outputDir(s))
 	var wait sync.WaitGroup
 	for range 70 {
 		wait.Go(func() {
@@ -163,7 +164,9 @@ func TestOutputFolderGate(t *testing.T) {
 			if pass := passedOutputDir(t.Context(), s, place); pass != "" {
 				t.Errorf("passed %q", pass)
 			}
-			if files := countOutputFiles(t.Context(), s, folder.Dir, 10); files != nil {
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+			defer cancel()
+			if files := countOutputFiles(ctx, folder.Dir, 10); files != nil {
 				t.Errorf("counted %+v", files)
 			}
 		})
@@ -172,7 +175,7 @@ func TestOutputFolderGate(t *testing.T) {
 	folderChecks.mu.Lock()
 	places := len(folderChecks.ops)
 	folderChecks.mu.Unlock()
-	if places != 1 {
+	if places != 2 {
 		t.Errorf("the dead share takes %d places", places)
 	}
 	if err := folderChecks.answer(context.Background(), "another look", func() error { return nil }); err != nil {

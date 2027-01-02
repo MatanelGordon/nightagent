@@ -49,11 +49,15 @@ func (p *step) stepFolder(s *settings) stepFolder {
 // anything.
 var errForeignFolder = errors.New("the folder of this step in run.json is not one that NightAgent made")
 
+// pinnedWayOut ends the reason of an attempt that could not use the folder that
+// its step has for good.
+const pinnedWayOut = ". Retry keeps this folder, and Run again gives the prompt a new one"
+
 // check says whether NightAgent can have made told for the ID. It does not look
 // at the disk.
 func (f stepFolder) check() error {
 	if !outputIDPattern.MatchString(f.id) || f.told == nil || !filepath.IsAbs(f.told.Dir) ||
-		filepath.Base(f.told.Dir) != f.id || outputDirValue("", f.told.Dir) != nil {
+		filepath.Base(f.told.Dir) != f.id || filepath.Clean(f.told.Dir) != f.told.Dir || outputDirValue("", f.told.Dir) != nil {
 		return errForeignFolder
 	}
 	return nil
@@ -93,10 +97,11 @@ type promptOutput struct {
 func (e *engine) attemptOutput(ctx context.Context, s *settings, j job, p prompt, in attemptInput) (promptOutput, error) {
 	folder, err := in.folder.at(s, in.session)
 	if err != nil {
-		return promptOutput{}, fmt.Errorf("%s, because %w", outputPlace{resumed: in.session != ""}.stopped(), err)
+		return promptOutput{}, fmt.Errorf("%s, because %w%s", outputPlace{resumed: in.session != ""}.stopped(), err, pinnedWayOut)
 	}
 	p.Output = promptOutput{step: folder}
 	place := attemptOutputPlace(s, p, in.session, in.told)
+	place.pinned = in.folder.pinned
 	err = checkedOutputDir(ctx, s, place)
 	var silent *outputSilent
 	if place.resumed && errors.As(err, &silent) {

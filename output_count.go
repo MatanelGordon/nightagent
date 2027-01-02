@@ -43,7 +43,7 @@ func (e *engine) countedOutput(s *settings, j job) *outputFiles {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), outputCountTime)
 	defer cancel()
-	return countOutputFiles(ctx, s, folder.told.Dir, outputCountLimit)
+	return countOutputFiles(ctx, folder.told.Dir, outputCountLimit)
 }
 
 // pinnedFolder is the folder of the step alone as run.json has it now.
@@ -60,10 +60,12 @@ func (e *engine) pinnedFolder(j job) stepFolder {
 
 // countOutputFiles counts the regular files in dir and its subfolders, up to
 // limit and no longer than ctx. It gives what it has when the time is over, and
-// nil when that is nothing or dir cannot be read.
-func countOutputFiles(ctx context.Context, s *settings, dir string, limit int) *outputFiles {
+// nil when that is nothing or dir cannot be read. Its key in folderChecks is not
+// that of the looks: what a harness left in dir can hang, and must not make the
+// folder above look dead to the other steps.
+func countOutputFiles(ctx context.Context, dir string, limit int) *outputFiles {
 	c := &outputCount{limit: limit, folders: []string{dir}}
-	err := folderChecks.answer(ctx, outputCheckKey(s, filepath.Dir(dir)), func() error { return c.run(ctx, dir) })
+	err := folderChecks.answer(ctx, "count "+filepath.Dir(dir), func() error { return c.run(ctx, dir) })
 	// After an error the count can still go on, so only found may be read then.
 	found := int(c.found.Load())
 	switch {

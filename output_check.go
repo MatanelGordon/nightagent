@@ -169,6 +169,8 @@ type outputPlace struct {
 	inside bool
 	// resumed says that a session goes on with the folder.
 	resumed bool
+	// pinned says that Retry uses dir again, whatever the setting says then.
+	pinned bool
 	// earlier says that dir is from another harness.output_dir than the one of now.
 	earlier bool
 	// fromPrompt says that the prompt names dir itself, in its output_dir.
@@ -187,8 +189,11 @@ func (p outputPlace) top() string {
 
 // key is how messages name the setting or the key that gave the folder.
 func (p outputPlace) key() string {
-	if p.fromPrompt {
+	switch {
+	case p.fromPrompt:
 		return "output_dir of the prompt"
+	case p.base != "" && p.earlier: // the setting names another folder now
+		return "the folder of this step"
 	}
 	return outputDirKey
 }
@@ -264,7 +269,15 @@ func (p outputPlace) refused(refusal error) error {
 	if p.fromPrompt && !p.resumed { // nobody looked at this folder before
 		allowed = "not allowed"
 	}
-	return fmt.Errorf("%s, because its output folder is %s: %w", p.stopped(), allowed, refusal)
+	return fmt.Errorf("%s, because its output folder is %s: %w%s", p.stopped(), allowed, refusal, p.wayOut())
+}
+
+// wayOut ends a reason with what helps when Retry does not.
+func (p outputPlace) wayOut() string {
+	if p.pinned {
+		return pinnedWayOut
+	}
+	return ""
 }
 
 // silence says that the folder gave no answer to patientOutputLook.
@@ -292,7 +305,7 @@ func checkedOutputDir(ctx context.Context, s *settings, place outputPlace) error
 	case ctx.Err() != nil: // canceled, or NightAgent stops
 		return ctx.Err()
 	case err != nil:
-		return &outputSilent{place.stopped() + ", because its output folder " + place.silence()}
+		return &outputSilent{place.stopped() + ", because its output folder " + place.silence() + place.wayOut()}
 	case refusal != nil:
 		return place.refused(refusal)
 	}

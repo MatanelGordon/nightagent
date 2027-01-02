@@ -180,6 +180,7 @@ func TestOutputFolderChanged(t *testing.T) {
 		"no folder told":               func(p *step) { p.Told.Dir = "" },
 		"another ID than the folder":   func(p *step) { p.OutputID = other },
 		"another folder than the ID":   func(p *step) { p.Told.Dir = "/bad/folder" },
+		"a slash at the end":           func(p *step) { p.Told.Dir += "/" },
 		"a relative folder":            func(p *step) { p.Told.Dir = "bad/" + p.OutputID },
 		"dots on the way":              func(p *step) { p.Told.Dir = "/bad/../etc/" + p.OutputID },
 		"a placeholder in the folder":  func(p *step) { p.Told.Dir = "/bad/{prompt}/" + p.OutputID },
@@ -203,7 +204,7 @@ func TestOutputFolderChanged(t *testing.T) {
 				})
 				o.restart(t)
 				p := o.attempt(t)
-				if note := lastNote(p); p.Status != "failed" || note != want+"the folder of this step in run.json is not one that NightAgent made" {
+				if note := lastNote(p); p.Status != "failed" || note != want+"the folder of this step in run.json is not one that NightAgent made"+pinnedWayOut {
 					t.Errorf("the step is %s: %s", p.Status, note)
 				}
 				if seen := seenByHarness(t); len(seen) != 1 {
@@ -294,6 +295,9 @@ func TestOutputFolderLedElsewhere(t *testing.T) {
 					if p.Status != "failed" || !strings.Contains(note, "no longer allowed") || !strings.Contains(note, test.rule) || !strings.Contains(note, first.OutputDir+", which now leads to ") {
 						t.Errorf("the step is %s: %s", p.Status, note)
 					}
+					if !strings.HasSuffix(note, pinnedWayOut) || strings.Contains(note, "harness.output_dir must") == earlier {
+						t.Errorf("what helps, or which folder is wrong: %s", note)
+					}
 					if strings.Contains(note, told) != (goesOn && earlier) {
 						t.Errorf("who was told what: %s", note)
 					}
@@ -303,6 +307,24 @@ func TestOutputFolderLedElsewhere(t *testing.T) {
 				})
 			}
 		}
+	}
+}
+
+// Retry does not help a step whose own folder is on a disk that died. The reason
+// says what does.
+func TestOutputFolderGone(t *testing.T) {
+	o := ownStepOf(t, "[FAIL] Work", nil)
+	first := o.attempt(t)
+	blockedFolderCheck(t, o.s, o.base, 20*time.Millisecond)
+	o.change(t, func(p *step) { p.Session = "" })
+	p := o.attempt(t)
+	if note := lastNote(p); p.Status != "failed" || p.OutputID != first.OutputID || !strings.Contains(note, "did not answer within") || !strings.HasSuffix(note, pinnedWayOut) {
+		t.Errorf("the step is %s: %s", p.Status, note)
+	}
+	o.change(t, func(p *step) { p.OutputID, p.OutputDir, p.Told = "", "", nil })
+	fresh := o.attempt(t)
+	if note := lastNote(fresh); fresh.Status != "failed" || strings.Contains(note, pinnedWayOut) {
+		t.Errorf("a step without a folder yet is %s: %s", fresh.Status, note)
 	}
 }
 

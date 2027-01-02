@@ -23,11 +23,18 @@ func blockedFolderCheck(t *testing.T, s *settings, dir string, limit time.Durati
 	t.Helper()
 	before, pause := folderCheckTime, outputCheckPause
 	folderCheckTime, outputCheckPause = limit, 5*time.Millisecond
+	t.Cleanup(func() { folderCheckTime, outputCheckPause = before, pause })
+	return blockedLook(t, outputCheckKey(s, dir))
+}
+
+// blockedLook holds the place of a key in folderChecks, as a look that hangs does.
+func blockedLook(t *testing.T, key string) (answers func()) {
+	t.Helper()
 	release, blocked := make(chan struct{}), make(chan struct{})
 	answers = sync.OnceFunc(func() { close(release) })
-	t.Cleanup(func() { answers(); folderCheckTime, outputCheckPause = before, pause })
+	t.Cleanup(answers)
 	go func() {
-		_ = folderChecks.answer(context.Background(), outputCheckKey(s, dir), func() error { close(blocked); <-release; return nil })
+		_ = folderChecks.answer(context.Background(), key, func() error { close(blocked); <-release; return nil })
 	}()
 	<-blocked
 	return answers

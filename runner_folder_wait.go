@@ -101,7 +101,7 @@ func (e *engine) waitForFolder(ctx context.Context, s *settings, j job, in attem
 	refusal, err := wait.run(ctx)
 	switch {
 	case errors.Is(err, errFolderWaitOver):
-		return fmt.Errorf("%s, because its output folder (%s) did not answer for %s: check that the disk or the network share is there", place.stopped(), place.named(), spelledTime(folderWaitLimit))
+		return fmt.Errorf("%s, because its output folder (%s) did not answer for %s: check that the disk or the network share is there%s", place.stopped(), place.named(), spelledTime(folderWaitLimit), place.wayOut())
 	case err != nil:
 		return err
 	case refusal != nil:

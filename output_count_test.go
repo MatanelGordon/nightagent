@@ -20,7 +20,6 @@ func filesIn(t *testing.T, dir string, count int) {
 }
 
 func TestOutputReportCount(t *testing.T) {
-	s := quietSettings(t, nil)
 	for name, test := range map[string]struct {
 		make  func(t *testing.T, dir string)
 		limit int
@@ -47,7 +46,7 @@ func TestOutputReportCount(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "own")
 			test.make(t, dir)
-			wantFiles(t, countOutputFiles(t.Context(), s, dir, test.limit), test.want)
+			wantFiles(t, countOutputFiles(t.Context(), dir, test.limit), test.want)
 		})
 	}
 	t.Run("folders that cannot be read", func(t *testing.T) {
@@ -59,8 +58,8 @@ func TestOutputReportCount(t *testing.T) {
 		filesIn(t, dir, 2)
 		must(t, os.Mkdir(closed, 0))
 		t.Cleanup(func() { _ = os.Chmod(closed, 0o700) })
-		wantFiles(t, countOutputFiles(t.Context(), s, dir, 9), &outputFiles{Count: 2, More: true})
-		wantFiles(t, countOutputFiles(t.Context(), s, closed, 9), nil)
+		wantFiles(t, countOutputFiles(t.Context(), dir, 9), &outputFiles{Count: 2, More: true})
+		wantFiles(t, countOutputFiles(t.Context(), closed, 9), nil)
 	})
 	t.Run("more folders than it keeps in mind", func(t *testing.T) {
 		before := outputWaitingFolders
@@ -70,24 +69,28 @@ func TestOutputReportCount(t *testing.T) {
 		for i := range 5 {
 			filesIn(t, filepath.Join(dir, fmt.Sprint(i)), 1)
 		}
-		wantFiles(t, countOutputFiles(t.Context(), s, dir, 9), &outputFiles{Count: 3, More: true})
+		wantFiles(t, countOutputFiles(t.Context(), dir, 9), &outputFiles{Count: 3, More: true})
 	})
 	t.Run("the time is over in the middle", func(t *testing.T) {
 		dir := t.TempDir()
 		filesIn(t, dir, 2*outputReadBatch)
-		wantFiles(t, countOutputFiles(endsAt(t, 2), s, dir, 1000), &outputFiles{Count: outputReadBatch, More: true})
+		wantFiles(t, countOutputFiles(endsAt(t, 2), dir, 1000), &outputFiles{Count: outputReadBatch, More: true})
 	})
 	t.Run("the time is over before the first file", func(t *testing.T) {
 		dir := t.TempDir()
 		filesIn(t, filepath.Join(dir, "a", "b"), 2)
-		wantFiles(t, countOutputFiles(endsAt(t, 2), s, dir, 1000), nil)
+		wantFiles(t, countOutputFiles(endsAt(t, 2), dir, 1000), nil)
 	})
 	t.Run("a folder that does not answer", func(t *testing.T) {
 		dir := t.TempDir()
-		blockedFolderCheck(t, s, filepath.Dir(dir), 50*time.Millisecond)
+		blockedLook(t, "count "+filepath.Dir(dir))
 		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 		defer cancel()
-		wantFiles(t, countOutputFiles(ctx, s, dir, 9), nil)
+		wantFiles(t, countOutputFiles(ctx, dir, 9), nil)
+		// The folder above still answers the other steps.
+		if err := boundedOutputDir(t.Context(), quietSettings(t, func(c config) { c["harness"]["output_dir"] = filepath.Dir(dir) }), validateOutputDir); err != nil {
+			t.Errorf("a count that hangs: %v", err)
+		}
 	})
 }
 
