@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -71,7 +72,8 @@ func TestSFTPWriteNeverReplacesUnasked(t *testing.T) {
 // Of several puts of one new name exactly one wins, and the file is whole.
 func TestSFTPWriteAtOnce(t *testing.T) {
 	server, keyFile, hooks := startSFTPWriteServer(t)
-	sources := []*sftpSource{sftpWriteSource(t, server, keyFile, nil), sftpWriteSource(t, server, keyFile, nil)}
+	one := func(config *sourceConfig) { config.Fields["write_connections"] = 1 }
+	sources := []*sftpSource{sftpWriteSource(t, server, keyFile, nil), sftpWriteSource(t, server, keyFile, one)}
 	const puts = 12
 	results := make([]error, puts)
 	var group sync.WaitGroup
@@ -254,6 +256,29 @@ func TestSFTPWriteSettlesAHalfDoneRename(t *testing.T) {
 	if got := hooks.text(t, "/prompts/a.md"); got != "mine" || hooks.count("Remove") != 1 {
 		t.Fatalf("the name holds %q after %d removals", got, hooks.count("Remove"))
 	}
+}
+
+// Another program takes the name with a file of the same size and second, and
+// the connection is lost before the server says so. That is no success.
+func TestSFTPWriteKnowsItsOwnFile(t *testing.T) {
+	server, keyFile, hooks := startSFTPWriteServer(t)
+	src := sftpWriteSource(t, server, keyFile, nil)
+	sameTime := time.Now()
+	hooks.lies(func(_, _ string, info os.FileInfo) os.FileInfo {
+		return sftpWriteInfo{FileInfo: info, size: info.Size(), changed: sameTime}
+	})
+	hooks.set(func(op, _ string) error {
+		if op != "Rename" {
+			return nil
+		}
+		hooks.file(t, "/prompts/a.md", "ours")
+		server.Drop()
+		return errors.New("cut")
+	}, nil)
+	if err := src.Put(context.Background(), "a.md", []byte("mine"), false); err == nil || errors.Is(err, errSFTPUncertain) {
+		t.Fatalf("error = %v, want a plain failure", err)
+	}
+	hooks.holds(t, "/prompts/a.md", "ours")
 }
 
 func TestSFTPWriteCleansUpAfterAFailedRename(t *testing.T) {

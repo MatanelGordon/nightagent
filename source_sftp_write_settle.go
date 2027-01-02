@@ -1,9 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 )
 
@@ -40,12 +42,26 @@ func (p *sftpPut) settle(conn *sftpConn, cause error, answered bool) (result err
 	switch {
 	case err != nil:
 		return nil, false
-	case there:
+	case there && gone:
 		return nil, true
-	case !gone:
+	case gone:
+		return sftpUncertain(cause), true // it was renamed, and then replaced or removed by another
+	case !there:
 		return cause, true
 	}
-	return sftpUncertain(cause), true // it was renamed, and then replaced or removed by another
+	// Both names were there. Another program can have taken the final one in the
+	// same second with a file of the same size, so here the text decides.
+	if p.Size > sftpSegmentBytes {
+		return sftpUncertain(cause), true
+	}
+	same, err := p.holdsText(conn)
+	switch {
+	case err != nil:
+		return nil, false
+	case !same:
+		return cause, true
+	}
+	return nil, true
 }
 
 // settleReplacing is settle once the old file may be deleted: the temp file may
@@ -89,6 +105,28 @@ func (p *sftpPut) arrived(conn *sftpConn) (bool, error) {
 		return false, conn.problem(err)
 	}
 	return info.Mode().IsRegular() && sftpVersion(info) == p.version, nil
+}
+
+// holdsText says whether the final name has the text of this write, which is at
+// most one segment long.
+func (p *sftpPut) holdsText(conn *sftpConn) (bool, error) {
+	want, err := io.ReadAll(io.NewSectionReader(p.Content, 0, p.Size))
+	if err != nil {
+		return false, err
+	}
+	conn.allow(p.Size + sftpAnswerBytes)
+	file, err := conn.Open(p.full)
+	if err != nil {
+		return false, conn.problem(err)
+	}
+	got, err := io.ReadAll(io.LimitReader(file, p.Size+1))
+	if closeErr := file.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return false, conn.problem(err)
+	}
+	return bytes.Equal(got, want), nil
 }
 
 // settleLater settles a write on another connection. It has time of its own,
