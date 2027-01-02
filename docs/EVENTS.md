@@ -1242,7 +1242,7 @@ What to do: Check that the scheduled folder is mounted and can be read and writt
 
 **error**. A start found none of the schedules that NightAgent knew, as when a share is not mounted. They are kept and do not run.
 
-What to do: Check that the folder of the schedules is mounted, then restart NightAgent. If you removed all schedules yourself, add one and restart.
+What to do: Check that the folder of the schedules is mounted. They go on when it is there. If you removed all schedules yourself, add one, then restart NightAgent.
 
 | Field | Meaning |
 |---|---|

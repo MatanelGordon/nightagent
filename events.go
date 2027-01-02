@@ -694,7 +694,7 @@ var (
 		Fields:  []fieldDef{field("suspended_s", "Seconds they were suspended")}})
 	scheduleMissing = define(eventDef{Name: "schedule.missing", Level: "error",
 		Meaning: "A start found none of the schedules that NightAgent knew, as when a share is not mounted. They are kept and do not run",
-		Hint:    "Check that the folder of the schedules is mounted, then restart NightAgent. If you removed all schedules yourself, add one and restart.",
+		Hint:    "Check that the folder of the schedules is mounted. They go on when it is there. If you removed all schedules yourself, add one, then restart NightAgent.",
 		Fields:  []fieldDef{field("schedules", "How many known schedules are missing. 0 when only the mark of an earlier start says so")}})
 	scheduleUnavailable = define(eventDef{Name: "schedule.unavailable", Level: "error",
 		Meaning: "Schedules are off for this start of the service. The inbox works",

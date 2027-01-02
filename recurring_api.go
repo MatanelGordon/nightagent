@@ -430,7 +430,10 @@ func (r *recurring) handleRecalculate(w http.ResponseWriter, req *http.Request, 
 	if err = readScheduleBody(w, req, &struct{}{}); err != nil {
 		return nil, err
 	}
-	if !r.opened() {
+	r.files.Lock()
+	opened := r.opened()
+	r.files.Unlock()
+	if !opened {
 		return nil, errSchedulesElsewhere()
 	}
 	r.e.mu.Lock()

@@ -100,9 +100,9 @@ A project cannot be removed while something uses it. Three things do:
 
 The folder of the schedules is often on a network share, and a share can go away. NightAgent then does not know which projects the schedules use, so no project can be removed:
 
-- **The share goes away while NightAgent runs.** The folder cannot be read, or another folder stands in its place. The schedules are suspended and nothing of them is forgotten. They go on by themselves when the same folder is back. If the message stays after the share is mounted again, restart NightAgent.
-- **The share is not there when NightAgent starts.** NightAgent finds none of the schedules that it knew. It keeps them in the list as blocked, with the reason, and they do not run. Mount the share, then restart NightAgent: they go on with the dates they had.
-- **You removed all schedules yourself while NightAgent was off.** NightAgent cannot tell this from a share that is away. Add a schedule, then restart NightAgent: it then forgets the others.
+- **The share goes away while NightAgent runs.** The folder cannot be read, or another folder stands in its place. The schedules are suspended and nothing of them is forgotten. They go on by themselves when the share is back.
+- **The share is not there when NightAgent starts.** NightAgent finds none of the schedules that it knew. It keeps them in the list as blocked, with the reason, and they do not run. Mount the share: a schedule goes on, with the date it had, as soon as NightAgent finds it.
+- **You removed all schedules yourself while NightAgent was off.** NightAgent cannot tell this from a share that is away. Add a schedule, then restart NightAgent: it then forgets the others. Do this only when you are sure. While a share is away, a new schedule goes into the local folder in its place, and after a restart the schedules on the share are forgotten until it is mounted.
 
 A new folder (`path`) for the project is refused only while a run that is not finished uses it, while a canceled step still works in it, or when NightAgent cannot be sure about the runs. Prompts in the chain and schedules do not stop that, and the other properties can always be changed.
 

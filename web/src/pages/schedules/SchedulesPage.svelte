@@ -33,7 +33,7 @@
   let applied = false;
   // The column is there only when a schedule has a project, so that the page stays as it was without projects.
   $: projects = !!data?.items.some((item) => item.project);
-  $: issue = data?.capabilities.issue;
+  $: issue = data?.capabilities?.issue;
   $: first = !applied && !!data && data.items.length === 0;
 
   // Reading all pages takes time. Only an answer for the filters that were asked for last is shown, and not

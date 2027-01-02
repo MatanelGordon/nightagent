@@ -29,14 +29,19 @@ type recurring struct {
 	scripts *scriptRunner
 	ctx     context.Context
 	changed chan struct{}
-	// folder is root itself, held open from the start and never changed. It is the
-	// identity of the scheduled folder: another folder in its place, as an empty
-	// one where a share was, is not the same file. Open, it also keeps its inode from
-	// being given to a new folder.
-	folder *os.File
-	away   bool // at the start root had no schedule, but should have; never changed after it
 
 	files sync.Mutex // Serialises folder scans and managed saves.
+
+	// folder is root itself, held open, and lock is the lock file in it. folder is the
+	// identity of the scheduled folder: another folder in its place, as an empty
+	// one where a share was, is not the same file. Open, it also keeps its inode from
+	// being given to a new folder. Only adopt, in a scan, changes them, under files.
+	folder *os.File
+	lock   *os.File
+	// away says that the start found none of the schedules that it should have. Only
+	// a scan changes it, under files and engine.mu, so either is enough to read it.
+	away      bool
+	awaySince time.Time
 
 	// The fields below are guarded by engine.mu.
 	items      map[string]*scheduleItem
@@ -99,10 +104,10 @@ func (e *engine) startRecurring() error {
 		return err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	r.ctx = ctx
+	r.ctx, r.lock = ctx, lock
 	away, markErr := r.stillAway()
-	r.away = away
 	if away {
+		r.away, r.awaySince = true, time.Now()
 		r.markMissing(markErr)
 	}
 	r.scan(time.Now())
@@ -112,8 +117,7 @@ func (e *engine) startRecurring() error {
 	e.tasks.Add(1)
 	go func() {
 		defer e.tasks.Done()
-		defer lock.Close()
-		defer func() { _ = r.folder.Close() }()
+		defer func() { closeFiles(r.lock, r.folder) }() // Scans have ended, so nothing changes them now.
 		defer cancel()
 		r.loop()
 	}()
@@ -128,11 +132,13 @@ const awayMarker = ".away"
 // writeAwayMarker is a variable for the tests, which make the write fail.
 var writeAwayMarker = func(path string) error { return atomic(path, nil, 0600) }
 
+func (r *recurring) awayMark() string { return filepath.Join(r.store.dir, awayMarker) }
+
 // stillAway says that the schedules are missing since this start or an earlier one,
 // and remembers it until a start finds a schedule in the folder. markErr is why the
 // marker could not be written, when a start that knows it has to.
 func (r *recurring) stillAway() (away bool, markErr error) {
-	marker := filepath.Join(r.store.dir, awayMarker)
+	marker := r.awayMark()
 	found, _, err := scanSchedules(r.root)
 	if _, statErr := os.Lstat(marker); statErr == nil {
 		if err == nil && len(found) > 0 { // The way out: there is a schedule again.
@@ -148,13 +154,18 @@ func (r *recurring) stillAway() (away bool, markErr error) {
 	return true, writeAwayMarker(marker)
 }
 
+// known says that the schedule was in the folder when NightAgent last looked. A
+// damaged record counts: nobody can tell what was in it.
+func (item *scheduleItem) known() bool {
+	return item.damaged != nil || item.record.Revision != "" && !item.record.Retired
+}
+
 // knownAway says that the folder has none of the schedules that were there when
-// NightAgent stopped, as when a share is not mounted yet. A damaged record counts
-// as known: nobody can tell what was in it.
+// NightAgent stopped, as when a share is not mounted yet.
 func (r *recurring) knownAway() bool {
 	known := false
 	for id, item := range r.items {
-		if item.damaged == nil && (item.record.Revision == "" || item.record.Retired) {
+		if !item.known() {
 			continue
 		}
 		if exists(filepath.Join(r.root, id)) {
@@ -170,7 +181,7 @@ func (r *recurring) knownAway() bool {
 func (r *recurring) markMissing(markErr error) {
 	missing := 0
 	for id, item := range r.items {
-		if item.record.Revision == "" || item.record.Retired || item.damaged != nil || exists(filepath.Join(r.root, id)) {
+		if !item.known() || item.damaged != nil || exists(filepath.Join(r.root, id)) {
 			continue
 		}
 		item.missing = true
@@ -276,13 +287,19 @@ func (r *recurring) scan(now time.Time) {
 	r.files.Lock()
 	defer r.files.Unlock()
 	found, issues, err := scanSchedules(r.root)
-	elsewhere := false
+	elsewhere, adopted := false, false
 	// Another folder in the place of the opened one, as an empty one where a share
-	// was, has no schedules. It must not retire the records. The look is not made
-	// under e.mu, because a dead share holds it.
+	// was, must not retire the records. The look is not made under e.mu, because a
+	// dead share holds it.
 	if err == nil && !r.opened() {
-		elsewhere = true
-		err = fmt.Errorf("the scheduled folder %s is not the folder that NightAgent opened", r.root)
+		if err = r.adopt(found); err == nil {
+			adopted = true
+			found, issues, err = scanSchedules(r.root)
+		}
+		if err == nil && !r.opened() {
+			err = errors.New("the folder changed while it was read")
+		}
+		elsewhere = err != nil
 	}
 	r.e.mu.Lock()
 	defer r.e.mu.Unlock()
@@ -302,14 +319,74 @@ func (r *recurring) scan(now time.Time) {
 	for id := range found {
 		r.item(id)
 	}
+	back, missing := adopted, false
 	for id, item := range r.items {
 		if item.missing && found[id].Revision == "" {
+			missing = true
 			continue
 		}
+		back = back || item.missing
 		item.missing = false
 		r.observe(item, found[id], now)
 	}
+	if r.away && back && !missing {
+		r.awayEnded()
+	}
 	r.noteResumed(now)
+}
+
+// adopt takes the folder that is at root now in place of the opened one, as when a
+// share is mounted after the start or comes back as another file system. It asks
+// what a start asks: one of the known schedules has to be there, and no other
+// NightAgent may have the folder. When nothing is known, nothing can be lost, and
+// any schedule is enough. The caller holds r.files and not e.mu.
+func (r *recurring) adopt(found map[string]definition) error {
+	known, there := false, false
+	r.e.mu.Lock()
+	for id, item := range r.items {
+		if item.known() {
+			known = true
+			there = there || found[id].Revision != ""
+		}
+	}
+	r.e.mu.Unlock()
+	if !there && (known || len(found) == 0) {
+		return fmt.Errorf("the scheduled folder %s is not the folder that NightAgent opened, and has none of its schedules", r.root)
+	}
+	folder, err := os.Open(r.root)
+	if err != nil {
+		return err
+	}
+	lock, err := lockFile(filepath.Join(r.root, ".nightagent.lock"))
+	if err != nil {
+		closeFiles(folder)
+		return fmt.Errorf("lock the scheduled folder %s: %w", r.root, err)
+	}
+	if err = recoverTransactions(r.root); err != nil {
+		closeFiles(lock, folder)
+		return err
+	}
+	// A share that is dead can hold the close, and with it the scan.
+	go closeFiles(r.lock, r.folder)
+	r.lock, r.folder = lock, folder
+	return nil
+}
+
+// closeFiles closes files that were only read or locked, so an error says nothing.
+func closeFiles(files ...*os.File) {
+	for _, file := range files {
+		_ = file.Close()
+	}
+}
+
+// awayEnded forgets that the start found none of the schedules, because a scan has
+// them all. The suspension that noteResumed tells of began with the start.
+func (r *recurring) awayEnded() {
+	r.away = false
+	_ = os.Remove(r.awayMark()) // A start that finds it beside schedules removes it too.
+	if r.suspendedAt.IsZero() || r.awaySince.Before(r.suspendedAt) {
+		r.suspendedAt = r.awaySince
+	}
 }
 
 // noteScanIssues writes schedule.invalid for each problem of the folder that

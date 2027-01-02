@@ -758,7 +758,7 @@ Preview takes `timezone`, `schedule`, an optional `script`, an optional `after` 
 
 A `state` is one of `invalid`, `disabled`, `suspended` (schedules are off or their storage is unavailable), `blocked` (the date calculation failed, scripts are switched off, the saved state is damaged, or the last start did not find the schedule), `calculating`, `waiting` (due, not started yet) or `scheduled`. `next_at` is the due time, not a promised start time.
 
-`capabilities.issue` of the list says why no schedule starts now, or why the last start found none of the schedules that it knew; otherwise it is null. While the folder of the schedules is not the one that NightAgent opened at its start, for example because a share went away, create, replace and read answer 503 `storage_unavailable` and nothing is written. So do replace, read and recalculate of a schedule that the last start did not find, and create with its ID. See [What uses a project](PROJECTS.md#what-uses-a-project).
+`capabilities.issue` of the list says why no schedule starts now, or why the last start found none of the schedules that it knew; otherwise it is null. While the folder of the schedules is not the one that NightAgent opened at its start, for example because a share went away, create, replace, read and recalculate answer 503 `storage_unavailable` and nothing is written. So do replace, read and recalculate of a schedule that the last start did not find, and create with its ID. See [What uses a project](PROJECTS.md#what-uses-a-project).
 
 Errors add a stable `code`, a `retryable` flag, and `fields` with a message for each rejected property. Requests refused before they reach these endpoints (wrong credentials, another site, or a content type other than JSON) only have `error`.
 

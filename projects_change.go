@@ -286,9 +286,10 @@ func (r *recurring) onDisk() heldSchedules {
 // schedulesScanned is a test hook: a look at the disk has read the schedules.
 var schedulesScanned = func() {}
 
-// opened says that root is still the folder that was opened at the start. A share
+// opened says that root is still the folder that is held open. A share
 // that is not mounted leaves another one, which can have a lock file of its own. The
 // folder itself is compared, so that a lock file that somebody removed changes nothing.
+// The caller holds r.files.
 func (r *recurring) opened() bool {
 	if r.folder == nil {
 		return false

@@ -338,3 +338,157 @@ func TestRecurringShareAPI(t *testing.T) {
 	}
 	c.want(c.send("POST", "/api/schedules", scheduleBody("fresh", settingsJSON("Fresh", true, farInterval), "Work")), 201, "")
 }
+
+// movedTo copies the schedules of a folder to another one and puts that in its
+// place, as a share that is mounted again as another file system.
+func movedTo(t *testing.T, from, root string) {
+	t.Helper()
+	fresh := root + "-fresh"
+	must(t, os.CopyFS(fresh, os.DirFS(from)))
+	must(t, os.RemoveAll(root))
+	must(t, os.Rename(fresh, root))
+}
+
+func issueNow(e *engine) *scheduleError {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.recurring.issue()
+}
+
+// A share that is mounted after the start: the schedules go on without a restart,
+// with the dates they had.
+func TestProjectUseShareMountedLate(t *testing.T) {
+	e, root := nightly(t)
+	s, before := e.s, recordOf(t, e, "nightly")
+	e.close()
+	shareAway(t, root)
+	e = startedAgain(t, e, s)
+	if issue := issueNow(e); issue == nil || issue.Message != schedulesAway {
+		t.Fatalf("without the share: %+v", issue)
+	}
+	got := captureEvents(t)
+	movedTo(t, root+"-away", root)
+	scanned(e)
+	if issue := issueNow(e); issue != nil {
+		t.Errorf("with the share: %+v", issue)
+	}
+	if after := recordOf(t, e, "nightly"); after != before {
+		t.Errorf("the record changed:\n%s\nwas\n%s", after, before)
+	}
+	one(t, got, "schedule.resumed")
+	if refused := wantInUse(t, deleteProject(t, e, "shop", "{}")); !strings.Contains(refused.Error, "A schedule uses it") || usedNow(t, e).words() != "schedule nightly Nightly true" {
+		t.Errorf("the refusal: %q", refused.Error)
+	}
+	if exists(filepath.Join(e.recurring.store.dir, awayMarker)) {
+		t.Error("the marker is still there")
+	}
+	// The folder of now has the lock: no other NightAgent can take it.
+	if lock, err := lockFile(filepath.Join(root, ".nightagent.lock")); err == nil {
+		lock.Close()
+		t.Error("the folder has no lock")
+	}
+}
+
+// A share that comes back as another file system while NightAgent runs.
+func TestProjectUseShareBackAsAnother(t *testing.T) {
+	e, root := nightly(t)
+	before := recordOf(t, e, "nightly")
+	shareAway(t, root)
+	must(t, os.Mkdir(root, 0750))
+	scanned(e)
+	if issue := issueNow(e); issue == nil || issue.Message != schedulesElsewhere {
+		t.Fatalf("without the share: %+v", issue)
+	}
+	movedTo(t, root+"-away", root)
+	scanned(e)
+	if issue := issueNow(e); issue != nil || recordOf(t, e, "nightly") != before {
+		t.Errorf("with the share: %+v\n%s\nwas\n%s", issue, recordOf(t, e, "nightly"), before)
+	}
+	if refused := wantInUse(t, deleteProject(t, e, "shop", "{}")); !strings.Contains(refused.Error, "A schedule uses it") {
+		t.Errorf("the refusal: %q", refused.Error)
+	}
+}
+
+// Another folder with schedules that nobody knows, or one that another NightAgent
+// has, is not taken.
+func TestProjectUseShareNotTaken(t *testing.T) {
+	for name, fill := range map[string]func(*testing.T, string){
+		"other schedules": func(t *testing.T, root string) {
+			writeSchedule(t, root, "stranger", filesFor(settingsJSON("Stranger", true, farInterval), "Work"))
+		},
+		"another NightAgent": func(t *testing.T, root string) {
+			writeSchedule(t, root, "nightly", filesFor(settingsJSON("Nightly", true, farInterval), inShop))
+			lock, err := lockFile(filepath.Join(root, ".nightagent.lock"))
+			must(t, err)
+			t.Cleanup(func() { lock.Close() })
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, root := nightly(t)
+			before := recordOf(t, e, "nightly")
+			fresh := root + "-fresh"
+			must(t, os.Mkdir(fresh, 0750))
+			fill(t, fresh)
+			shareAway(t, root)
+			must(t, os.Rename(fresh, root))
+			scanned(e)
+			if issue := issueNow(e); issue == nil || issue.Message != schedulesElsewhere || recordOf(t, e, "nightly") != before {
+				t.Errorf("issue %+v, record\n%s", issue, recordOf(t, e, "nightly"))
+			}
+		})
+	}
+}
+
+// A first start before the share is mounted: nothing is known, so nothing can be lost.
+func TestProjectUseShareFirstMountedLate(t *testing.T) {
+	e, _ := useEngine(t)
+	root := e.recurring.root
+	shareAway(t, root)
+	writeSchedule(t, root, "nightly", filesFor(settingsJSON("Nightly", true, farInterval), inShop))
+	scanned(e)
+	scanned(e)
+	if got := usedNow(t, e).words(); got != "schedule nightly Nightly true" || issueNow(e) != nil {
+		t.Errorf("status.in_use is %q, issue %+v", got, issueNow(e))
+	}
+}
+
+// The opened folder itself is filled after the start, one schedule after the other.
+func TestProjectUseShareFilledLate(t *testing.T) {
+	e, root := nightly(t)
+	s := e.s
+	scheduleByHand(t, e, "other", settingsJSON("Other", true, farInterval), "Work")
+	calculated(t, e)
+	before := recordOf(t, e, "nightly")
+	e.close()
+	shareAway(t, root)
+	e = startedAgain(t, e, s)
+	must(t, os.CopyFS(filepath.Join(root, "other"), os.DirFS(filepath.Join(root+"-away", "other"))))
+	scanned(e)
+	if issue := issueNow(e); issue == nil || recordOf(t, e, "nightly") != before {
+		t.Errorf("with one of two: %+v\n%s", issue, recordOf(t, e, "nightly"))
+	}
+	must(t, os.CopyFS(filepath.Join(root, "nightly"), os.DirFS(filepath.Join(root+"-away", "nightly"))))
+	scanned(e)
+	if issue := issueNow(e); issue != nil || recordOf(t, e, "nightly") != before {
+		t.Errorf("with both: %+v\n%s", issue, recordOf(t, e, "nightly"))
+	}
+}
+
+// An earlier release retired the records while the share was away, so only its
+// marker says that there are schedules. The share that is mounted later ends that.
+func TestProjectUseShareMarkerOnly(t *testing.T) {
+	e, _ := useEngine(t)
+	s, root := e.s, e.recurring.root
+	write(t, filepath.Join(e.recurring.store.dir, awayMarker), "")
+	e = startedAgain(t, e, s)
+	if refused := wantInUse(t, deleteProject(t, e, "shop", "{}")); !strings.Contains(refused.Error, noneKnown) {
+		t.Errorf("without the share: %q", refused.Error)
+	}
+	shareAway(t, root)
+	writeSchedule(t, root, "nightly", filesFor(settingsJSON("Nightly", true, farInterval), inShop))
+	scanned(e)
+	scanned(e)
+	if got := usedNow(t, e).words(); got != "schedule nightly Nightly true" || issueNow(e) != nil {
+		t.Errorf("with the share: %q, issue %+v", got, issueNow(e))
+	}
+}
