@@ -1,0 +1,62 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import Dialog from '../../lib/ui/Dialog.svelte';
+  import { sentence } from './project-form';
+  import { ProjectError, readProject, removeProject, type Project, type ProjectList } from './api';
+
+  // project is what the row shows. The dialog reads the project again, so it confirms what is there now.
+  export let project: Project;
+  export let onclose: () => void;
+  export let onremoved: (list: ProjectList, note: string) => void;
+  // onstale is told when the list on the page is out of date and must be read again. A warning stays on the screen.
+  export let onstale: (note: string, tone: 'info' | 'warning') => void;
+
+  let current: Project | null = null;
+  let tag = '';
+  let reading = false;
+  let busy = false;
+  let readError = '';
+  let error = '';
+
+  $: shown = current ?? project;
+  const text = (reason: unknown) => reason instanceof Error ? reason.message : String(reason);
+  const isMissing = (reason: unknown) => reason instanceof ProjectError && reason.status === 404;
+
+  async function read() {
+    reading = true; readError = '';
+    try {
+      const found = await readProject(project.id);
+      if (found.project.state === 'removed') { onstale(`${project.name} was already removed.`, 'info'); return; }
+      current = found.project;
+      tag = found.tag;
+    } catch (reason) {
+      if (isMissing(reason)) onstale(`${project.name} was already removed.`, 'info');
+      else readError = sentence(text(reason));
+    } finally { reading = false; }
+  }
+
+  async function remove() {
+    if (!current || busy) return;
+    busy = true; error = '';
+    const { id, name } = current;
+    try {
+      onremoved(await removeProject(id, tag), `${name} was removed. Its folder is still there.`);
+    } catch (reason) {
+      if (isMissing(reason)) onstale(`${name} was already removed.`, 'info');
+      else if (reason instanceof ProjectError && reason.status === 412) onstale(`${name} was changed somewhere else, so it was not removed. The list is up to date now.`, 'warning');
+      else error = `Not removed: ${sentence(text(reason))}`;
+    } finally { busy = false; }
+  }
+
+  // Once asked for, a removal cannot be called off; its result is still to be shown.
+  function close() { if (!busy) onclose(); }
+
+  onMount(read);
+</script>
+
+<Dialog title={`Remove ${shown.name} from NightAgent?`} {error} onclose={close}>
+  <p class="mt-2 text-muted">NightAgent forgets the name, description and defaults. <span class="break-all font-mono">{shown.path}</span> stays exactly as it is. Old runs keep the name.</p>
+  {#if reading}<p class="mt-3 text-muted" role="status">Reading the project…</p>
+  {:else if readError}<div class="mt-3 rounded-panel border border-bad/40 bg-bad/10 p-3" role="alert"><p class="break-words text-bad">{readError}</p><button type="button" class="btn mt-3" on:click={read}>Try again</button></div>{/if}
+  <svelte:fragment slot="actions"><button type="button" class="btn" data-autofocus disabled={busy} on:click={close}>Keep the project</button><button type="button" class="btn-danger" disabled={busy || reading || !current} on:click={remove}>{busy ? 'Removing…' : 'Remove'}</button></svelte:fragment>
+</Dialog>

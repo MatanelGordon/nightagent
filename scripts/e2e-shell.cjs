@@ -542,6 +542,22 @@ async function checkBase(browser, temp, port, basePath) {
             await reportTargets(page, `${basePath || '/'} ${hash} at 390px`);
           }
         }
+        // A project whose name and path have no spaces must not push the page sideways; its Remove button stays on screen.
+        const longName = 'Projectnamewithoutanyspacesatall'.repeat(3);
+        const place = `/srv/${'a-long-folder-name-'.repeat(8)}end`;
+        const one = {id: 'long', name: longName, path: place, state: 'active', status: {folder: 'ok'}};
+        await page.route('**/api/projects', (route) => route.fulfill({json: {items: [one]}}));
+        await page.goto(address + '#settings/projects', {waitUntil: 'networkidle'});
+        const removeButton = page.getByRole('button', {name: `Remove ${longName}`});
+        await removeButton.waitFor();
+        await checkWidth(page, `${basePath || '/'} Projects with one long project at ${width}px`);
+        const press = await removeButton.boundingBox();
+        assert.ok(press.height >= 44, `Remove of a project is ${press.height}px high at ${width}px`);
+        assert.ok(
+          press.x >= 0 && press.x + press.width <= width,
+          `Remove of a project is outside the screen at ${width}px`,
+        );
+        await page.unroute('**/api/projects');
       }
 
       // By run: a row leads with the name of its prompt, and its id stands under it.
