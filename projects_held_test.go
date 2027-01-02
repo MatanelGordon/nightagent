@@ -41,9 +41,10 @@ func (c *clockTest) atWalk(do func(name string) error) {
 	projectWalked = do
 }
 
-// hangs makes each walk hang until the test ends, and the time limit short.
+// hangs makes each walk hang until the test ends, and the time limit short. The limit
+// gets short when the projects folder is open, because that look must work.
 func (c *clockTest) hangs() {
-	limit, release := projectMeasureTime, make(chan struct{})
+	limit, open, release := projectMeasureTime, openMarkedRoot, make(chan struct{})
 	c.atWalk(func(string) error { <-release; return errors.New("late") })
 	c.Cleanup(func() {
 		close(release)
@@ -52,9 +53,12 @@ func (c *clockTest) hangs() {
 			defer projectMeasures.mu.Unlock()
 			return len(projectMeasures.ops) == 0
 		})
-		projectMeasureTime = limit
+		projectMeasureTime, openMarkedRoot = limit, open
 	})
-	projectMeasureTime = 20 * time.Millisecond
+	openMarkedRoot = func(s *settings, disk projectsDisk) (*os.Root, error) {
+		defer func() { projectMeasureTime = 20 * time.Millisecond }()
+		return open(s, disk)
+	}
 }
 
 // mounts sets what is mounted beside the root of the system.
@@ -462,7 +466,6 @@ func TestProjectHeldPrint(t *testing.T) {
 		first = next
 	}
 	changedAt = statChange
-	first = look("shop")
 	changed := func() string {
 		info, err := os.Lstat(work("old.txt"))
 		must(t, err)
@@ -500,6 +503,35 @@ func TestProjectHeldPrint(t *testing.T) {
 	must(t, os.Chtimes(c.box(), time.Now(), time.Now()))
 	if look("shop") != first {
 		t.Error("the times of the token and the box are in the print")
+	}
+}
+
+// The walk proves the box again at its end, by itself: on a box that was moved no look
+// at the path of the project comes after it.
+func TestProjectHeldWalkProves(t *testing.T) {
+	for name, test := range map[string]struct {
+		during func(*clockTest)
+		want   error
+	}{
+		"nothing":    {func(*clockTest) {}, nil},
+		"it is gone": {func(c *clockTest) { must(c.T, os.Rename(c.box(), c.under("away"))) }, errBoxMissing},
+		"a link": {func(c *clockTest) {
+			must(c.T, os.Rename(c.box(), c.under("away")))
+			must(c.T, os.Symlink("away", c.box()))
+		}, errBoxOther},
+		"another box": {func(c *clockTest) { must(c.T, os.Rename(c.box(), c.under("away"))); c.folder("shop", "work") }, errBoxOther},
+		"other work":  {func(c *clockTest) { replaceFolder(c.T, c.under("shop", "work")) }, errBoxOther},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newClockTest(t, 7, nil)
+			root, err := os.OpenRoot(c.under())
+			must(t, err)
+			defer func() { must(t, root.Close()) }()
+			c.atWalk(onceAt("work/old.txt", func() { test.during(c) }))
+			if walk := walkBox(t.Context(), root, "shop", c.listed().Box, time.Now); !errors.Is(walk.err, test.want) || (walk.print == "") != (test.want != nil) {
+				t.Errorf("the walk gave %q and %v, want %v", walk.print, walk.err, test.want)
+			}
+		})
 	}
 }
 
