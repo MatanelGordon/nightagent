@@ -29,6 +29,8 @@ const MODEL_SETTING_KEYS = [
   'report.temperature',
   'report.request_timeout',
   'report.chars_per_token',
+  'report.extra_headers',
+  'report.extra_body',
 ];
 
 async function healthy(child, endpoint, output) {
