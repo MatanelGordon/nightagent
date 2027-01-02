@@ -4,6 +4,9 @@ import type { ComponentType } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RouteID } from '../lib/router';
 import type { PageLoader } from '../lib/router/page-view';
+// Loaded with this file, so the import() of the logo has nothing left to fetch.
+import '../sheep/open';
+import { goBack } from '../lib/ui/test-history';
 import MoonApp from './MoonApp.svelte';
 import { saveOptions } from './options';
 import StubPage from './PageHarness.svelte';
@@ -149,5 +152,47 @@ describe('the gear', () => {
     await escape();
     await inPhase('home');
     await waitFor(() => expect(screen.getByRole('button', { name: 'Settings' })).toHaveFocus());
+  });
+});
+
+describe('the sheep behind the logo', () => {
+  const sheep = () => screen.queryByRole('dialog', { name: 'Counting sheep' });
+  const settled = () => new Promise((done) => setTimeout(done, 50));
+  async function openSheep() {
+    const logo = screen.getByRole('button', { name: 'NightAgent' });
+    logo.focus();
+    await fireEvent.click(logo);
+    await waitFor(() => expect(sheep()).not.toBeNull());
+    return logo;
+  }
+
+  it.each([['Escape', escape], ['the browser Back', goBack]])('open over the home and close with %s, and no page opens or closes', async (_, leave) => {
+    show();
+    const address = window.location.href;
+    const logo = await openSheep();
+    expect(window.history.state.nightagentSheep).toBe(true);
+    await leave();
+    await waitFor(() => expect(sheep()).toBeNull());
+    await waitFor(() => expect(window.history.state?.nightagentSheep).toBeFalsy());
+    await settled();
+    expect(phase()).toBe('home');
+    expect(document.querySelector('[data-moon-page]')).toBeNull();
+    expect(window.location.href).toBe(address);
+    expect(fake.calls).toEqual([]);
+    expect(logo).toHaveFocus();
+  });
+
+  it('leave the way to a page and back as it was', async () => {
+    saveOptions({ still: true });
+    show();
+    await openSheep();
+    await escape();
+    await waitFor(() => expect(window.history.state?.nightagentSheep).toBeFalsy());
+    await fireEvent.click(moon('runs'));
+    await inPhase('page');
+    expect(window.history.state.nightagentSheep).toBeUndefined();
+    await escape();
+    await inPhase('home');
+    expect(window.location.hash).toBe('');
   });
 });
