@@ -178,7 +178,7 @@ func filesArg() map[string]any {
 
 var planTool = &mcpTool{
 	name: "night_plan", title: "Plan a change", writes: true, needs: []string{"action"},
-	about: `Prepare one change and say what it would do. Changes nothing; night_confirm does it. add: put a prompt in the chain, from name + content (Markdown, with files), source + file, or run + step of a past prompt; after = entries it waits for; it also runs after one of them failed, unless requires_success is true. remove: entry. start: run what can run of the chain now, also outside the working hours. rerun: run a past prompt again at once (run, and step unless all). pause, resume: run. cancel: run + step. An added prompt starts by itself when its turn comes in the working hours; the plan says when.`,
+	about: `Prepare one change and say what it does. night_confirm does it. add: put a prompt in the chain, from name + content (Markdown, with files), source + file, or run + step of a past prompt; after = entries it waits for; it also runs after one of them failed, unless requires_success is true. remove: entry. start: run what can run of the chain now, also outside the working hours. rerun: start a NEW run of past prompts (run, and step unless all); old answers stay. pause, resume: run. cancel: run + step. An added prompt starts by itself in the working hours.`,
 	args: map[string]any{
 		"action":  choiceArg("", planActions...),
 		"name":    textArg("File name for the prompt, such as fix-login.md"),
@@ -189,7 +189,7 @@ var planTool = &mcpTool{
 		"run":     textArg(`Run ID, or "latest"`),
 		"step":    textArg("Step name of that run"),
 		"entry":   textArg("Entry ID or label"),
-		"after":   listArg("Entries of the chain (ID or label) that must finish first; several prompts may wait for the same one and then run side by side. Default: none", 26, textArg("")),
+		"after":   listArg("Entries of the chain (ID or label) that must finish first; several may wait for one and run side by side. Default: none", 26, textArg("")),
 		// The words of requires_success are those of docs/MCP.md.
 		"requires_success": map[string]any{"type": "boolean", "description": requiresSuccessArg},
 	},
