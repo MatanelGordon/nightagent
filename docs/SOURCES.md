@@ -388,8 +388,9 @@ its 5 seconds on that link; the next start finishes what is left.
   file removes the old one first. A connection lost after that can leave no
   file under the final name. The complete new file is then in
   `.nightagent/tmp`, and the error names it, with `.kept` at the end when
-  NightAgent could rename it. Rename it to the final name, or repeat the write
-  and then delete it.
+  NightAgent could rename it. When the server did not say whether it did that,
+  the error gives both names, and the file has one of them. Rename it to the
+  final name, or repeat the write and then delete it.
 - Repeating a write that may replace (answers, a copy of answers) is always
   safe. Repeating a write that must not replace, after that uncertain answer,
   can say "already exists" for the file that NightAgent itself wrote.
