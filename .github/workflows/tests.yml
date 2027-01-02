@@ -46,7 +46,9 @@ jobs:
           status=0
           make ui-check > "$RUNNER_TEMP/ui-check.log" 2>&1 || status=$?
           cat "$RUNNER_TEMP/ui-check.log"
-          grep '^The first visit downloads' "$RUNNER_TEMP/ui-check.log" >> "$GITHUB_STEP_SUMMARY" || true
+          # No ^ in the pattern: svelte-check leaves a colour code in front of the line.
+          # A check that passes without printing the size fails here.
+          grep -o 'The first visit downloads.*' "$RUNNER_TEMP/ui-check.log" >> "$GITHUB_STEP_SUMMARY" || test "$status" != 0
           exit "$status"
       - run: npm --prefix web test
       - run: make test
@@ -96,7 +98,10 @@ jobs:
       - run: npm --prefix web ci
       - run: make ui # Go embeds web/dist
       # A pull request into a feature branch counts its own changes, not those of its base.
-      - run: make test-changed BASE_REF="$(git rev-parse --verify "origin/$BASE")"
+      # On its own line, so that a base branch that is gone stops the step.
+      - run: |
+          commit=$(git rev-parse --verify "origin/$BASE")
+          make test-changed BASE_REF="$commit"
         env:
           BASE: ${{ github.base_ref || 'main' }}
 
