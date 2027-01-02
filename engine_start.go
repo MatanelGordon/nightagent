@@ -185,7 +185,7 @@ func (e *engine) startInbox(now time.Time, by string, releaseLock, recheckSlot, 
 			named = append(named, item.prompts...)
 		}
 	}
-	r, err := e.snapshotCollected(now, by, named, collected.firstSkipped, collected.token, agree)
+	r, err := e.snapshotCollected(now, by, named, collected, agree)
 	var failed *startError
 	if errors.As(err, &failed) && failed.Written {
 		e.abandonStart(collected)
@@ -193,6 +193,7 @@ func (e *engine) startInbox(now time.Time, by string, releaseLock, recheckSlot, 
 	}
 	left := e.finishStart(collected, err == nil, releaseLock)
 	if err == nil {
+		e.clearRemovedOriginals(collected, left)
 		noteSourceLeft(r.ID, left)
 	}
 	return r, err
@@ -223,7 +224,7 @@ func noteSourceLeft(id string, sources map[string][]sourceLeft) {
 	}
 }
 
-func (e *engine) snapshotCollected(now time.Time, by string, named []prompt, skipped *startError, token string, agree func([]prompt) error) (*run, error) {
+func (e *engine) snapshotCollected(now time.Time, by string, named []prompt, collected *collectedStart, agree func([]prompt) error) (*run, error) {
 	if e.queueFault != nil {
 		return nil, &startError{Reason: "error", Err: fmt.Errorf("queue state %s is unavailable: %w", queuePath(e.s), e.queueFault)}
 	}
@@ -243,11 +244,11 @@ func (e *engine) snapshotCollected(now time.Time, by string, named []prompt, ski
 		for _, entry := range e.queue.Entries {
 			if issue := stays[entry.ID]; issue != "" {
 				e.keepInChain(stays)
-				return nil, &startError{Reason: "invalid_prompt", File: entry.Name, Stays: skipped == nil, Err: fmt.Errorf("%s: %s", entry.Name, issue)}
+				return nil, &startError{Reason: "invalid_prompt", File: entry.Name, Stays: collected.firstSkipped == nil, Err: fmt.Errorf("%s: %s", entry.Name, issue)}
 			}
 		}
-		if skipped != nil {
-			return nil, skipped
+		if collected.firstSkipped != nil {
+			return nil, collected.firstSkipped
 		}
 		waiting := 0
 		if !e.s.flag("folders", "schedule_by_name") {
@@ -267,7 +268,8 @@ func (e *engine) snapshotCollected(now time.Time, by string, named []prompt, ski
 			return nil, err
 		}
 	}
-	r, err := e.createRunWithToken(now, runnable, nil, nil, by, token)
+	e.markOriginals(runnable, collected)
+	r, err := e.createRunWithToken(now, runnable, nil, nil, by, collected.token)
 	if err != nil {
 		return nil, err
 	}
@@ -556,13 +558,13 @@ func (e *engine) writeRunWithToken(id string, now time.Time, items []prompt, sou
 				return nil, err
 			}
 		}
-		s := &step{Name: p.Name, Chain: p.Chain, Slug: p.Slug, Options: p.Options, Source: p.Source, File: p.File, RerunOf: p.RerunOf, After: slices.Clone(p.After), AfterSteps: slices.Clone(p.AfterSteps), Number: p.Number, Line: p.Line, Entry: p.Entry, Files: p.Files, RequiresSuccess: boolRef(p.RequiresSuccess), Detached: e.queueEntryDetached(p.Entry) || e.historyPromptDetached(p), Status: "queued", Events: []event{{At: now, Status: "queued"}}}
+		s := &step{Name: p.Name, Chain: p.Chain, Slug: p.Slug, Options: p.Options, Source: p.Source, File: p.File, RerunOf: p.RerunOf, After: slices.Clone(p.After), AfterSteps: slices.Clone(p.AfterSteps), Number: p.Number, Line: p.Line, Entry: p.Entry, Files: p.Files, RequiresSuccess: boolRef(p.RequiresSuccess), Detached: e.queueEntryDetached(p.Entry) || e.historyPromptDetached(p), OriginalLeft: p.OriginalLeft, Status: "queued", Events: []event{{At: now, Status: "queued"}}}
 		if source != nil || p.RerunOf != nil {
 			s.Digest = digest(p.Raw)
 		}
 		// A run with a token has prompts of a source. The default inbox is one too,
 		// and has no name in the step.
-		if token != "" || canonicalWaitingSource(p.Source) != "" {
+		if token != "" || p.OriginalLeft || canonicalWaitingSource(p.Source) != "" {
 			s.SourceDigest = digest(p.Raw)
 		}
 		r.Steps = append(r.Steps, s)
