@@ -33,6 +33,13 @@ var (
 			field("trash_at", "The earliest time at which a later release could move it to the trash"),
 			field("bytes", "The size of the files in its folders"), field("files", "How many files they have"),
 		}})
+	projectMeasureFailed = define(eventDef{Name: "project.measure_failed", Level: "warn",
+		Meaning: "The files of a temporary project could not be measured, so no new warning begins and the last size stays. It is written once for each try, which comes once a day",
+		Hint:    "Read why. time: check that the disk answers, or move files out of the project. replaced: bring back the folder that NightAgent made. unreadable: read err and correct the permissions or the disk.",
+		Fields: []fieldDef{
+			field("project", "The ID of the project"),
+			field("why", "time (it took more than 60 seconds, or an earlier look at the folder still hangs), replaced (the folder is gone, or is not the one that NightAgent made for the project) or unreadable (anything else, see err)"),
+		}})
 	projectUnavailable = define(eventDef{Name: "project.unavailable", Level: "warn",
 		Meaning: "A prompt names a project that cannot be used, so its attempt ended before the harness started and is not tried again. It never works in another folder",
 		Hint:    "Bring the folder back or change the project, then press Retry.",

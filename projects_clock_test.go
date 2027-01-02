@@ -127,6 +127,7 @@ func (c *clockTest) measures(works bool) {
 // clockStep is one sweep, and what it has to leave.
 type clockStep struct {
 	at     time.Duration    // after the start
+	on     bool             // the service ran since the step before, with a sweep each hour
 	before func(*clockTest) // what happens just before the sweep, at the same time
 	begun  int              // how many warnings began so far
 	warned bool             // whether one stands after the sweep
@@ -150,9 +151,9 @@ func TestProjectLifecycle(t *testing.T) {
 			{at: 5*day - time.Second, ends: 7 * day, trash: 7 * day},
 			{at: 5 * day, begun: 1, warned: true, ends: 7 * day, trash: 7 * day},
 			{at: 5*day + time.Hour, begun: 1, warned: true, trash: 7 * day},
-			{at: 6 * day, begun: 1, warned: true},
-			{at: 7 * day, begun: 1, warned: true},
-			{at: 8 * day, begun: 1, warned: true, ends: 7 * day, trash: 7 * day},
+			{at: 6 * day, on: true, begun: 1, warned: true},
+			{at: 7 * day, on: true, begun: 1, warned: true},
+			{at: 8 * day, on: true, begun: 1, warned: true, ends: 7 * day, trash: 7 * day},
 		}},
 		"a run ends the warning": {steps: []clockStep{
 			{at: 5 * day, begun: 1, warned: true},
@@ -185,12 +186,36 @@ func TestProjectLifecycle(t *testing.T) {
 		"off for a month during a warning": {steps: []clockStep{
 			{at: 5 * day, begun: 1, warned: true, trash: 7 * day},
 			{at: 35 * day, begun: 2, warned: true, ends: 7 * day, trash: 37 * day},
-			{at: 36 * day, begun: 2, warned: true, trash: 37 * day},
+			{at: 36 * day, on: true, begun: 2, warned: true, trash: 37 * day},
 		}},
 		"off for a day during a warning": {steps: []clockStep{
 			{at: 5 * day, begun: 1, warned: true},
-			{at: 6 * day, begun: 1, warned: true, trash: 7 * day},
+			{at: 6 * day, begun: 1, warned: true, trash: 8 * day}, // the day without a sweep is given back
 			{at: 7*day + time.Second, begun: 2, warned: true, trash: 9*day + time.Second},
+		}},
+		"off for most of a short warning": {warn: 1, steps: []clockStep{
+			{at: 6 * day, begun: 1, warned: true, trash: 7 * day},
+			{at: 6*day + time.Hour, begun: 1, warned: true, trash: 7 * day},
+			{at: 7*day + 30*time.Minute, begun: 1, warned: true, ends: 7 * day, trash: 7*day + 23*time.Hour + 30*time.Minute},
+			{at: 7*day + 31*time.Minute, begun: 1, warned: true, trash: 7*day + 23*time.Hour + 30*time.Minute},
+			{at: 7*day + 90*time.Minute, begun: 1, warned: true, trash: 7*day + 23*time.Hour + 30*time.Minute},
+		}},
+		"off for five minutes during a warning": {warn: 1, steps: []clockStep{
+			{at: 6 * day, begun: 1, warned: true, trash: 7 * day},
+			{at: 6*day + time.Hour + 5*time.Minute, begun: 1, warned: true, trash: 7 * day},
+			{at: 6*day + 3*time.Hour + 5*time.Minute, begun: 1, warned: true, trash: 7 * day},
+			{at: 6*day + 5*time.Hour + 6*time.Minute, begun: 1, warned: true, trash: 7*day + 2*time.Hour + time.Minute},
+		}},
+		// The window opens 23 hours after the daily measurement.
+		"a file changed since the last measurement": {steps: []clockStep{
+			{at: 4*day + time.Hour, ends: 7 * day},
+			{at: 5 * day, before: func(c *clockTest) { c.date("old.txt", 4*day+21*time.Hour) }, ends: 11*day + 21*time.Hour},
+		}},
+		"measured again before a warning, which fails": {steps: []clockStep{
+			{at: 4*day + time.Hour, ends: 7 * day},
+			{at: 5 * day, before: broken, ends: 7 * day, trash: 7 * day, held: "could not read"},
+			{at: 5*day + time.Hour, before: works, trash: 7*day + time.Hour, held: "2035-03-06 12:00"}, // the next try is a day later
+			{at: 6 * day, on: true, begun: 1, warned: true, trash: 8 * day},
 		}},
 		"a clock that jumps ahead and back": {steps: []clockStep{
 			{at: day},
@@ -257,6 +282,14 @@ func TestProjectLifecycle(t *testing.T) {
 				c.put(map[string]any{"temporary": map[string]int{"days": 7}, "description": "More"})
 			}, held: "save a change"},
 		}},
+		"a run far ahead holds": {steps: []clockStep{
+			{at: 0},
+			{at: 0, before: func(c *clockTest) {
+				c.now = clockStart.Add(40 * day)
+				ran(c)
+			}, held: "run a prompt in this project"},
+			{at: time.Hour, before: ran, ends: 7*day + time.Hour},
+		}},
 		"never measured": {steps: []clockStep{
 			{at: 5 * day, before: broken, ends: 7 * day, trash: 7 * day, held: "could not read"},
 			{at: 8 * day, ends: 7 * day, trash: 10 * day, held: "could not read"},
@@ -264,9 +297,9 @@ func TestProjectLifecycle(t *testing.T) {
 		}},
 		"not measured during a warning": {steps: []clockStep{
 			{at: 5 * day, begun: 1, warned: true},
-			{at: 6 * day, before: broken, begun: 1, warned: true, trash: 7 * day, held: "could not read"},
-			{at: 7 * day, begun: 1, warned: true, held: "could not read"},
-			{at: 8 * day, before: works, begun: 1, warned: true, trash: 7 * day},
+			{at: 6 * day, on: true, before: broken, begun: 1, warned: true, trash: 7 * day, held: "could not read"},
+			{at: 7 * day, on: true, begun: 1, warned: true, held: "could not read"},
+			{at: 8 * day, on: true, before: works, begun: 1, warned: true, trash: 7 * day},
 		}},
 		"not measured, and a run during a warning": {steps: []clockStep{
 			{at: 5 * day, begun: 1, warned: true},
@@ -286,7 +319,12 @@ func TestProjectLifecycle(t *testing.T) {
 					s["projects"]["warn_days"] = test.warn
 				}
 			})
-			for _, step := range test.steps {
+			for i, step := range test.steps {
+				if step.on {
+					for at := test.steps[i-1].at + time.Hour; at < step.at; at += time.Hour {
+						c.sweep(at)
+					}
+				}
 				c.now = clockStart.Add(step.at)
 				if step.before != nil {
 					step.before(c)
@@ -323,6 +361,46 @@ func (c *clockTest) want(step clockStep) {
 	if step.held != "" && step.ends == 0 && step.trash == 0 && !step.warned && (status.LastActivity != nil || status.ExpiresAt != nil || status.TrashAt != nil) {
 		c.Errorf("after %s a held project has times: %+v", step.at, status)
 	}
+}
+
+// The status gives back the time in which nobody could see the warning, also
+// before the next sweep does.
+func TestProjectLifecycleStop(t *testing.T) {
+	c := newClockTest(t, 7, func(s config) { s["projects"]["warn_days"] = 1 })
+	c.sweep(6 * day)
+	for after, want := range map[time.Duration]time.Duration{
+		2 * time.Hour: 7 * day, 2*time.Hour + time.Second: 7*day + 2*time.Hour + time.Second, day: 8 * day, day + time.Minute: 8*day + time.Minute,
+	} {
+		c.now = clockStart.Add(6*day + after)
+		if got := c.status(); !got.TrashAt.Equal(clockStart.Add(want)) || *got.Warned != (after <= day) {
+			t.Errorf("%s after the last sweep: warned %t, trash_at %s", after, *got.Warned, got.TrashAt)
+		}
+	}
+	if w := savedProject(t, c.s, "shop").Clock.Warning; !w.At.Equal(clockStart.Add(6 * day)) {
+		t.Errorf("a look at the status changed the warning: %+v", w)
+	}
+}
+
+// Without a sweep for two days the status says so, by the entry alone.
+func TestProjectLifecycleNoSweep(t *testing.T) {
+	c := newClockTest(t, 30, nil)
+	want := func(after time.Duration, since string) {
+		t.Helper()
+		c.now = clockStart.Add(after)
+		held := strings.Join(c.status().Held, " ")
+		if since == "" && held != "" || since != "" && (!strings.Contains(held, "has not looked at this project since "+since) || !strings.Contains(held, "service log") || !strings.Contains(held, "restart NightAgent")) {
+			t.Errorf("after %s it is held by %q, want since %q", after, held, since)
+		}
+	}
+	want(2*day, "")
+	want(2*day+time.Second, "2035-03-01 12:00 UTC")
+	c.put(map[string]any{"temporary": map[string]int{"days": 30}, "description": "More"})
+	want(4*day, "")
+	want(5*day, "2035-03-03 12:00 UTC")
+	c.sweep(5 * day)
+	want(5*day, "")
+	want(7*day, "")
+	want(8*day, "2035-03-06 12:00 UTC")
 }
 
 // The event names the project and its times, and says that nothing goes yet.

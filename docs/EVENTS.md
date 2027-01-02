@@ -11,7 +11,7 @@ Every record in NightAgent's log files names one of the events below. [LOGS.md](
 - Names of fields end in their unit: `_ms`, `_s`, `_at` (a time in UTC), `_bytes`. Others are counts, names or words.
 - `debug` events are written only when `logs.level` is `debug`. `service.*` events are written at every level.
 
-119 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [Projects](#projects) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Activity page](#the-chat-of-the-activity-page) · [Schedules](#schedules) · [MCP and hooks](#mcp-and-hooks) · [The log itself](#the-log-itself) · [source](#source) · [ui](#ui) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
+120 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [Projects](#projects) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Activity page](#the-chat-of-the-activity-page) · [Schedules](#schedules) · [MCP and hooks](#mcp-and-hooks) · [The log itself](#the-log-itself) · [source](#source) · [ui](#ui) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
 
 ## Service and web server
 
@@ -860,6 +860,18 @@ What to do: Read err and correct the projects folder. Then press Try again, or r
 | `trash_at` | The earliest time at which a later release could move it to the trash. |
 | `bytes` | The size of the files in its folders. |
 | `files` | How many files they have. |
+
+### `project.measure_failed`
+
+**warn**. The files of a temporary project could not be measured, so no new warning begins and the last size stays. It is written once for each try, which comes once a day.
+
+What to do: Read why. time: check that the disk answers, or move files out of the project. replaced: bring back the folder that NightAgent made. unreadable: read err and correct the permissions or the disk.
+
+| Field | Meaning |
+|---|---|
+| `project` | The ID of the project. |
+| `why` | time (it took more than 60 seconds, or an earlier look at the folder still hangs), replaced (the folder is gone, or is not the one that NightAgent made for the project) or unreadable (anything else, see err). |
+| `err` | The full error text, at most 2,000 characters. |
 
 ### `project.unavailable`
 

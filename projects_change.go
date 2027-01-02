@@ -210,7 +210,7 @@ func (e *engine) changeProject(w http.ResponseWriter, r *http.Request, s, pendin
 	}
 	// The folder is looked at after the save, so that the lock is not held for it.
 	w.Header().Set("ETag", projectTag(edited))
-	respond(w, projectAdded{e.withUse(projectItems(r.Context(), []project{edited}))[0], warnings})
+	respond(w, projectAdded{e.withUse(projectItems(r.Context(), []project{edited}, warnDaysOf(s)))[0], warnings})
 }
 
 // heldSchedules are the schedules on the disk. Until release nobody saves one.

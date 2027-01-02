@@ -73,6 +73,7 @@ type projectTemporary struct {
 type projectClock struct {
 	TriedAt    time.Time       `json:"tried_at"`              // the last try to measure, also one that failed
 	MeasuredAt *time.Time      `json:"measured_at,omitempty"` // the last one that worked; when it is not TriedAt, the last try failed
+	Why        string          `json:"why,omitempty"`         // why the last try failed: time, replaced or unreadable
 	Bytes      int64           `json:"bytes"`
 	Files      int64           `json:"files"`
 	Newest     *time.Time      `json:"newest,omitempty"`  // the newest time of a file or folder
@@ -80,7 +81,7 @@ type projectClock struct {
 }
 
 type projectWarning struct {
-	At     time.Time `json:"at"`      // when this warning began
+	At     time.Time `json:"at"`      // when this warning began, later by the time in which nobody could see it
 	SeenAt time.Time `json:"seen_at"` // the last sweep that saw it
 	Days   int       `json:"days"`    // projects.warn_days when it began
 	Last   time.Time `json:"last"`    // the last activity it was given for, not cut to now

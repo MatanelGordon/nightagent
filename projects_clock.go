@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -17,7 +18,12 @@ import (
 // warns: nothing here moves, deletes or writes anything in a folder of a project.
 // Every doubt leads to no warning, never to an earlier end.
 
-const clockDay = 24 * time.Hour
+const (
+	clockDay   = 24 * time.Hour
+	clockPause = 2 * time.Hour // a longer time without a sweep, which comes each hour, is a stop
+	walkNames  = 1024          // how many names of a folder a walk reads at a time
+	walkPath   = 4096          // the longest path in a walk, which keeps a folder open at each level
+)
 
 // projectsMayMove says whether NightAgent may move or delete the folder of a
 // project now: only in the service, when the queue and the schedules have loaded
@@ -25,8 +31,13 @@ const clockDay = 24 * time.Hour
 // could go that something still uses. The sweep, the trash, the deletion, their
 // recovery at a start and the low-disk rule must all ask it, and ask it again in
 // the hold of e.mu that saves the state before the move. run-now has a loop too,
-// and the loop of the service begins before the schedules have loaded. The caller
-// holds e.mu.
+// and the loop of the service begins before the schedules have loaded.
+//
+// It is necessary and not enough, because it knows only the last scan: the folder
+// of the schedules can be swapped for an empty one while NightAgent runs, or a scan
+// can hang. So whoever moves must also check what uses the project with the files
+// of the schedules held, in one hold of e.mu with the save, as saveUnused does.
+// The caller holds e.mu.
 func (e *engine) projectsMayMove() bool {
 	r := e.recurring
 	if e.mode != "serve" || e.queue == nil || e.queueFault != nil || e.projectsFault != nil || e.fault != nil || r == nil {
@@ -113,45 +124,56 @@ func (w *projectWalk) saw(at time.Time) {
 }
 
 // look counts a name and all below it. A link is not followed, and only a folder
-// is opened. A name that is gone was changed just now.
+// is opened. A name that is gone, or a folder that became a file, was changed just
+// now.
 func (w *projectWalk) look(name string) error {
 	if err := errors.Join(w.ctx.Err(), projectWalked(name)); err != nil {
 		return err
 	}
-	info, err := w.box.Lstat(name)
-	var names []string
-	if err == nil && info.IsDir() {
-		names, err = w.names(name)
+	if len(name) > walkPath {
+		return syscall.ENAMETOOLONG
 	}
-	if errors.Is(err, fs.ErrNotExist) {
+	info, err := w.box.Lstat(name)
+	if err == nil {
+		w.saw(info.ModTime())
+		if info.Mode().IsRegular() { // a link and a device have a size too
+			w.size.bytes += info.Size()
+		}
+		if info.IsDir() {
+			err = w.below(name)
+		} else {
+			w.size.files++
+		}
+	}
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
 		w.saw(w.clock())
 		return nil
 	}
+	return err
+}
+
+// below looks at the names in a folder, a part of them at a time: there can be
+// millions, and they can come and go meanwhile.
+func (w *projectWalk) below(name string) (err error) {
+	folder, err := w.box.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0) // it can be a pipe by now
 	if err != nil {
 		return err
 	}
-	w.saw(info.ModTime())
-	if !info.IsDir() {
-		w.size.files++
-	}
-	if info.Mode().IsRegular() { // a link and a device have a size too
-		w.size.bytes += info.Size()
-	}
-	for _, below := range names {
-		if err = w.look(filepath.Join(name, below)); err != nil {
+	defer func() { err = errors.Join(err, folder.Close()) }()
+	for {
+		names, err := folder.Readdirnames(walkNames)
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
 			return err
 		}
+		for _, next := range names {
+			if err = w.look(filepath.Join(name, next)); err != nil {
+				return err
+			}
+		}
 	}
-	return nil
-}
-
-func (w *projectWalk) names(name string) ([]string, error) {
-	folder, err := w.box.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0) // it can be a pipe by now
-	if err != nil {
-		return nil, err
-	}
-	names, err := folder.Readdirnames(-1)
-	return names, errors.Join(err, folder.Close())
 }
 
 // measureDue says whether the folders are to be measured: once a day, and again
@@ -171,11 +193,24 @@ func (c *projectClock) tried(at time.Time, size projectSize, failed error) *proj
 		c = &projectClock{}
 	}
 	next := *c
-	next.TriedAt = at
+	next.TriedAt, next.Why = at, measureWhy(failed)
 	if failed == nil {
 		next.MeasuredAt, next.Bytes, next.Files, next.Newest = &at, size.bytes, size.files, &size.newest
 	}
 	return &next
+}
+
+// measureWhy is the word for why a try to measure failed, or "" when it worked.
+func measureWhy(err error) string {
+	switch {
+	case err == nil:
+		return ""
+	case errors.Is(err, context.DeadlineExceeded): // also errFolderStuck
+		return "time"
+	case errors.Is(err, errBoxOther), errors.Is(err, errBoxMissing), errors.Is(err, fs.ErrNotExist):
+		return "replaced"
+	}
+	return "unreadable"
 }
 
 // projectEnd is when a temporary project ends, by what is known of it.
@@ -217,16 +252,20 @@ func (p project) newest() *time.Time {
 
 // standing is the warning that still counts, or nil. One that ended, or that
 // nobody could see for a day because NightAgent was off or the clock jumped, is
-// none, and neither is one that was given for a longer warn_days.
+// none, and neither is one that was given for a longer warn_days. After a shorter
+// stop it began later by that time, in which nobody could see it either.
 func (p project) standing(end projectEnd, now time.Time, warnDays int) *projectWarning {
 	if p.Clock == nil || p.Clock.Warning == nil || end.ahead || now.Before(end.warns) {
 		return nil
 	}
-	w, soon := p.Clock.Warning, now.Add(time.Hour)
-	if end.raw.After(w.Last) || warnDays < w.Days || now.Sub(w.SeenAt) > clockDay || w.SeenAt.After(soon) || w.At.After(soon) {
+	w, soon, unseen := *p.Clock.Warning, now.Add(time.Hour), now.Sub(p.Clock.Warning.SeenAt)
+	if end.raw.After(w.Last) || warnDays < w.Days || unseen > clockDay || w.SeenAt.After(soon) || w.At.After(soon) {
 		return nil
 	}
-	return w
+	if unseen > clockPause {
+		w.At = roundedUp(w.At.Add(unseen))
+	}
+	return &w
 }
 
 // trashAt is when the project can go to the trash at the earliest: a whole
@@ -254,9 +293,8 @@ func (p project) judged(now time.Time, warnDays int) (next *projectClock, begins
 	case end.ahead || now.Before(end.warns):
 		clock.Warning = nil
 	case w != nil:
-		seen := *w
-		seen.SeenAt = at
-		clock.Warning = &seen
+		w.SeenAt = at
+		clock.Warning = w
 	case !clock.failed():
 		clock.Warning, begins = &projectWarning{At: at, SeenAt: at, Days: warnDays, Last: end.raw}, true
 	}
@@ -279,7 +317,9 @@ func (e *engine) sweepEnded() {
 	e.sweeping = false
 }
 
-// sweepAllowed asks projectsMayMove, and is false after a stop of the service.
+// sweepAllowed asks projectsMayMove, and is false after a stop of the service. It
+// gives e.mu back before the save, which is right only for a warning: a move must
+// ask in the hold of e.mu that saves.
 func (e *engine) sweepAllowed() (allowed bool, warnDays int) {
 	select {
 	case <-e.stop:
@@ -288,7 +328,7 @@ func (e *engine) sweepAllowed() (allowed bool, warnDays int) {
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return e.projectsMayMove(), e.s.integer("projects", "warn_days")
+	return e.projectsMayMove(), warnDaysOf(e.s)
 }
 
 // sweepProjects looks at each temporary project by itself. now is when the sweep
@@ -306,24 +346,24 @@ func (e *engine) sweepProjects(now time.Time) {
 			return
 		}
 		if p.isTemporary() {
-			e.sweepProject(p, clock)
+			e.sweepProject(p, clock, p.Clock.measureDue(clock()))
 		}
 	}
 }
 
-// sweepProject measures a project when that is due, and then judges the entry as
-// it is by then, so that an edit or a run during the walk counts.
-func (e *engine) sweepProject(p project, clock func() time.Time) {
+// sweepProject measures a project when that is asked, and then judges the entry as
+// it is by then, so that an edit or a run during the walk counts. A warning begins
+// only on a measurement of this sweep: without one it measures and judges again.
+func (e *engine) sweepProject(p project, clock func() time.Time, measure bool) {
 	var (
-		size   projectSize
-		failed error
-		warned project
-		at     time.Time
-		days   int
-		begins bool
+		size          projectSize
+		failed        error
+		swept         project
+		at            time.Time
+		days          int
+		begins, saved bool
 	)
-	measured := p.Clock.measureDue(clock())
-	if measured {
+	if measure {
 		size, failed = e.measureProject(p, clock)
 	}
 	_, err := e.changeProjects("sweep", func(disk projectsDisk) (projectsDisk, error) {
@@ -332,18 +372,25 @@ func (e *engine) sweepProject(p project, clock func() time.Time) {
 		if !allowed || i < 0 {
 			return disk, errNotSaved
 		}
-		at, days, warned = clock(), warnDays, disk.Projects[i]
-		if measured {
-			warned.Clock = warned.Clock.tried(at.UTC().Truncate(time.Second), size, failed)
+		at, days, swept = clock(), warnDays, disk.Projects[i]
+		if measure {
+			swept.Clock = swept.Clock.tried(at.UTC().Truncate(time.Second), size, failed)
 		}
-		if warned.Clock, begins = warned.judged(at, days); reflect.DeepEqual(warned.Clock, disk.Projects[i].Clock) {
+		swept.Clock, begins = swept.judged(at, days)
+		if begins && !measure || reflect.DeepEqual(swept.Clock, disk.Projects[i].Clock) {
 			return disk, errNotSaved
 		}
-		disk.Projects = slices.Clone(disk.Projects)
-		disk.Projects[i] = warned
+		disk.Projects, saved = slices.Clone(disk.Projects), true
+		disk.Projects[i] = swept
 		return disk, nil
 	})
-	if err == nil && begins { // project.save_failed says an error
-		emitProjectExpiring(warned, at, days)
+	switch {
+	case err != nil: // project.save_failed says it
+	case begins && !measure:
+		e.sweepProject(p, clock, true)
+	case saved && failed != nil:
+		emitProjectMeasureFailed(swept, failed)
+	case saved && begins:
+		emitProjectExpiring(swept, at, days)
 	}
 }

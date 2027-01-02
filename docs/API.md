@@ -323,9 +323,9 @@ A project is a named folder of the machine that NightAgent runs on. The list is 
 | `bytes`, `measured_at` | The size of the files in `work/` and `context/`, and when it was measured. Both are left out before the first measurement. `0` is a size. |
 | `last_activity` | The latest of: made, changed, a step that started or ended, and the newest time of a file or folder. A time up to a day ahead counts as now. |
 | `expires_at` | `last_activity` and the days of the project. |
-| `trash_at` | The earliest time at which the project can go to the trash: `expires_at`, or `projects.warn_days` after the warning began when that is later. Without a warning that counts, one that begins now is assumed. This release has no trash, so nothing happens then. |
+| `trash_at` | The earliest time at which the project can go to the trash: `expires_at`, or `projects.warn_days` after the warning began when that is later. Time in which NightAgent did not look, when it is more than two hours, does not count, so this time then moves. Without a warning that counts, one that begins now is assumed. This release has no trash, so nothing happens then. |
 | `warned` | `true` while a warning counts, else `false`. |
-| `held` | Full sentences that say why the days are not counted, or why no new warning begins. Left out when there is none. |
+| `held` | Full sentences that say why the days are not counted, or why no new warning begins, and what to do: a time more than a day ahead, a measurement that failed (too slow, not the folder that NightAgent made, or not readable), or no look at the project for more than two days. Only with the first of these are the days not counted. Left out when there is none. |
 
 They are computed for each answer from what is stored, without a look at the disk, and are in no tag of a project. When a time is more than a day ahead, `last_activity`, `expires_at` and `trash_at` are left out, and `held` says what to correct. What NightAgent stores of a measurement and a warning is part of the tag of the list, as `last_run_at` is.
 
@@ -385,7 +385,7 @@ NightAgent reads `projects.json` once, at the start. If the file cannot be read 
 | 503 `no_answer` | The folder did not answer in time, for example on a network share that is down. |
 | 503 `projects_unavailable` | The file could not be read, or an earlier save failed. Correct the file or the folder, then restart NightAgent. |
 
-The [log](EVENTS.md#projects) has `project.created`, `project.create_failed` (a project that NightAgent makes could not be made, with the stage and the error), `project.changed` (the names of the properties that changed, without their values), `project.removed`, `project.expiring` (a warning of a temporary project began), `project.unavailable` (a step that names a project could not start in it), `project.save_failed` and `project.state_failed`.
+The [log](EVENTS.md#projects) has `project.created`, `project.create_failed` (a project that NightAgent makes could not be made, with the stage and the error), `project.changed` (the names of the properties that changed, without their values), `project.removed`, `project.expiring` (a warning of a temporary project began), `project.measure_failed` (the files of a temporary project could not be measured, with the reason), `project.unavailable` (a step that names a project could not start in it), `project.save_failed` and `project.state_failed`.
 
 ### What uses a project
 
