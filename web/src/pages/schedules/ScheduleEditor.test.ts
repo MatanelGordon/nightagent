@@ -239,6 +239,14 @@ describe('schedule editor', () => {
     expect(location.hash).toBe('#schedules');
   });
 
+  it('uses up the Escape that leaves, so nothing around the page leaves as well', async () => {
+    location.hash = '#schedules/new';
+    render(NewSchedulePage);
+    await screen.findByRole('button', { name: 'Interval' });
+    expect(await fireEvent.keyDown(window, { key: 'Escape' })).toBe(false);
+    expect(location.hash).toBe('#schedules');
+  });
+
   it('asks for the first run of an interval as a date and time in the zone, and names the script field', async () => {
     const user = userEvent.setup();
     render(NewSchedulePage);

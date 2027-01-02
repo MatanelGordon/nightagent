@@ -170,6 +170,85 @@ describe('the stage of the home', () => {
   });
 });
 
+describe('while the 3D view is on its way', () => {
+  // A scene that comes when the test says so.
+  function held() {
+    let arrive = () => undefined as void;
+    sceneSeam.load = async () => { await new Promise<void>((done) => { arrive = done; }); return load(); };
+    return () => arrive();
+  }
+  const start = () => {
+    const view = render(Home, { pages: allMoons, facts: moonFacts(null), covered: false, ...hooks() });
+    return { ...view, root: view.container.querySelector<HTMLElement>('.moon-home')! };
+  };
+  const listed = (root: HTMLElement) => root.dataset.list !== undefined;
+
+  it('shows the plain list after a moment, says so, and lets go of it when the stage is ready', async () => {
+    const arrive = held();
+    const { root, findByText, queryByText } = start();
+    await waitFor(() => expect(root.dataset.view).toBe('loading'));
+    expect(listed(root)).toBe(false);
+    expect(await findByText('The 3D view is loading.')).toHaveAttribute('role', 'status');
+    expect(root.dataset.view).toBe('loading');
+    expect(listed(root)).toBe(true);
+    arrive();
+    await waitFor(() => expect(root.dataset.view).toBe('orbit'));
+    expect(listed(root)).toBe(false);
+    expect(queryByText('The 3D view is loading.')).toBeNull();
+  });
+
+  it('does not flash the list when the stage is ready at once', async () => {
+    const { root } = start();
+    await waitFor(() => expect(root.dataset.view).toBe('loading'));
+    const seen: boolean[] = [];
+    const watch = new MutationObserver(() => { seen.push(listed(root)); });
+    watch.observe(root, { attributes: true });
+    await waitFor(() => expect(root.dataset.view).toBe('orbit'));
+    await new Promise((done) => setTimeout(done, 500));
+    watch.disconnect();
+    expect(seen).not.toContain(true);
+  });
+
+  it('keeps the list that is there when the plain view is switched off', async () => {
+    saveOptions({ plain: true });
+    const { root } = start();
+    await new Promise((done) => setTimeout(done, 20));
+    expect(listed(root)).toBe(true);
+    const arrive = held();
+    saveOptions({ plain: false });
+    await waitFor(() => expect(root.dataset.view).toBe('loading'));
+    expect(listed(root)).toBe(true);
+    await waitFor(() => { arrive(); expect(root.dataset.view).toBe('orbit'); });
+    expect(listed(root)).toBe(false);
+  });
+
+  it('does not take the moon with the focus away when the stage is made again', async () => {
+    const { root } = await mount();
+    const logs = root.querySelector<HTMLElement>('[data-moon="logs"]')!;
+    logs.focus();
+    const arrive = held();
+    last().options.onslow('The graphics card stopped the 3D view.', true);
+    await waitFor(() => expect(root.dataset.view).toBe('loading'));
+    expect(listed(root)).toBe(true);
+    expect(logs).toHaveFocus();
+    await waitFor(() => { arrive(); expect(root.dataset.view).toBe('orbit'); });
+    expect(last().stage.focus).toHaveBeenCalledWith('logs');
+  });
+
+  it('scrolls to the moon that an arrow key gives the focus, but not in the 3D view', async () => {
+    const arrive = held();
+    const { root } = start();
+    await waitFor(() => expect(listed(root)).toBe(true));
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+    await fireEvent.keyDown(document.body, { key: 'ArrowDown' });
+    expect(focus).toHaveBeenLastCalledWith({ preventScroll: false });
+    arrive();
+    await waitFor(() => expect(root.dataset.view).toBe('orbit'));
+    await fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+    expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
+  });
+});
+
 describe('what the home leaves alone', () => {
   const plainly = async (prepare: () => void) => {
     prepare();

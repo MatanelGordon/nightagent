@@ -88,5 +88,8 @@ export function switchInterface(next: Interface, browser: Window = window): void
   };
   browser.addEventListener('pagehide', gone);
   browser.addEventListener('beforeunload', leaving);
-  browser.location.assign(interfaceAddress(next, browser.location));
+  const { location } = browser, to = interfaceAddress(next, location);
+  // After a Moon mode that could not load, ?ui=moon is there already, and the same address with a hash loads nothing.
+  if (to === location.pathname + location.search + location.hash) location.reload();
+  else location.assign(to);
 }

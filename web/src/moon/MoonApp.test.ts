@@ -80,7 +80,7 @@ describe('in from the home', () => {
     expect(layer()!.style.getPropertyValue('--stone')).toBe('stone-runs');
     expect(window.location.hash).toBe('#prompts');
     expect([query().get('page'), query().get('tab')]).toEqual(['runs', 'queue']);
-    expect(window.history.state).toMatchObject({ nightagentMoon: true, nightagentEntry: expect.any(Number) });
+    expect(window.history.state).toMatchObject({ nightagentMoon: { hash: '#prompts' }, nightagentEntry: expect.any(Number) });
     expect(document.title).toBe('Prompts · NightAgent');
     expect(log).toContain('depart runs');
     expect(document.querySelector<HTMLElement>('.moon-behind')!.inert).toBe(true);
@@ -104,7 +104,7 @@ describe('in from the home', () => {
     await onPage();
     expect(named()).toBe('Settings');
     expect(window.location.hash).toBe('#settings');
-    expect(window.history.state).toMatchObject({ nightagentMoon: true });
+    expect(window.history.state).toMatchObject({ nightagentMoon: { hash: '#settings' } });
     await press(window);
     await atHome();
     expect(log).toContain('focus null');
@@ -152,6 +152,47 @@ describe('back to the moon', () => {
     await goBack();
     await onPage();
     expect(named()).toBe('Schedules');
+  });
+
+  // As the sections of Settings do: on a phone with an entry of their own, else in place of the address.
+  const section = '/?ui=moon&page=settings#settings/appearance';
+  async function openSettings() {
+    show();
+    await fireEvent.click(screen.getByRole('button', { name: 'Gear' }));
+    await fireEvent.click(await screen.findByRole('link', { name: 'All settings' }));
+    await onPage();
+    await settled();
+  }
+
+  it('goes home at once from an entry that the page has added with a copy of the state', async () => {
+    await openSettings();
+    window.history.pushState(window.history.state, '', section);
+    await press(document.body);
+    await atHome();
+    expect(window.location.href).toMatch(/\/\?ui=moon$/);
+  });
+
+  it('goes back, and adds no entry, when the page has only replaced its address', async () => {
+    await openSettings();
+    const length = window.history.length, place = window.history.state.nightagentEntry;
+    window.history.replaceState(window.history.state, '', section);
+    await press(document.body);
+    await atHome();
+    expect(window.history.length).toBe(length);
+    expect(window.history.state.nightagentEntry).toBe(place - 1);
+  });
+
+  it('goes back from the entry of the moon after a walk inside the page', async () => {
+    await openRuns();
+    await settled();
+    const place = window.history.state.nightagentEntry;
+    window.location.hash = '#prompts/waiting';
+    await settled();
+    await goBack();
+    await settled();
+    await press(document.body);
+    await atHome();
+    expect(window.history.state.nightagentEntry).toBe(place - 1);
   });
 
   it('turns around when a page is asked for while another one closes', async () => {
@@ -262,6 +303,15 @@ describe('addresses', () => {
     expect(query().get('page')).toBe('logs');
   });
 
+  it.each(['&page=projects', '#projects', '#settings/projects'])('opens Settings at the section Projects with %s', async (asked) => {
+    show(`/?ui=moon${asked}`);
+    await onPage();
+    expect(window.location.search + window.location.hash).toBe('?ui=moon&page=settings#settings/projects');
+    expect(named()).toBe('Settings');
+    expect(document.title).toBe('Settings · NightAgent');
+    expect(loaders.settings).toHaveBeenCalled();
+  });
+
   it('says of an unknown page that it is not there', async () => {
     show('/?ui=moon#nowhere');
     expect((await screen.findAllByText('Page not found')).length).toBeGreaterThan(0);
@@ -294,6 +344,48 @@ describe('addresses', () => {
     expect(await screen.findByText('review.md')).toBeInTheDocument();
     expect(screen.queryByTestId('stub-page')).toBeNull();
     expect(document.title).toBe('Reports · NightAgent');
+  });
+
+  it.each(['#run/r1/review.md/report', '#report/r1/review.md'])('shows the report itself at %s, not the list', async (address) => {
+    show('/?ui=moon#reports');
+    fireEvent.click(await screen.findByRole('link', { name: /review\.md/ }));
+    await onPage();
+    expect(window.location.hash).toBe('#run/r1/review.md/report');
+    window.location.hash = '#reports';
+    await waitFor(() => expect(screen.queryByTestId('stub-page')).toBeNull());
+    window.location.hash = address;
+    await onPage();
+    expect(loaders.report).toHaveBeenCalled();
+    expect(screen.queryByRole('link', { name: /review\.md/ })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Report' })).toBeInTheDocument();
+    expect(layer()).toHaveAccessibleName('History review.md');
+    expect(query().get('tab')).toBe('reports');
+  });
+
+  it('goes from a report to the list of runs without the list of reports in between', async () => {
+    show('/?ui=moon#run/r1/review.md/report');
+    await onPage();
+    readRuns.mockClear();
+    window.location.hash = '#runs';
+    await waitFor(() => expect(document.title).toBe('Runs · NightAgent'));
+    await settled();
+    expect(readRuns).not.toHaveBeenCalled();
+  });
+
+  it('says of a report address that cannot be read that it is not there', async () => {
+    show('/?ui=moon#report/%E0%A4%A/review.md');
+    expect((await screen.findAllByText('Page not found')).length).toBeGreaterThan(0);
+    expect(readRuns).not.toHaveBeenCalled();
+  });
+
+  it('tells two steps apart in the title of the browser', async () => {
+    show('/?ui=moon#step/r1/review.md');
+    await onPage();
+    await waitFor(() => expect(document.title).toBe('review.md · r1 · Runs · NightAgent'));
+    window.location.hash = '#run/r1/review.md/report';
+    await waitFor(() => expect(document.title).toBe('review.md · Report · r1 · Runs · NightAgent'));
+    window.location.hash = '#page/r1/review.md';
+    await waitFor(() => expect(document.title).toBe('review.md · Page · r1 · Runs · NightAgent'));
   });
 
   it('mounts another schedule anew', async () => {

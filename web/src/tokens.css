@@ -1,5 +1,5 @@
-/* The colours of the built-in look, the night palette, and the shadow of what floats. One file, read by the classic
-   UI, Moon and the sheep alike; the names are those of docs/THEMES.md, so a theme in themes/ overrides them as before.
+/* The colours of the built-in look, the night palette, and the shadow of what floats. One file, read by the pages;
+   the names are those of docs/THEMES.md, so a theme in themes/ overrides them as before.
    `contrast.test.ts` checks the text on the grounds in use, the tints, the editor's selection
    and the distance between the states. Yellow is only ever a warning. */
 

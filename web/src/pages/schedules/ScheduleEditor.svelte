@@ -290,6 +290,8 @@
   // Esc that closes a dialog, a menu or the list of zones does not close the page as well: asked first, in capture.
   function escape(event: KeyboardEvent) {
     if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('[role="dialog"],[role="alertdialog"],[role="menu"],[data-tz][open]')) return;
+    // Used up: in Moon mode the same key would close the page around this one as well.
+    event.preventDefault();
     window.location.hash = back;
   }
   function leave() {

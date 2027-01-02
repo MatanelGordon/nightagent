@@ -9,7 +9,7 @@ export const sunlights: Record<MoonOptions['light'], [number, number, number]> =
 export const carvings: Record<MoonOptions['carve'], number> = { soft: 0.6, normal: 1, deep: 1.5 };
 
 // without: names whose value in the address no longer counts, because the panel changed them after that.
-// The base app has four or five moons, so the turn is always that of five; the address no longer picks a set.
+// There are four moons, and they turn as five do; the address no longer picks a set.
 export function readTuning(search: string, { carve = 'normal', light = 'normal', speed, colour }: Partial<MoonOptions> = {}, without: string[] = []): Tuning {
   const asked = new URLSearchParams(search), turn = TURN_FIVE;
   without.forEach((name) => asked.delete(name));

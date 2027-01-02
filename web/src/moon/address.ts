@@ -13,7 +13,7 @@ const has = <T extends object>(table: T, name: string | null): name is string & 
 // Each old or short name of `page=`, and where it leads. A page keeps the tab it is given.
 const named: Record<string, Place> = {
   runs: { page: 'runs', tab: null }, history: { page: 'history', tab: null }, schedules: { page: 'schedules', tab: null },
-  logs: { page: 'logs', tab: null }, projects: { page: 'projects', tab: null }, settings: { page: 'settings', tab: null },
+  logs: { page: 'logs', tab: null }, projects: { page: 'settings', tab: null }, settings: { page: 'settings', tab: null },
   prompts: { page: 'runs', tab: 'drafts' }, queue: { page: 'runs', tab: 'queue' }, reports: { page: 'history', tab: 'reports' },
   activity: { page: 'logs', tab: null }
 };
@@ -29,8 +29,8 @@ const rules: [RegExp, Place][] = [
   [/^(?:runs|responses|run\/[^/]+|step\/[^/]+\/[^/]+|night\/[^/]+|page\/[^/]+\/[^/]+)(?:\/|$)/, { page: 'history', tab: 'runs' }],
   [/^schedules(?:\/|$)/, { page: 'schedules', tab: null }],
   [/^(?:activity|logs)(?:\/|$)/, { page: 'logs', tab: null }],
-  [/^projects(?:\/|$)/, { page: 'projects', tab: null }],
-  [/^settings(?:\/|$)/, { page: 'settings', tab: null }]
+  // Projects was a page of its own before it became a section of Settings.
+  [/^(?:projects$|settings(?:\/|$))/, { page: 'settings', tab: null }]
 ];
 
 // The place a hash belongs to: null for no hash (the home), page "none" for an address that names no page.
@@ -42,6 +42,9 @@ export function placeOfHash(hash: string): Place | null {
   return found ? { ...found[1] } : { page: 'none', tab: null };
 }
 
+// The list of reports, a page of Moon mode only. The report of one step belongs to the same tab and is a page of the app.
+export const isReportList = (hash: string): boolean => cleaned(hash).split('?')[0] === 'reports';
+
 // The hash a place is written with. A page that was left with no tab opens its first one.
 export function hashOfPlace(place: Place): string {
   switch (place.page) {
@@ -49,7 +52,6 @@ export function hashOfPlace(place: Place): string {
     case 'history': return place.tab === 'reports' ? '#reports' : '#runs';
     case 'schedules': return '#schedules';
     case 'logs': return '#activity';
-    case 'projects': return '#projects';
     case 'settings': return '#settings';
     default: return '';
   }
@@ -64,7 +66,7 @@ export function readPlace(at: { search: string; hash: string }): { place: Place;
   const given = named[name], tabs = tabsOf[given.page], wanted = asked.get('tab');
   const tab = tabs ? (tabs.find((id) => id === wanted) ?? given.tab ?? tabs[0]) : null;
   const place: Place = { page: given.page, tab };
-  return { place, hash: hashOfPlace(place) };
+  return { place, hash: name === 'projects' ? '#settings/projects' : hashOfPlace(place) };
 }
 
 const same = (a: Place | null, b: Place) => !!a && a.page === b.page && a.tab === b.tab;

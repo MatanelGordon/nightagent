@@ -22,6 +22,10 @@
 
   type View = 'loading' | 'orbit' | 'plain';
   let view: View = 'plain'; // what a screen reader and a browser without scripts' graphics meet
+  // While the stage is on its way the moons stand in the plain list, where they can be seen and used. One that is there
+  // within a moment shows no list before it, and until then no moon can have the focus (home.css).
+  const moment = 400; // ms
+  let listed = false;
   let reason: string | null = null;
   let root: HTMLElement | undefined;
   let canvas: HTMLCanvasElement | undefined;
@@ -38,6 +42,7 @@
   $: look = $moonOptions.look;
   $: level = levelOf($moonOptions.colour[look], look);
   $: poster = posterOf(look);
+  $: help = [facts.online === false ? 'Service offline.' : '', view === 'loading' && listed ? 'The 3D view is loading.' : reason].filter(Boolean).join(' ');
   $: stones = Object.fromEntries(pages.map((page) => [page.id, paint(page.stone, level)])) as Record<MoonPageID, string>;
   $: if (mounted) stage?.pause(covered || hidden || asleep);
   $: if (mounted) void stage?.setLook(look).catch(() => undefined);
@@ -53,10 +58,12 @@
   export function depart(id: MoonPageID | null, seconds?: number): void { stage?.depart(id, seconds); }
   export function arrive(seconds?: number): void { stage?.arrive(seconds); }
   export function release(): void { stage?.release(); }
-  export function focusMoon(id: MoonPageID | null): void { ((id && buttons[id]) || gear)?.focus({ preventScroll: true }); }
+  export function focusMoon(id: MoonPageID | null): void { focusOn((id && buttons[id]) || gear); }
+  // The list may be longer than the window, so it scrolls to what has the focus. The 3D view never scrolls.
+  function focusOn(button: HTMLButtonElement | undefined): void { button?.focus({ preventScroll: view === 'orbit' }); }
   export function stoneOf(id: MoonPageID): string { return stones[id] ?? paint('ice', level); }
 
-  const plain = (why: string | null) => { view = 'plain'; reason = why; };
+  const plain = (why: string | null) => { view = 'plain'; listed = true; reason = why; };
 
   async function build(_key: string): Promise<void> {
     const turn = ++building;
@@ -71,6 +78,9 @@
     if (mode.mode === 'plain') return plain(mode.reason);
     sky += 1;
     view = 'loading';
+    // A list that is there stays, and a moon with the focus is not taken away.
+    listed ||= Object.values(buttons).includes(document.activeElement as HTMLButtonElement);
+    setTimeout(() => { if (turn === building && view === 'loading') listed = true; }, moment);
     await tick();
     try {
       const create = await sceneSeam.load();
@@ -91,6 +101,9 @@
       if (covered || hidden || asleep) stage.pause(true);
       if (look !== $moonOptions.look) void stage.setLook($moonOptions.look).catch(() => undefined);
       view = 'orbit';
+      listed = false;
+      root.scrollTop = 0;
+      bringFocused(document.activeElement);
     } catch (error) {
       console.warn('[moon] The 3D view could not start.', error);
       if (turn === building) plain('The 3D view could not start, so this is the plain view.');
@@ -135,9 +148,14 @@
     const id = wordOf(event.target);
     if (!id) return;
     onwarm(id);
+    bringFocused(event.target);
+  }
+  // The moon that the keyboard is on comes to the front.
+  function bringFocused(target: EventTarget | null): void {
+    const id = wordOf(target);
     let visible = false;
-    try { visible = (event.target as Element).matches(':focus-visible'); } catch { visible = false; }
-    if (visible) stage?.focus(id);
+    try { visible = (target as Element).matches(':focus-visible'); } catch { visible = false; }
+    if (id && visible) stage?.focus(id);
   }
 
   function typing(target: EventTarget | null): boolean {
@@ -160,7 +178,7 @@
     else if (onWord && event.key === 'End') next = all.length - 1;
     if (next === null || !all.length) return;
     event.preventDefault();
-    all[next].focus({ preventScroll: true });
+    focusOn(all[next]);
   }
 
   let unlisten = () => undefined as void;
@@ -188,7 +206,7 @@
 
 <!-- svelte-ignore a11y-no-static-element-interactions a11y-click-events-have-key-events -->
 <div
-  class="moon-home" data-view={view} data-look={look} data-motion={motionless ? 'still' : 'on'} data-hot={hot ? '' : undefined}
+  class="moon-home" data-view={view} data-list={view === 'plain' || listed ? '' : undefined} data-look={look} data-motion={motionless ? 'still' : 'on'} data-hot={hot ? '' : undefined}
   data-stones={level === 'off' ? undefined : ''} {...(covered ? { inert: true } : {})} bind:this={root}
   on:click={click} on:pointermove={move} on:pointerleave={() => stage?.point(null)} on:pointerdown={down} on:pointerup={up} on:pointercancel={up}
   on:focusin={focusIn} on:focusout={() => stage?.focus(null)}
@@ -215,7 +233,7 @@
       {/each}
     </ul>
   </nav>
-  {#if reason || facts.online === false}<p class="moon-help" role="status">{[facts.online === false ? 'Service offline.' : '', reason].filter(Boolean).join(' ')}</p>{/if}
+  {#if help}<p class="moon-help" role="status">{help}</p>{/if}
   <button type="button" class="moon-gear" data-still bind:this={gear} on:click|stopPropagation={ongear}>
     <svg class="i" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><circle cx="12" cy="12" r="3.2" /><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7" /></svg>
     <span class="sr-only">Settings</span>

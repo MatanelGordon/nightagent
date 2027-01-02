@@ -1,17 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import type { Place } from './contracts';
-import { hashOfPlace, moonAddress, placeOfHash, readPlace } from './address';
+import { hashOfPlace, isReportList, moonAddress, placeOfHash, readPlace } from './address';
 
 const at = (text: string) => { const url = new URL(text, 'https://moon.test/'); return readPlace(url); };
 const is = (text: string, page: string, tab: string | null = null) => expect(at(text)?.place, text).toEqual({ page, tab });
 const p = (page: string, tab: string | null = null) => ({ page, tab }) as Place;
 
 describe('an address read as a place (the prototype address.test.js)', () => {
-  it('opens the five pages, on the first tab when none is named', () => {
+  it('opens the four pages, on the first tab when none is named', () => {
     is('?page=runs', 'runs', 'queue'); is('?page=runs&tab=drafts', 'runs', 'drafts'); is('?page=runs&tab=queue', 'runs', 'queue');
     is('?page=history', 'history', 'runs'); is('?page=history&tab=reports', 'history', 'reports');
-    for (const name of ['schedules', 'logs', 'projects']) is(`?page=${name}`, name);
+    for (const name of ['schedules', 'logs']) is(`?page=${name}`, name);
     is('?ui=moon&page=runs&tab=nonsense', 'runs', 'queue'); is('?page=logs&tab=queue', 'logs');
+  });
+
+  it('opens Settings at its section Projects for the page that Projects was', () => {
+    expect(at('?ui=moon&page=projects')).toEqual({ place: p('settings'), hash: '#settings/projects' });
+    expect(at('#projects')?.place).toEqual(p('settings'));
+    expect(at('?page=projects#settings/models')?.hash).toBe('#settings/models');
   });
 
   it('gives "runs" and "history" their new meaning in page=, and #runs the past', () => {
@@ -61,7 +67,7 @@ const rows: [string, Place, string][] = [
   ['#reports', p('history', 'reports'), '#reports'], ['#run/r1/s1/report', p('history', 'reports'), '#reports'], ['#report/r1/s1', p('history', 'reports'), '#reports'],
   ['#schedules', p('schedules'), '#schedules'], ['#schedules/new', p('schedules'), '#schedules'], ['#schedules/s1/edit', p('schedules'), '#schedules'],
   ['#activity', p('logs'), '#activity'], ['#activity/run/r1', p('logs'), '#activity'], ['#logs', p('logs'), '#activity'], ['#logs/run/r1', p('logs'), '#activity'],
-  ['#projects', p('projects'), '#projects'], ['#projects/x', p('projects'), '#projects'],
+  ['#projects', p('settings'), '#settings'], ['#settings/projects', p('settings'), '#settings'],
   ['#settings', p('settings'), '#settings'], ['#settings/models/canvas', p('settings'), '#settings']
 ];
 
@@ -90,7 +96,12 @@ describe('the table of places', () => {
 
   it('takes garbage as no page, and nothing as the home', () => {
     for (const hash of ['#', '', '#/']) expect(placeOfHash(hash), hash).toBeNull();
-    for (const hash of ['#nonsense', '#runsx', '#prompts/nope', '#run/', '#step/r1', '#schedulesx', '#activityx', '#%E0%A4%A', '#<script>', '#__proto__', '#settingsx', '#report/r1']) expect(placeOfHash(hash), hash).toEqual(p('none'));
+    for (const hash of ['#nonsense', '#runsx', '#prompts/nope', '#run/', '#step/r1', '#schedulesx', '#activityx', '#%E0%A4%A', '#<script>', '#__proto__', '#settingsx', '#projects/x', '#report/r1']) expect(placeOfHash(hash), hash).toEqual(p('none'));
+  });
+
+  it('knows the list of reports from the report of one step', () => {
+    for (const hash of ['#reports', '#/reports', 'reports']) expect(isReportList(hash), hash).toBe(true);
+    for (const hash of ['#report/r1/s1', '#run/r1/s1/report', '#runs', '#reportsx', '#report/%E0%A4%A/s1', '']) expect(isReportList(hash), hash).toBe(false);
   });
 
   it('never throws on what is typed', () => {

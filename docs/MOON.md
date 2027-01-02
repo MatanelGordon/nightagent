@@ -27,7 +27,7 @@ The choices of Moon mode itself (look, motion, plain view and the rest of the ge
 
 The moons come from a list of pages that checks which pages exist.
 A moon whose page is not in the build is not drawn, and the others share the sky.
-At present there are four moons; a fifth, Projects, appears as soon as that page exists.
+There are four moons.
 
 | Moon in Moon mode | Page in the classic interface           | Address it writes |
 | ----------------- | --------------------------------------- | ----------------- |
@@ -35,15 +35,15 @@ At present there are four moons; a fifth, Projects, appears as soon as that page
 | History           | Runs, and Reports                       | `#runs`           |
 | Schedules         | Schedules                               | `#schedules`      |
 | Logs              | Activity                                | `#activity`       |
-| Projects          | Projects, only when that page exists    | `#projects`       |
 
 Each moon can carry a short line of news, for example "2 running, 3 ahead" on Runs, "2 failed steps need you" on History or "Next at 08:00" on Schedules.
 History counts the failed steps of every run, also of the one in progress; without any, it counts the other steps that the Queue lists under Needs attention.
 Runs and History also name their tabs there, for example "Queue · Drafts". In the 3D view the lines show on the moon under the pointer, on the one with the focus, and on the one in front.
-Logs and Projects have no line of their own.
+Logs has no line of its own.
 
 The pages are the real pages of the classic interface, with their own tabs, saving and messages.
 Settings has no moon; reach it with **All settings** in the gear panel.
+Projects is a section of Settings, and its old address `#projects` opens that section.
 
 **Runs** uses the tabs of the Prompts page, Queue and Drafts.
 **History** has two tabs: **Runs**, the list of runs, and **Reports**, the steps whose report is ready, each linking to its report.
@@ -67,7 +67,8 @@ If both are there, the part after `#` wins.
 | `reports`              | History, tab Reports |
 | `schedules`            | Schedules            |
 | `logs`, `activity`     | Logs                 |
-| `projects`             | Projects             |
+| `settings`             | Settings             |
+| `projects`             | Settings, Projects   |
 
 `tab=` takes `queue` or `drafts` on Runs, and `runs` or `reports` on History.
 An address that names no page shows "Page not found".
@@ -122,6 +123,7 @@ The gear panel has two levels, chosen at its top.
 
 - **Reduced motion.** With the system setting, or **Reduce motion** On, the sky is still, with no animation loop, and a page fades in within 180 ms.
 - **No WebGL 2, or only software drawing.** The plain view is used: a picture and the same buttons, and the 3D code is not loaded. `?nowebgl` in the address asks for it. `?force` accepts software drawing and is meant for tests.
+- **While it loads.** When the 3D view is not ready within a moment, the home shows the moons as the plain list and says that the 3D view is loading. You can use them at once; the orbit takes their place when it is ready.
 - **A slow device.** The scene measures its frames. When they are late it draws fewer pixels: the pixel ratio steps down through 2, 1.5, 1.25, 1 and 0.75. When that is not enough, it switches to the plain view and says why. After 20 seconds without input it draws every second frame.
 - **A hidden tab, or a page in front.** Nothing is drawn while the tab is hidden or while a page covers the home.
 - **A lost graphics context.** The scene is built again; a second loss gives the plain view.
@@ -136,24 +138,24 @@ Sizes are compressed (gzip), as in the limit of the first load.
 | What                                | Size                                          |
 | ----------------------------------- | --------------------------------------------- |
 | Classic first load before Moon mode | 124,153 bytes in 21 files                     |
-| Classic first load with Moon mode   | 124,644 bytes in 21 files                     |
+| Classic first load with Moon mode   | 124,922 bytes in 21 files                     |
 | Limit of the classic first load     | 204,800 bytes                                 |
-| Moon shell, home and plain view     | 26,122 bytes in 8 files                       |
-| three.js and the scene              | 148,009 bytes (584,277 bytes raw)             |
+| Moon shell, home and plain view     | 26,412 bytes in 8 files                       |
+| three.js and the scene              | 148,008 bytes (584,277 bytes raw)             |
 | Textures: colour, relief, facets    | 215,734 + 330,506 + 38,726 bytes (WebP files) |
 | Still pictures of the three looks   | 53,996 + 56,780 + 14,786 bytes (WebP files)   |
 
 The first-load numbers come from one measurement of the final build, with the same compressor for both.
-Moon mode adds 491 bytes to the classic first load (the limit for added code was 1,024 bytes).
+Moon mode adds 769 bytes to the classic first load (the limit for added code was 1,024 bytes).
 The Moon load is what only Moon mode requests on top of the classic files: its code and style, and the shared dialog, tabs and switch controls.
 Three.js is loaded after that, and only when the 3D home is drawn.
 
 ## Decisions and limits
 
 - The transmission uses the Web Animations API of the browser, not the GSAP library. It has the same moments, easings and reversal, costs no bytes and raises no licence question.
-- The prototype's switch between five and eight moons is not built. The layout follows the number of pages that exist (four or five).
+- The prototype's switch between five and eight moons is not built. The layout has seats for the four pages.
 - No weak laptop and no real phone was measured. The frame rate was measured on one desktop PC with a graphics card while another program was running. The governor and the plain view are the safety net for slow devices.
-- Firefox and Safari were not tried in a real browser, and Moon mode was not run against the real Go service, only against a stub.
+- The browser test runs the real service with a fake agent, in Chromium only. Firefox and Safari are still untried.
 - A page opened again from the home starts at its top; its scroll position is not restored.
 - One Go change: the server now serves `.webp` files as `image/webp`.
 

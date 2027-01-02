@@ -2,11 +2,10 @@ import { describe, expect, it } from 'vitest';
 import type { ColourLevel, LookID, MoonPageID, Stone } from '../contracts';
 import { brightness, levelOf, levels, linear, stoneOf, stones, tintOf } from './palette';
 
-// The stones of the moons, as the registry gives them: the four of the base app are the first four of five.
-const five: { id: MoonPageID; stone: Stone }[] = [
-  { id: 'runs', stone: 'ice' }, { id: 'history', stone: 'moss' }, { id: 'schedules', stone: 'sand' }, { id: 'logs', stone: 'ember' }, { id: 'projects', stone: 'amethyst' }
+// The stones of the moons, as the registry gives them.
+const moons: { id: MoonPageID; stone: Stone }[] = [
+  { id: 'runs', stone: 'ice' }, { id: 'history', stone: 'moss' }, { id: 'schedules', stone: 'sand' }, { id: 'logs', stone: 'ember' }
 ];
-const sets = { 4: five.slice(0, 4), 5: five };
 const ids = Object.keys(stones) as Stone[];
 
 // Full colour blindness after Machado, Oliveira and Fernandes (2009), on linear RGB.
@@ -30,20 +29,19 @@ function nearest(colours: Record<string, string>, sight: Sight) {
   const names = Object.keys(colours);
   return names.flatMap((one, at) => names.slice(at + 1).map((two) => ({ one, two, distance: apart(colours[one], colours[two], sight) }))).sort((a, b) => a.distance - b.distance)[0];
 }
-const paletteAt = (level: ColourLevel, count: 4 | 5): Record<string, string> => Object.fromEntries(sets[count].map(({ id, stone }) => [id, stoneOf(stone, level)]));
+const paletteAt = (level: ColourLevel): Record<string, string> => Object.fromEntries(moons.map(({ id, stone }) => [id, stoneOf(stone, level)]));
 
 describe('palette', () => {
   it('each moon has a stone of its own, and every stone is used', () => {
-    for (const count of [4, 5] as const) expect(new Set(sets[count].map(({ stone }) => stone)).size).toBe(count);
-    expect(Object.keys(stones).sort()).toEqual([...new Set(five.map(({ stone }) => stone))].sort());
-    for (const level of ['soft', 'full'] as const) for (const count of [4, 5] as const) expect(new Set(Object.values(paletteAt(level, count))).size, level).toBe(count);
+    expect(Object.keys(stones).sort()).toEqual(moons.map(({ stone }) => stone).sort());
+    for (const level of ['soft', 'full'] as const) expect(new Set(Object.values(paletteAt(level))).size, level).toBe(moons.length);
     expect(stoneOf('moss', 'full')).toBe(stones.moss);
   });
 
-  it('the moons can be told apart, also with each common kind of colour blindness, four as well as five', () => {
-    for (const count of [4, 5] as const) for (const level of ['soft', 'full'] as const) for (const sight of Object.keys(sights) as Sight[]) {
-      const { one, two, distance } = nearest(paletteAt(level, count), sight), limit = limits[level][sight === 'usual' ? 'usual' : 'blind'];
-      expect(distance >= limit, `${count}, ${level}, ${sight}: ${one} and ${two} are ${distance.toFixed(1)} apart, under ${limit}`).toBe(true);
+  it('the moons can be told apart, also with each common kind of colour blindness', () => {
+    for (const level of ['soft', 'full'] as const) for (const sight of Object.keys(sights) as Sight[]) {
+      const { one, two, distance } = nearest(paletteAt(level), sight), limit = limits[level][sight === 'usual' ? 'usual' : 'blind'];
+      expect(distance >= limit, `${level}, ${sight}: ${one} and ${two} are ${distance.toFixed(1)} apart, under ${limit}`).toBe(true);
     }
   });
 

@@ -35,7 +35,7 @@ export type Orbit = {
   front(): string | null;
 };
 
-// Up to five words (four or five moons) start farther back and drift at PACE. The base app has four or five.
+// Up to five words (there are four moons) start farther back and drift at PACE.
 export function createOrbit(words: Word[]): Orbit {
   // The home opens with a push. Up to five start farther back, so that the first one ends in front.
   const few = words.length <= 5;

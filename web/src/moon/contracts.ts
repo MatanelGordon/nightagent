@@ -1,9 +1,9 @@
 // Shared types of Moon mode: several modules are built against these names.
-export type MoonPageID = 'runs' | 'history' | 'schedules' | 'logs' | 'projects';
+export type MoonPageID = 'runs' | 'history' | 'schedules' | 'logs';
 export type PlaceID = MoonPageID | 'settings' | 'none';
 export type Place = { page: PlaceID; tab: string | null };
-export type Stone = 'ice' | 'moss' | 'sand' | 'ember' | 'amethyst';
-export type IconID = 'start' | 'past' | 'schedules' | 'logs' | 'projects';
+export type Stone = 'ice' | 'moss' | 'sand' | 'ember';
+export type IconID = 'start' | 'past' | 'schedules' | 'logs';
 export type LookID = 1 | 2 | 3;
 export type ColourLevel = 'off' | 'soft' | 'full';
 export type PaceID = 'calm' | 'normal' | 'fast';

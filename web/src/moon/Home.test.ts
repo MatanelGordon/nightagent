@@ -7,7 +7,6 @@ import { moonOptions, saveOptions } from './options';
 import Home from './Home.svelte';
 
 const facts: MoonFacts = { running: 1, ahead: 2, atRisk: false, online: true, pages: { runs: { hint: '1 running, 2 ahead', mark: 'live' }, history: { hint: 'Last run finished', mark: null }, schedules: { hint: 'Next at 22:00', mark: 'needs' } } };
-const four = allMoons.filter((page) => page.id !== 'projects');
 
 function mount(pages: MoonPage[] = allMoons, extra: Record<string, unknown> = {}) {
   const hooks = { onopen: vi.fn(), onwarm: vi.fn(), ongear: vi.fn(), onlogo: vi.fn() };
@@ -19,16 +18,14 @@ function mount(pages: MoonPage[] = allMoons, extra: Record<string, unknown> = {}
 afterEach(() => { history.replaceState(null, '', '/'); saveOptions({ look: 2 }); });
 
 describe('the plain view', () => {
-  it('draws a button for each of four and of five moons, with label and hint as its name', () => {
-    const { container, word } = mount(four);
+  it('draws a button for each of the four moons, with label and hint as its name', () => {
+    const { container, word } = mount();
     expect(container.querySelectorAll('[data-moon]')).toHaveLength(4);
     expect(word('runs').textContent).toMatch(/Runs/);
     expect(word('runs').textContent).toMatch(/1 running, 2 ahead/);
     expect(word('runs').textContent).toMatch(/running now/); // the mark as text
     expect(word('schedules').textContent).toMatch(/needs you/);
     expect(word('logs').textContent).not.toMatch(/\(/); // no hint, no mark
-    const five = mount(allMoons);
-    expect(five.container.querySelectorAll('[data-moon]')).toHaveLength(5);
   });
   it('names the tabs of a grouped moon before its news, and always has the hint the scene measures', () => {
     const { container, word } = mount(allMoons, { facts: { ...facts, pages: { runs: facts.pages.runs } } });
@@ -36,7 +33,7 @@ describe('the plain view', () => {
     expect(hint('runs')).toBe('Queue · Drafts 1 running, 2 ahead');
     expect(hint('history')).toBe('Runs · Reports'); // no news
     expect(hint('logs')).toBe(''); // no tabs, no news
-    expect(container.querySelectorAll('.word-hint')).toHaveLength(5);
+    expect(container.querySelectorAll('.word-hint')).toHaveLength(4);
     expect(container.querySelectorAll('.word-views')).toHaveLength(2);
   });
   it('tells a screen reader the tabs with the button', () => {
@@ -90,8 +87,8 @@ describe('events', () => {
   });
   it('focusMoon focuses the button, and stoneOf gives a colour', () => {
     const { component, word } = mount();
-    component.focusMoon('projects');
-    expect(document.activeElement).toBe(word('projects'));
+    component.focusMoon('logs');
+    expect(document.activeElement).toBe(word('logs'));
     expect(component.stoneOf('runs')).toMatch(/^#[0-9a-f]{6}$/i);
     expect(() => { component.depart('runs'); component.arrive(); component.release(); }).not.toThrow();
   });
@@ -106,13 +103,23 @@ describe('keys', () => {
     expect(document.activeElement).toBe(word('history'));
     await press('ArrowLeft', word('history'));
     await press('ArrowLeft', word('runs'));
-    expect(document.activeElement).toBe(word('projects'));
-    await press('Home', word('projects'));
+    expect(document.activeElement).toBe(word('logs'));
+    await press('Home', word('logs'));
     expect(document.activeElement).toBe(word('runs'));
     await press('End', word('runs'));
-    expect(document.activeElement).toBe(word('projects'));
-    await press('ArrowDown', word('projects'));
+    expect(document.activeElement).toBe(word('logs'));
+    await press('ArrowDown', word('logs'));
     expect(document.activeElement).toBe(word('runs'));
+  });
+  it('scrolls the plain view to the moon that gets the focus, which may be out of sight', async () => {
+    const { component, word } = mount();
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+    await press('ArrowDown');
+    expect(document.activeElement).toBe(word('runs'));
+    expect(focus).toHaveBeenLastCalledWith({ preventScroll: false });
+    component.focusMoon('logs');
+    expect(focus).toHaveBeenLastCalledWith({ preventScroll: false });
+    focus.mockRestore();
   });
   it('lets Enter and Space be the button: a keyboard click opens the moon', async () => {
     const { word, hooks } = mount();

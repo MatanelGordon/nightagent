@@ -12,13 +12,14 @@
   import { readStatus } from '../lib/page-reads';
   import { createHashRouter, parseHash, settingsAddress, type Route } from '../lib/router';
   import { createPageView } from '../lib/router/page-view';
+  import { browserTitle } from '../lib/router/title';
   import Button from '../lib/ui/Button.svelte';
   import Empty from '../lib/ui/Empty.svelte';
   import IconSprite from '../lib/ui/IconSprite.svelte';
   import { anyLayer } from '../lib/ui/modal';
   import { installUILog } from '../lib/uilog';
   import { words } from '../lib/words';
-  import { moonAddress, placeOfHash, readPlace } from './address';
+  import { isReportList, moonAddress, placeOfHash, readPlace } from './address';
   import type { MoonFacts, MoonPageID, Place } from './contracts';
   import { moonFacts } from './facts';
   import Home from './Home.svelte';
@@ -61,6 +62,8 @@
   let phase: Phase = place ? 'page' : 'home';
   // arrived: the page of this opening has come. Without it nothing of a page is mounted.
   let arrived = false;
+  // listed: that page is the list of reports, which is not in the map of pages.
+  let listed = false;
   let wantsFocus = false;
   let marking = false;
   let goingHome = false;
@@ -81,9 +84,11 @@
     if (!place) return tick();
     const mine = ++visit;
     // #reports is an address of Moon mode only: a view of History, so the route is the one of Runs.
-    await view.show(route.unknown && place.tab === 'reports' ? parseHash('#runs') : route);
+    const list = isReportList(route.hash);
+    await view.show(list ? parseHash('#runs') : route);
     if (mine !== visit || !place) return;
     seen = place;
+    listed = list;
     arrived = true;
     await tick();
     focusTitle();
@@ -93,7 +98,7 @@
   // a listener of its own or the router hears of the change (added before any page is mounted, and capturing).
   function hashChanged() {
     const next = placeOfHash(window.location.hash);
-    write(next, window.location.hash, marking && next ? { nightagentMoon: true } : {});
+    write(next, window.location.hash, marking && next ? { nightagentMoon: { hash: window.location.hash, length: window.history.length } } : {});
     marking = false;
     goingHome = false;
     place = next;
@@ -215,10 +220,18 @@
     if (!active || active === document.body || active === layer.element()) layer.focusTitle();
   }
 
+  // Whether the entry before this one is the home. A page may add an entry and copy the state into it, as Settings does
+  // on a phone, so the mark counts only for the entry it was written for: that one still has its address, or a page has
+  // replaced the address and the history is as long as it was.
+  function fromHome(): boolean {
+    const mark = window.history.state?.nightagentMoon as { hash: string; length: number } | undefined;
+    return !!mark && (mark.hash === window.location.hash || mark.length === window.history.length);
+  }
+
   // The button, Escape and the browser's Back all end in the same change of the address.
   function goHome() {
     if (goingHome || phase === 'home' || phase === 'closing') return;
-    if (window.history.state?.nightagentMoon === true) {
+    if (fromHome()) {
       // A second press before the browser has gone back would leave the app.
       goingHome = true;
       window.history.back();
@@ -328,8 +341,7 @@
   $: route = $view.route;
   $: label = moons.find((moon) => moon.id === seen?.page)?.label ?? (seen?.page === 'settings' ? words.settings : 'Page not found');
   $: current = arrived ? nameOf(route, label) : label;
-  $: title = !arrived ? label : seen?.tab === 'reports' && route.id === 'runs' ? 'Reports' : route.id === 'run' || route.id === 'night' ? `${route.params.run} · Runs` : route.title;
-  $: document.title = seen ? `${title} · NightAgent` : 'NightAgent';
+  $: document.title = !seen ? 'NightAgent' : arrived && !listed ? browserTitle(route) : `${listed && arrived ? 'Reports' : label} · NightAgent`;
   // At opening the home is there: a moon was pressed. With a direct address it comes with the first render.
   $: stoneMoon = moonOf(seen);
   $: stone = home && stoneMoon ? home.stoneOf(stoneMoon) : '';
@@ -355,7 +367,7 @@
           <Empty state="error" title="This page could not load" description="NightAgent was updated, or the connection was lost.">
             <div class="mt-4"><Button label="Reload the page" variant="primary" onclick={() => window.location.reload()} /></div>
           </Empty>
-        {:else if seen.tab === 'reports'}
+        {:else if listed}
           <ReportsList />
         {:else if route.id === 'schedule' || route.id === 'schedule-edit'}
           {#key route.hash}

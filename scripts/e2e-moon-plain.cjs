@@ -143,9 +143,12 @@ async function checkKeyboard({check}, service, page) {
         await moon(page, id).focus();
         await page.keyboard.press('Enter');
         await opens(page, id);
-        assert.ok(
-          (await layer(page, id).locator('main h1, main [data-route]').count()) > 0,
-          `${id} shows no page`,
+        await step(
+          `the page of ${id}`,
+          layer(page, id)
+            .locator('main h1, main [data-route]')
+            .first()
+            .waitFor({state: 'attached'}),
         );
         await page.keyboard.press('Escape');
         await homeAgain(page, id);
@@ -165,6 +168,7 @@ async function checkAddresses({check}, service, page) {
     ['&page=reports', 'history', '#reports', 'reports'],
     ['&page=activity', 'logs', '#activity', ''],
     ['&page=schedules', 'schedules', '#schedules', ''],
+    ['&page=projects', 'settings', '#settings/projects', ''],
   ];
   await check(
     'direct addresses and their aliases open the page, the tab and write both names',
@@ -221,6 +225,9 @@ async function checkAddresses({check}, service, page) {
   });
 }
 
+// The report itself, in its frame, and not only its address.
+const reportOf = (page) => layer(page, 'history').locator('[data-route="report"] iframe');
+
 async function checkWalk({check}, service, page, seeded) {
   await check(
     'a run, its step and its report open inside History, and Back walks the same way',
@@ -241,6 +248,7 @@ async function checkWalk({check}, service, page, seeded) {
       await report.waitFor();
       await report.click();
       await until('a report address', async () => /\/report$/.test((await where(page)).hash));
+      await reportOf(page).waitFor();
       assert.equal(
         await page.locator('[data-moon-page]').getAttribute('data-moon-page'),
         'history',
@@ -256,6 +264,15 @@ async function checkWalk({check}, service, page, seeded) {
       await until('the run once more', async () => (await where(page)).hash.startsWith('#run/'));
       await page.goBack();
       await until('the list of runs', async () => (await where(page)).hash === '#runs');
+      // The list of reports leads to the same page, and Back to the list.
+      await role(layer(page, 'history'), 'tab', 'Reports').click();
+      const entry = role(layer(page, 'history'), 'list', 'Reports').getByRole('link').first();
+      await entry.click();
+      await reportOf(page).waitFor();
+      await page.goBack();
+      await entry.waitFor();
+      await page.goBack();
+      await until('the list of runs again', async () => (await where(page)).hash === '#runs');
       await page.goBack();
       await layer(page).waitFor({state: 'detached'});
     },
@@ -351,19 +368,16 @@ async function checkSettings({check}, service, page) {
     async () => {
       await home(service, page);
       await role(page, 'button', 'Settings').click();
-      const panel = page.locator('[data-gear]');
-      if (await panel.count()) await page.getByRole('link', {name: 'All settings'}).click();
+      await page.locator('[data-gear]').getByRole('link', {name: 'All settings'}).click();
       await layer(page, 'settings').waitFor();
       const appearance = role(layer(page, 'settings'), 'tab', 'Appearance');
       await appearance.click();
       const group = role(layer(page, 'settings'), 'radiogroup', 'Theme');
-      await group.waitFor();
-      const radios = group.getByRole('radio');
-      const count = await radios.count();
-      let chosen = -1;
-      for (let at = 0; at < count; at += 1) if (!(await radios.nth(at).isChecked())) chosen = at;
-      assert.ok(chosen >= 0, 'no theme to choose');
-      await radios.nth(chosen).check({force: true});
+      // The group is there at once with the built-in theme. The others come with a request of their own.
+      const others = group.locator('input[type=radio]:not(:checked)');
+      await until('a theme to choose', async () => (await others.count()) > 0, limit(10000));
+      const theme = await others.last().getAttribute('value');
+      await group.locator(`input[type=radio][value="${theme}"]`).check({force: true});
       const bar = role(page, 'region', 'Unsaved changes');
       await bar.waitFor();
       const box = await bar.boundingBox();
@@ -415,7 +429,7 @@ async function checkInterface({check}, service, page) {
       await home(service, page);
       await role(page, 'button', 'Settings').click();
       const panel = page.locator('[data-gear]');
-      assert.ok(await panel.count(), 'the gear opens no panel');
+      await step('the panel of the gear', panel.waitFor());
       await panel.locator('[data-interface-switch]').getByText('Classic', {exact: true}).click();
       await page.locator('nav').first().waitFor();
       await until(
@@ -452,6 +466,28 @@ async function checkPhone({check}, service, page) {
       }
       await page.setViewportSize(desktop);
       assert.deepEqual(bad, []);
+    },
+  );
+}
+
+async function checkZoom({check}, service, page) {
+  await check(
+    '320 x 180, as at a zoom of 400 %: an arrow key brings the moon with the focus into sight',
+    async () => {
+      await page.setViewportSize({width: 320, height: 180});
+      try {
+        await home(service, page);
+        for (const id of MOONS) {
+          await page.keyboard.press('ArrowDown');
+          await until(`the focus to be on the ${id} moon`, () => onMoon(page, id));
+          await until(`the ${id} moon to be in sight`, async () => {
+            const box = await moon(page, id).boundingBox();
+            return box && box.y + box.height / 2 > 0 && box.y + box.height / 2 < 180;
+          });
+        }
+      } finally {
+        await page.setViewportSize(desktop);
+      }
     },
   );
 }
@@ -499,4 +535,5 @@ module.exports = {
   checkPhone,
   checkSettings,
   checkWalk,
+  checkZoom,
 };

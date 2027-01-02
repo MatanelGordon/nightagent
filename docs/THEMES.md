@@ -77,13 +77,13 @@ A theme sets variables in one `:root` block. It need not set all of them: what i
 | `--font-mono`         | The font of names, code and logs                      | JetBrains Mono                  |
 | `--font-display`      | The font of the name NightAgent and of large headings | Space Grotesk                   |
 | `--radius-ctl`        | The corner of a button or a field                     | `6px`                           |
-| `--radius-panel`      | The corner of a panel                                 | `6px`                           |
-| `--radius-float`      | The corner of a dialog or a menu                      | `6px`                           |
+| `--radius-panel`      | The corner of a panel                                 | `--radius-ctl`                  |
+| `--radius-float`      | The corner of a dialog or a menu                      | `--radius-ctl`                  |
 | `--shadow-float`      | The shadow of what floats above the page              | a dark shadow with a faint edge |
 
-`--radius-in` and `--radius-tight`, the corners of small things inside a control, follow `--radius-ctl` by themselves. Inter, JetBrains Mono and Space Grotesk come with NightAgent; any other font must be one that the computer of the reader has, because the pages load nothing from elsewhere.
+`--radius-panel`, `--radius-float`, `--radius-in` and `--radius-tight` follow `--radius-ctl` by themselves, so a theme that sets only `--radius-ctl` rounds panels, dialogs and the small things inside a control the same way. Inter, JetBrains Mono and Space Grotesk come with NightAgent; any other font must be one that the computer of the reader has, because the pages load nothing from elsewhere.
 
-The built-in values live in `web/src/tokens.css`, the one file that the classic pages, Moon and the sheep all read; `web/src/lib/theme/contrast.test.ts` checks the pairs of it that the pages draw: the text colours on the grounds `--color-ink-950` to `--color-ink-700`, on the tinted grounds in use and on the selection of the SQL editor, and the distance between the states.
+The built-in values live in `web/src/tokens.css`, the one file that the pages read; `web/src/lib/theme/contrast.test.ts` checks the pairs of it that the pages draw: the text colours on the grounds `--color-ink-950` to `--color-ink-700`, on the tinted grounds in use and on the selection of the SQL editor, and the distance between the states.
 
 Keep it readable. In the themes of the release, every text colour has a contrast of at least 4.5:1 on every ground from `--color-ink-950` to `--color-ink-700`, the text on the accent too, and the border of a field and the focus ring have 3:1. The states and the accent stay clearly apart from each other (at least 0.10 in Oklab), so that nobody takes a button for an error. The pages always say a state in words as well.
 
