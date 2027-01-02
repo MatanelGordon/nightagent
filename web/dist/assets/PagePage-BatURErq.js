@@ -1,0 +1,1 @@
+import{mt as e}from"./index-Cn7IRBRt.js";import{t}from"./ViewerPage-CbE49MVz.js";function n(n,r){let i=e(r,`title`,8,`Page`),a=e(r,`fetcher`,8,void 0),o=e(r,`poll`,8,!0);t(n,{kind:`page`,get title(){return i()},get fetcher(){return a()},get poll(){return o()}})}export{n as default};
