@@ -12,6 +12,7 @@ type projectAction struct {
 
 var projectActions = map[string]projectAction{
 	"retry": {http.MethodPost, (*engine).retryProject},
+	"runs":  {http.MethodGet, (*engine).projectRuns},
 }
 
 // projectActionAPI runs an action of a project. A bad ID is 400. An action
