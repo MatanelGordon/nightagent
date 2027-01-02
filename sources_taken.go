@@ -181,7 +181,8 @@ func (f *folderSource) claimCollected(ctx context.Context, lease sourceLease, en
 		if err != nil {
 			return nil, err
 		}
-		if entries[i].Files == nil {
+		// Nil files of a queued original say that its copy has none, not "unknown".
+		if entries[i].Files == nil && !entries[i].Copied {
 			entries[i].Files = current.Files
 		}
 		ledger = appendLedger(ledger, f.claimOf(entries[i], lease.Start.Token))
