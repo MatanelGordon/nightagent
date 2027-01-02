@@ -1,5 +1,7 @@
-export type ProjectFields = { name: string; id: string; path: string };
-export type Problems = Partial<Record<'path' | 'name' | 'id' | 'description', string>>;
+// kind is where the folder comes from: one that is there, or a new empty one that NightAgent makes.
+export type FolderKind = 'folder' | 'empty';
+export type ProjectFields = { name: string; id: string; path: string; kind?: FolderKind };
+export type Problems = Partial<Record<'from' | 'path' | 'name' | 'id' | 'description', string>>;
 
 export const idWords = 'Small letters, digits and dashes, starting with a letter.';
 
@@ -10,11 +12,12 @@ export function idFromName(name: string): string {
 }
 
 const idPattern = /^[a-z][a-z0-9-]{0,31}$/;
+export const idIsValid = (id: string) => idPattern.test(id);
 
 // What is wrong before anything is sent, in the order of the fields in the sheet.
-export function problemsOf({ name, id, path }: ProjectFields): Problems {
+export function problemsOf({ name, id, path, kind = 'folder' }: ProjectFields): Problems {
   return {
-    ...(path.trim().startsWith('/') ? {} : { path: 'Use a full path that starts with /.' }),
+    ...(kind === 'empty' || path.trim().startsWith('/') ? {} : { path: 'Use a full path that starts with /.' }),
     ...(name.trim() ? {} : { name: 'Give it a name.' }),
     ...(idPattern.test(id) ? {} : { id: idWords })
   };

@@ -5,7 +5,8 @@
   import Empty from '../../lib/ui/Empty.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
   import Notice from '../../lib/ui/Notice.svelte';
-  import { ProjectError, badge, readProject, type Project, type SavedProject } from './api';
+  import { ProjectError, makeAgain, projectBadge, readProject, type Project, type SavedProject } from './api';
+  import { sentence } from './project-form';
   import EditProject from './EditProject.svelte';
   import ProjectPanels from './ProjectPanels.svelte';
 
@@ -24,7 +25,7 @@
   let root: HTMLElement;
   let alive = true;
 
-  $: folder = project ? badge(project.status.folder) : null;
+  $: folder = project ? projectBadge(project) : null;
 
   // 400 is the answer for an address whose ID no project can have.
   const isMissing = (reason: unknown) => reason instanceof ProjectError && (reason.status === 404 || reason.status === 400);
@@ -69,6 +70,23 @@
     } finally { if (alive) looking = false; }
   }
 
+  // The project is read again whatever came of it: a failed try may have left it in another state.
+  let retrying = false;
+  async function tryAgain() {
+    if (retrying || !project) return;
+    retrying = true;
+    const name = project.name;
+    let note = { tone: 'success' as 'success' | 'error', text: `${name} was made.` };
+    try {
+      await makeAgain(id);
+    } catch (reason) {
+      note = { tone: 'error', text: `${name} was not made: ${sentence(reason instanceof Error ? reason.message : String(reason))}` };
+    }
+    notify({ ...note, key: note.tone === 'error' ? 'error:projects' : 'success:projects' });
+    retrying = false;
+    await lookAgain();
+  }
+
   async function saved(answer: SavedProject) {
     version++; lookError = ''; looked = false;
     project = answer.project; tag = answer.tag;
@@ -102,7 +120,14 @@
       {#if project.state !== 'active'}<p class="mt-1 text-muted">State: {project.state}</p>{/if}
     </div>{#if project.state === 'active'}<button type="button" class="btn" bind:this={editButton} on:click={() => editing = {}}>Edit</button>{/if}</header>
     {#if lookError}<Notice class="mt-4 break-words"><p>{lookError}</p><button slot="actions" type="button" class="btn" aria-disabled={looking} on:click={lookAgain}>{looking ? 'Reading…' : 'Read again'}</button></Notice>{/if}
-    {#if project.status.folder === 'missing' || project.status.folder === 'unreadable'}
+    {#if project.state === 'failed'}
+      <Notice class="mt-4"><p>NightAgent could not make the folder.</p><button slot="actions" type="button" class="btn" aria-disabled={retrying} on:click={tryAgain}>{retrying ? 'Trying…' : 'Try again'}</button></Notice>
+    {:else if project.state === 'creating'}
+      <Notice class="mt-4" role="status"><p>NightAgent is making the folder.</p></Notice>
+    {:else if project.status.folder === 'replaced'}
+      <Notice class="mt-4"><p>This is not the folder that NightAgent made. Prompts here fail until the right folder is back.</p>{#if looked}<p class="mt-1">NightAgent looked again just now.</p>{/if}
+        <button slot="actions" type="button" class="btn" aria-disabled={looking} on:click={lookAgain}>{looking ? 'Looking…' : 'Look again'}</button></Notice>
+    {:else if project.status.folder === 'missing' || project.status.folder === 'unreadable'}
       <Notice class="mt-4"><p>{project.status.folder === 'missing' ? 'The folder is not there.' : 'NightAgent cannot open the folder.'}</p>{#if looked}<p class="mt-1">NightAgent looked again just now.</p>{/if}
         <svelte:fragment slot="actions"><button type="button" class="btn" aria-disabled={looking} on:click={lookAgain}>{looking ? 'Looking…' : 'Look again'}</button>{#if project.state === 'active' && !project.managed}<button type="button" class="btn" on:click={() => editing = { focus: 'path' }}>Change the folder</button>{/if}</svelte:fragment></Notice>
     {/if}

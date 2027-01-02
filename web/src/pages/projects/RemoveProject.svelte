@@ -22,6 +22,7 @@
   let closed = false;
 
   $: shown = current ?? project;
+  $: keeps = shown.state === 'failed' ? 'none' : shown.managed ? 'managed' : 'folder';
   const text = (reason: unknown) => reason instanceof Error ? reason.message : String(reason);
   const isMissing = (reason: unknown) => reason instanceof ProjectError && reason.status === 404;
 
@@ -43,9 +44,9 @@
   async function remove() {
     if (!current || busy) return;
     busy = true; error = '';
-    const { id, name } = current;
+    const { id, name, state } = current;
     try {
-      onremoved(await removeProject(id, tag), `${name} was removed. Its folder is still there.`);
+      onremoved(await removeProject(id, tag), state === 'failed' ? `${name} was removed.` : `${name} was removed. Its folder is still there.`);
     } catch (reason) {
       if (isMissing(reason)) onstale(`${name} was already removed.`, 'info');
       else if (reason instanceof ProjectError && reason.status === 412) onstale(`${name} was changed somewhere else, so it was not removed.`, 'warning');
@@ -63,7 +64,7 @@
 </script>
 
 <Dialog title={`Remove ${shown.name} from NightAgent?`} {error} onclose={close}>
-  <p class="mt-2 text-muted">NightAgent forgets the name, description and defaults. <span class="break-all font-mono">{shown.path}</span> stays exactly as it is. Old runs keep the name.</p>
+  <p class="mt-2 text-muted">NightAgent forgets the name, description and defaults. {#if keeps === 'none'}Nothing was made, so there is no folder to keep.{:else}<span class="break-all font-mono">{shown.path}</span> stays {keeps === 'managed' ? 'in the projects folder, ' : ''}exactly as it is.{/if} Old runs keep the name.</p>
   {#if reading}<Empty title="Reading the project…" state="loading" />
   {:else if readError}<div class="mt-3 rounded-panel border border-bad/40 bg-bad/10 p-3" role="alert"><p class="break-words text-bad">{readError}</p><button type="button" class="btn mt-3" on:click={read}>Try again</button></div>{/if}
   <svelte:fragment slot="actions"><button type="button" class="btn" data-autofocus disabled={busy} on:click={close}>Keep the project</button><button type="button" class="btn-danger" disabled={busy || reading || !current} on:click={remove}>{busy ? 'Removing…' : 'Remove'}</button></svelte:fragment>

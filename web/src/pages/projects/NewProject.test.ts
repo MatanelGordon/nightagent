@@ -27,11 +27,10 @@ const create = () => screen.getByRole('button', { name: /Create project|Creating
 describe('a new project', () => {
   afterEach(() => { vi.unstubAllGlobals(); });
 
-  it('shows the only choice and the fields with their help', async () => {
+  it('shows the choice of the folder and the fields with their help', async () => {
     await openSheet();
-    expect(screen.getByText('An existing folder')).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /An existing folder/ })).toBeChecked();
     expect(screen.getByText('Any folder. NightAgent never deletes it.')).toBeInTheDocument();
-    expect(screen.queryByRole('radio')).not.toBeInTheDocument();
     expect(folder()).toHaveAttribute('placeholder', '/srv/work/shop');
     expect(folder()).toHaveClass('font-mono');
     expect(screen.getByText('The full path. It must exist.')).toBeInTheDocument();

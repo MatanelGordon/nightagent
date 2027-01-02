@@ -7,9 +7,10 @@
   import Notice from '../../lib/ui/Notice.svelte';
   import Table from '../../lib/ui/Table.svelte';
   import { words } from '../../lib/words';
+  import { sentence } from './project-form';
   import NewProject from './NewProject.svelte';
   import RemoveProject from './RemoveProject.svelte';
-  import { badge, listProjects, type CreatedProject, type Project, type ProjectList } from './api';
+  import { listProjects, makeAgain, projectBadge, type CreatedProject, type Project, type ProjectList } from './api';
 
   // The harness folder of the settings, named in the words of an empty list when it is a full path. A relative one,
   // such as the default ".", is joined to the configuration folder only when a step runs, so it says nothing here.
@@ -71,6 +72,12 @@
     notify({ tone: warnings.length ? 'warning' : 'success', text: [`${item.name} was added.`, ...warnings].join(' '), key: 'success:projects' });
     await closeNew();
   }
+  // The service kept the project as not made. It is in the list with Try again, so the list is read again.
+  async function notMade(name: string, message: string) {
+    await readAgain();
+    notify({ tone: 'error', text: `${name} was not made: ${sentence(message)}`, key: 'error:projects' });
+    await closeNew();
+  }
   async function closeNew() {
     adding = false;
     await settle();
@@ -95,6 +102,23 @@
     }
   }
 
+  // One Try again at a time. The list is read again whatever came of it, for the project may have changed.
+  let retrying = '';
+  async function tryAgain(item: Project) {
+    if (retrying) return;
+    retrying = item.id;
+    let note = { tone: 'success' as 'success' | 'error', text: `${item.name} was made.` };
+    try {
+      await makeAgain(item.id);
+    } catch (reason) {
+      note = { tone: 'error', text: `${item.name} was not made: ${sentence(errorText(reason))}` };
+    }
+    await readAgain();
+    notify({ ...note, key: note.tone === 'error' ? 'error:projects' : 'success:projects' });
+    retrying = '';
+    await settle();
+  }
+
   // The list on the page is out of date: it is read again, and the note says what became of the removal.
   async function stale(outcome: string, tone: 'info' | 'warning') {
     removing = null;
@@ -108,7 +132,7 @@
   });
 
   $: items = data?.items ?? [];
-  $: rows = items.map((item) => [item.name, badge(item.status.folder).label, '']);
+  $: rows = items.map((item) => [item.name, projectBadge(item).label, '']);
 </script>
 
 <div bind:this={root} data-projects class="mt-4 min-w-0">
@@ -122,8 +146,8 @@
       <Table label={words.projects} columns={['Project', 'State', 'Actions']} {rows} keys={items.map((item) => item.id)}>
         <svelte:fragment slot="cell" let:cell let:column let:index>
           {#if column === 0}<a class="link block max-tab:flex max-tab:min-h-11 max-tab:items-center" href={projectHash(items[index].id)}>{cell}</a><span class="block font-mono text-xs text-faint">{items[index].id}</span><span class="block font-mono text-xs text-muted break-all">{items[index].path}</span>
-          {:else if column === 1}<span class="inline-flex items-center gap-2"><i class={`dot ${badge(items[index].status.folder).tone}`}></i>{cell}</span>
-          {:else}<button type="button" class="btn-quiet text-bad" aria-label={`Remove ${items[index].name}`} on:click={() => removing = items[index]}>Remove</button>{/if}
+          {:else if column === 1}<span class="inline-flex items-center gap-2"><i class={`dot ${projectBadge(items[index]).tone}`}></i>{cell}</span>
+          {:else}{#if items[index].state === 'failed'}<button type="button" class="btn-quiet" aria-label={`Try again to make ${items[index].name}`} aria-disabled={!!retrying} on:click={() => tryAgain(items[index])}>{retrying === items[index].id ? 'Trying…' : 'Try again'}</button>{/if}<button type="button" class="btn-quiet text-bad" aria-label={`Remove ${items[index].name}`} on:click={() => removing = items[index]}>Remove</button>{/if}
         </svelte:fragment>
       </Table>
     {/if}
@@ -131,5 +155,5 @@
   {/if}
 </div>
 
-{#if adding}<NewProject onadded={added} onclose={closeNew} />{/if}
+{#if adding}<NewProject onadded={added} onfailed={notMade} onclose={closeNew} managedRoot={data?.managed_root ?? ''} />{/if}
 {#if removing}<RemoveProject project={removing} onclose={() => removing = null} onremoved={removed} onstale={stale} />{/if}

@@ -1,11 +1,12 @@
 'use strict';
 
 // One project against the real service: make it in Settings, open its page, edit it, meet a change made
-// somewhere else, leave with unsaved text, lose its folder and find it again. At a desk and at a phone.
+// somewhere else, leave with unsaved text, lose its folder and find it again, and let NightAgent make an empty
+// folder. At a desk and at a phone.
 
 const assert = require('node:assert/strict');
 const {spawn} = require('node:child_process');
-const {mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile} = require('node:fs/promises');
+const {mkdir, mkdtemp, readFile, realpath, rename, rm, stat, writeFile} = require('node:fs/promises');
 const {tmpdir} = require('node:os');
 const path = require('node:path');
 const {launch} = require('./e2e-browser.cjs');
@@ -294,6 +295,24 @@ async function main() {
     await page.goto('about:blank');
     await page.goto(origin + '/#project/none-such');
     await page.getByText('There is no project none-such.', {exact: true}).waitFor();
+
+    // 7. A new empty folder: NightAgent makes it, and the row says OK.
+    const fresh = `Fresh ${width}`;
+    await page.goto('about:blank');
+    await page.goto(origin + '/#settings/projects');
+    await page.getByRole('button', {name: 'New project', exact: true}).click();
+    const making = page.getByRole('dialog', {name: 'New project', exact: true});
+    await making.getByRole('radio', {name: /A new empty folder/}).check();
+    await making.getByLabel('Name', {exact: true}).fill(fresh);
+    await making.getByRole('button', {name: 'Create project', exact: true}).click();
+    await making.waitFor({state: 'detached'});
+    const row = page.getByRole('row', {name: new RegExp(fresh)});
+    await row.getByText('OK', {exact: true}).waitFor();
+    const made = (await stored(`fresh-${width}`)).path;
+    assert.ok(made.endsWith('/work'), `the folder is ${made}`);
+    await row.getByText(made, {exact: true}).waitFor();
+    assert.ok((await stat(made)).isDirectory(), `${made} is not on the disk`);
+    await stands(width, 'the list with a new empty folder');
   }
 
   try {
@@ -318,7 +337,7 @@ async function main() {
     for (const size of sizes) await scenario(size);
     assert.deepEqual(errors, []);
     console.log(
-      'Projects: create, edit, conflict, discard, missing folder and reload passed at 1440 and 390 px.',
+      'Projects: create, edit, conflict, discard, missing folder, reload and a new empty folder passed at 1440 and 390 px.',
     );
   } catch (error) {
     await printPageState(page).catch(() => undefined);
