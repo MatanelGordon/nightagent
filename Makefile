@@ -39,8 +39,8 @@ ui-check: ui
 		total="$$((total + bytes))"; count="$$((count + 1))"; \
 	done; \
 	test "$$count" -ge 2; \
-	if test "$$total" -gt 204800; then echo "The first visit downloads $$total bytes compressed in $$count files; the limit is 204800." >&2; exit 1; fi; \
-	echo "The first visit downloads $$total bytes compressed in $$count files (limit: 204800)."
+	if test "$$total" -gt 100000; then echo "The first visit downloads $$total bytes compressed in $$count files; the limit is 100000." >&2; exit 1; fi; \
+	echo "The first visit downloads $$total bytes compressed in $$count files (limit: 100000)."
 
 test-node-version-message:
 	@set -eu; \
