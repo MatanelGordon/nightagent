@@ -123,6 +123,7 @@ The gear panel has two levels, chosen at its top.
 
 - **Reduced motion.** With the system setting, or **Reduce motion** On, the sky is still, with no animation loop, and a page fades in within 180 ms.
 - **No WebGL 2, or only software drawing.** The plain view is used: a picture and the same buttons, and the 3D code is not loaded. `?nowebgl` in the address asks for it. `?force` accepts software drawing and is meant for tests.
+- **While it loads.** When the 3D view is not ready within a moment, the home shows the moons as the plain list and says that the 3D view is loading. You can use them at once; the orbit takes their place when it is ready.
 - **A slow device.** The scene measures its frames. When they are late it draws fewer pixels: the pixel ratio steps down through 2, 1.5, 1.25, 1 and 0.75. When that is not enough, it switches to the plain view and says why. After 20 seconds without input it draws every second frame.
 - **A hidden tab, or a page in front.** Nothing is drawn while the tab is hidden or while a page covers the home.
 - **A lost graphics context.** The scene is built again; a second loss gives the plain view.
@@ -154,7 +155,7 @@ Three.js is loaded after that, and only when the 3D home is drawn.
 - The transmission uses the Web Animations API of the browser, not the GSAP library. It has the same moments, easings and reversal, costs no bytes and raises no licence question.
 - The prototype's switch between five and eight moons is not built. The layout has seats for the four pages.
 - No weak laptop and no real phone was measured. The frame rate was measured on one desktop PC with a graphics card while another program was running. The governor and the plain view are the safety net for slow devices.
-- Firefox and Safari were not tried in a real browser, and Moon mode was not run against the real Go service, only against a stub.
+- The browser test runs the real service with a fake agent, in Chromium only. Firefox and Safari are still untried.
 - A page opened again from the home starts at its top; its scroll position is not restored.
 - One Go change: the server now serves `.webp` files as `image/webp`.
 
