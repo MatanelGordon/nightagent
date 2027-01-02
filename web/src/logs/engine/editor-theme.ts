@@ -15,7 +15,7 @@ const tokens: Record<string, [css: string, builtIn: string]> = {
 const colors: Record<string, [css: string, builtIn: string]> = {
   'editor.background': [mix('ink-900', 50, 'ink-850'), '0A0F1C'], 'editor.lineHighlightBackground': [plain('ink-800'), '101830'],
   'editorLineNumber.foreground': [mix('faint', 78, 'ink-900'), '6E7A9D'], 'editorLineNumber.activeForeground': [plain('muted'), 'AAB7D8'],
-  'editorCursor.foreground': [plain('accent'), '8FDCFF'], 'editor.selectionBackground': [plain('line-strong'), '5D74B4']
+  'editorCursor.foreground': [plain('accent'), '8FDCFF'], 'editor.selectionBackground': [plain('ink-600'), '213058']
 };
 
 /** hexOf is a colour that getComputedStyle answered, rgb(1, 2, 3) or color(srgb 0.1 0.2 0.3), as 010203. */
