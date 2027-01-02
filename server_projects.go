@@ -16,7 +16,8 @@ type projectItem struct {
 }
 
 type projectStatus struct {
-	Folder string `json:"folder"` // ok, missing, unreadable or unchecked
+	Folder string `json:"folder"`           // ok, missing, unreadable or unchecked
+	Branch string `json:"branch,omitempty"` // of a folder with a .git folder
 }
 
 // projectFolderStatus is the word of status.folder for a state of
@@ -33,10 +34,10 @@ func projectFolderStatus(state string) string {
 	return "unchecked"
 }
 
-// projectsAPI answers GET and POST /api/projects, and GET and DELETE
-// /api/projects/{id}. It takes the engine lock only for short looks at the
-// list in memory, because a folder of a project can be on a share that does
-// not answer.
+// projectsAPI answers GET and POST /api/projects, GET, PUT and DELETE
+// /api/projects/{id}, and the actions under /api/projects/{id}/. It takes the
+// engine lock only for short looks at the list in memory, because a folder of
+// a project can be on a share that does not answer.
 func (e *engine) projectsAPI(w http.ResponseWriter, r *http.Request, parts []string) {
 	e.mu.Lock()
 	s, pending := e.s, e.pending
@@ -48,8 +49,12 @@ func (e *engine) projectsAPI(w http.ResponseWriter, r *http.Request, parts []str
 		e.addProject(w, r, s, pending)
 	case len(parts) == 1 && r.Method == http.MethodGet:
 		e.getProject(w, r, parts[0])
+	case len(parts) == 1 && r.Method == http.MethodPut:
+		e.changeProject(w, r, s, pending, parts[0])
 	case len(parts) == 1 && r.Method == http.MethodDelete:
 		e.removeProject(w, r, parts[0])
+	case len(parts) == 2:
+		e.projectActionAPI(w, r, parts[0], parts[1])
 	default:
 		respondError(w, r, newScheduleError(http.StatusNotFound, "not_found", "This project route does not exist."))
 	}
@@ -115,7 +120,8 @@ func projectNotFound() *scheduleError {
 }
 
 // projectItems adds the state of the folder to each project. The folders are
-// looked at together, each for no longer than folderCheckTime. The folder of a
+// looked at together, each for no longer than folderCheckTime, and then the
+// branches of those that answered. The folder of a
 // removed project is not looked at.
 func projectItems(ctx context.Context, projects []project) []projectItem {
 	paths := []string{}
@@ -125,13 +131,20 @@ func projectItems(ctx context.Context, projects []project) []projectItem {
 		}
 	}
 	facts := lookAtProjectFolders(ctx, paths)
+	folders := []string{}
+	for _, path := range paths {
+		if projectFolderStatus(facts[path].state) == "ok" {
+			folders = append(folders, path)
+		}
+	}
+	branches := lookAtBranches(ctx, folders)
 	items := make([]projectItem, len(projects))
 	for i, p := range projects {
-		status := "unchecked"
+		status := projectStatus{Folder: "unchecked"}
 		if p.State != projectStateRemoved {
-			status = projectFolderStatus(facts[p.Path].state)
+			status = projectStatus{Folder: projectFolderStatus(facts[p.Path].state), Branch: branches[p.Path]}
 		}
-		items[i] = projectItem{project: p, Status: projectStatus{Folder: status}}
+		items[i] = projectItem{project: p, Status: status}
 	}
 	return items
 }
@@ -224,6 +237,11 @@ func (e *engine) addProject(w http.ResponseWriter, r *http.Request, s, pending *
 	}
 	if !in.DryRun {
 		emitProjectCreated(added.project, time.Since(started))
+	}
+	if added.Status.Folder == "ok" { // Outside the lock, which a slow file must not hold.
+		added.Status.Branch = lookAtBranch(r.Context(), added.Path)
+	}
+	if !in.DryRun {
 		w.Header().Set("ETag", projectTag(added.project))
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
@@ -269,7 +287,7 @@ func (e *engine) removeProject(w http.ResponseWriter, r *http.Request, id string
 		case i < 0:
 			return disk, projectNotFound()
 		case projectTag(disk.Projects[i]) != `"`+sent+`"`:
-			return disk, newScheduleError(http.StatusPreconditionFailed, "revision_changed", "This project changed since it was opened. Read it again and repeat your change.")
+			return disk, projectRevisionChanged()
 		case files == "trash" && disk.Projects[i].Managed:
 			return disk, fieldError("invalid_project", "files", "This release cannot move a folder to the trash yet. Send files keep.")
 		case files == "trash":

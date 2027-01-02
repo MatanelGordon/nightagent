@@ -77,20 +77,76 @@ func reservedProjectID(id string) bool {
 	return id == "none" || id == "new" || projectDevices.MatchString(id)
 }
 
+// checkProjectName returns the name without the space around it, or says why
+// it is no name.
+func checkProjectName(sent string) (string, error) {
+	name := strings.TrimSpace(sent)
+	switch {
+	case name == "":
+		return "", fieldError("invalid_project", "name", "Give the project a name.")
+	case utf8.RuneCountInString(name) > projectNameRunes:
+		return "", fieldError("invalid_project", "name", "A project name has at most 120 characters.")
+	case strings.ContainsFunc(name, unicode.IsControl):
+		return "", fieldError("invalid_project", "name", "A project name cannot have a line break or another control character.")
+	}
+	return name, nil
+}
+
+// checkUnmanaged refuses what only a folder that NightAgent made can have.
+func checkUnmanaged(temporary *projectTemporary, context string) error {
+	switch {
+	case temporary != nil:
+		return fieldError("invalid_project", "temporary", "Not possible for an existing folder. NightAgent only deletes folders that it made itself.")
+	case context == "managed":
+		return fieldError("invalid_project", "context", "Not possible for an existing folder. Send the path of a folder, or leave context empty.")
+	}
+	return nil
+}
+
+// checkProjectDetails checks the properties that an add and a change both
+// have, apart from the name.
+func checkProjectDetails(description, context, decisions string, defaults projectDefaults) error {
+	refuse := func(field, message string) error { return fieldError("invalid_project", field, message) }
+	switch {
+	case strings.ContainsFunc(context, unicode.IsControl):
+		return refuse("context", "The context folder is a path without control characters.")
+	case slices.Contains(strings.Split(filepath.ToSlash(context), "/"), ".."):
+		return refuse("context", "The path of the context folder cannot have a \"..\" in it.")
+	case utf8.RuneCountInString(description) > projectDescriptionRunes:
+		return refuse("description", "A description has at most 4,000 characters.")
+	case decisions != "" && !slices.Contains(projectDecisions, decisions):
+		return refuse("decisions", "The decisions are strict, normal or loose.")
+	case defaults.Timeout != "" && !positiveDuration(defaults.Timeout):
+		return refuse("defaults.timeout", "The timeout is a time above zero, such as 1h or 90m, or empty to use Settings.")
+	case defaults.MaxRetries != nil && *defaults.MaxRetries < 0:
+		return refuse("defaults.max_retries", "The retries are 0 or more. Leave them out to use Settings.")
+	}
+	return nil
+}
+
+// withDetails returns p with the properties of an add or a change. What is
+// left out gets its default.
+func (p project) withDetails(description, context, decisions string, defaults projectDefaults, oneAtATime *bool) project {
+	p.Description, p.Context = description, context
+	p.Decisions = projectNormal
+	if decisions != "" {
+		p.Decisions = decisions
+	}
+	p.Defaults = defaults
+	p.Defaults.ExtraArgs = append([]string{}, defaults.ExtraArgs...)
+	p.OneAtATime = oneAtATime == nil || *oneAtATime
+	return p
+}
+
 // projectOf makes the project of a body without its folder, or says which
 // property is wrong. It looks at nothing on the disk.
 func projectOf(in projectInput) (project, error) {
 	refuse := func(field, message string) (project, error) {
 		return project{}, fieldError("invalid_project", field, message)
 	}
-	name := strings.TrimSpace(in.Name)
-	switch {
-	case name == "":
-		return refuse("name", "Give the project a name.")
-	case utf8.RuneCountInString(name) > projectNameRunes:
-		return refuse("name", "A project name has at most 120 characters.")
-	case strings.ContainsFunc(name, unicode.IsControl):
-		return refuse("name", "A project name cannot have a line break or another control character.")
+	name, err := checkProjectName(in.Name)
+	if err != nil {
+		return project{}, err
 	}
 	id := in.ID
 	if id == "" {
@@ -105,37 +161,19 @@ func projectOf(in projectInput) (project, error) {
 		return refuse("id", "The ID "+id+" is reserved. Send another id.")
 	case in.Machine != "":
 		return refuse("machine", "This release makes a project only on this machine. Leave machine empty.")
-	case in.Temporary != nil:
-		return refuse("temporary", "Not possible for an existing folder. NightAgent only deletes folders that it made itself.")
-	case in.Context == "managed":
-		return refuse("context", "Not possible for an existing folder. Send the path of a folder, or leave context empty.")
-	case strings.ContainsFunc(in.Context, unicode.IsControl):
-		return refuse("context", "The context folder is a path without control characters.")
-	case slices.Contains(strings.Split(filepath.ToSlash(in.Context), "/"), ".."):
-		return refuse("context", "The path of the context folder cannot have a \"..\" in it.")
-	case utf8.RuneCountInString(in.Description) > projectDescriptionRunes:
-		return refuse("description", "A description has at most 4,000 characters.")
-	case in.Decisions != "" && !slices.Contains(projectDecisions, in.Decisions):
-		return refuse("decisions", "The decisions are strict, normal or loose.")
-	case in.Defaults.Timeout != "" && !positiveDuration(in.Defaults.Timeout):
-		return refuse("defaults.timeout", "The timeout is a time above zero, such as 1h or 90m, or empty to use Settings.")
-	case in.Defaults.MaxRetries != nil && *in.Defaults.MaxRetries < 0:
-		return refuse("defaults.max_retries", "The retries are 0 or more. Leave them out to use Settings.")
 	}
-	p := newProject(id, name, "", time.Now().UTC().Truncate(time.Second))
-	p.Description, p.Context = in.Description, in.Context
-	if in.Decisions != "" {
-		p.Decisions = in.Decisions
+	if err := checkUnmanaged(in.Temporary, in.Context); err != nil {
+		return project{}, err
 	}
-	p.Defaults.Model, p.Defaults.Timeout, p.Defaults.MaxRetries = in.Defaults.Model, in.Defaults.Timeout, in.Defaults.MaxRetries
-	if in.Defaults.ExtraArgs != nil {
-		p.Defaults.ExtraArgs = slices.Clone(in.Defaults.ExtraArgs)
+	if err := checkProjectDetails(in.Description, in.Context, in.Decisions, in.Defaults); err != nil {
+		return project{}, err
 	}
-	if in.OneAtATime != nil {
-		p.OneAtATime = *in.OneAtATime
-	}
-	return p, nil
+	p := newProject(id, name, "", projectNow().UTC().Truncate(time.Second))
+	return p.withDetails(in.Description, in.Context, in.Decisions, in.Defaults, in.OneAtATime), nil
 }
+
+// projectNow is the clock of created and edited. Tests replace it.
+var projectNow = time.Now
 
 // projectIDTaken refuses the ID of another project. That of a removed one
 // stays taken, because old runs name it.

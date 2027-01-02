@@ -1,4 +1,4 @@
-import { requestJSON } from '../../lib/api';
+import { READ_TIMEOUT, requestJSON, requestResponse, type ResponseOptions } from '../../lib/api';
 
 // What NightAgent found when it looked at the folder of a project for this answer.
 export type FolderStatus = 'ok' | 'missing' | 'unreadable' | 'unchecked';
@@ -8,12 +8,52 @@ export type Project = {
   id: string; name: string; machine: string; path: string; description: string; context: string; decisions: string;
   defaults: { model: string; timeout: string; max_retries: number | null; extra_args: string[] };
   one_at_a_time: boolean; managed: boolean; origin: { kind: string; url?: string; at?: string };
-  temporary: { days: number } | null; state: string; created: string; edited: string; status: { folder: FolderStatus };
+  temporary: { days: number } | null; state: string; created: string; edited: string; status: { folder: FolderStatus; branch?: string };
 };
 export type ProjectList = { items: Project[]; machines: unknown[]; managed_root: string; disk: unknown; issue: unknown };
 
+// What the service refused, with the sentences it gives for single properties.
+export class ProjectError extends Error {
+  constructor(message: string, readonly status: number, readonly code: string, readonly fields: Record<string, string>) {
+    super(message);
+    this.name = 'ProjectError';
+  }
+}
+
+export type NewProject = { name: string; id: string; from: { kind: 'folder'; path: string }; description?: string };
+export type CreatedProject = Project & { warnings?: string[] };
+
+async function refusal(response: Response): Promise<ProjectError> {
+  let body: { error?: string; code?: string; fields?: Record<string, unknown> } = {};
+  try { body = await response.json(); } catch { /* The message then is the status line. */ }
+  const fields = Object.fromEntries(Object.entries(body.fields ?? {}).filter((entry): entry is [string, string] => typeof entry[1] === 'string'));
+  return new ProjectError(body.error || `${response.status} ${response.statusText}`.trim(), response.status, body.code ?? '', fields);
+}
+
+async function send<T>(path: string, init: ResponseOptions = {}): Promise<{ body: T; response: Response }> {
+  const headers = new Headers(init.headers);
+  if (init.body !== undefined) headers.set('Content-Type', 'application/json');
+  const response = await requestResponse(path, { ...init, headers, signal: init.signal ?? undefined });
+  if (!response.ok) throw await refusal(response);
+  return { body: await response.json() as T, response };
+}
+
+export function createProject(project: NewProject): Promise<CreatedProject> {
+  return send<CreatedProject>('projects', { method: 'POST', body: JSON.stringify(project) }).then((answer) => answer.body);
+}
+
+// The tag says which version of the project a later removal is meant for.
+export async function readProject(id: string): Promise<{ project: Project; tag: string }> {
+  const { body, response } = await send<Project>(`projects/${encodeURIComponent(id)}`, { timeout: READ_TIMEOUT });
+  return { project: body, tag: response.headers.get('ETag') ?? '' };
+}
+
+export function removeProject(id: string, tag: string): Promise<ProjectList> {
+  return send<ProjectList>(`projects/${encodeURIComponent(id)}`, { method: 'DELETE', headers: { 'If-Match': tag }, body: '{}' }).then((answer) => answer.body);
+}
+
 export function listProjects(): Promise<ProjectList> {
-  return requestJSON<ProjectList>('projects');
+  return requestJSON<ProjectList>('projects', { timeout: READ_TIMEOUT });
 }
 
 // The dots are those of the folders of the Settings page (settings/folders/folder-utils.ts).
