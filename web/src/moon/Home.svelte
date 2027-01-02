@@ -36,6 +36,7 @@
   let front: MoonPageID | null = null;
   let hot: MoonPageID | null = null;
   let mounted = false, building = 0, lostAt = -Infinity;
+  let wanted = new AbortController(); // of the stage that is there or on its way
   const buttons: Partial<Record<MoonPageID, HTMLButtonElement>> = {};
   const marks = { live: 'running now', needs: 'needs you' };
 
@@ -67,6 +68,9 @@
 
   async function build(_key: string): Promise<void> {
     const turn = ++building;
+    wanted.abort();
+    wanted = new AbortController();
+    const { signal } = wanted;
     const old = stage;
     stage = null;
     testHook({ stage });
@@ -90,7 +94,7 @@
         ? [{ id: page.id, ring: page.ring, icon: page.icon, stone: page.stone, element: buttons[page.id] as HTMLButtonElement }] : []);
       const next = await create({
         canvas, room: root, words, look, tuning: readTuning(location.search, $moonOptions), still: still(),
-        force: new URLSearchParams(location.search).has('force'),
+        force: new URLSearchParams(location.search).has('force'), signal,
         onfront: (id) => { front = id; },
         onhot: (id) => { hot = id; if (id) onwarm(id); },
         onslow
@@ -191,6 +195,7 @@
   });
   onDestroy(() => {
     building += 1; mounted = false;
+    wanted.abort();
     clearTimeout(letGo);
     unlisten();
     systemStill?.removeEventListener?.('change', changed);

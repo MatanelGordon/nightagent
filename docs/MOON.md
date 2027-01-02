@@ -126,7 +126,7 @@ The gear panel has two levels, chosen at its top.
 - **While it loads.** When the 3D view is not ready within a moment, the home shows the moons as the plain list and says that the 3D view is loading. You can use them at once; the orbit takes their place when it is ready.
 - **A slow device.** The scene measures its frames. When they are late it draws fewer pixels: the pixel ratio steps down through 2, 1.5, 1.25, 1 and 0.75. When that is not enough, it switches to the plain view and says why. After 20 seconds without input it draws every second frame.
 - **A hidden tab, or a page in front.** Nothing is drawn while the tab is hidden or while a page covers the home.
-- **A lost graphics context.** The scene is built again; a second loss gives the plain view.
+- **A lost graphics context.** The scene is built again; a second loss within a minute gives the plain view.
 - **Leaving.** When the home goes away, the scene frees its textures and geometry.
 
 ## Size

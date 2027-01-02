@@ -14,6 +14,6 @@
 
 <div data-interface-switch>
   <p class="label" id="interface-label">Interface</p>
-  <div class="mt-2"><Segmented label="Interface" options={choices} value={current} onchange={choose} /></div>
-  <p class="help mt-2">Moon mode shows the pages as moons around the moon. The choice is remembered in this browser only.</p>
+  <div class="mt-2"><Segmented label="Interface" options={choices} value={current} describedby="interface-help" onchange={choose} /></div>
+  <p class="help mt-2" id="interface-help">Moon mode shows the pages as moons around the moon. Choosing one loads the page again. The choice is remembered in this browser only.</p>
 </div>

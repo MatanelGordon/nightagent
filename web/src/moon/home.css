@@ -1,6 +1,6 @@
 /* The Moon home: the words around the moon, the corners and the plain view. Colours come from tokens.css and the stone of each moon. */
 .moon-home {
-  position: fixed; inset: 0; overflow: hidden; touch-action: none; user-select: none; cursor: grab; color: var(--color-fg); font: 14px/1.5 var(--font-sans, system-ui, sans-serif);
+  position: fixed; inset: 0; overflow: hidden; touch-action: pinch-zoom; user-select: none; cursor: grab; color: var(--color-fg); font: 14px/1.5 var(--font-sans, system-ui, sans-serif);
   background:
     radial-gradient(90% 70% at 14% 4%, color-mix(in srgb, var(--color-ink-600) 60%, transparent), transparent 65%),
     radial-gradient(80% 60% at 92% 96%, color-mix(in srgb, var(--color-ink-700) 50%, transparent), transparent 62%),
@@ -70,7 +70,7 @@
 /* ---- the plain view, and the moons while the 3D view loads: a list of the same pages (data-list) ---- */
 .moon-home[data-list] { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 520px); align-content: center; align-items: center; gap: 24px 72px; padding: 96px max(48px, 9vw); }
 .moon-home[data-list] .moon-poster { position: static; translate: none; justify-self: end; width: min(100%, 400px); }
-.moon-home[data-list] .moon-top { position: fixed; }
+.moon-home[data-list] :is(.moon-top, .moon-gear) { position: fixed; }
 .moon-home[data-list] .moon-words ul { display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: 1fr; gap: 10px; }
 .moon-home[data-list] .word { position: relative; width: 100%; height: 100%; display: grid; align-content: start; grid-template-columns: auto 1fr; gap: 0 14px; padding: 12px 14px; text-align: left; color: var(--color-fg); white-space: normal; border: 1px solid var(--color-line); border-radius: 12px; background: color-mix(in srgb, var(--color-ink-800) 72%, transparent); }
 .moon-home[data-list] .word:hover { border-color: var(--color-line-strong); background: var(--color-ink-700); }
@@ -98,6 +98,6 @@
   .moon-home[data-list] .moon-words { width: 100%; }
 }
 @media (width < 360px) { .moon-home[data-list] .moon-words ul { grid-template-columns: 1fr; } }
-@media (height < 520px) { .moon-help { display: none; } .moon-home[data-list] .moon-help { display: block; } .moon-home[data-list] { align-content: start; padding-block: 72px; } }
+@media (height < 520px) { .moon-help { display: none; } .moon-home[data-list] .moon-help { display: block; } .moon-home[data-list] { align-content: start; padding-block: 72px 96px; } }
 /* The switch of the panel and the setting of the system do the same. */
 .moon-home[data-motion="still"] * { animation: none !important; transition: none !important; }

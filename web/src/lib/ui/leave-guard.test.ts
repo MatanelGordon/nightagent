@@ -145,6 +145,20 @@ describe('guardLeave', () => {
     expect(window.location.search + hash()).toBe('?page=two#two');
   });
 
+  // Chromium's order after Back from the moon: Moon mode tells of the step and no event of the browser follows. The
+  // page then changes its address without a word, and a link leads to the address of the step again.
+  it('hears of a link back to the address of a step that only Moon mode told of', async () => {
+    await visit('#settings/harness');
+    stepTaken();
+    window.history.replaceState(window.history.state, '', '#settings/projects');
+    const router = vi.fn();
+    window.addEventListener('hashchange', router);
+    removals.push(() => window.removeEventListener('hashchange', router));
+    await visit('#settings/harness');
+    expect(router).toHaveBeenCalledOnce();
+    expect(window.history.state.nightagentEntry).toEqual(expect.any(Number));
+  });
+
   it('lets an address through that loses nothing, and everything once it is removed', async () => {
     await visit('#settings');
     const ask = vi.fn();

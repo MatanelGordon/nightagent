@@ -73,6 +73,7 @@
   });
 </script>
 
+<h1 class="sr-only">Reports</h1>
 {#if loading}
   <Empty title="Loading reports" state="loading" />
 {:else if error}

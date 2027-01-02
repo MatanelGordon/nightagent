@@ -492,6 +492,47 @@ async function checkZoom({check}, service, page) {
   );
 }
 
+async function checkGear({check}, service, page) {
+  await check(
+    'a low window: the gear stays in its corner, and the list scrolls clear of it',
+    async () => {
+      const bad = [];
+      try {
+        // A phone on its side, a laptop at a zoom of 200 %, a small phone.
+        for (const [width, height] of [
+          [667, 375],
+          [640, 400],
+          [320, 568],
+        ]) {
+          await page.setViewportSize({width, height});
+          await home(service, page);
+          const at = (share) =>
+            page.evaluate((share) => {
+              const room = document.querySelector('.moon-home');
+              room.scrollTop = share * room.scrollHeight;
+              const gear = document.querySelector('.moon-gear').getBoundingClientRect();
+              const cards = [...document.querySelectorAll('[data-moon]')];
+              const last = Math.max(...cards.map((card) => card.getBoundingClientRect().bottom));
+              return {scrolled: room.scrollTop, top: gear.top, last};
+            }, share);
+          const before = await at(0);
+          const after = await at(1);
+          assert.ok(after.scrolled > 0, `${width} x ${height} does not scroll`);
+          if (Math.abs(after.top - before.top) > 1)
+            bad.push(`${width} x ${height}: the gear went from ${before.top} to ${after.top}`);
+          if (after.last > after.top - 8)
+            bad.push(
+              `${width} x ${height}: a card ends at ${after.last}, the gear is at ${after.top}`,
+            );
+        }
+      } finally {
+        await page.setViewportSize(desktop);
+      }
+      assert.deepEqual(bad, []);
+    },
+  );
+}
+
 async function checkMotion({check}, service, browser) {
   await check(
     'reduced motion: the home is still, nothing animates, and the page just fades in',
@@ -527,6 +568,7 @@ async function checkMotion({check}, service, browser) {
 
 module.exports = {
   checkAddresses,
+  checkGear,
   checkGuardsAndMenus,
   checkHome,
   checkInterface,

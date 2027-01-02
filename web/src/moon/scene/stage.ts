@@ -35,7 +35,9 @@ function measure({ element }: MoonWord, moon: number): Size {
 }
 
 // still: nothing moves and a frame is drawn only when something changed.
-export async function createStage({ canvas, room, words, look, tuning: firstTuning, still, force, onfront, onhot, onslow }: StageOptions): Promise<Stage> {
+// signal: aborted when the home no longer wants this stage, which may still be waiting for its moon. It lets go at once,
+// and never touches the buttons again: by the time the moon arrives they belong to the next stage.
+export async function createStage({ canvas, room, words, look, tuning: firstTuning, still, force, signal, onfront, onhot, onslow }: StageOptions): Promise<Stage> {
   const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'low-power', failIfMajorPerformanceCaveat: !force });
   renderer.toneMapping = ACESFilmicToneMapping; renderer.outputColorSpace = SRGBColorSpace;
   const scene = new Scene(), camera = new PerspectiveCamera(30, 1, 0.1, 80);
@@ -277,10 +279,13 @@ export async function createStage({ canvas, room, words, look, tuning: firstTuni
 
   canvas.addEventListener('webglcontextlost', lost);
   document.addEventListener('visibilitychange', run);
+  signal.addEventListener('abort', () => void dispose(), { once: true });
   resize();
   try { await setLook(look); } catch (error) { await dispose(); throw error; }
-  observer.observe(room);
-  for (const { element } of words) element.querySelectorAll('.word-name, .word-hint').forEach((part) => letters.observe(part));
+  if (!gone) {
+    observer.observe(room);
+    for (const { element } of words) element.querySelectorAll('.word-name, .word-hint').forEach((part) => letters.observe(part));
+  }
   if (!still) orbit.push(2.4);
   draw();
   run();

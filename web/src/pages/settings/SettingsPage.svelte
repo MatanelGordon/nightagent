@@ -354,7 +354,13 @@
     // On a phone plain #settings is the list, so Working hours takes its long address there.
     const address = id === 'schedule' && onPhone() ? '#settings/schedule' : settingsAddress(id, modelsView);
     if (window.location.hash === address) return;
-    if (enter) { window.history.pushState(window.history.state, '', address); entered = true; }
+    if (enter) {
+      // The mark of Moon mode says that its home is right before this entry, which is not so for the new one.
+      const state = { ...window.history.state };
+      delete state.nightagentMoon;
+      window.history.pushState(state, '', address);
+      entered = true;
+    }
     else window.history.replaceState(window.history.state, '', address);
   }
   function showModelsView(view: ModelsView) {

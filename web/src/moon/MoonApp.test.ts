@@ -344,6 +344,7 @@ describe('addresses', () => {
     expect(await screen.findByText('review.md')).toBeInTheDocument();
     expect(screen.queryByTestId('stub-page')).toBeNull();
     expect(document.title).toBe('Reports · NightAgent');
+    expect([...document.querySelectorAll('h1')].map((heading) => heading.textContent)).toEqual(['Reports']);
   });
 
   it.each(['#run/r1/review.md/report', '#report/r1/review.md'])('shows the report itself at %s, not the list', async (address) => {

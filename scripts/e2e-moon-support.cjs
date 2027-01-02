@@ -4,6 +4,7 @@
 // small questions about the page that several flows ask. It starts no browser: e2e-moon.cjs does, and passes
 // the pages in.
 
+const {spawn} = require('node:child_process');
 const {cp} = require('node:fs/promises');
 const path = require('node:path');
 const {until} = require('./e2e-locator.cjs');
@@ -38,7 +39,24 @@ function checks() {
   return {check, summary, results};
 }
 
-// A run with two steps that has ended, and prompts in the queue and in the drafts, so that the pages have
+// The model that writes the reports: without one a report stays queued for good. run gets the settings that name it.
+// The system chooses the port, and fake-vllm says which one it is.
+async function withModel(run) {
+  const file = path.join(__dirname, '..', 'build', 'fake-vllm');
+  const child = spawn(file, ['-address', '127.0.0.1:0'], {stdio: ['ignore', 'pipe', 'inherit']});
+  try {
+    const address = await new Promise((resolve, reject) => {
+      child.once('error', reject);
+      child.once('exit', (code) => reject(new Error(`fake-vllm ended with ${code}`)));
+      child.stdout.once('data', (chunk) => resolve(String(chunk).trim()));
+    });
+    return await run({url: 'http://' + address, model: 'e2e-model', retry_interval: '250ms'});
+  } finally {
+    child.kill();
+  }
+}
+
+// A run with two steps that has ended, each with its report, and prompts in the queue and in the drafts, so that the pages have
 // something to show. The fake agent of the fixtures does the work.
 async function seed(service) {
   const {context, api} = service;
@@ -55,10 +73,11 @@ async function seed(service) {
   await call('/queue', 'POST', {name: 'second.md', content: '# Second', new_chain: true});
   const run = await call('/runs', 'POST', {});
   await until(
-    'the seeded run to finish',
+    'the seeded run to finish, with a report of each step',
     async () => {
       const found = (await call('/status?limit=20')).runs?.find((item) => item.id === run.id);
-      return found && found.finished && !found.finished.startsWith('0001-');
+      const finished = found?.finished && !found.finished.startsWith('0001-');
+      return finished && found.steps.every((step) => step.report === 'ready');
     },
     limit(30000),
   );
@@ -122,4 +141,5 @@ module.exports = {
   titleFocused,
   visit,
   where,
+  withModel,
 };

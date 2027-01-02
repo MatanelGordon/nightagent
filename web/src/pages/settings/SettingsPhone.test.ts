@@ -87,6 +87,28 @@ describe('Settings on a phone', () => {
     expect(window.location.hash).toBe('#settings');
   });
 
+  // Moon mode marks the entry that its home is right before. Back and Forward make the page forget that it has added
+  // one, so All settings then takes the address of the list into the added entry.
+  it('copies no mark of Moon mode into the entry of a section', async () => {
+    service();
+    narrow();
+    window.location.hash = '#settings';
+    window.history.replaceState({ nightagentEntry: 4, nightagentMoon: { hash: '#settings', length: window.history.length } }, '');
+    render(SettingsPage);
+    await fireEvent.click(await screen.findByRole('tab', { name: 'Activity' }));
+    expect(window.location.hash).toBe('#settings/logs');
+    expect(window.history.state).toEqual({ nightagentEntry: 4 });
+    window.history.back();
+    await vi.waitFor(() => expect(window.location.hash).toBe('#settings'));
+    expect(window.history.state.nightagentMoon).toBeTruthy();
+    window.history.forward();
+    await vi.waitFor(() => expect(window.location.hash).toBe('#settings/logs'));
+    await vi.waitFor(() => expect(offPhone(page())).toBe(false));
+    await fireEvent.click(screen.getByRole('button', { name: 'All settings' }));
+    expect(window.location.hash).toBe('#settings');
+    expect(window.history.state.nightagentMoon).toBeUndefined();
+  });
+
   it('gives Working hours an address of its own, so that a reload or a link opens it and not the list', async () => {
     service();
     narrow();

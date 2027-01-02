@@ -220,9 +220,9 @@
     if (!active || active === document.body || active === layer.element()) layer.focusTitle();
   }
 
-  // Whether the entry before this one is the home. A page may add an entry and copy the state into it, as Settings does
-  // on a phone, so the mark counts only for the entry it was written for: that one still has its address, or a page has
-  // replaced the address and the history is as long as it was.
+  // Whether the entry before this one is the home. A page that adds an entry leaves the mark out, as Settings does on a
+  // phone. Should one copy it, the mark still counts only for the entry it was written for: that one has its address,
+  // or a page has replaced the address and the history is as long as it was.
   function fromHome(): boolean {
     const mark = window.history.state?.nightagentMoon as { hash: string; length: number } | undefined;
     return !!mark && (mark.hash === window.location.hash || mark.length === window.history.length);

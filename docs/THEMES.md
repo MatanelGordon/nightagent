@@ -83,7 +83,7 @@ A theme sets variables in one `:root` block. It need not set all of them: what i
 
 `--radius-panel`, `--radius-float`, `--radius-in` and `--radius-tight` follow `--radius-ctl` by themselves, so a theme that sets only `--radius-ctl` rounds panels, dialogs and the small things inside a control the same way. Inter, JetBrains Mono and Space Grotesk come with NightAgent; any other font must be one that the computer of the reader has, because the pages load nothing from elsewhere.
 
-The built-in values live in `web/src/tokens.css`, the one file that the pages read; `web/src/lib/theme/contrast.test.ts` checks the pairs of it that the pages draw: the text colours on the grounds `--color-ink-950` to `--color-ink-700`, on the tinted grounds in use and on the selection of the SQL editor, and the distance between the states.
+The built-in colours and the shadow live in `web/src/tokens.css`, the fonts and corners in `web/src/app.css`; `web/src/lib/theme/contrast.test.ts` checks the pairs of it that the pages draw: the text colours on the grounds `--color-ink-950` to `--color-ink-700`, on the tinted grounds in use and on the selection of the SQL editor, and the distance between the states.
 
 Keep it readable. In the themes of the release, every text colour has a contrast of at least 4.5:1 on every ground from `--color-ink-950` to `--color-ink-700`, the text on the accent too, and the border of a field and the focus ring have 3:1. The states and the accent stay clearly apart from each other (at least 0.10 in Oklab), so that nobody takes a button for an error. The pages always say a state in words as well.
 
