@@ -94,6 +94,23 @@ func TestStaticFiles(t *testing.T) {
 	}
 }
 
+// TestWebpAsset serves Moon mode's textures: a .webp has its type, a hashed one
+// the immutable cache, and none gets a policy of its own.
+func TestWebpAsset(t *testing.T) {
+	for _, test := range []struct {
+		name, cache string
+	}{
+		{"assets/moon-color-Bq3x9ZkA.webp", immutableCache},
+		{"assets/textures/moon-height-Bq3x9ZkA.webp", immutableCache},
+		{"moon.webp", ""},
+	} {
+		asset, ok := assetFor(test.name)
+		if !ok || asset.Type != "image/webp" || asset.Cache != test.cache || asset.Policy != "" {
+			t.Errorf("%s: ok %t, type %q, cache %q, policy %q", test.name, ok, asset.Type, asset.Cache, asset.Policy)
+		}
+	}
+}
+
 // TestPolicy keeps WebAssembly compilation on the future SQLite worker alone.
 // Hashed build assets are immutable; the shell and stable worker name are not.
 func TestPolicy(t *testing.T) {

@@ -34,6 +34,7 @@ var assetKinds = map[string]webAsset{
 	".html":  {Type: "text/html; charset=utf-8"},
 	".wasm":  {Type: "application/wasm"},
 	".svg":   {Type: "image/svg+xml"},
+	".webp":  {Type: "image/webp"},
 }
 
 const immutableCache = "public, max-age=31536000, immutable"
