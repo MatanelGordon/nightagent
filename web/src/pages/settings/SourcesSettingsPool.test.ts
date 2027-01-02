@@ -25,4 +25,12 @@ describe('the pool of an SFTP source in the list of sources', () => {
     expect(within(pool).getByText(/the server allows no further connection or session/)).toHaveClass('text-bad');
     expect(pool.closest('li, tr, [role="row"], article, section')).toHaveTextContent('Depot');
   });
+
+  it('names the folder of the SFTP source and its place, not a bucket', async () => {
+    render(SourcesSettings);
+    await screen.findByText('Depot');
+    const row = screen.getByRole('button', { name: 'Open Depot' });
+    expect(row).toHaveTextContent('Folder sftp://sftp.example.com/prompts');
+    expect(row).not.toHaveTextContent('Bucket');
+  });
 });

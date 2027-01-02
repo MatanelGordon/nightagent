@@ -14,17 +14,19 @@
   function extras(part: SourcePoolClass): string {
     return [
       open(part) ? `${part.idle} idle` : 'none open',
-      part.limited_to && part.limited_to < part.size ? `limited to ${part.limited_to}` : '',
+      part.limited_to !== undefined && part.limited_to < part.size ? `limited to ${part.limited_to}` : '',
       part.reconnecting ? `${part.reconnecting} reconnecting` : '',
       part.waiting ? `${part.waiting} waiting` : ''
     ].map((text) => (text ? `, ${text}` : '')).join('');
   }
-  // The health connection gives way to reads and writes at a server that allows too few: that is "limited to 0".
+  // The class says it itself: the health connection gives way to reads and writes at a server that allows too few, so it is "limited to 0".
+  // Only the pool state tells "not connected yet" and "down"; a state that is ok or limited with no connection open says "none open".
   function healthWord(state: string, part: SourcePoolClass): string {
     if (open(part)) return `OK, ${part.in_use ? `${part.in_use} in use` : `${part.idle} idle`}`;
     if (part.reconnecting) return 'reconnecting';
     if (state === 'idle') return 'not connected yet';
-    return state === 'limited' ? 'limited to 0' : 'down';
+    if (state === 'down') return 'down';
+    return part.limited_to !== undefined ? `limited to ${part.limited_to}` : 'none open';
   }
   function lineOf(state: SourcePool): string {
     return [
