@@ -24,7 +24,7 @@
   {#each choices as theme (theme.name)}
     <label class="group w-[108px] cursor-pointer has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60" data-theme={theme.name}>
       <input type="radio" name="ui-theme" class="peer sr-only" value={theme.name} checked={value === theme.name} disabled={!!lockedBy} on:change={() => onchange(theme.name)}>
-      <span aria-hidden="true" class="theme-sample block h-[72px] border border-line-strong p-2.5 peer-checked:outline-2 peer-checked:outline-offset-2 peer-checked:outline-accent peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-fg"
+      <span aria-hidden="true" class="theme-sample block h-[72px] border border-line-strong p-2.5 peer-checked:outline-2 peer-checked:outline-offset-2 peer-checked:outline-accent peer-focus-visible:outline-4 peer-focus-visible:outline-offset-4 peer-focus-visible:outline-fg"
         style:--sample-ground={sample(theme, 'ground')} style:--sample-panel={sample(theme, 'panel')} style:--sample-text={sample(theme, 'text')} style:--sample-accent={sample(theme, 'accent')} style:--sample-radius={theme.radius || builtInTheme.radius}>
         <span class="theme-panel flex h-full flex-col gap-1.5 p-2"><i class="w-3/4"></i><i class="w-1/2 opacity-50"></i><b class="ml-auto mt-auto"></b></span>
       </span>

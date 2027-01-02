@@ -9,7 +9,7 @@ NightAgent has a second interface, Moon mode, beside this one. It reuses these w
 
 ## Tokens
 
-Use the Tailwind utilities backed by `web/src/app.css`.
+Use the Tailwind utilities backed by `web/src/app.css` (fonts and corners) and `web/src/tokens.css` (colours and the shadow).
 
 | Purpose                           | Utility or token                                                      |
 | --------------------------------- | --------------------------------------------------------------------- |
