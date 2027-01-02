@@ -16,10 +16,17 @@ var (
 		}})
 	sourcePublishFailed = define(eventDef{Name: "source.publish_failed", Level: "warn", Folds: true,
 		Meaning: "A step's outputs could not be copied to its source and are queued for another try",
-		Hint:    "Check the source's output access and free space; NightAgent retries automatically.",
+		Hint:    "Check the source's output access and free space; NightAgent retries, and gives up after 100 failed tries or 4 days of trying.",
 		Fields: []fieldDef{
 			{Name: "source", Meaning: "The source ID", Cause: true}, field("retry_at", "When the next copy is due"),
 			field("tries", "Failed copy attempts"), field("duration_ms", "Milliseconds spent copying outputs"),
+		}})
+	sourcePublishGaveUp = define(eventDef{Name: "source.gave_up", Level: "error", Folds: true,
+		Meaning: "A step's outputs could not be copied to its source after too many tries or too long, and NightAgent stopped trying",
+		Hint:    "Fix the source's output access, space or network, then switch the source on if it is off and use Copy now on the step; a changed connection of the source or a restart also tries again.",
+		Fields: []fieldDef{
+			{Name: "source", Meaning: "The source ID", Cause: true}, field("tries", "Failed copy attempts"),
+			field("first_failed_at", "The first of these failures, moved on by the time in which nothing was tried"), field("duration_ms", "Milliseconds spent on the last try"),
 		}})
 	sourcePublished = define(eventDef{Name: "source.published", Level: "debug",
 		Meaning: "A step's outputs were copied to its source",

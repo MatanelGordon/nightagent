@@ -67,7 +67,9 @@ func (e *engine) pollByName(ctx context.Context) bool {
 	return e.scheduledByName(ctx, s)
 }
 
-// A remote source counts without contacting it. The queue is empty.
+// A remote source counts without contacting it. The queue is empty. An original
+// that a run left counts too: only a start takes it away, or sees that the files
+// beside it make it a new prompt.
 func (e *engine) scheduledByName(ctx context.Context, s *settings) bool {
 	for _, src := range e.currentSources().list {
 		config := src.Config()
@@ -77,7 +79,7 @@ func (e *engine) scheduledByName(ctx context.Context, s *settings) bool {
 		if kind, _ := sourceKindNamed(config.Kind); kind.Remote {
 			return true
 		}
-		if _, runs := byNameCounts(ctx, s, nil, src); runs > 0 {
+		if _, runs := byNameCounts(ctx, s, nil, sourceHolds{}, src); runs > 0 {
 			return true
 		}
 	}
