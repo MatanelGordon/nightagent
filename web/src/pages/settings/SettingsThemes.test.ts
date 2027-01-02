@@ -67,6 +67,15 @@ describe('Settings › Appearance', () => {
     expect(sample('').getPropertyValue('--sample-accent')).toBe('#f2b84b');
   });
 
+  it('offers the choice between Classic and Moon, with Classic marked', async () => {
+    service();
+    await appearance();
+    const choice = await screen.findByRole('group', { name: 'Interface' });
+    expect(within(choice).getByRole('button', { name: 'Classic' }).getAttribute('aria-pressed')).toBe('true');
+    expect(within(choice).getByRole('button', { name: 'Moon' }).getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByText(/remembered in this browser only/)).toBeTruthy();
+  });
+
   it('shows a chosen theme on the whole page at once, and Save keeps it', async () => {
     const state = service();
     const { group } = await appearance();
