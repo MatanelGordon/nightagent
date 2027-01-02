@@ -281,6 +281,13 @@ how the server renames:
 | A server process that dies in the middle of a plain rename      | The prompt can have both names, in the folder and in the claim. **Every** server uses a plain rename to give a prompt back, because that must never replace a new one. If another NightAgent takes the prompt from the folder before this one starts again, it can run twice.  |
 | A server that loses power                                       | SFTP cannot sync a folder, so a rename can be undone, and the prompt can run again.                                                                                                                                                                                            |
 
+The server must also **refuse a plain rename onto a name that is taken**, as
+OpenSSH does. A prompt that goes back to the folder is moved with a plain
+rename, after a look that the name is free. On a server whose plain rename
+replaces a file, a new prompt that is uploaded under that name between the look
+and the rename is overwritten by the old one, without an error. NightAgent does
+not test for this.
+
 `claim_mode` (**Claiming prompts**) is `auto` by default: it uses
 `posix-rename@openssh.com` when the server offers it and plain rename
 otherwise, and **Test connection** warns that the server has no atomic rename.
@@ -291,9 +298,12 @@ shares the folder.
 
 **After a start.** When the runs are created, NightAgent removes the claimed
 files of the prompts that ran. A prompt that did not run is moved back under
-its own name, never over a file that has appeared there since. So is a claimed
-file that has another text than the one that ran, such as from an upload that was
-still open. A file of which only the time changed is removed. Removing has
+its own name. It never replaces a file that has appeared there since, but only
+on a server whose plain rename refuses a taken name (see above). A claimed file
+that has another text than the one that ran, such as from an upload that was
+still open, goes back in the same way. A file of which only the time changed is
+removed. A claimed file that is rewritten with the same size within the same
+second as its old time is taken for the text that ran, and is removed. Removing has
 5 seconds at the end of a start; what is not removed by then is removed at the
 next start, and it cannot run twice meanwhile, since it is out of the prompts
 folder.
@@ -310,6 +320,29 @@ those in `claims/<its instance>/`:
   `.nightagent/replaced/<token>/` (or `<token>-2` and so on, when that has the
   name already). It never runs by itself and NightAgent never deletes it; look at
   it and remove it by hand.
+
+When a run starts, the log names each file that this start moved to `replaced`
+(`prompt.kept` with `why` `set_aside`; its `err` has the folder). A start that
+makes no run writes no such record, so look into `.nightagent/replaced` after a
+crash as well.
+
+**What this misses: an upload that was still open.** The rule compares the time
+of the claimed file with the time of its claim folder, and that does not show
+every late write. A prompt that was still being uploaded under its final name
+when NightAgent took it, and whose run was saved, is **deleted by the next start
+without having run in full** when no end of the start settled it (a crash, or
+an end that missed its 5 seconds) and one of these is true:
+
+- the upload wrote last after the claim of this prompt, but before a later prompt
+  of the same start was claimed;
+- another claim of that start was given back or removed after the last write,
+  because a part of the start was released or its end was only half done. That
+  moves the time of the folder on;
+- the uploader set an older time at the end, as `put -p` and `rsync -t` do.
+
+One rule avoids all three: **upload under another name that does not end in
+`.md`, or into another folder on the same file system, and rename the file to its
+final name when the upload is complete.**
 
 **Claims of another machine are never touched.** There is no time limit and no
 clock: a clock cannot tell a slow night from a lost machine. The source lists
