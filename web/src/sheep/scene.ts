@@ -26,15 +26,27 @@ const reach = 7; // world units from the fence to where a sheep wraps (sheepAt r
 const lift = 1.6; // height of the top of the arc
 const fingers = 40; // px: a press this near a sheep is still a press on it
 
+/** A colour in any form CSS knows (oklch, color-mix, ...) as a three.js colour: three.js itself reads only a few forms
+ * and turns the rest white, so the browser paints it on a one-pixel canvas and the pixel is read back. */
+function colour(value: string, fallback: string): Color {
+  const context = document.createElement('canvas').getContext('2d');
+  if (!context) return new Color(value);
+  context.fillStyle = fallback;
+  context.fillStyle = value; // a value the browser cannot read leaves the fallback
+  context.fillRect(0, 0, 1, 1);
+  const [r, g, b] = context.getImageData(0, 0, 1, 1).data;
+  return new Color(`rgb(${r}, ${g}, ${b})`);
+}
+
 /** The CSS custom properties of the night, read from the canvas, with literals as fallback. */
 function palette(canvas: HTMLCanvasElement) {
   const style = typeof getComputedStyle === 'function' ? getComputedStyle(canvas) : null;
-  const read = (name: string, fallback: string) => style?.getPropertyValue(name).trim() || fallback;
+  const read = (name: string, fallback: string) => colour(style?.getPropertyValue(name).trim() || fallback, fallback);
   return {
-    sky: new Color(read('--color-ink-950', '#090b18')),
-    ground: new Color(read('--color-ink-800', '#161936')),
-    light: new Color(read('--color-fg', '#ecedf6')),
-    glow: new Color(read('--color-accent', '#f2b84b'))
+    sky: read('--color-ink-950', '#090b18'),
+    ground: read('--color-ink-800', '#161936'),
+    light: read('--color-fg', '#ecedf6'),
+    glow: read('--color-accent', '#f2b84b')
   };
 }
 

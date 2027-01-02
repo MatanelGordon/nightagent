@@ -1,5 +1,6 @@
 // The scene with a renderer that draws nothing: its loop, its presses, and what it gives back.
-import type { Object3D } from 'three';
+import type { Color, Object3D, Scene } from 'three';
+import { Color as ThreeColor } from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createSheepStage } from './scene';
 
@@ -65,6 +66,20 @@ describe('the scene of the sheep', () => {
     step(16);
     expect(gl.render).toHaveBeenCalledTimes(3);
     stage.dispose();
+  });
+
+  it('reads a colour in any CSS form through a canvas, since three.js knows only some', () => {
+    const pixel = [2, 4, 2, 255];
+    vi.stubGlobal('getComputedStyle', () => ({ getPropertyValue: (name: string) => (name === '--color-ink-950' ? 'oklch(0.15 0.02 260)' : '') }));
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(((kind: string) => kind === '2d'
+      ? { fillStyle: '', fillRect() {}, getImageData: () => ({ data: pixel }) }
+      : null) as never);
+    const { stage } = stageOf();
+    step(16);
+    const sky = (gl.render.mock.lastCall![0] as Scene).background as Color;
+    expect(sky.getHexString()).toBe(new ThreeColor('rgb(2, 4, 2)').getHexString());
+    stage.dispose();
+    vi.restoreAllMocks();
   });
 
   it('draws again at once when the size changes, since setSize empties the canvas', () => {
