@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- MCP: `night_ask` can plan an add with `requires_success`; the plan of `remove` names the steps of runs that a prompt then waits for, where it said "nothing"; and `night_plan` says that `rerun` starts a new run and leaves the old answers.
 - The main button of a list page is in the top bar, beside the page's name: **Add a prompt** on Prompts and **New schedule** on Schedules. It is there before the page's data is, stays in view while the page scrolls, and keeps its words on a phone, where **Run now** stands on the line of the tabs. Before, the button stood inside the page and the bar held only the name that the navigation shows too.
 - A step that goes on with its session, after a usage limit, a retry or a restart, waits for an output folder that does not answer, for example on a share that restarts: it looks again every 5 seconds, for at most 15 minutes, and then goes on with the same session. Before, it failed after 4 seconds, and **Retry** started the prompt over. The step stays **Running** in its lane and says **Waiting for the folder**; the API has `waits_for: "folder"`, and Activity shows `step.folder_waiting` (warn) and `step.folder_answered`. A new session still fails at once, and so does a folder that is refused.
 - A step that you canceled stays canceled when its answer cannot be saved, for example on a full share. Before, it turned failed, and a step behind it that needs no success ran on. Activity now shows `step.answer_not_saved` (warn) for it, with the name of the answer file.
