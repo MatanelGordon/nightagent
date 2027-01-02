@@ -194,11 +194,12 @@ describe('a long press', () => {
     expect(sheep).not.toHaveBeenCalled();
   });
 
-  it('does not swallow the click of the next, short press', () => {
+  it('does not swallow the click of the next, short press', async () => {
     down();
     vi.advanceTimersByTime(600);
     up();
     click();
+    await vi.advanceTimersByTimeAsync(0); // the sheep are there: every real event comes in a turn of its own
     press();
     vi.advanceTimersByTime(300);
     expect(go).toHaveBeenCalledOnce();
