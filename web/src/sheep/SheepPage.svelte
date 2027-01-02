@@ -43,11 +43,11 @@
     } catch { return false; }
   }
 
-  function poke(index: number, fromCanvas = false) {
+  function poke(index: number) {
     const next = anger(moods[index], Date.now());
     moods = moods.map((mood, at) => (at === index ? next : mood));
     stage?.mood(index, next.level);
-    if (!fromCanvas) stage?.press(index);
+    stage?.press(index);
     announcement = `Sheep ${index + 1} is ${moodName(next.level)}.`;
   }
 
@@ -63,7 +63,7 @@
   // The count needs the clock: one turn is one crossing, and a sheep is over the fence half a turn after it starts.
   let last = 0;
   function advance(now: number) {
-    const dt = Math.min(0.25, Math.max(0, (now - last) / 1000));
+    const dt = Math.min(1, Math.max(0, (now - last) / 1000));
     last = now;
     turns = turns.map((turn, index) => turn + dt / period(levels[index]));
     count = turns.reduce((sum, turn, index) => sum + Math.floor(turn + index / flock + 0.5) - Math.floor(index / flock + 0.5), 0);
@@ -99,7 +99,7 @@
     if (view === 'scene' && load) {
       load().then(({ createSheepStage }) => {
         if (gone || !canvas) return;
-        stage = createSheepStage({ canvas, still: false, onpress: (index) => poke(index, true) });
+        stage = createSheepStage({ canvas, still: false, onpress: (index) => poke(index) });
         levels.forEach((level, index) => stage?.mood(index, level));
         stage.pause(document.hidden);
       }).catch(() => { if (!gone) { view = 'flat'; start(); } });
@@ -125,7 +125,7 @@
   </div>
   <div class="sheep-stage">
     {#if view === 'scene'}<canvas bind:this={canvas} aria-hidden="true"></canvas>
-    {:else}<SheepFlat {levels} {places} onpress={(index) => poke(index, true)} />{/if}
+    {:else}<SheepFlat {levels} {places} onpress={(index) => poke(index)} />{/if}
     {#if reduced}<p class="sheep-rest">Motion is reduced, so the sheep stand still and rest.</p>{/if}
   </div>
   <ul class="sheep-flock" aria-label="The sheep">
