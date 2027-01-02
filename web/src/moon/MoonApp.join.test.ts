@@ -6,7 +6,7 @@ import type { RouteID } from '../lib/router';
 import type { PageLoader } from '../lib/router/page-view';
 // Loaded with this file, so the import() of the logo has nothing left to fetch.
 import '../sheep/open';
-import { goBack } from '../lib/ui/test-history';
+import { goBack, goForward } from '../lib/ui/test-history';
 import MoonApp from './MoonApp.svelte';
 import { saveOptions } from './options';
 import StubPage from './PageHarness.svelte';
@@ -236,6 +236,24 @@ describe('the sheep behind the logo', () => {
     await inPhase('home');
     expect(window.location.hash).toBe('');
     expect(window.history.length).toBe(length);
+  });
+
+  it('do not swallow the way home after Back and Forward over a page', async () => {
+    saveOptions({ still: true });
+    show();
+    await fireEvent.click(moon('runs'));
+    await inPhase('page');
+    const logo = within(document.querySelector<HTMLElement>('[data-moon-page]')!).getByRole('button', { name: 'NightAgent' });
+    await fireEvent.click(logo, { detail: 1 });
+    await fireEvent.click(logo, { detail: 2 });
+    await waitFor(() => expect(sheep()).not.toBeNull());
+    await goBack();
+    await waitFor(() => expect(sheep()).toBeNull());
+    await goForward();
+    expect(window.history.state.nightagentSheep).toBe(true);
+    await fireEvent.click(screen.getByRole('button', { name: 'Back to the moon' }));
+    await inPhase('home');
+    expect(window.location.hash).toBe('');
   });
 
   it('leave the way to a page and back as it was', async () => {

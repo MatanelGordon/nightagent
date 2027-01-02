@@ -19,7 +19,7 @@
   export let onwarm: (id: MoonPageID) => void;
   export let ongear: () => void;
   export let onlogo: (() => void) | null; // a click: the main page, which is this one
-  export let onsheep: () => void = () => undefined; // a double-click, a long press or Shift+Enter
+  export let onsheep: () => void | Promise<void> = () => undefined; // a double-click, a long press or Shift+Enter
   export let asleep = false; // another page (the sheep) covers the window and draws by itself
 
   type View = 'loading' | 'orbit' | 'plain';

@@ -4,10 +4,11 @@
 //   double-click   sheep
 //   long press     sheep (about 600 ms, touch and mouse)
 //   Enter          go at once; Shift+Enter: sheep
-export type LogoActions = { go: () => void; sheep: () => void };
+export type LogoActions = { go: () => void; sheep: () => void | Promise<void> };
 
 const DOUBLE = 300; // ms between two clicks of a double-click
 const LONG = 600; // ms of a long press
+const AFTER = 400; // ms after a long press in which its own click may still come
 const SLOP = 10; // px a press may move and still be a long press
 
 export function logoPress(node: HTMLElement, initial: LogoActions) {
@@ -20,6 +21,8 @@ export function logoPress(node: HTMLElement, initial: LogoActions) {
   let press: { id: number; x: number; y: number } | null = null;
   let kind = 'mouse'; // the pointer type of the last press
   let opened = false; // the last press opened the sheep: its click is swallowed
+  let openedClock: ReturnType<typeof setTimeout> | undefined;
+  let opening = false; // the sheep are on their way: one more click must not navigate under them
 
   const stopFirstClock = () => { clearTimeout(firstClock); firstClock = undefined; };
   const forgetFirst = () => { first = false; stopFirstClock(); };
@@ -31,14 +34,16 @@ export function logoPress(node: HTMLElement, initial: LogoActions) {
 
   // Not every browser gives a pressed link or button the focus, and the sheep page gives it back to what had it.
   function open() {
+    if (opening) return;
+    opening = true;
     node.focus({ preventScroll: true });
-    actions.sheep();
+    void Promise.resolve(actions.sheep()).finally(() => { opening = false; });
   }
 
   function click(event: MouseEvent) {
     if (modified(event) || event.button !== 0 || event.defaultPrevented) return;
     event.preventDefault();
-    if (opened && event.detail !== 0) return;
+    if (opening || (opened && event.detail !== 0)) return;
     if (first) {
       forgetFirst();
       open();
@@ -57,6 +62,8 @@ export function logoPress(node: HTMLElement, initial: LogoActions) {
     window.removeEventListener('pointercancel', release);
     window.removeEventListener('pointermove', move);
     if (first) startFirstClock();
+    // What belongs to this press (its click, the end of the touch, a menu) comes at once; a later click is a new one.
+    if (opened) openedClock = setTimeout(() => { opened = false; }, AFTER);
   }
 
   function move(event: PointerEvent) {
@@ -66,6 +73,7 @@ export function logoPress(node: HTMLElement, initial: LogoActions) {
 
   function pointerdown(event: PointerEvent) {
     if (!event.isPrimary || event.button !== 0 || modified(event)) return;
+    clearTimeout(openedClock);
     opened = false;
     kind = event.pointerType;
     if (first) stopFirstClock();
@@ -82,9 +90,12 @@ export function logoPress(node: HTMLElement, initial: LogoActions) {
   }
 
   function keydown(event: KeyboardEvent) {
-    if (event.key !== 'Enter' || !event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key !== 'Enter' || event.ctrlKey || event.metaKey || event.altKey) return;
+    // Enter is taken here and not as a click: Firefox counts the click of Enter on a link as one of the mouse.
     event.preventDefault();
-    if (!event.repeat) open();
+    if (event.repeat || opening) return;
+    forgetFirst();
+    if (event.shiftKey) open(); else actions.go();
   }
 
   // A right-click and the menu key keep the menu of the link; a long press with a finger must not bring it up.
@@ -118,6 +129,7 @@ export function logoPress(node: HTMLElement, initial: LogoActions) {
     destroy() {
       forgetFirst();
       clearTimeout(pressClock);
+      clearTimeout(openedClock);
       press = null;
       node.removeEventListener('click', click);
       node.removeEventListener('pointerdown', pointerdown);

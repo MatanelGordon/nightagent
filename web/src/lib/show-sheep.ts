@@ -2,9 +2,9 @@
 // first load. `asleep` tells a home that draws by itself to stop while the sheep cover the window.
 import { notify } from './notices';
 
-export function showSheep(asleep?: (on: boolean) => void): void {
+export function showSheep(asleep?: (on: boolean) => void): Promise<void> {
   asleep?.(true);
-  void import('../sheep/open')
+  return import('../sheep/open')
     .then((sheep) => sheep.openSheep(() => asleep?.(false)))
     .catch(() => {
       asleep?.(false);

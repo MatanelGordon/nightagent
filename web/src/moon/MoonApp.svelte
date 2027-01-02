@@ -223,7 +223,9 @@
   // Whether the entry before this one is the home. A page that adds an entry leaves the mark out, as Settings does on a
   // phone. Should one copy it, the mark still counts only for the entry it was written for: that one has its address,
   // or a page has replaced the address and the history is as long as it was.
+  // The entry of the sheep is a copy of the one of its page, which is what lies before it (Forward can lead back there).
   function fromHome(): boolean {
+    if (window.history.state?.nightagentSheep) return false;
     const mark = window.history.state?.nightagentMoon as { hash: string; length: number } | undefined;
     return !!mark && (mark.hash === window.location.hash || mark.length === window.history.length);
   }

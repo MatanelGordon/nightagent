@@ -19,7 +19,7 @@
   export let phase: 'home' | 'opening' | 'page' | 'closing';
   export let onhome: () => void;
   /** A double-click, a long press or Shift+Enter on the logo. */
-  export let onsheep: () => void;
+  export let onsheep: () => void | Promise<void>;
   /** The height of the line in the slot "risk", for pages that fill the window. */
   export let banner = 0;
 

@@ -43,19 +43,28 @@ describe('a click', () => {
     expect(sheep).not.toHaveBeenCalled();
   });
 
-  it('goes at once for Enter and assistive technology (detail 0)', () => {
+  it('goes at once for assistive technology (detail 0)', () => {
     click({ detail: 0 });
     expect(go).toHaveBeenCalledOnce();
   });
 
-  it('is left to the browser with a modifier, another button or when another handler took it', () => {
+  it('is left to the browser with a modifier, or with another button', () => {
     for (const init of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 }]) {
       expect(click(init).defaultPrevented).toBe(false);
     }
-    node.addEventListener('click', (event) => event.preventDefault(), { once: true });
+    vi.advanceTimersByTime(1000);
+    expect(go).not.toHaveBeenCalled();
+    expect(sheep).not.toHaveBeenCalled();
+  });
+
+  it('is left alone when a handler before it took it, as the guards of the pages do', () => {
+    window.addEventListener('click', (event) => event.preventDefault(), { once: true, capture: true });
     click();
     vi.advanceTimersByTime(1000);
     expect(go).not.toHaveBeenCalled();
+    window.addEventListener('click', (event) => event.preventDefault(), { once: true, capture: true });
+    click();
+    click();
     expect(sheep).not.toHaveBeenCalled();
   });
 });
@@ -238,8 +247,27 @@ describe('the keyboard', () => {
     expect(sheep).toHaveBeenCalledOnce();
   });
 
-  it('leaves Enter and Shift with another key or modifier alone', () => {
-    expect(key({}).defaultPrevented).toBe(false);
+  // Firefox sends the click of Enter on a link with detail 1, like one of the mouse: the key itself is what counts.
+  it('goes at once on Enter, once while it is held, and sends no click', () => {
+    expect(key({}).defaultPrevented).toBe(true);
+    expect(key({ repeat: true }).defaultPrevented).toBe(true);
+    expect(go).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(1000);
+    expect(go).toHaveBeenCalledOnce();
+    expect(sheep).not.toHaveBeenCalled();
+  });
+
+  it('goes on Enter right after a long press', async () => {
+    down();
+    vi.advanceTimersByTime(600);
+    up();
+    await vi.advanceTimersByTimeAsync(0);
+    key({});
+    expect(go).toHaveBeenCalledOnce();
+  });
+
+  it('leaves another key or modifier alone', () => {
+    expect(key({ ctrlKey: true }).defaultPrevented).toBe(false);
     expect(key({ shiftKey: true, ctrlKey: true }).defaultPrevented).toBe(false);
     expect(key({ shiftKey: true, key: 'a' }).defaultPrevented).toBe(false);
     expect(sheep).not.toHaveBeenCalled();
@@ -247,6 +275,34 @@ describe('the keyboard', () => {
 });
 
 describe('opening', () => {
+  it('ignores every further click and key until the sheep are there', async () => {
+    let there = () => {};
+    sheep.mockImplementation(() => new Promise<void>((done) => { there = done; }));
+    click();
+    click();
+    expect(click().defaultPrevented).toBe(true);
+    click({ detail: 0 });
+    fire(node, new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Enter' }));
+    vi.advanceTimersByTime(1000);
+    expect(go).not.toHaveBeenCalled();
+    expect(sheep).toHaveBeenCalledOnce();
+    there();
+    await vi.advanceTimersByTimeAsync(0);
+    click();
+    vi.advanceTimersByTime(300);
+    expect(go).toHaveBeenCalledOnce();
+  });
+
+  it('takes a click some time after a long press as a new one, when the press brought none', async () => {
+    down();
+    vi.advanceTimersByTime(600);
+    up(); // over the sheep page, so no click comes to the logo
+    await vi.advanceTimersByTimeAsync(400);
+    click();
+    vi.advanceTimersByTime(300);
+    expect(go).toHaveBeenCalledOnce();
+  });
+
   it('gives the logo the focus first, so the sheep page can give it back', () => {
     const order: string[] = [];
     node.focus = vi.fn(() => { order.push('focus'); });
