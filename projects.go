@@ -41,8 +41,11 @@ type project struct {
 	// LastRunAt is when an attempt in the project last began or ended. It is not
 	// the last field, so that its whole line can be taken out of the file by hand.
 	LastRunAt *time.Time `json:"last_run_at,omitempty"`
-	Created   time.Time  `json:"created"`
-	Edited    time.Time  `json:"edited"`
+	// Clock is what the sweeps know of a temporary project (projects_clock.go). Only
+	// NightAgent sets it, no answer has it, and a change replaces the pointer.
+	Clock   *projectClock `json:"clock,omitempty"`
+	Created time.Time     `json:"created"`
+	Edited  time.Time     `json:"edited"`
 }
 
 // projectDefaults are the front matter keys of the same names. An empty value
@@ -63,6 +66,24 @@ type projectOrigin struct {
 
 type projectTemporary struct {
 	Days int `json:"days"`
+}
+
+// projectClock is what the sweeps know of a temporary project. It is never
+// changed in place.
+type projectClock struct {
+	TriedAt    time.Time       `json:"tried_at"`              // the last try to measure, also one that failed
+	MeasuredAt *time.Time      `json:"measured_at,omitempty"` // the last one that worked; when it is not TriedAt, the last try failed
+	Bytes      int64           `json:"bytes"`
+	Files      int64           `json:"files"`
+	Newest     *time.Time      `json:"newest,omitempty"`  // the newest time of a file or folder
+	Warning    *projectWarning `json:"warning,omitempty"` // nil outside a warning
+}
+
+type projectWarning struct {
+	At     time.Time `json:"at"`      // when this warning began
+	SeenAt time.Time `json:"seen_at"` // the last sweep that saw it
+	Days   int       `json:"days"`    // projects.warn_days when it began
+	Last   time.Time `json:"last"`    // the last activity it was given for, not cut to now
 }
 
 const (
@@ -90,6 +111,29 @@ func newProject(id, name, path string, created time.Time) project {
 		ID: id, Name: name, Path: path, Decisions: projectNormal, Defaults: projectDefaults{ExtraArgs: []string{}},
 		OneAtATime: true, Origin: projectOrigin{Kind: projectFromFolder}, State: projectActive, Created: created, Edited: created,
 	}
+}
+
+// isTemporary says whether the clock of the project runs. An entry that was
+// edited by hand to something else never ends by itself.
+func (p project) isTemporary() bool {
+	return p.Managed && p.Box != nil && p.Box.Token != "" && p.State == projectActive && p.Machine == "" && p.Temporary != nil && checkTemporaryDays(p.Temporary) == nil
+}
+
+// latestTime is the last time that JSON can write.
+var latestTime = time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC)
+
+// roundedUp is t in UTC to the second, never earlier than t. A time that JSON
+// cannot write becomes latestTime, which holds the project: a save that fails would
+// stop all projects.
+func roundedUp(t time.Time) time.Time {
+	up := t.UTC().Truncate(time.Second)
+	if up.Before(t) {
+		up = up.Add(time.Second)
+	}
+	if year := up.Year(); year < 1 || year > 9999 {
+		return latestTime
+	}
+	return up
 }
 
 type projectsDisk struct {
@@ -210,8 +254,8 @@ func saveProjects(s *settings, disk projectsDisk) error {
 }
 
 // projectTag is the ETag of what a user can edit in a project. The state, the
-// status, the box and the times are not in it, so a folder that goes missing, or a
-// change of another project, leaves it as it is.
+// status, the box, the clock and the times are not in it, so a folder that goes
+// missing, a sweep, or a change of another project leaves it as it is.
 func projectTag(p project) string {
 	b, _ := json.Marshal(struct {
 		ID          string            `json:"id"`

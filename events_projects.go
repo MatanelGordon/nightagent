@@ -7,7 +7,7 @@ var (
 		Meaning: "A project was added and saved",
 		Fields: []fieldDef{
 			field("project", "The ID of the project"), field("name", "The name of the project"), field("kind", "Where its folder came from: folder, empty or clone"),
-			field("managed", "Whether NightAgent made the folder"), field("temporary_days?", "After how many days a temporary project is deleted"),
+			field("managed", "Whether NightAgent made the folder"), field("temporary_days?", "How many days without activity a temporary project has"),
 			field("duration_ms", "How long the add took"),
 		}})
 	projectCreateFailed = define(eventDef{Name: "project.create_failed", Level: "warn",
@@ -26,6 +26,13 @@ var (
 	projectRemoved = define(eventDef{Name: "project.removed", Level: "info",
 		Meaning: "A project was removed from the list. Its ID is not used again",
 		Fields:  []fieldDef{field("project", "The ID of the project"), field("name", "The name of the project"), field("files_kept", "Whether its folder was left as it is")}})
+	projectExpiring = define(eventDef{Name: "project.expiring", Level: "info",
+		Meaning: "A warning of a temporary project began, because nobody worked in it for a while. It is written once for each warning. This release only warns: it moves and deletes nothing",
+		Fields: []fieldDef{
+			field("project", "The ID of the project"), field("expires_at", "When its days without activity end"),
+			field("trash_at", "The earliest time at which a later release could move it to the trash"),
+			field("bytes", "The size of the files in its folders"), field("files", "How many files they have"),
+		}})
 	projectUnavailable = define(eventDef{Name: "project.unavailable", Level: "warn",
 		Meaning: "A prompt names a project that cannot be used, so its attempt ended before the harness started and is not tried again. It never works in another folder",
 		Hint:    "Bring the folder back or change the project, then press Retry.",
@@ -37,7 +44,7 @@ var (
 	projectSaveFailed = define(eventDef{Name: "project.save_failed", Level: "error",
 		Meaning: "A change of the projects could not be saved, so no project changes until NightAgent is restarted",
 		Hint:    "Check the free space and permissions of the results folder, then restart NightAgent.",
-		Fields:  []fieldDef{field("file", "The projects.json file"), field("action", "add, change, remove, retry, start when a start finished what the last stop cut short, or run when the time of the last run of a project was to be saved")}})
+		Fields:  []fieldDef{field("file", "The projects.json file"), field("action", "add, change, remove, retry, start when a start finished what the last stop cut short, sweep when the hourly look at the temporary projects was to be saved, or run when the time of the last run of a project was to be saved")}})
 	projectStateFailed = define(eventDef{Name: "project.state_failed", Level: "error",
 		Meaning: "The saved projects could not be loaded or were invalid, so no project changes",
 		Hint:    "Fix the file and restart. Until then no project changes and nothing is deleted.",

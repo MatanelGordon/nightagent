@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"time"
 )
@@ -14,8 +15,10 @@ type projectItem struct {
 	project
 	// NoBox hides the box of the project, whose token no answer has: JSON takes
 	// the key that is less deep, and this one is always left out.
-	NoBox  *struct{}     `json:"box,omitempty"`
-	Status projectStatus `json:"status"`
+	NoBox *struct{} `json:"box,omitempty"`
+	// NoClock hides the clock in the same way. Status says what it comes to.
+	NoClock *struct{}     `json:"clock,omitempty"`
+	Status  projectStatus `json:"status"`
 }
 
 type projectStatus struct {
@@ -23,6 +26,55 @@ type projectStatus struct {
 	Branch string `json:"branch,omitempty"` // of a folder with a .git folder
 	// InUse is what uses the project. The answer to an add leaves it out.
 	InUse *projectUse `json:"in_use,omitempty"`
+	projectCountdown
+}
+
+// projectCountdown is what status says of a temporary project, without a look at
+// the disk. Any other project has none of it.
+type projectCountdown struct {
+	Bytes        *int64     `json:"bytes,omitempty"` // 0 is a size, so it is there once it was measured
+	MeasuredAt   *time.Time `json:"measured_at,omitempty"`
+	LastActivity *time.Time `json:"last_activity,omitempty"`
+	ExpiresAt    *time.Time `json:"expires_at,omitempty"`
+	TrashAt      *time.Time `json:"trash_at,omitempty"` // the earliest time
+	Warned       *bool      `json:"warned,omitempty"`
+	Held         []string   `json:"held,omitempty"` // full sentences
+}
+
+// countdown is the countdown of a temporary project at now.
+func (p project) countdown(now time.Time, warnDays int) projectCountdown {
+	end := p.end(now, warnDays)
+	warned := p.standing(end, now, warnDays) != nil
+	count := projectCountdown{Warned: &warned}
+	if end.ahead {
+		count.Held = append(count.Held, p.aheadHeld(end.raw))
+	} else {
+		trash := p.trashAt(end, now, warnDays)
+		count.LastActivity, count.ExpiresAt, count.TrashAt = &end.last, &end.expires, &trash
+	}
+	if clock := p.Clock; clock != nil {
+		if clock.MeasuredAt != nil {
+			count.Bytes, count.MeasuredAt = &clock.Bytes, clock.MeasuredAt
+		}
+		if clock.failed() {
+			count.Held = append(count.Held, "NightAgent could not read the whole folder of this project at "+heldTime(clock.TriedAt)+", so no new warning begins. Check that the folder "+filepath.Dir(p.Path)+" is there and that NightAgent may read everything in it. It tries again once a day.")
+		}
+	}
+	return count
+}
+
+func heldTime(at time.Time) string { return at.Format("2006-01-02 15:04 UTC") }
+
+// aheadHeld says what to do about a last activity that is more than a day ahead.
+func (p project) aheadHeld(raw time.Time) string {
+	what, then := "This project was changed or used at ", "Correct the clock of this machine, then save a change of the project."
+	switch newest := p.newest(); {
+	case newest != nil && roundedUp(*newest).Equal(raw):
+		what, then = "A file or folder in this project has the time ", "Correct the clock of this machine or the time of that file. NightAgent looks at the files once a day."
+	case roundedUp(p.Created).Equal(raw):
+		what, then = "This project was made at ", "Correct the clock of this machine. If it is right, make a new project for the files."
+	}
+	return what + heldTime(raw) + ", which is more than a day ahead, so its days are not counted. " + then
 }
 
 // projectFolderStatus is the word of status.folder for a state of
@@ -41,6 +93,10 @@ func projectFolderStatus(state string) string {
 	return "unchecked"
 }
 
+// warnDaysKey is the key of projects.warn_days in the context of a request, so
+// that every answer with an item can count the days.
+type warnDaysKey struct{}
+
 // projectsAPI answers GET and POST /api/projects, GET, PUT and DELETE
 // /api/projects/{id}, and the actions under /api/projects/{id}/. It takes the
 // engine lock only for short looks at the list in memory, because a folder of
@@ -48,6 +104,7 @@ func projectFolderStatus(state string) string {
 func (e *engine) projectsAPI(w http.ResponseWriter, r *http.Request, parts []string) {
 	e.mu.Lock()
 	s, pending := e.s, e.pending
+	r = r.WithContext(context.WithValue(r.Context(), warnDaysKey{}, s.integer("projects", "warn_days")))
 	e.mu.Unlock()
 	switch {
 	case len(parts) == 0 && r.Method == http.MethodGet:
@@ -126,10 +183,10 @@ func projectNotFound() *scheduleError {
 	return newScheduleError(http.StatusNotFound, "not_found", "This project does not exist.")
 }
 
-// projectItems adds the state of the folder to each project. The folders are
-// looked at together, each for no longer than folderCheckTime, and then the
-// branches of those that can be used. The folder of a removed project is not
-// looked at.
+// projectItems adds the state of the folder to each project, and the countdown to
+// a temporary one. The folders are looked at together, each for no longer than
+// folderCheckTime, and then the branches of those that can be used. The folder of a
+// removed project is not looked at.
 func projectItems(ctx context.Context, projects []project) []projectItem {
 	facts := lookAtProjectFolders(ctx, projects)
 	folders := []string{}
@@ -139,11 +196,15 @@ func projectItems(ctx context.Context, projects []project) []projectItem {
 		}
 	}
 	branches := lookAtBranches(ctx, folders)
+	warnDays, counts := ctx.Value(warnDaysKey{}).(int)
 	items := make([]projectItem, len(projects))
 	for i, p := range projects {
 		status := projectStatus{Folder: projectFolderStatus(facts[i].state)}
 		if status.Folder == "ok" {
 			status.Branch = branches[p.Path]
+		}
+		if counts && p.isTemporary() {
+			status.projectCountdown = p.countdown(projectNow(), warnDays)
 		}
 		items[i] = projectItem{project: p, Status: status}
 	}
@@ -380,4 +441,11 @@ func emitProjectCreated(p project, took time.Duration) {
 		data["temporary_days"] = p.Temporary.Days
 	}
 	events.emit(projectCreated, where{}, p.Name+" was added to the projects", data)
+}
+
+// emitProjectExpiring logs a warning that began at this time and was saved.
+func emitProjectExpiring(p project, at time.Time, warnDays int) {
+	end := p.end(at, warnDays)
+	events.emit(projectExpiring, where{}, "The days without activity of the temporary project "+p.Name+" end on "+end.expires.Format(time.DateOnly)+". This release only warns: it moves and deletes nothing",
+		fields{"project": p.ID, "expires_at": end.expires, "trash_at": p.trashAt(end, at, warnDays), "bytes": p.Clock.Bytes, "files": p.Clock.Files})
 }
