@@ -60,7 +60,7 @@
       <a href={`#run/${encodeURIComponent(run.id)}`} class="font-mono text-sm link max-tab:inline-flex max-tab:min-h-11 max-tab:items-center">{run.id}</a>
       <span class="text-xs text-muted">Since <span class="font-mono text-fg">{near(run.started, { timeZone: next.timezone })}</span> · <span class="font-mono text-fg">{finished}</span> of {plural(run.steps.length, 'step')} finished{#if unfinished.length > 1}{' · '}{plural(unfinished.length - 1, 'more run waits', 'more runs wait')} behind it{/if}</span>
       {#if paused}<p class="w-full text-xs text-warn">{paused}</p>{/if}
-      <div class="relative h-1.5 w-full max-w-[420px] overflow-hidden rounded-full bg-ink-700" role="progressbar" aria-label="Steps finished" aria-valuemin={0} aria-valuemax={total} aria-valuenow={finished}>
+      <div class="relative h-1.5 w-full max-w-[420px] overflow-hidden rounded-full bg-ink-700 ring-1 ring-inset ring-line-strong" role="progressbar" aria-label="Steps finished" aria-valuemin={0} aria-valuemax={total} aria-valuenow={finished}>
         <span data-finished class="absolute inset-y-0 left-0 rounded-full bg-ok" style:width={`${percent}%`}></span>
         {#if failedPercent}<span data-failed class="absolute inset-y-0 bg-bad" style:left={`${percent - failedPercent}%`} style:width={`${failedPercent}%`}></span>{/if}
         {#if inFlight}<span data-in-flight class="absolute inset-y-0 rounded-full bg-running motion-safe:animate-pulse" style:left={`${percent}%`} style:width={`${50 * inFlight / total}%`}></span>{/if}
