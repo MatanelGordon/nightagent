@@ -618,12 +618,12 @@ What to do: Check the permissions and free space of the inbox folder.
 
 **warn**. A taken prompt stayed in its source; a changed prompt runs next time, while another exact object is held and its removal is retried.
 
-What to do: For a changed prompt, check whether the edit should run. For another cause, check source access; NightAgent will not run that exact object twice.
+What to do: For a changed prompt, check whether the edit should run. For set_aside, look at the file in the folder that err names. For another cause, check source access: a prompt that ran does not run again, and one that did not run goes back to its source and can run.
 
 | Field | Meaning |
 |---|---|
 | `file` | The name of the prompt. |
-| `why` | changed: it or its files changed after the run took them; unreadable: it could not be read again; not_removed: it could not be removed; unreachable: its source could not be reached; claim_kept: its claim could not be released; claim_unknown: the connection was lost while it was claimed, so it may still be claimed. |
+| `why` | changed: it or its files changed after the run took them; unreadable: it could not be read again; not_removed: it could not be removed; unreachable: its source could not be reached; claim_kept: its claim could not be released; claim_unknown: the connection was lost while it was claimed, so it may still be claimed; set_aside: the next start moved the claimed file of an earlier one to .nightagent/replaced, because it may have changed after its run or a new prompt has its name. |
 | `source` (optional) | The waiting-file source; absent for folders.inbox. |
 | `err` | The full error text, at most 2,000 characters. |
 

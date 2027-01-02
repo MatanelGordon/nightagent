@@ -207,6 +207,8 @@ func noteSourceLeft(id string, sources map[string][]sourceLeft) {
 				message = fmt.Sprintf("%s or its files changed after the run took them, so what is in the source now stays there", entry.Name)
 			case "claim_kept", "claim_unknown": // It can be a prompt that is not in the run.
 				message = fmt.Sprintf("%s may still be claimed in its source; the next start of this NightAgent ends the claim, and a prompt that did not run goes back and can run again", entry.Name)
+			case "set_aside": // It is of an earlier start, not of this run.
+				message = fmt.Sprintf("%s of an earlier start was set aside in its source, because it may have changed after its run or a new prompt has its name; it never runs by itself", entry.Name)
 			}
 			data := fields{"file": entry.Name, "why": entry.Why, "err": entry.Err}
 			if source != defaultSourceID {

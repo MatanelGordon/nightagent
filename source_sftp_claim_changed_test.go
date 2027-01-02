@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -107,15 +109,35 @@ func TestSFTPClaimFinishComparesTheText(t *testing.T) {
 		}
 		server.wantFiles(t, "/prompts/1a-one.md=new text")
 	})
-	t.Run("the digest is not known", func(t *testing.T) {
-		server, src, lease, entries := start(t)
-		server.upload(t, claim, "old text")
-		entries[0].Digest = ""
-		if left := src.Finish(ctx, lease, true, entries); len(left) != 1 || left[0].Why != "changed" {
-			t.Fatalf("Finish left %+v", left)
-		}
-		server.wantFiles(t, "/prompts/1a-one.md=old text")
-	})
+	// The engine can pass an entry without a digest. The claim read the file, so
+	// the lease knows what ran.
+	for text, want := range map[string]string{"old text": "", "new text": "changed"} {
+		t.Run("without a digest in the entry, now "+text, func(t *testing.T) {
+			server := startSFTPClaimServer(t)
+			server.put(t, "1a-one.md", "old text")
+			src := server.source(t, nil)
+			lease, err := src.Begin(ctx, sourceStart{Token: "night", Instance: "one"})
+			must(t, err)
+			entries := sftpClaimRead(t, src)
+			entries[0].Digest = ""
+			if lost, err := src.Claim(ctx, lease, entries); err != nil || len(lost) != 0 {
+				t.Fatalf("Claim lost %+v, %v", lost, err)
+			}
+			server.upload(t, claim, text)
+			left := src.Finish(ctx, lease, true, entries)
+			if want == "" {
+				if len(left) != 0 {
+					t.Fatalf("Finish left %+v", left)
+				}
+				server.wantFiles(t)
+				return
+			}
+			if len(left) != 1 || left[0].Why != want {
+				t.Fatalf("Finish left %+v", left)
+			}
+			server.wantFiles(t, "/prompts/1a-one.md="+text)
+		})
+	}
 	t.Run("the text cannot be read", func(t *testing.T) {
 		server, src, lease, entries := start(t)
 		server.upload(t, claim, "new text")
@@ -223,6 +245,105 @@ func TestSFTPClaimBeginWithBothNames(t *testing.T) {
 	})
 }
 
+// What Begin sets aside never runs by itself, so the Finish of that start names
+// it, with the folder that has it. It does so without a claim of its own too.
+func TestSFTPClaimSetAsideAtBeginIsReported(t *testing.T) {
+	ctx := context.Background()
+	for _, claims := range []bool{false, true} {
+		t.Run(fmt.Sprintf("claims %t", claims), func(t *testing.T) {
+			server := startSFTPClaimServer(t)
+			server.put(t, "1a-one.md", "1", "1b-two.md", "old", "1c-three.md", "3")
+			sftpClaimStart(t, server.source(t, nil), "night", "one")
+			server.upload(t, sftpClaimPath("one", "night", "drop", "1a-one.md"), "the whole text")
+			server.put(t, "1b-two.md", "new")
+			server.do(t, func(conn *sftpConn) {
+				must(t, conn.MkdirAll("/prompts/.nightagent/replaced/night"))
+				sftpTestPut(t, conn, "/prompts/.nightagent/replaced/night/1b-two.md", "older")
+			})
+			src := server.source(t, nil)
+			lease, err := src.Begin(ctx, sftpClaimRan("next", "one", "night", "1a-one.md"))
+			must(t, err)
+			var entries []sourceEntry
+			if claims {
+				entries = sftpClaimRead(t, src)
+				if lost, err := src.Claim(ctx, lease, entries); err != nil || len(lost) != 0 {
+					t.Fatalf("Claim lost %+v, %v", lost, err)
+				}
+			}
+			left := src.Finish(ctx, lease, true, entries)
+			if len(left) != 2 {
+				t.Fatalf("Finish left %+v, want the two that Begin set aside", left)
+			}
+			for i, want := range []struct{ name, folder string }{{"1a-one.md", ".nightagent/replaced/night"}, {"1b-two.md", ".nightagent/replaced/night-2"}} {
+				if left[i].Name != want.name || left[i].Why != "set_aside" || left[i].Err == nil || !strings.HasSuffix(left[i].Err.Error(), want.folder) {
+					t.Errorf("Finish left %+v, want %s in %s", left[i], want.name, want.folder)
+				}
+			}
+		})
+	}
+}
+
+// A server that got the password at the sign-in can list a file of that name.
+func TestSFTPClaimErrorsHideANameWithThePassword(t *testing.T) {
+	ctx := context.Background()
+	server := startSFTPClaimServer(t)
+	password := sftpTestPassword(t)
+	server.SetPassword(password)
+	name := "1a-" + password + ".md"
+	server.put(t, name, "1")
+	src := server.source(t, func(config *sourceConfig) {
+		config.Fields["auth"], config.Fields["password"], config.Fields["key_file"] = "password", password, ""
+	})
+	refuse := func(methods ...string) {
+		server.hook(func(method, _, _ string) error {
+			if slices.Contains(methods, method) {
+				return sftp.ErrSSHFxPermissionDenied
+			}
+			return nil
+		}, nil)
+	}
+	hidden := func(what string, err error) {
+		t.Helper()
+		if !errors.Is(err, os.ErrPermission) || sftpHolds(err.Error(), password) || !strings.Contains(err.Error(), "an entry") {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	lease, err := src.Begin(ctx, sourceStart{Token: "night", Instance: "one"})
+	must(t, err)
+	entries := sftpClaimRead(t, src)
+	refuse("PosixRename", "Rename")
+	_, err = src.Claim(ctx, lease, entries)
+	hidden("Claim", err)
+	refuse()
+	lease, entries = sftpClaimStart(t, src, "later", "one")
+	refuse("Rename", "Remove")
+	for what, left := range map[string][]sourceLeft{
+		"releasePart":     src.releasePart(ctx, lease, entries),
+		"Finish, not run": src.Finish(ctx, lease, false, nil),
+		"Finish, it ran":  src.Finish(ctx, lease, true, entries),
+	} {
+		if len(left) != 1 {
+			t.Fatalf("%s left %+v", what, left)
+		}
+		hidden(what, left[0].Err)
+	}
+	_, err = src.Begin(ctx, sourceStart{Token: "next", Instance: "one"})
+	hidden("Begin", err)
+	refuse()
+	server.upload(t, sftpClaimPath("one", "later", "drop", name), "2")
+	server.onLook(func(method, _ string) error {
+		if method == "Open" {
+			return sftp.ErrSSHFxPermissionDenied
+		}
+		return nil
+	})
+	left := src.Finish(ctx, lease, true, entries)
+	server.onLook(nil)
+	if len(left) != 1 || left[0].Why != "changed" || !errors.Is(left[0].Err, os.ErrPermission) || sftpHolds(left[0].Err.Error(), password) {
+		t.Errorf("Finish of an unreadable prompt left %+v", left)
+	}
+}
+
 // A claim that could not be ended may be of a prompt that is not in the run. The
 // record must not say that it will not run again.
 func TestSourceLeftSaysWhatRunsAgain(t *testing.T) {
@@ -231,6 +352,7 @@ func TestSourceLeftSaysWhatRunsAgain(t *testing.T) {
 		"claim_unknown": "goes back and can run again",
 		"not_removed":   "will not run again",
 		"changed":       "stays there",
+		"set_aside":     "never runs by itself",
 	} {
 		seen := captureEvents(t)
 		noteSourceLeft("run", map[string][]sourceLeft{"drop": {{Name: "1a-one.md", Why: why, Err: errors.New("refused")}}})
