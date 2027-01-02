@@ -34,6 +34,8 @@
   import SettingsAssistant from './SettingsAssistant.svelte';
   import { showTheme } from '../../lib/theme';
   import ThemePicker from './ThemePicker.svelte';
+  import InterfaceSwitch from '../../lib/interface/InterfaceSwitch.svelte';
+  import { mountedInterface } from '../../lib/interface';
 
   type Preset = { name: string; command: string[]; resume_command: string[]; resume_args: string[]; unattended?: string };
   // A saved setting that the service could not check. The key of setting stands in text.
@@ -352,7 +354,13 @@
     // On a phone plain #settings is the list, so Working hours takes its long address there.
     const address = id === 'schedule' && onPhone() ? '#settings/schedule' : settingsAddress(id, modelsView);
     if (window.location.hash === address) return;
-    if (enter) { window.history.pushState(window.history.state, '', address); entered = true; }
+    if (enter) {
+      // The mark of Moon mode says that its home is right before this entry, which is not so for the new one.
+      const state = { ...window.history.state };
+      delete state.nightagentMoon;
+      window.history.pushState(state, '', address);
+      entered = true;
+    }
     else window.history.replaceState(window.history.state, '', address);
   }
   function showModelsView(view: ModelsView) {
@@ -437,6 +445,7 @@
           {#if section === 'sources'}<SourcesSettings onready={() => sectionReady('sources')} onschedule={() => show('schedule')} />
           {:else if section === 'projects'}<ProjectsSettings workdir={String(saved.harness?.workdir ?? '')} />
           {:else if section === 'appearance'}<ThemePicker value={themeOf(draft)} saved={themeOf(saved)} lockedBy={data.environment['ui.theme'] ?? ''} onchange={(name) => setValue('ui.theme', name)} />
+            <div class="mt-8 max-w-[600px] border-t border-line pt-6"><InterfaceSwitch current={mountedInterface()} /></div>
           {:else if section === 'mcp'}<ConnectSettings values={draft.mcp ?? {}} changed={new Set([...changed].filter((key) => key.startsWith('mcp.')))} environment={data.environment} refused={fieldError?.key.startsWith('mcp.') ? fieldError : null} onchange={setValue} />
           {:else}
             {#if section === 'models'}<ModelsSettings view={modelsView} onview={showModelsView} onready={() => sectionReady('models')} />{/if}

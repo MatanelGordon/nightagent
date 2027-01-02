@@ -1,0 +1,38 @@
+// Shared types of Moon mode: several modules are built against these names.
+export type MoonPageID = 'runs' | 'history' | 'schedules' | 'logs';
+export type PlaceID = MoonPageID | 'settings' | 'none';
+export type Place = { page: PlaceID; tab: string | null };
+export type Stone = 'ice' | 'moss' | 'sand' | 'ember';
+export type IconID = 'start' | 'past' | 'schedules' | 'logs';
+export type LookID = 1 | 2 | 3;
+export type ColourLevel = 'off' | 'soft' | 'full';
+export type PaceID = 'calm' | 'normal' | 'fast';
+export type MoonTab = { id: string; label: string; hash: string };
+export type MoonPage = { id: MoonPageID; label: string; icon: IconID; stone: Stone; ring: 0 | 1;
+  hash: string; route: string; tabs: MoonTab[] };
+export type MoonFact = { hint: string; mark: 'live' | 'needs' | null };
+export type MoonFacts = { running: number; ahead: number; atRisk: boolean; online: boolean | undefined;
+  pages: Partial<Record<MoonPageID, MoonFact>> };
+export type MoonOptions = { look: LookID; still: boolean | null; nudge: boolean; plain: boolean;
+  depth: 'simple' | 'advanced'; carve: 'soft' | 'normal' | 'deep'; light: 'side' | 'normal' | 'front';
+  speed: PaceID; colour: Partial<Record<LookID, ColourLevel>> };
+export type Turn = { from: number; to: number; over: number };
+export type Pace = { first: number; later: number; close: number };
+export type Tuning = { sun: [number, number, number]; power: number; fill: number; carve: number; size: number;
+  shadows: number; turn: Turn; pace: Pace; colour: Partial<Record<LookID, ColourLevel>> };
+export type MoonWord = { id: MoonPageID; ring: 0 | 1; icon: IconID; stone: Stone; element: HTMLButtonElement };
+export type StageOptions = { canvas: HTMLCanvasElement; room: HTMLElement; words: MoonWord[]; look: LookID;
+  tuning: Tuning; still: boolean; force: boolean; signal: AbortSignal; onfront(id: MoonPageID | null): void;
+  onhot(id: MoonPageID | null): void; onslow(reason: string, lost?: boolean): void };
+export type StageStats = { ratio: number; calls: number; triangles: number; still: boolean; lite: boolean;
+  memory: { geometries: number; textures: number } };
+export type MoonState = { id: MoonPageID; x: number; y: number; r: number; angle: number; hover: number; spin: number };
+export type Stage = {
+  setLook(look: LookID): Promise<void>; tune(next: Tuning): void;
+  touch(): void; push(amount: number): void; drag(pixels: number, speed: number): void;
+  lean(x: number, y: number): void; grab(on: boolean): void; point(x: number | null, y?: number): void;
+  at(x: number, y: number): MoonPageID | null; near(x: number, y: number): boolean;
+  press(id: MoonPageID | null): void; focus(id: MoonPageID | null): void; front(): MoonPageID | null;
+  depart(id: MoonPageID | null, seconds?: number): void; arrive(seconds?: number): void; release(): void;
+  pause(on: boolean): void; running(): boolean; stats(): StageStats; moons(): MoonState[];
+  dispose(): Promise<{ geometries: number; textures: number } | null> };

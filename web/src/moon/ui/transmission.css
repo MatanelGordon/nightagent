@@ -1,0 +1,40 @@
+/* The frame of the space transmission. --stone is the colour of the moon that was pressed; transmission.ts moves the parts. */
+/* 1 to 0: how much of the names of the home is left. Registered, so that a browser can fade it. */
+@property --names { syntax: '<number>'; inherits: true; initial-value: 1; }
+
+.tx {
+  --beam-stone: var(--stone, var(--color-accent));
+  --beam: color-mix(in srgb, var(--beam-stone) 88%, var(--color-fg)); --beam-hi: color-mix(in srgb, var(--beam-stone) 35%, var(--color-fg)); --beam-low: color-mix(in srgb, var(--beam) 20%, transparent);
+  --beam-near: color-mix(in srgb, var(--beam-stone) 75%, transparent); --beam-far: color-mix(in srgb, var(--beam-stone) 42%, transparent);
+  position: fixed; inset: 0; z-index: 31; height: 100dvh; overflow: hidden; pointer-events: none; visibility: hidden;
+}
+/* Only on the way. At rest nothing of it is drawn. */
+[data-phase='opening'] .tx, [data-phase='closing'] .tx { visibility: visible; }
+
+/* Each part is invisible until its animation shows it. */
+.tx-line, .tx-edge, .tx-signal { position: absolute; opacity: 0; }
+.tx-line {
+  left: 0; right: 0; top: calc(50% - 1px); height: 2px;
+  background: linear-gradient(90deg, var(--beam-far), var(--beam) 14%, var(--color-fg) 50%, var(--beam) 86%, var(--beam-far));
+  box-shadow: 0 0 10px var(--beam-hi), 0 0 34px 3px var(--beam-near), 0 0 110px 12px var(--beam-far);
+}
+/* As high as the window, so that a move in per cent is one of the window. The bright line is in its middle. */
+.tx-edge { inset: 0; }
+.tx-edge::before {
+  content: ''; position: absolute; left: 0; right: 0; height: 2px;
+  background: linear-gradient(90deg, var(--beam-low), var(--beam-hi) 50%, var(--beam-low));
+  box-shadow: 0 0 14px var(--beam-near), 0 0 60px 4px var(--beam-far);
+}
+.tx-edge-top::before { top: 50%; }
+.tx-edge-bottom::before { bottom: 50%; }
+.tx-signal {
+  inset: 0; overflow: hidden;
+  background:
+    repeating-linear-gradient(0deg, color-mix(in srgb, var(--color-ink-950) 50%, transparent) 0 1px, transparent 1px 3px),
+    radial-gradient(60% 50% at 50% 50%, color-mix(in srgb, var(--beam-stone) 42%, var(--color-ink-800)), color-mix(in srgb, var(--beam-stone) 15%, var(--color-ink-800)) 60%, color-mix(in srgb, var(--beam-stone) 5%, var(--color-ink-900)));
+}
+/* A tile of faint noise, drawn by the browser. */
+.tx-noise {
+  position: absolute; inset: 0; opacity: 0.34; mix-blend-mode: screen;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='1.2 0 0 0 -.1 0 1.5 0 0 -.1 0 0 1.6 0 -.1 0 0 0 .35 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+}

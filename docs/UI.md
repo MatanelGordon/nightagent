@@ -5,6 +5,8 @@ The Svelte UI uses the terms in `web/src/lib/words.ts`. Import `words` from
 `words.outputLog`, `words.runSummary`, `words.activity`, `words.byPrompt`,
 `words.usageLimitWait`, `words.project` and `words.projects`. Route identifiers and addresses are independent of labels.
 
+NightAgent has a second interface, Moon mode, beside this one. It reuses these words, tokens and pages, and is chosen in Settings, Appearance, **Interface**, or with `?ui=moon` for one visit. See [Moon mode](MOON.md).
+
 ## Tokens
 
 Use the Tailwind utilities backed by `web/src/app.css` (fonts and corners) and `web/src/tokens.css` (colours and the shadow).

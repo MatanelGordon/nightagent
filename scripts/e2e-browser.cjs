@@ -69,12 +69,25 @@ function keepFailures(browser, folder) {
   return browser;
 }
 
-async function launch() {
+// options.webgl chooses the graphics of the browser for the tests of Moon mode:
+//   'software'  WebGL 2 drawn by the CPU (SwiftShader), which the product counts as slow
+//   'off'       no WebGL at all
+//   undefined   what the browser does by itself
+const GRAPHICS = {
+  software: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+  off: ['--disable-webgl', '--disable-webgl2'],
+};
+
+async function launch(options = {}) {
   const {chromium} = require(playwrightPath());
   const program = process.env.NIGHTAGENT_CHROMIUM;
+  const args = options.webgl ? GRAPHICS[options.webgl] : undefined;
+  if (options.webgl && !args)
+    throw new Error(`launch: webgl is ${options.webgl}, not software or off.`);
   const browser = await chromium.launch({
     timeout: limit(30000),
     ...(program ? {executablePath: program} : {}),
+    ...(args ? {args} : {}),
   });
   const folder = process.env.NIGHTAGENT_E2E_FAILURES;
   return folder ? keepFailures(browser, folder) : browser;

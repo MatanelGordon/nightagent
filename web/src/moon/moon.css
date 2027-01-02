@@ -1,0 +1,36 @@
+/* The layer of Moon mode. Colours come from the tokens; --stone is the colour of the moon the page belongs to. */
+.moon-behind { position: fixed; inset: 0; }
+.moon-app[data-phase='page'] .moon-behind { visibility: hidden; }
+
+/* At rest the layer is the document: the window scrolls, and the sticky and fixed parts of the pages work. */
+.moon-page { --head-line: var(--stone, var(--color-accent)); position: relative; min-height: 100dvh; background: var(--color-ink-900); outline: none; }
+/* On its way it is a box as large as the window, so that whatever is animated is measured by what is seen. */
+.moon-page.moving { position: fixed; inset: 0; z-index: 30; height: 100dvh; overflow: hidden; }
+
+/* As high as the classic top bar: the sticky parts of the pages stand right below it. */
+.moon-page-head {
+  position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 8px; box-sizing: border-box; height: 52px; padding: 0 24px 0 12px;
+  background: linear-gradient(90deg, var(--head-line), transparent 70%) 0 100% / 100% 2px no-repeat, var(--color-ink-900);
+  border-bottom: 1px solid var(--color-line);
+}
+.moon-page-head > .btn-icon { flex: none; width: 44px; height: 44px; }
+.moon-page-logo { display: inline-flex; flex: none; align-items: center; gap: 8px; min-width: 44px; min-height: 44px; padding: 0 2px; justify-content: center; background: none; border: 0; color: inherit; cursor: pointer; }
+/* The wordmark, as in the classic rail. */
+.moon-page-word { font: 700 16px/24px var(--font-display); letter-spacing: -0.025em; }
+.moon-page-title { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; margin: 0; font-size: 16px; font-weight: 600; white-space: nowrap; }
+.moon-page-title:focus { outline: none; }
+.moon-page-title > .link { display: inline-flex; flex: none; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; }
+.moon-page-slash { color: var(--color-faint); }
+.moon-page-current { overflow: hidden; text-overflow: ellipsis; }
+.moon-page-head > .tabs { flex: none; align-self: stretch; align-items: center; border-bottom: 0; }
+.moon-page-head .tab { min-height: 44px; }
+
+/* The save bar of Settings leaves room for the rail and the phone's bar of the classic interface. Neither is here. */
+[data-moon-page='settings'] .float.fixed[role='region'] { bottom: calc(16px + env(safe-area-inset-bottom)); }
+@media (width >= 620px) { [data-moon-page='settings'] .float.fixed[role='region'] { left: 240px; bottom: 24px; } }
+@media (width >= 1100px) { [data-moon-page='settings'] .float.fixed[role='region'] { left: 288px; } }
+@media (width < 620px) {
+  .moon-page-head { padding: 0 8px 0 4px; gap: 4px; }
+  /* So that the end of a page can be read above that bar. */
+  .moon-page { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
+}
