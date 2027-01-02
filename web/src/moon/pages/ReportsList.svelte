@@ -83,7 +83,7 @@
   <ul class="mt-4 divide-y divide-line rounded-panel border border-line" aria-label="Reports">
     {#each entries as entry (entry.key)}
       <li>
-        <a class="flex min-h-11 flex-col gap-0.5 px-4 py-2 hover:bg-ink-900 focus-visible:bg-ink-900" href={reportHash(entry.run, entry.step)} aria-label={`Report of ${entry.step}, run ${entry.run}`}>
+        <a class="entry flex min-h-11 flex-col gap-0.5 px-4 py-2" href={reportHash(entry.run, entry.step)} aria-label={`Report of ${entry.step}, run ${entry.run}`}>
           <span class="truncate font-mono link">{entry.step}</span>
           <span class="flex min-w-0 flex-wrap gap-x-2 text-xs text-faint [overflow-wrap:anywhere]"><span class="font-mono">{entry.run}</span>{#if entry.at}<span>{formatInstant(entry.at, { timeZone: $displayZone })}</span>{/if}</span>
         </a>
@@ -96,3 +96,8 @@
     {#if cursor}<Button label={loadingMore ? 'Loading…' : 'Show more'} variant="quiet" disabled={loadingMore} onclick={more}><Icon name="chevron" /></Button>{/if}
   </div>
 {/if}
+
+<style>
+  /* Tailwind does not scan src/moon, so a utility that no classic page uses would have no rule. The page is already ink-900. */
+  .entry:hover, .entry:focus-visible { background: var(--color-ink-800); }
+</style>

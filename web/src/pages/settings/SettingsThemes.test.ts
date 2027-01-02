@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dismiss, notices } from '../../lib/notices';
 import { builtInTheme, type Theme } from '../../lib/theme';
 import type { SettingsValues } from './metadata';
+import { interfaceKey, showInterface } from '../../lib/interface';
 import SettingsPage from './SettingsPage.svelte';
 
 const json = (body: unknown, status = 200) => Response.json(body, { status });
@@ -74,6 +75,24 @@ describe('Settings › Appearance', () => {
     expect(within(choice).getByRole('button', { name: 'Classic' }).getAttribute('aria-pressed')).toBe('true');
     expect(within(choice).getByRole('button', { name: 'Moon' }).getAttribute('aria-pressed')).toBe('false');
     expect(screen.getByText(/remembered in this browser only/)).toBeTruthy();
+  });
+
+  it('marks the interface that is on screen, not the one another tab or a cancelled switch has stored', async () => {
+    service();
+    window.localStorage.setItem(interfaceKey, 'moon');
+    try {
+      const { view } = await appearance();
+      const marked = async () => within(await screen.findByRole('group', { name: 'Interface' })).getByRole('button', { pressed: true }).textContent;
+      expect(await marked()).toBe('Classic');
+      view.unmount();
+      window.localStorage.removeItem(interfaceKey);
+      showInterface('moon'); // Settings in front of the Moon home
+      await appearance();
+      expect(await marked()).toBe('Moon');
+    } finally {
+      showInterface('classic');
+      window.localStorage.removeItem(interfaceKey);
+    }
   });
 
   it('shows a chosen theme on the whole page at once, and Save keeps it', async () => {

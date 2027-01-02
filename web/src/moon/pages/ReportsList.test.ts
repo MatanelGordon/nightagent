@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { render, screen, waitFor } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
@@ -61,6 +62,14 @@ describe('ReportsList', () => {
     await waitFor(() => expect(screen.getAllByRole('link')).toHaveLength(2));
     expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
     expect(screen.getAllByRole('link')[1].getAttribute('href')).toContain('old%20review.md');
+  });
+
+  it('styles the ground of a row itself: Tailwind does not scan this folder, so a class no other page uses has no rule', async () => {
+    render(ReportsList, { fetcher: vi.fn(async () => json({ items: [newer], next_cursor: null })) });
+    const link = await screen.findByRole('link', { name: /review\.md/ });
+    expect(link.className).not.toMatch(/(?:hover|focus-visible):bg-/);
+    expect(link.classList).toContain('entry');
+    expect(readFileSync('src/moon/pages/ReportsList.svelte', 'utf8')).toMatch(/\.entry:hover, \.entry:focus-visible \{ background: var\(--color-ink-800\); \}/);
   });
 
   it('keeps a long name on one line inside the row', async () => {

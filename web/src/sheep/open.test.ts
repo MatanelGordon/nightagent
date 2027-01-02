@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseHash } from '../lib/router';
 import Rail from '../shell/Rail.svelte';
 import { goBack } from '../lib/ui/test-history';
+// Loaded with this file, so the import() of the logo has nothing left to fetch and no test waits for it under load.
+import './open';
 
 const stillMedia = (reduce: boolean) =>
   vi.stubGlobal('matchMedia', (query: string) => ({ matches: reduce && query.includes('reduce'), media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
@@ -12,7 +14,7 @@ const stillMedia = (reduce: boolean) =>
 async function opened() {
   const logo = screen.getByRole('link', { name: 'NightAgent' });
   await userEvent.click(logo);
-  return { logo, page: await screen.findByRole('dialog', { name: 'Counting sheep' }, { timeout: 8000 }) };
+  return { logo, page: await screen.findByRole('dialog', { name: 'Counting sheep' }) };
 }
 
 describe('the sheep page', () => {
@@ -82,6 +84,14 @@ describe('the sheep page', () => {
     expect(window.history.state?.nightagentSheep).toBeFalsy();
   });
 
+  it('closes with the browser Back also when the entry below carries the mark (after a reload of the sheep)', async () => {
+    window.history.replaceState({ nightagentEntry: 1, nightagentSheep: true }, '', '/#prompts');
+    render(Rail, { route: parseHash('#prompts'), online: true });
+    await opened();
+    await goBack();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('names every sheep with its mood word and raises it on a poke', async () => {
     render(Rail, { route: parseHash('#prompts'), online: true });
     await opened();
@@ -100,7 +110,7 @@ describe('the sheep page', () => {
     render(Rail, { route: parseHash('#prompts'), online: true });
     const logo = screen.getByRole('link', { name: 'NightAgent' });
     await fireEvent.click(logo);
-    await vi.waitFor(() => expect(screen.getByRole('dialog')).toBeInTheDocument(), { timeout: 8000 });
+    await vi.waitFor(() => expect(screen.getByRole('dialog')).toBeInTheDocument());
     await fireEvent.click(screen.getByRole('button', { name: 'Sheep 1, asleep on its feet' }));
     await fireEvent.click(await screen.findByRole('button', { name: 'Sheep 1, awake' }));
     expect(await screen.findByRole('button', { name: 'Sheep 1, annoyed' })).toBeInTheDocument();
