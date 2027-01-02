@@ -420,7 +420,7 @@ async function main() {
     const modelFields = await modelSheet.locator('[data-field]').evaluateAll((fields) =>
       fields.map((field) => ({
         key: field.getAttribute('data-field'),
-        editable: [...field.querySelectorAll('input, select, button')].some(
+        editable: [...field.querySelectorAll('input, select, textarea, button')].some(
           (control) => !control.disabled && !('readOnly' in control && control.readOnly),
         ),
       })),
