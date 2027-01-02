@@ -1,8 +1,8 @@
 name: Tests
 
 on:
+  # Every base branch, so a pull request into a feature branch gets its checks too.
   pull_request:
-    branches: [main]
   # The UI distribution workflow starts this for the pull request it opens:
   # GitHub starts no pull_request run for a pull request opened with the
   # workflow's own token.
@@ -18,7 +18,9 @@ concurrency:
 
 jobs:
   unit-tests:
-    name: Unit tests
+    # main requires this name. A result for another base branch gets another name, so it
+    # does not count when the pull request moves to main.
+    name: ${{ github.base_ref && github.base_ref != 'main' && 'Unit tests (stacked)' || 'Unit tests' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
@@ -39,13 +41,23 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm --prefix web ci
-      - run: npm --prefix web run check
+      # Builds web/dist, which Go embeds, checks the types, and fails when the first
+      # visit downloads more than the limit in the Makefile.
+      - name: Build and check the UI, with the size of the first visit
+        run: |
+          status=0
+          make ui-check > "$RUNNER_TEMP/ui-check.log" 2>&1 || status=$?
+          cat "$RUNNER_TEMP/ui-check.log"
+          # No ^ in the pattern: svelte-check leaves a colour code in front of the line.
+          # A check that passes without printing the size fails here.
+          grep -o 'The first visit downloads.*' "$RUNNER_TEMP/ui-check.log" >> "$GITHUB_STEP_SUMMARY" || test "$status" != 0
+          exit "$status"
       - run: npm --prefix web test
-      - run: make ui
       - run: make test
 
   race-tests:
-    name: Race tests
+    # Named as above, for the same reason.
+    name: ${{ github.base_ref && github.base_ref != 'main' && 'Race tests (stacked)' || 'Race tests' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -88,7 +100,13 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: npm --prefix web ci
       - run: make ui # Go embeds web/dist
-      - run: make test-changed BASE_REF=origin/main
+      # A pull request into a feature branch counts its own changes, not those of its base.
+      # On its own line, so that a base branch that is gone stops the step.
+      - run: |
+          commit=$(git rev-parse --verify "origin/$BASE")
+          make test-changed BASE_REF="$commit"
+        env:
+          BASE: ${{ github.base_ref || 'main' }}
 
   # The browser tests, one job for each shard of scripts/e2e-shards.cjs. A shard runs
   # all of its tests and lists every failure at the end, so one round shows them all.
