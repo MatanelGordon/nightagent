@@ -7,6 +7,7 @@
   import Notice from '../../lib/ui/Notice.svelte';
   import Table from '../../lib/ui/Table.svelte';
   import { words } from '../../lib/words';
+  import { daysLeft, saying } from './days-left';
   import { sentence } from './project-form';
   import NewProject from './NewProject.svelte';
   import RemoveProject from './RemoveProject.svelte';
@@ -138,7 +139,11 @@
   });
 
   $: items = data?.items ?? [];
-  $: rows = items.map((item) => [item.name, projectBadge(item).label, '']);
+  // The column is there only while a project of the list is temporary.
+  $: anyTemporary = items.some((item) => item.temporary !== null);
+  const clock = (item: Project) => { const left = daysLeft(item, new Date()); return left ? saying(left) : '–'; };
+  $: rows = items.map((item) => [item.name, projectBadge(item).label, ...(anyTemporary ? [clock(item)] : []), '']);
+  $: actions = anyTemporary ? 3 : 2;
 </script>
 
 <div bind:this={root} data-projects class="mt-4 min-w-0">
@@ -149,10 +154,11 @@
       <Empty title="No projects yet"><p class="mt-1 text-muted">Prompts work in the harness folder{#if workdir.startsWith('/')}, <span class="font-mono break-all">{workdir}</span>,{/if} or in the folder they name. That goes on as before. Make a project to pick a folder by name and to give it a description and defaults.</p><div class="mt-4"><button type="button" class="btn" data-new-project on:click={() => adding = true}><Icon name="plus" />New project</button></div></Empty>
     {:else}
       <div class="mb-3 flex justify-end"><button type="button" class="btn" data-new-project on:click={() => adding = true}><Icon name="plus" />New project</button></div>
-      <Table label={words.projects} columns={['Project', 'State', 'Actions']} {rows} keys={items.map((item) => item.id)}>
+      <Table label={words.projects} columns={['Project', 'State', ...(anyTemporary ? ['Temporary'] : []), 'Actions']} {rows} keys={items.map((item) => item.id)}>
         <svelte:fragment slot="cell" let:cell let:column let:index>
           {#if column === 0}<a class="link block max-tab:flex max-tab:min-h-11 max-tab:items-center" href={projectHash(items[index].id)}>{cell}</a><span class="block font-mono text-xs text-faint">{items[index].id}</span><span class="block font-mono text-xs text-muted break-all">{items[index].path}</span>
           {:else if column === 1}<span class="inline-flex items-center gap-2"><i class={`dot ${projectBadge(items[index]).tone}`}></i>{cell}</span>
+          {:else if column !== actions}{cell}
           {:else}{#if items[index].state === 'failed'}<button type="button" class="btn-quiet" aria-label={`Try again to make ${items[index].name}`} aria-disabled={!!retrying} on:click={() => tryAgain(items[index])}>{retrying === items[index].id ? 'Trying…' : 'Try again'}</button>{/if}<button type="button" class="btn-quiet text-bad" aria-label={`Remove ${items[index].name}`} on:click={() => removing = items[index]}>Remove</button>{/if}
         </svelte:fragment>
       </Table>
