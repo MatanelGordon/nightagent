@@ -12,6 +12,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -316,14 +317,59 @@ func TestSFTPE2ESessions(t *testing.T) {
 	}
 }
 
-// sftpE2EForwarder forwards TCP to the server and cuts every connection after
-// a number of bytes from the client (0: no limit). It makes a connection that
-// dies in the middle of a put, at a byte that the test chooses.
+// sftpE2EForwarder forwards TCP to the server and cuts connections in the middle
+// of a put. Each connection counts the bytes that it got from the client; once
+// that is at least after bytes (0: never), the forwarder cuts it, as long as
+// cuts says that there are cuts left. A connection with little traffic (the
+// sign-in, a clean-up) never gets there, so it is let through.
 type sftpE2EForwarder struct {
 	Address string
-	cut     syncatomic.Int64
+	after   syncatomic.Int64 // bytes of one connection before it may be cut
+	cuts    syncatomic.Int64 // connections that may still be cut
 	mu      sync.Mutex
 	conns   []net.Conn
+	cutAt   []int64 // the bytes that each cut connection had sent
+}
+
+// sftpE2EEvery is a number of cuts that the test never uses up.
+const sftpE2EEvery = 1 << 30
+
+// takeCut uses up one cut, if there is one.
+func (f *sftpE2EForwarder) takeCut() bool {
+	for {
+		left := f.cuts.Load()
+		if left <= 0 {
+			return false
+		}
+		if f.cuts.CompareAndSwap(left, left-1) {
+			return true
+		}
+	}
+}
+
+// pipeUp copies what the client sends and ends, closing both sides, when the
+// connection is cut.
+func (f *sftpE2EForwarder) pipeUp(server, client net.Conn) {
+	buf := make([]byte, 32<<10)
+	var sent int64
+	for {
+		if after := f.after.Load(); after > 0 && sent >= after && f.takeCut() {
+			f.mu.Lock()
+			f.cutAt = append(f.cutAt, sent)
+			f.mu.Unlock()
+			return
+		}
+		n, err := client.Read(buf)
+		if n > 0 {
+			if _, werr := server.Write(buf[:n]); werr != nil {
+				return
+			}
+			sent += int64(n)
+		}
+		if err != nil {
+			return
+		}
+	}
 }
 
 func sftpE2EForward(t *testing.T, target string) *sftpE2EForwarder {
@@ -348,16 +394,11 @@ func sftpE2EForward(t *testing.T, target string) *sftpE2EForwarder {
 			f.mu.Lock()
 			f.conns = append(f.conns, client, server)
 			f.mu.Unlock()
-			limit := f.cut.Load()
 			group.Add(2)
 			go func() {
 				defer group.Done()
 				defer func() { _ = client.Close(); _ = server.Close() }()
-				if limit > 0 {
-					_, _ = io.CopyN(server, client, limit)
-					return
-				}
-				_, _ = io.Copy(server, client)
+				f.pipeUp(server, client)
 			}()
 			go func() {
 				defer group.Done()
@@ -378,9 +419,31 @@ func sftpE2EForward(t *testing.T, target string) *sftpE2EForwarder {
 	return f
 }
 
-// TestSFTPE2ECutPut cuts every connection in the middle of the upload of an
-// answer: the final name keeps its old content, and the same copy works when
-// the connection is whole again.
+// sftpE2ETemp lists what is in the temp folder of the answers folder, and
+// checks that every name is one that the put makes: 32 hex digits.
+func sftpE2ETemp(t *testing.T, conn *sftpConn) []string {
+	t.Helper()
+	infos, err := conn.ReadDir("/answers/.nightagent/tmp")
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	must(t, err)
+	var names []string
+	for _, info := range infos {
+		name := info.Name()
+		if raw, err := hex.DecodeString(name); err != nil || len(raw) != 16 {
+			t.Errorf("the temp folder holds %q, which is not a name that the put makes", name)
+		}
+		names = append(names, name)
+	}
+	return names
+}
+
+// TestSFTPE2ECutPut cuts connections in the middle of the upload of an answer.
+// A put sends a file in segments of 4 MiB, each in a call of its own, and sends
+// a segment again on a new connection when its connection was lost before the
+// final rename. So one cut is survived, and a connection that is cut every time
+// ends with an error that leaves the final name as it was.
 func TestSFTPE2ECutPut(t *testing.T) {
 	host, port, keys := sftpE2EServer(t)
 	direct := sftpE2ESource(t, host, port, keys, nil)
@@ -389,38 +452,108 @@ func TestSFTPE2ECutPut(t *testing.T) {
 	must(t, err)
 	number, err := strconv.Atoi(forwardPort)
 	must(t, err)
-	src := sftpE2ESource(t, forwardHost, number, keys, func(config *sourceConfig) { config.Timeout = 10 * time.Second })
+	// A source of its own for each half: a connection that the pool kept from
+	// the first half has sent many bytes already, and would be cut at once.
+	newSource := func() *sftpSource {
+		return sftpE2ESource(t, forwardHost, number, keys, func(config *sourceConfig) { config.Timeout = 10 * time.Second })
+	}
+	src := newSource()
 	conn := sftpE2EConn(t, direct)
 	ctx := context.Background()
 
 	const size = 12 << 20
 	local, want := sftpE2EBig(t, size)
-	out := outputSet{Run: "run", Step: "cut", Files: []outputFile{{Rel: "results/run/cut.bin", Path: local}}}
-	must(t, direct.Publish(ctx, outputSet{Run: "run", Step: "cut", Files: []outputFile{{Rel: "results/run/cut.bin", Path: sftpE2EOld(t)}}}))
+	// publish makes the final name hold "old", through the direct connection.
+	publishOld := func(rel string) {
+		t.Helper()
+		must(t, direct.Publish(ctx, outputSet{Run: "run", Step: "cut", Files: []outputFile{{Rel: rel, Path: sftpE2EOld(t)}}}))
+	}
+	// retry publishes until it works: the pool waits a little after a lost connection.
+	retry := func(out outputSet) {
+		t.Helper()
+		var last error
+		for range 40 {
+			if last = src.Publish(ctx, out); last == nil {
+				return
+			}
+			time.Sleep(500 * time.Millisecond)
+		}
+		must(t, last)
+	}
 
-	forwarder.cut.Store(5 << 20)
-	if err := src.Publish(ctx, out); err == nil {
-		t.Fatal("a copy over a connection that is cut succeeded")
+	// One cut: the first connection that has sent 5 MiB dies in the middle of the
+	// second segment, and the segment goes again on a new connection.
+	once := outputSet{Run: "run", Step: "cut", Files: []outputFile{{Rel: "results/once/cut.bin", Path: local}}}
+	publishOld("results/once/cut.bin")
+	forwarder.after.Store(5 << 20)
+	forwarder.cuts.Store(1)
+	if err := src.Publish(ctx, once); err != nil {
+		t.Fatalf("a copy with one connection cut failed: %v", err)
 	}
-	conn.allow(32 << 20) // a file that was cut is read whole, and must not close the connection
-	if got := sftpPublishRead(t, conn, "/answers/results/run/cut.bin"); got != "old" {
-		t.Fatalf("the final name holds %d bytes after the cut, want the old 3", len(got))
+	if left := forwarder.cuts.Load(); left != 0 {
+		t.Fatalf("the connection was not cut (%d cuts left): the test proves nothing", left)
 	}
-	if names := sftpTestNames(t, conn, "/answers/results/run"); names != "cut.bin" {
+	forwarder.after.Store(0)
+	forwarder.mu.Lock()
+	t.Logf("the one cut came after %v bytes", forwarder.cutAt)
+	forwarder.cutAt = nil
+	forwarder.mu.Unlock()
+	if got := sftpE2EDigest(t, conn, "/answers/results/once/cut.bin", size); got != want {
+		t.Fatalf("after one cut the file has the digest %s, want %s", got, want)
+	}
+	if names := sftpTestNames(t, conn, "/answers/results/once"); names != "cut.bin" {
 		t.Fatalf("the folder holds %q, want only cut.bin", names)
 	}
-
-	forwarder.cut.Store(0)
-	var last error
-	for range 40 { // the pool waits a little after a lost connection
-		if last = src.Publish(ctx, out); last == nil {
-			break
-		}
-		time.Sleep(500 * time.Millisecond)
+	if left := sftpE2ETemp(t, conn); len(left) != 0 {
+		t.Fatalf("%d temp files are left after the copy that survived a cut: %v", len(left), left)
 	}
-	must(t, last)
-	if got := sftpE2EDigest(t, conn, "/answers/results/run/cut.bin", size); got != want {
+
+	// Every connection is cut after 1 MiB, in the first segment, each time: the
+	// second try fails as well, and the copy ends with an error.
+	every := outputSet{Run: "run", Step: "cut", Files: []outputFile{{Rel: "results/every/cut.bin", Path: local}}}
+	publishOld("results/every/cut.bin")
+	src = newSource()
+	forwarder.after.Store(1 << 20)
+	forwarder.cuts.Store(sftpE2EEvery)
+	failed := src.Publish(ctx, every)
+	forwarder.cuts.Store(0)
+	forwarder.after.Store(0)
+	forwarder.mu.Lock()
+	cutAt := slices.Clone(forwarder.cutAt)
+	forwarder.mu.Unlock()
+	t.Logf("the copy over connections that are all cut ended with: %v; the cuts came after %v bytes", failed, cutAt)
+	if failed == nil {
+		t.Fatal("a copy over connections that are all cut succeeded")
+	}
+	if len(cutAt) < 2 {
+		t.Fatalf("%d connections were cut, want the first try and its second try: the test proves nothing", len(cutAt))
+	}
+	conn.allow(32 << 20) // a file that was cut is read whole, and must not close the connection
+	if got := sftpPublishRead(t, conn, "/answers/results/every/cut.bin"); got != "old" {
+		t.Fatalf("the final name holds %d bytes after the cuts, want the old 3", len(got))
+	}
+	if names := sftpTestNames(t, conn, "/answers/results/every"); names != "cut.bin" {
+		t.Fatalf("the folder holds %q, want only cut.bin", names)
+	}
+	// The clean-up is a small exchange, which the forwarder lets through, and the
+	// server still answers: the put removes its temp file at once. Only when the
+	// server could not be asked would the file stay, for the sweep that deletes
+	// temp files a day old, and then the error says so ("may be left").
+	left := sftpE2ETemp(t, conn)
+	if len(left) != 0 {
+		t.Fatalf("%d temp files are left after a copy that failed, %v: %v", len(left), failed, left)
+	}
+
+	// The connection is whole again: the same copy works (an idempotent retry).
+	retry(every)
+	if got := sftpE2EDigest(t, conn, "/answers/results/every/cut.bin", size); got != want {
 		t.Fatalf("after the retry the file has the digest %s, want %s", got, want)
+	}
+	if names := sftpTestNames(t, conn, "/answers/results/every"); names != "cut.bin" {
+		t.Fatalf("the folder holds %q after the retry, want only cut.bin", names)
+	}
+	if left := sftpE2ETemp(t, conn); len(left) != 0 {
+		t.Fatalf("%d temp files are left after the retry: %v", len(left), left)
 	}
 }
 
