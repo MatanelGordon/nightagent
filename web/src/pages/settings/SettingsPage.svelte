@@ -35,7 +35,9 @@
   import ThemePicker from './ThemePicker.svelte';
 
   type Preset = { name: string; command: string[]; resume_command: string[]; resume_args: string[]; unattended?: string };
-  type SettingsResponse = { values: SettingsValues; environment: Record<string, string>; harness_presets: Preset[]; restart_required?: boolean; etag: string };
+  // A saved setting that the service could not check. The key of setting stands in text.
+  type Warning = { setting: string; text: string };
+  type SettingsResponse = { values: SettingsValues; environment: Record<string, string>; harness_presets: Preset[]; restart_required?: boolean; warnings?: Warning[]; etag: string };
   export let title = 'Settings';
   const pageActive = resolveLoadsOnDestroy();
   let data: SettingsResponse | null = null;
@@ -61,6 +63,7 @@
   let message = '';
   let testMessage = '';
   let restartRequired = false;
+  let warnings: Warning[] = [];
   // The Settings assistant: what the service says about it, read when the panel or its tab is opened.
   let assist: AssistInfo | null = null;
   let assistError = '';
@@ -133,6 +136,10 @@
   let advancedOpen = false;
   // A value that Save refused is shown, also behind the disclosure.
   $: if (fieldError && isAdvanced(fieldError.key)) advancedOpen = true;
+  // A warning is about the saved value: it waits while the field has its own error or an unsaved change.
+  const warningOf = (key: string, list: Warning[], refused: typeof fieldError, edited: Set<string>) => refused?.key === key || edited.has(key) ? undefined : list.find((item) => item.setting === key);
+  const warningText = (item: Warning) => item.text.split(item.setting).join(labelFor(item.setting));
+  $: if (shownKeys.some((key) => isAdvanced(key) && warningOf(key, warnings, fieldError, changed))) advancedOpen = true;
   const byLine = (key: string) => formFor(key) === 'lines' || formFor(key) === 'numbers';
   function isList(key: string, value: unknown) { return Array.isArray(value) || key === 'budget.exit_codes'; }
   function shown(value: unknown, key: string) {
@@ -186,6 +193,7 @@
     draft = withValues(saved, draft, keys);
     changed = new Set(keys.filter((key) => !same(valueIn(draft, key), valueIn(saved, key))));
     restartRequired = !!next.restart_required;
+    warnings = next.warnings ?? [];
   }
 
   async function load() {
@@ -427,15 +435,16 @@
             <svelte:element this={group.advanced ? 'details' : 'div'} data-advanced={group.advanced || undefined} open={group.advanced ? advancedOpen : undefined} class={group.advanced ? 'mt-6 border-t border-line pt-4' : ''} on:toggle={(event: Event) => { if (group.advanced) advancedOpen = (event.currentTarget as HTMLDetailsElement).open; }}>
             {#if group.advanced}<summary class="cursor-pointer text-sm font-medium text-muted hover:text-fg max-tab:py-3">Advanced{#if waiting}<span data-advanced-changed class="ml-2 font-normal">{waiting} {waiting === 1 ? 'change' : 'changes'}</span>{/if}</summary>{/if}
             <div class="mt-6 grid gap-5 desk:grid-cols-2">{#each group.keys as key}
-              {@const value = valueIn(draft, key)}{@const savedValue = valueIn(saved, key)}{@const locked = !!data.environment[key] || key === 'recurring.scripts_enabled'}{@const help = helpFor(key)}
+              {@const value = valueIn(draft, key)}{@const savedValue = valueIn(saved, key)}{@const locked = !!data.environment[key] || key === 'recurring.scripts_enabled'}{@const help = helpFor(key)}{@const warn = warningOf(key, warnings, fieldError, changed)}
               <div class:desk:col-span-2={isList(key, savedValue) || String(key).includes('pattern') || key === 'assistant.prompt'} class="min-w-0">{#if key === hoursKeys[0]}<HoursForm schedule={draft.schedule} environment={data.environment} error={fieldError && hoursFormKeys.includes(fieldError.key) ? fieldError : null} onset={(name, next) => name === 'schedule.days' ? setDays(name, next as unknown[]) : setValue(name, next)} />
                 {:else}<SettingFieldLabel id={`setting-${key.replace('.', '-')}`} label={labelFor(key)} {help}>{#if locked}<span class="ml-auto text-xs text-faint">Locked</span>{/if}</SettingFieldLabel>
                 {#if key === 'folders.schedule_by_name'}<Switch id={`setting-${key.replace('.', '-')}`} data-key={key} class="-ml-1.5 mt-1" label={labelFor(key)} checked={value === true} disabled={locked} aria-invalid={fieldError?.key === key ? 'true' : undefined} onchange={(on) => inputValue(key, '', on)} />
                 {:else if key === 'assistant.prompt' && typeof savedValue === 'string'}<AssistantPrompt invalid={fieldError?.key === key} id={`setting-${key.replace('.', '-')}`} value={String(value ?? '')} shipped={assist ? assist.default_prompt : null} max={assist?.prompt_chars ?? 20000} {locked} oninput={(text) => inputValue(key, text)} />
                 {:else if key === 'budget.cutoff' && typeof savedValue === 'string'}<ClockField optional invalid={fieldError?.key === key} id={`setting-${key.replace('.', '-')}`} {key} value={shown(value, key)} {locked} oninput={(text) => inputValue(key, text)} />
                 {:else if typeof savedValue === 'boolean'}<input id={`setting-${key.replace('.', '-')}`} data-key={key} type="checkbox" checked={value === true} aria-invalid={fieldError?.key === key ? 'true' : undefined} disabled={locked} class="mt-2 size-5" on:change={(event) => inputValue(key, '', event.currentTarget.checked)}>
-                {:else if byLine(key)}<textarea id={`setting-${key.replace('.', '-')}`} data-key={key} class="input mt-1 min-h-20 font-mono" rows={Math.max(3, shown(value, key).split('\n').length + 1)} spellcheck="false" value={shown(value, key)} readonly={locked} aria-readonly={locked} aria-invalid={fieldError?.key === key ? 'true' : undefined} on:input={(event) => inputValue(key, event.currentTarget.value)}></textarea>
-                {:else}{@const unit = unitFor(key)}<div class="mt-1 flex items-center gap-2"><input id={`setting-${key.replace('.', '-')}`} data-key={key} class="input min-w-0 flex-1 font-mono" aria-describedby={unit ? `setting-${key.replace('.', '-')}-unit` : undefined} type={key === 'report.token' || key === 'server.password' ? 'password' : typeof savedValue === 'number' ? 'number' : 'text'} value={shown(value, key)} readonly={locked} aria-readonly={locked} aria-invalid={fieldError?.key === key ? 'true' : undefined} on:input={(event) => inputValue(key, event.currentTarget.value)}>{#if unit}<span id={`setting-${key.replace('.', '-')}-unit`} data-unit class="flex-none text-sm text-muted">{unit}</span>{/if}</div>{/if}
+                {:else if byLine(key)}<textarea id={`setting-${key.replace('.', '-')}`} data-key={key} class="input mt-1 min-h-20 font-mono" rows={Math.max(3, shown(value, key).split('\n').length + 1)} spellcheck="false" value={shown(value, key)} readonly={locked} aria-readonly={locked} aria-invalid={fieldError?.key === key ? 'true' : undefined} aria-describedby={warn ? `setting-${key.replace('.', '-')}-warning` : undefined} on:input={(event) => inputValue(key, event.currentTarget.value)}></textarea>
+                {:else}{@const unit = unitFor(key)}<div class="mt-1 flex items-center gap-2"><input id={`setting-${key.replace('.', '-')}`} data-key={key} class="input min-w-0 flex-1 font-mono" aria-describedby={[unit ? `setting-${key.replace('.', '-')}-unit` : '', warn ? `setting-${key.replace('.', '-')}-warning` : ''].filter(Boolean).join(' ') || undefined} type={key === 'report.token' || key === 'server.password' ? 'password' : typeof savedValue === 'number' ? 'number' : 'text'} value={shown(value, key)} readonly={locked} aria-readonly={locked} aria-invalid={fieldError?.key === key ? 'true' : undefined} on:input={(event) => inputValue(key, event.currentTarget.value)}>{#if unit}<span id={`setting-${key.replace('.', '-')}-unit`} data-unit class="flex-none text-sm text-muted">{unit}</span>{/if}</div>{/if}
+                {#if warn}<p id={`setting-${key.replace('.', '-')}-warning`} class="mt-1 break-words text-xs text-warn" role="status">{warningText(warn)}</p>{/if}
                 {#if fieldError?.key === key}<p id={`setting-${key.replace('.', '-')}-error`} class="mt-1 break-words text-xs text-bad" role="alert">{fieldError.text}</p>{/if}
                 {#if data.environment[key]}<p class="help mt-1">Set by <span class="font-mono">{data.environment[key]}</span></p>{/if}{/if}
               </div>
