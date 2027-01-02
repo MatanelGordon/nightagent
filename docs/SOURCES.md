@@ -383,6 +383,16 @@ One rule avoids all three: **upload under another name that does not end in
 `.md`, or into another folder on the same file system, and rename the file to its
 final name when the upload is complete.**
 
+**What this also misses: an older text of the same file in the chain.** A run
+counts as having a prompt by the file name, not by the text. When the chain
+holds an older text of `1a-plan.md` from this source, and a start claims a newer
+`1a-plan.md` but cannot finish the claims or give them back (the connection is
+lost), a run with the older text makes the newer file count as run. The next
+start then **deletes it although it never ran**, and no event names it. Renaming
+after the upload does not help here. Until the text itself is compared, give a
+new version of a prompt a new name while an older one waits in the chain, and
+keep your own copy.
+
 **Claims of another machine are never touched.** There is no time limit and no
 clock: a clock cannot tell a slow night from a lost machine. The source lists
 those prompts as held and names the holder and the claim folder

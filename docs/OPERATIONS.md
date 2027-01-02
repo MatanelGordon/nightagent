@@ -207,6 +207,8 @@ An SFTP source that may write keeps its working files in a folder named `.nighta
 
 After a change of the ID of a source, or when a source is removed, its claims stay where they are. They belong to the old ID: settle them as in the first row.
 
+After a change of the folder, the host or another part of the connection while a start has prompts claimed, those prompts can stay in `.nightagent/claims` of the old folder. No later start looks there: settle them as in the first row. While a source is switched off, or **Run by name** is off, its claims wait, and the first start after both are on again settles them.
+
 ## Run artifacts and offline smoke test
 
 - `history/<run-id>/`, or `archive/<run-id>/` in an installation from before that name, contains the exact prompts the run took, byte for byte, until `history.keep_days` after the run ended, 7 days by default. [History](API.md#history) lists them, reads or downloads one, adds a kept copy to the chain, or puts one back in the inbox as a waiting file. `run.json` then says when they were removed.
