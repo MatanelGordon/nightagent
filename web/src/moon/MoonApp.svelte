@@ -4,7 +4,7 @@
   // is a change of the hash, so the guards of unsaved work ask here as they do there.
   import { flushSync, onDestroy, onMount, tick } from 'svelte';
   // Before the listeners below: what is unsaved is asked about before anything here hears of the new address.
-  import '../lib/ui/leave-guard';
+  import { stepTaken } from '../lib/ui/leave-guard';
   import { pages as appPages } from '../App.svelte';
   import { onRequestFailed } from '../lib/api';
   import NoticeHost from '../lib/notices/NoticeHost.svelte';
@@ -35,12 +35,15 @@
 
   // ---- the address ----
   // An address without a hash (?ui=moon&page=runs&tab=queue) is read once; from then on the hash decides.
+  // at is where the browser is, as this knows it.
+  let at = { search: window.location.search, hash: window.location.hash };
   const start = readPlace(window.location);
   write(start?.place ?? null, start?.hash ?? '');
 
   function write(next: Place | null, hash = window.location.hash, marks: Record<string, unknown> = {}) {
     const { pathname, search } = window.location;
     window.history.replaceState({ ...window.history.state, ...marks }, '', moonAddress({ pathname, search, hash }, next));
+    at = { search: window.location.search, hash: window.location.hash };
   }
 
   // place is where the address leads; seen is the place whose page is shown, which follows when the page is there.
@@ -166,7 +169,12 @@
   }
 
   // A guard may undo the step, and no hashchange comes here then. The browser has gone back by now in any case.
-  const stepped = () => { goingHome = false; };
+  function stepped() {
+    goingHome = false;
+    const from = at;
+    at = { search: window.location.search, hash: window.location.hash };
+    if (from.search !== at.search && from.hash !== at.hash) stepTaken();
+  }
 
   // A listener of a page may be added after this one, so what it does with the key is known only after the event.
   function keydown(event: KeyboardEvent) {

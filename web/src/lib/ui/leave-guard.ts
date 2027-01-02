@@ -21,7 +21,20 @@ let address = window.location.hash;
 let undoing: { home: number; target: number; guard: LeaveGuard } | null = null;
 mark(here);
 
+// Chromium sends no hashchange for a step in the history to an entry whose query differs as well, other browsers do.
+// Moon mode names its pages in the query, so it says here that such a step was taken; a second telling is dropped.
+let told: string | null = null;
+export function stepTaken() {
+  told = window.location.hash;
+  window.dispatchEvent(new HashChangeEvent('hashchange'));
+}
+
 function changed(event: HashChangeEvent) {
+  if (event.isTrusted && told !== null) {
+    const again = told === window.location.hash;
+    told = null;
+    if (again) { event.stopImmediatePropagation(); return; }
+  }
   let place = placeOf(window.history.state);
   // Only an entry that was just added has no place yet.
   if (place === null) { place = here + 1; mark(place); }
