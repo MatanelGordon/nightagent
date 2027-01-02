@@ -159,9 +159,17 @@ func sftpTookNothing(entries, lost []sourceEntry, chainOf func(sourceEntry) stri
 // When it took others, the report of Finish names what is left. When it took
 // nothing, that is an error: a start that only finds nothing counts as the one of
 // the working hours, and the prompts would wait for the next opening. After an
-// error the chain tries again soon.
+// error the chain tries again soon. The same holds for the prompts that the server
+// did not let it read (state.refused).
 func (s *sftpSource) leavePrompts(state *sftpLease, entries, lost, left []sourceEntry, written []string, chainOf func(sourceEntry) string) ([]sourceEntry, error) {
+	nothing := sftpTookNothing(entries, lost, chainOf)
+	if !nothing {
+		state.left = append(state.left, state.refused...)
+	}
 	if len(left) == 0 {
+		if nothing {
+			return lost, state.withRefused(nil)
+		}
 		return lost, nil
 	}
 	names := sftpNamed(written[0], s.target.Password)
@@ -169,11 +177,32 @@ func (s *sftpSource) leavePrompts(state *sftpLease, entries, lost, left []source
 		names = fmt.Sprintf("%s (and %d more)", names, more)
 	}
 	err := fmt.Errorf("%s: %w and may still be uploaded, so it stays in its source with its chain, and the next start takes it", names, errSFTPBeingWritten)
-	if sftpTookNothing(entries, lost, chainOf) {
-		return lost, err
+	if nothing {
+		return lost, state.withRefused(err)
 	}
 	state.leave(left, err)
 	return lost, nil
+}
+
+// withRefused is the error of a claim that took nothing, with the first prompt that
+// the server did not let it read. err is what kept the others, if anything did. A
+// prompt that is being written is no failure of the source and the refusal is one,
+// so of that error only the text is kept (sourceUseCounts).
+func (l *sftpLease) withRefused(err error) error {
+	if len(l.refused) == 0 {
+		return err
+	}
+	refused := l.refused[0].Err
+	if more := len(l.refused) - 1; more > 0 {
+		refused = fmt.Errorf("%w (and %d more)", refused, more)
+	}
+	switch {
+	case err == nil:
+		return refused
+	case errors.Is(err, errSFTPBeingWritten):
+		return fmt.Errorf("%w; %s", refused, err.Error())
+	}
+	return fmt.Errorf("%w; %w", refused, err)
 }
 
 // leave notes prompts that are not taken for the report of Finish.
