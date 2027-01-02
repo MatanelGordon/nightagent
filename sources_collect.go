@@ -29,7 +29,9 @@ type sourceCollection struct {
 	prompts  []prompt
 	taken    []sourceEntry
 	chains   []string
-	queued   map[string]sourceHoldState // the prompts whose copy in the queue runs instead
+	queued   map[string]sourceHoldState // the prompts whose copy runs instead, or ran already
+	listed   map[string]bool            // every prompt in the source, once it answered
+	read     map[string]sourceEntry     // those of them that were read, as they were then
 	lost     []sourceEntry              // read, but not taken by this start (copiedMeanwhile)
 	left     []sourceLeft               // for the report of finishStart
 	aside    []sourceLeft               // what Begin set aside, when the source is skipped after it
@@ -50,15 +52,6 @@ type collectedStart struct {
 	firstSkipped *startError
 	remote       bool
 	queueChanged bool
-}
-
-type sourceHold struct {
-	source, file, digest string
-}
-
-type sourceHoldState struct {
-	remove bool
-	files  *filesManifest
 }
 
 // collectStart asks the sources that run by name for what a start takes. kept
@@ -94,7 +87,7 @@ func (e *engine) collectStart(by string, releaseLock, kept bool) (*collectedStar
 		return nil, err
 	}
 	took, texts, saved := committedPrompts(e.runs), committedTexts(e.runs), committedTimes(e.runs)
-	holds := sourceQueueHolds(e.queue)
+	holds := e.sourceHolds()
 	result := &collectedStart{token: token, remote: remote, items: make([]*sourceCollection, len(selected))}
 	e.startToken = token
 
@@ -134,7 +127,7 @@ func (e *engine) collectStart(by string, releaseLock, kept bool) (*collectedStar
 		lockHeld = true
 	}
 	currentSources = e.currentSources()
-	holds = sourceQueueHolds(e.queue)
+	holds = e.sourceHolds()
 
 	for _, item := range result.items {
 		config := item.source.Config()
@@ -189,6 +182,7 @@ func (e *engine) collectStart(by string, releaseLock, kept bool) (*collectedStar
 			result.firstSkipped = &startError{Reason: reason, File: item.file, Err: item.err}
 		}
 	}
+	e.clearSeenOriginals(result)
 	return result, nil
 }
 
@@ -251,7 +245,7 @@ func committedTimes(runs []*run) map[string]time.Time {
 // collectWithin is collectSource for a source that may never answer. What such
 // a source still takes after it was given up is released again, and until then no
 // other start asks it.
-func (e *engine) collectWithin(src source, start sourceStart, holds map[sourceHold]sourceHoldState, s *settings) *sourceCollection {
+func (e *engine) collectWithin(src source, start sourceStart, holds sourceHolds, s *settings) *sourceCollection {
 	given := &sourceCollection{source: src, started: sourceUseNow(), finished: true}
 	connection, err := sourceConnectionSignature(src.Config())
 	if err != nil {
@@ -281,24 +275,6 @@ func (e *engine) collectWithin(src source, start sourceStart, holds map[sourceHo
 	}
 }
 
-func sourceQueueHolds(queue *queueState) map[sourceHold]sourceHoldState {
-	holds := map[sourceHold]sourceHoldState{}
-	if queue == nil {
-		return holds
-	}
-	for _, entry := range queue.Entries {
-		key := sourceHold{source: entry.Source, file: entry.File, digest: entry.Digest}
-		state := holds[key]
-		state.remove = state.remove || entry.From == "source" || entry.From == "import" || entry.From == "upgrade"
-		if entry.Files != nil {
-			copy := *entry.Files
-			state.files = &copy
-		}
-		holds[key] = state
-	}
-	return holds
-}
-
 func collectionSourceCompatible(before sourceConfig, beforeSettings *settings, after sourceConfig, afterSettings *settings) bool {
 	return after.Enabled && after.ScheduleByName && before.ID == after.ID && before.Kind == after.Kind &&
 		sourceSnapshot(before, beforeSettings) == sourceSnapshot(after, afterSettings) && before.ReadOnly == after.ReadOnly && before.Timeout == after.Timeout &&
@@ -307,7 +283,7 @@ func collectionSourceCompatible(before sourceConfig, beforeSettings *settings, a
 		beforeSettings.integer("files", "max_mb") == afterSettings.integer("files", "max_mb")
 }
 
-func (e *engine) collectSource(src source, start sourceStart, holds map[sourceHold]sourceHoldState, s *settings) *sourceCollection {
+func (e *engine) collectSource(src source, start sourceStart, holds sourceHolds, s *settings) *sourceCollection {
 	item := &sourceCollection{source: src, started: sourceUseNow()}
 	config := src.Config()
 	ctx, cancel := context.WithTimeout(context.Background(), config.Timeout)
@@ -333,6 +309,10 @@ func (e *engine) collectSource(src source, start sourceStart, holds map[sourceHo
 		item.skip(sourceFailureReason(err), "", err)
 		return item
 	}
+	item.listed = map[string]bool{}
+	for _, entry := range entries {
+		item.listed[entry.Name] = true
+	}
 	if len(entries) > maxSourcePrompts {
 		item.release()
 		item.skip("too_many", "", fmt.Errorf("source %s has more than %d prompts", config.ID, maxSourcePrompts))
@@ -348,6 +328,7 @@ func (e *engine) collectSource(src source, start sourceStart, holds map[sourceHo
 	}
 	available := unheldEntries(s, entries)
 	current, unread := map[string]sourceEntry{}, map[string]error{}
+	item.read = current
 	parsed, err := checkPrompts(s, available, func(entry sourceEntry) ([]byte, error) {
 		raw, read, readErr := src.Read(ctx, entry)
 		if errors.Is(readErr, errSFTPReadChanged) { // Often only its time changed, once.
@@ -373,7 +354,7 @@ func (e *engine) collectSource(src source, start sourceStart, holds map[sourceHo
 	}
 	sourceID := canonicalWaitingSource(config.ID)
 	waits := item.chainsNotRead(parsed, unread, func(name string) bool {
-		_, queued := holdOf(holds, sourceID, name, "")
+		_, queued := holds.of(sourceID, sourceEntry{Name: name})
 		return queued
 	})
 	for i := range parsed {
@@ -386,8 +367,8 @@ func (e *engine) collectSource(src source, start sourceStart, holds map[sourceHo
 			// One that is gone can be back before the claim, when another NightAgent
 			// had it for a moment. Only an SFTP claim keeps a text that nobody knows; in
 			// the other sources a prompt that comes back is a new one.
-			if hold, queued := holdOf(holds, sourceID, p.Name, ""); queued && (!gone || config.Kind == "sftp") {
-				item.takeQueued(entryByName[p.Name], hold)
+			if hold, queued := holds.of(sourceID, sourceEntry{Name: p.Name}); queued && (!gone || config.Kind == "sftp") {
+				item.takeQueued(entryByName[p.Name], hold, p.HasFiles)
 			} else if !gone {
 				item.leaveWritten(entryByName[p.Name], waits[p.Chain])
 			}
@@ -403,9 +384,9 @@ func (e *engine) collectSource(src source, start sourceStart, holds map[sourceHo
 		if entry.Name == "" {
 			entry = entryByName[p.Name]
 		}
-		if hold, held := holds[sourceHold{source: sourceID, file: p.Name, digest: entry.Digest}]; held {
+		if hold, held := holds.of(sourceID, entry); held {
 			if hold.remove {
-				item.takeQueued(entry, hold)
+				item.takeQueued(entry, hold, p.HasFiles)
 			}
 			continue
 		}
@@ -439,6 +420,10 @@ func (e *engine) collectSource(src source, start sourceStart, holds map[sourceHo
 		}
 		item.dropLost(lost)
 	}
+	if item.takesOnlyLeft() {
+		item.finishEmpty(e.stop)
+		return item
+	}
 	if len(item.taken) == 0 && len(item.left) > 0 {
 		// As after a claim that leaves everything (leavePrompts): the chain tries again soon.
 		item.release()
@@ -446,7 +431,7 @@ func (e *engine) collectSource(src source, start sourceStart, holds map[sourceHo
 		return item
 	}
 	if len(item.taken) == 0 && config.Kind == "sftp" {
-		item.finishEmpty()
+		item.finishEmpty(e.stop)
 		return item
 	}
 	if len(item.prompts) > 0 {
@@ -492,7 +477,7 @@ func (e *engine) collectSource(src source, start sourceStart, holds map[sourceHo
 
 // revalidateHolds compares the collection with the queue as it is now, since the
 // queue can change while a slow source is read. It says whether to collect again.
-func (item *sourceCollection) revalidateHolds(holds map[sourceHold]sourceHoldState) bool {
+func (item *sourceCollection) revalidateHolds(holds sourceHolds) bool {
 	if item.copiedMeanwhile(holds) {
 		return true
 	}
@@ -503,22 +488,23 @@ func (item *sourceCollection) revalidateHolds(holds map[sourceHold]sourceHoldSta
 		if !queued {
 			continue
 		}
-		hold, held := holdOf(holds, canonicalWaitingSource(item.source.Config().ID), entry.Name, entry.Digest)
+		hold, held := holds.of(canonicalWaitingSource(item.source.Config().ID), entry)
 		if !held || !hold.remove || entry.Digest != "" && !sameFilesManifest(before.files, hold.files) {
 			return true
 		}
 	}
 	dropped := map[string]bool{}
+	entryOf := func(p prompt) sourceEntry {
+		return sourceEntry{Name: p.File, Digest: digest(p.Raw), Changed: item.read[p.File].Changed}
+	}
 	for _, p := range item.prompts {
-		key := sourceHold{source: p.Source, file: p.File, digest: digest(p.Raw)}
-		if hold, held := holds[key]; held && !hold.remove {
+		if hold, held := holds.of(p.Source, entryOf(p)); held && !hold.remove {
 			return true
 		}
 	}
 	keptPrompts := item.prompts[:0]
 	for _, p := range item.prompts {
-		key := sourceHold{source: p.Source, file: p.File, digest: digest(p.Raw)}
-		if _, held := holds[key]; held {
+		if _, held := holds.of(p.Source, entryOf(p)); held {
 			dropped[p.File] = true
 			continue
 		}
@@ -531,8 +517,7 @@ func (item *sourceCollection) revalidateHolds(holds map[sourceHold]sourceHoldSta
 	keptEntries := item.taken[:0]
 	keptChains := item.chains[:0]
 	for i, entry := range item.taken {
-		key := sourceHold{source: canonicalWaitingSource(item.source.Config().ID), file: entry.Name, digest: entry.Digest}
-		hold, held := holds[key]
+		hold, held := holds.of(canonicalWaitingSource(item.source.Config().ID), entry)
 		if !held || !dropped[entry.Name] {
 			keptEntries = append(keptEntries, entry)
 			keptChains = append(keptChains, item.chains[i])
@@ -552,31 +537,16 @@ func (item *sourceCollection) revalidateHolds(holds map[sourceHold]sourceHoldSta
 // queue during the collection. Its copy would run now, and its original would stay
 // and run again. The next collection knows the copy from its beginning, so the same
 // copy never asks for a third one, even when its original cannot be taken.
-func (item *sourceCollection) copiedMeanwhile(holds map[sourceHold]sourceHoldState) bool {
+func (item *sourceCollection) copiedMeanwhile(holds sourceHolds) bool {
 	for _, entry := range item.lost {
 		if _, known := item.queued[entry.Name]; known {
 			continue
 		}
-		if hold, _ := holdOf(holds, canonicalWaitingSource(item.source.Config().ID), entry.Name, entry.Digest); hold.remove {
+		if hold, _ := holds.of(canonicalWaitingSource(item.source.Config().ID), entry); hold.remove && !hold.left {
 			return true
 		}
 	}
 	return false
-}
-
-// finishEmpty ends the lease of a start that takes nothing. A claim that Begin had
-// to keep may be the reason: then the start found something, so it is an error
-// that names the claim, and the chain tries again soon.
-func (item *sourceCollection) finishEmpty() {
-	left := finishSource(item, false, false, nil) // It has only finishLeast.
-	item.finished = true
-	for _, kept := range left {
-		if kept.Why == "claim_kept" {
-			item.skip("unavailable", "", fmt.Errorf("%s: %w: %w", kept.Name, errSourceClaimKept, kept.Err))
-			break
-		}
-	}
-	item.left = left
 }
 
 func (item *sourceCollection) dropLost(lost []sourceEntry) {

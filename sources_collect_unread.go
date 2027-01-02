@@ -73,29 +73,18 @@ func (item *sourceCollection) leftProblem() error {
 	return first
 }
 
-// takeQueued takes the original of a prompt whose copy in the queue runs instead.
-func (item *sourceCollection) takeQueued(entry sourceEntry, hold sourceHoldState) {
+// takeQueued takes the original of a prompt whose copy runs instead, or ran in an
+// earlier run that left it. Files that came beside one of these since are of no run.
+// With a list that no files match, a source that has them leaves all of it alone.
+func (item *sourceCollection) takeQueued(entry sourceEntry, hold sourceHoldState, hasFiles bool) {
 	entry.Files, entry.Copied = hold.files, true
+	if hold.left && hold.files == nil && hasFiles {
+		entry.Files = &filesManifest{}
+	}
 	item.taken = append(item.taken, entry)
 	item.chains = append(item.chains, "")
 	if item.queued == nil {
 		item.queued = map[string]sourceHoldState{}
 	}
 	item.queued[entry.Name] = hold
-}
-
-// holdOf is the hold of the queue on a prompt. One without a digest could not be
-// read: then a copy of any text of it counts, as long as it removes its original.
-// The next Begin compares the text before it deletes anything.
-func holdOf(holds map[sourceHold]sourceHoldState, source, file, digest string) (sourceHoldState, bool) {
-	if digest != "" {
-		hold, held := holds[sourceHold{source: source, file: file, digest: digest}]
-		return hold, held
-	}
-	for key, hold := range holds {
-		if key.source == source && key.file == file && hold.remove {
-			return hold, true
-		}
-	}
-	return sourceHoldState{}, false
 }
