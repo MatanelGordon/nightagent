@@ -1,0 +1,172 @@
+// The home in the orbit view, with a fake stage in place of the three.js one.
+import { fireEvent, render, waitFor } from '@testing-library/svelte';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { MoonFacts, Stage, StageOptions } from './contracts';
+import Home from './Home.svelte';
+import { moonFacts } from './facts';
+import { saveOptions } from './options';
+import { allMoons } from './registry';
+import { sceneSeam } from './support';
+
+type Fake = Record<keyof Stage, ReturnType<typeof vi.fn>>;
+const names = ['setLook', 'tune', 'touch', 'push', 'drag', 'lean', 'grab', 'point', 'at', 'near', 'press', 'focus', 'front', 'depart', 'arrive', 'release', 'pause', 'running', 'stats', 'moons', 'dispose'] as const;
+let stages: Array<{ options: StageOptions; stage: Fake }> = [];
+const load = vi.fn(async () => async (options: StageOptions) => {
+  const stage = Object.fromEntries(names.map((name) => [name, vi.fn()])) as Fake;
+  stage.setLook.mockResolvedValue(undefined);
+  stage.dispose.mockResolvedValue({ geometries: 0, textures: 0 });
+  stages.push({ options, stage });
+  return stage as unknown as Stage;
+});
+const real = sceneSeam.load;
+const hooks = () => ({ onopen: vi.fn(), onwarm: vi.fn(), ongear: vi.fn(), onlogo: null });
+const last = () => stages.at(-1)!;
+const tabHidden = (hidden: boolean) => {
+  Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+  document.dispatchEvent(new Event('visibilitychange'));
+};
+
+async function mount(extra: Record<string, unknown> = {}) {
+  const view = render(Home, { pages: allMoons, facts: moonFacts(null), covered: false, ...hooks(), ...extra });
+  const root = view.container.querySelector<HTMLElement>('.moon-home')!;
+  await waitFor(() => expect(root.dataset.view).toBe('orbit'));
+  return { ...view, root };
+}
+
+beforeEach(() => {
+  stages = [];
+  load.mockClear();
+  sceneSeam.load = load;
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ getExtension: () => null } as never);
+  saveOptions({ look: 2, plain: false, still: null, light: 'normal' });
+});
+afterEach(() => {
+  sceneSeam.load = real;
+  vi.restoreAllMocks();
+  Reflect.deleteProperty(document, 'hidden');
+  Reflect.deleteProperty(window, 'nightagentMoon');
+  history.replaceState(null, '', '/');
+});
+
+describe('the stage of the home', () => {
+  it('gets the real buttons, each with a line for its hint also when that is empty', async () => {
+    await mount();
+    const { options } = last();
+    expect(options.words.map((word) => word.id)).toEqual(allMoons.map((page) => page.id));
+    for (const { element } of options.words) for (const part of ['.word-moon', '.word-name', '.word-hint']) expect(element.querySelector(part)).not.toBeNull();
+    expect(options.canvas.isConnected).toBe(true);
+    expect(options).toMatchObject({ look: 2, still: false, force: false });
+  });
+
+  it('marks the moon in front and the one under the pointer', async () => {
+    const { root } = await mount();
+    last().options.onfront('logs');
+    last().options.onhot('runs');
+    await waitFor(() => expect(root.querySelector('[data-moon="logs"]')).toHaveClass('front'));
+    expect(root.querySelector('[data-moon="runs"]')).toHaveClass('hot');
+  });
+
+  it('pauses in a hidden tab and under a page, and goes on only when neither is so', async () => {
+    const { rerender } = await mount();
+    const { pause } = last().stage;
+    await waitFor(() => expect(pause).toHaveBeenLastCalledWith(false));
+    tabHidden(true);
+    await waitFor(() => expect(pause).toHaveBeenLastCalledWith(true));
+    await rerender({ covered: true });
+    tabHidden(false);
+    await rerender({});
+    expect(pause).toHaveBeenLastCalledWith(true);
+    await rerender({ covered: false });
+    expect(pause).toHaveBeenLastCalledWith(false);
+  });
+
+  it('is given back when the home goes', async () => {
+    const { unmount } = await mount();
+    unmount();
+    expect(last().stage.dispose).toHaveBeenCalledOnce();
+  });
+
+  it('follows the options: keys 1, 2 and 3 choose the look, the light is tuned', async () => {
+    await mount();
+    const { setLook, tune } = last().stage;
+    for (const key of ['1', '3', '2']) {
+      await fireEvent.keyDown(document.body, { key });
+      await waitFor(() => expect(setLook).toHaveBeenLastCalledWith(Number(key)));
+    }
+    saveOptions({ light: 'side' });
+    await waitFor(() => expect(tune.mock.lastCall?.[0].sun).toEqual([-0.86, 0.36, 0.3]));
+    expect(stages).toHaveLength(1);
+  });
+
+  it('is made again on a new canvas when the motion is switched, and the old one is given back', async () => {
+    const { root } = await mount();
+    const before = last();
+    saveOptions({ still: true });
+    await waitFor(() => expect(stages).toHaveLength(2));
+    await waitFor(() => expect(root.dataset.view).toBe('orbit'));
+    expect(before.stage.dispose).toHaveBeenCalledOnce();
+    expect(last().options.still).toBe(true);
+    expect(last().options.canvas).not.toBe(before.options.canvas);
+    expect(last().options.canvas.isConnected).toBe(true);
+    expect(root.dataset.motion).toBe('still');
+  });
+
+  it('turns to the plain view with the reason when the device is too slow', async () => {
+    const { root, findByText } = await mount();
+    last().options.onslow('This device draws the 3D moon too slowly.');
+    expect(await findByText('This device draws the 3D moon too slowly.')).toHaveAttribute('role', 'status');
+    expect(root.dataset.view).toBe('plain');
+    expect(last().stage.dispose).toHaveBeenCalledOnce();
+    expect(stages).toHaveLength(1);
+  });
+
+  it('tries once more after a lost context, and the second loss within a minute gives the plain view', async () => {
+    const { root, findByText } = await mount();
+    const reason = 'The graphics card stopped the 3D view.';
+    const first = last().options.canvas;
+    last().options.onslow(reason, true);
+    await waitFor(() => expect(stages).toHaveLength(2));
+    await waitFor(() => expect(root.dataset.view).toBe('orbit'));
+    expect(last().options.canvas).not.toBe(first);
+    last().options.onslow(reason, true);
+    expect(await findByText(reason)).toBeInTheDocument();
+    expect(root.dataset.view).toBe('plain');
+    expect(stages).toHaveLength(2);
+  });
+});
+
+describe('what the home leaves alone', () => {
+  const plainly = async (prepare: () => void) => {
+    prepare();
+    const { container } = render(Home, { pages: allMoons, facts: moonFacts(null), covered: false, ...hooks() });
+    await new Promise((done) => setTimeout(done, 20));
+    expect(container.querySelector<HTMLElement>('.moon-home')!.dataset.view).toBe('plain');
+    expect(load).not.toHaveBeenCalled();
+  };
+  it('does not ask for three.js in the plain view', () => plainly(() => saveOptions({ plain: true })));
+  it('does not ask for three.js with ?nowebgl', () => plainly(() => history.replaceState(null, '', '/?nowebgl')));
+  it('does not ask for three.js without WebGL 2', () => plainly(() => { vi.mocked(HTMLCanvasElement.prototype.getContext).mockReturnValue(null); }));
+
+  it('shows its stage to a browser test only with ?force', async () => {
+    const { unmount } = await mount();
+    expect('nightagentMoon' in window).toBe(false);
+    unmount();
+    history.replaceState(null, '', '/?force');
+    const second = await mount();
+    expect((window as unknown as { nightagentMoon: { stage: unknown } }).nightagentMoon.stage).toBe(last().stage);
+    second.unmount();
+    expect((window as unknown as { nightagentMoon: { stage: unknown } }).nightagentMoon.stage).toBeNull();
+  });
+
+  it('says that the service is offline, in words', async () => {
+    const facts: MoonFacts = { ...moonFacts(null), online: false };
+    const { findByText } = await mount({ facts });
+    expect(await findByText('Service offline.')).toHaveAttribute('role', 'status');
+  });
+
+  it('focuses the gear when no moon is named', async () => {
+    const { component, getByRole } = await mount();
+    component.focusMoon(null);
+    expect(getByRole('button', { name: 'Settings' })).toHaveFocus();
+  });
+});

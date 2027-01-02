@@ -31,12 +31,13 @@
 .moon-top { position: absolute; inset: 0 0 auto; z-index: 300; display: flex; align-items: center; padding: max(20px, env(safe-area-inset-top)) 24px 0; pointer-events: none; }
 .moon-logo { margin: 0; min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; pointer-events: auto; font: 600 20px/1 var(--font-display, var(--font-sans, system-ui)); letter-spacing: -0.01em; }
 .moon-help { position: absolute; z-index: 300; inset: auto 0 30px; margin: auto; width: fit-content; max-width: calc(100% - 180px); text-align: center; color: var(--color-faint); font-size: 14px; pointer-events: none; }
-.moon-gear {
+.moon-home .moon-gear {
   position: absolute; z-index: 300; left: max(20px, env(safe-area-inset-left)); bottom: max(20px, env(safe-area-inset-bottom)); width: 48px; height: 48px; display: grid; place-items: center;
   border-radius: 50%; color: var(--color-muted); background: color-mix(in srgb, var(--color-ink-800) 78%, transparent); border: 1px solid var(--color-line); transition: color 0.2s, border-color 0.2s, background 0.2s;
 }
-.moon-gear:hover { color: var(--color-accent-hi); border-color: var(--color-line-strong); background: var(--color-ink-700); }
-.moon-gear:focus-visible { border-radius: 50%; }
+.moon-home .moon-gear:hover { color: var(--color-accent-hi); border-color: var(--color-line-strong); background: var(--color-ink-700); }
+.moon-home .moon-gear:focus-visible { border-radius: 50%; }
+.moon-home .moon-gear .i { width: 24px; height: 24px; }
 
 /* ---- the little moons: the scene draws the stone, the button under it is its place, its name and its focus ---- */
 .moon-home .word { position: absolute; left: 0; top: 0; min-width: 44px; min-height: 44px; display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 4px 6px 2px; color: var(--color-muted); white-space: nowrap; will-change: transform, opacity; transition: color 0.25s; }
@@ -59,6 +60,10 @@
 .moon-home .word.hot .word-name::after, .moon-home .word:focus-visible .word-name::after { scale: 1 1; }
 .moon-home .word:focus-visible { outline: 0; } .moon-home .word:focus-visible .word-moon { outline: 2px solid var(--color-focus); outline-offset: 5px; }
 .moon-home[data-view="loading"] .word { opacity: 0; }
+/* The pressed moon falls: only its name fades with it. */
+.moon-home .word.leaving { pointer-events: none; } .moon-home .word.leaving .word-hint, .moon-home .word.leaving .mark { opacity: 0 !important; }
+/* The transmission fades every name before its line begins. */
+.moon-app[data-phase="opening"] :is(.moon-words, .moon-help), .moon-app[data-phase="closing"] :is(.moon-words, .moon-help) { opacity: var(--names, 1); }
 
 /* ---- the plain view: no 3D, the same pages ---- */
 .moon-home[data-view="plain"] { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 520px); align-content: center; align-items: center; gap: 24px 72px; padding: 96px max(48px, 9vw); }
@@ -76,14 +81,15 @@
 .moon-home[data-view="plain"] .cut .solid { fill: var(--color-ink-800); stroke: none; }
 .moon-home[data-view="plain"][data-stones] .cut { stroke: var(--color-ink-950); } .moon-home[data-view="plain"][data-stones] .cut .solid { fill: var(--color-ink-950); }
 .moon-home[data-view="plain"] .word-name { font-size: 16px; justify-self: start; }
-.moon-home[data-view="plain"] .word-hint { position: static; translate: none; padding: 0; opacity: 1; text-align: left; transform: none; }
+/* No "transform: none" here: the minifier then drops the line about translate. Without a stage --hint is 0 anyway. */
+.moon-home[data-view="plain"] .word .word-hint { position: static; translate: none; padding: 0; opacity: 1; text-align: left; }
 .moon-home[data-view="plain"] .moon-help { position: static; grid-column: 1 / -1; justify-self: center; max-width: 100%; }
 
 @media (width < 1000px) { .moon-help { bottom: 88px; } }
 @media (width < 800px) {
   .moon-top { padding-inline: 16px; }
   .moon-help { bottom: 88px; max-width: 90%; }
-  .moon-gear { left: 16px; }
+  .moon-home .moon-gear { left: 16px; }
   .moon-home[data-view="plain"] { grid-template-columns: minmax(0, 1fr); align-content: start; justify-items: center; padding: 84px 16px 96px; }
   .moon-home[data-view="plain"] .moon-poster { justify-self: center; width: 168px; }
   .moon-home[data-view="plain"] .word { gap: 0 10px; padding: 10px; } .moon-home[data-view="plain"] .word-moon { --moon: 44px; }

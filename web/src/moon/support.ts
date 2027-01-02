@@ -1,5 +1,6 @@
 // Which home this browser gets: the 3D orbit or the plain list. Nothing here imports three.js.
 import type { MoonOptions, Stage, StageOptions } from './contracts';
+import type { Transmission } from './ui/transmission';
 
 export type Render = 'orbit' | 'plain';
 export type Mode = { mode: Render; reason: string | null };
@@ -27,7 +28,7 @@ export function renderMode(search: string, options: Pick<MoonOptions, 'plain'>, 
   return { mode: 'orbit', reason: null };
 }
 
-// The scene is another slice's file. Until it is merged the glob is empty and the home stays plain.
+// three.js comes with this file, so it is asked for only when the 3D view is shown.
 const scenes = import.meta.glob('./scene/stage.ts') as Record<string, () => Promise<{ createStage: (options: StageOptions) => Promise<Stage> }>>;
 export const unavailable = 'The 3D home is not available in this build.';
 
@@ -40,6 +41,13 @@ export const sceneSeam: { load: () => Promise<Create | null> } = {
   }
 };
 
-// The posters are there after the art slice has merged; a missing file gives a CSS moon.
+// A missing file gives a CSS moon.
 const posters = import.meta.glob('./assets/poster-*.webp', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
 export const posterOf = (look: number): string | null => posters[`./assets/poster-${look}.webp`] ?? null;
+
+// For browser tests, and only with ?force: what runs now.
+type Running = { stage: Stage | null; transmission: Transmission | null };
+export function testHook(part: Partial<Running>, browser: Window & { nightagentMoon?: Running } = window): void {
+  if (!new URLSearchParams(browser.location.search).has('force')) return;
+  browser.nightagentMoon = { stage: null, transmission: null, ...browser.nightagentMoon, ...part };
+}
