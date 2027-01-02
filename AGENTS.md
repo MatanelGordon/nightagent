@@ -50,6 +50,6 @@ Linters exist for Go, shell, Python, Dockerfiles, workflows and JavaScript, plus
 
 ## How a pull request is checked
 
-Run `make prepush` before every push: it takes under a minute and finds what fails most often. Then every pull request to `main` runs **Unit tests**, **Race tests**, **Changed tests** and **Browser tests** (`tests.yml`) and one **Lint** job per tool (`lint.yml`), including **Lint (secrets)**.
+Run `make prepush` before every push: it takes under a minute and finds what fails most often. Then every pull request, also one into a feature branch, runs **Unit tests**, **Race tests**, **Changed tests** and **Browser tests** (`tests.yml`) and one **Lint** job per tool (`lint.yml`), including **Lint (secrets)**.
 
 A new browser test goes into the list of `scripts/e2e-shards.cjs`, starts its browser with `launch()` of `scripts/e2e-browser.cjs`, and writes its time limits as `limit(ms)` of `scripts/e2e-time.cjs`. `make test-e2e-target` checks all three.

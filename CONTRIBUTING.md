@@ -63,7 +63,7 @@ When a change fixes old problems, lower the baseline with `LINT_BASELINE=update 
 - Add tests for new behaviour, update the docs, and add a line under `## Unreleased` in [CHANGELOG.md](CHANGELOG.md) for anything a user can see.
 - A new log event needs an entry in `events.go`, a test that causes it and a place that writes it; run `make event-docs` to write `docs/EVENTS.md` again.
 
-These checks run on every pull request to `main`: **Unit tests**, **Race tests**, **Changed tests**, **Browser tests** with its shards, and one **Lint** job per tool, including **Lint (secrets)**.
+These checks run on every pull request, whatever its base branch: **Unit tests**, **Race tests**, **Changed tests**, **Browser tests** with its shards, and one **Lint** job per tool, including **Lint (secrets)**. **Unit tests** also fails when the first visit of the UI downloads more than the limit of `make ui-check`.
 
 ### Make lint required
 

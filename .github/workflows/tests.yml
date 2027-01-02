@@ -1,8 +1,8 @@
 name: Tests
 
 on:
+  # Every base branch, so a pull request into a feature branch gets its checks too.
   pull_request:
-    branches: [main]
   # The UI distribution workflow starts this for the pull request it opens:
   # GitHub starts no pull_request run for a pull request opened with the
   # workflow's own token.
@@ -39,9 +39,16 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm --prefix web ci
-      - run: npm --prefix web run check
+      # Builds web/dist, which Go embeds, checks the types, and fails when the first
+      # visit downloads more than the limit in the Makefile.
+      - name: Build and check the UI, with the size of the first visit
+        run: |
+          status=0
+          make ui-check > "$RUNNER_TEMP/ui-check.log" 2>&1 || status=$?
+          cat "$RUNNER_TEMP/ui-check.log"
+          grep '^The first visit downloads' "$RUNNER_TEMP/ui-check.log" >> "$GITHUB_STEP_SUMMARY" || true
+          exit "$status"
       - run: npm --prefix web test
-      - run: make ui
       - run: make test
 
   race-tests:
@@ -88,7 +95,10 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: npm --prefix web ci
       - run: make ui # Go embeds web/dist
-      - run: make test-changed BASE_REF=origin/main
+      # A pull request into a feature branch counts its own changes, not those of its base.
+      - run: make test-changed BASE_REF="$(git rev-parse --verify "origin/$BASE")"
+        env:
+          BASE: ${{ github.base_ref || 'main' }}
 
   # The browser tests, one job for each shard of scripts/e2e-shards.cjs. A shard runs
   # all of its tests and lists every failure at the end, so one round shows them all.
