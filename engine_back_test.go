@@ -3,6 +3,9 @@ package main
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -321,4 +324,162 @@ func TestChainClosingKeeps(t *testing.T) {
 			t.Fatal(states)
 		}
 	})
+}
+
+// TestChainClosingFailedParent: a step that goes back at closing time keeps its
+// only parent, in its run or in an earlier one, whatever its end: a parent can
+// be run again, and the prompt must then wait for it. When that one failed, the
+// next run tells the step of the failure; a done parent is kept and not told.
+func TestChainClosingFailedParent(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		sameRun bool
+		end     string
+		kept    bool // the prompt keeps the link to its parent
+		told    bool // the next run tells the step of a failure
+		gone    bool // the earlier run left the history before the step goes back
+	}{
+		{"earlier run, failed", false, "failed", true, true, false},
+		{"earlier run, done", false, "done", true, false, false},
+		{"same run, failed", true, "failed", true, true, false},
+		{"same run, done", true, "done", true, false, false},
+		{"earlier run, gone", false, "failed", false, false, true},
+	} {
+		for _, variant := range []string{"", ", after a restart", ", after a stop between the two writes"} {
+			if test.gone && variant == ", after a restart" {
+				continue // a restart reads the run from its folder again
+			}
+			t.Run(test.name+variant, func(t *testing.T) {
+				e, s := chainEngine(t, nil)
+				var parent string
+				if test.sameRun {
+					first := queuedPrompt(1, "first.md", "a", "upload", "", "First")
+					e.mu.Lock()
+					withQueue(t, e, first, queuedPrompt(2, "second.md", "a", "upload", "", "Second", first.entry.ID))
+					e.mu.Unlock()
+					chainTick(e, saturday(s, "07:00:00"))
+					parent = newestRun(e)
+					stepEnds(t, e, parent, "first.md", test.end, saturday(s, "07:20:00"))
+				} else {
+					addToChain(t, e, 1, "first.md")
+					chainTick(e, saturday(s, "06:00:00"))
+					parent = newestRun(e)
+					addAfter(t, e, "second.md", nil, stepRef{parent, "first.md"})
+					stepEnds(t, e, parent, "first.md", test.end, saturday(s, "06:30:00"))
+					chainTick(e, saturday(s, "07:00:00"))
+					wantChainRuns(t, e, 2, "second.md")
+				}
+				moved := newestRun(e)
+				if test.gone {
+					e.mu.Lock()
+					e.runs = slices.DeleteFunc(slices.Clone(e.runs), func(r *run) bool { return r.ID == parent })
+					e.mu.Unlock()
+				}
+				closing := func(e *engine, clock string) {
+					locked(e, moved, func(r *run) {
+						if e.advance(r, false, saturday(s, clock)) {
+							must(t, e.persist(r))
+						}
+					})
+				}
+				closing(e, "07:30:00")
+				if variant == ", after a stop between the two writes" {
+					locked(e, moved, func(r *run) { r.getStep("second.md").Status, r.getStep("second.md").Finished = "queued", time.Time{} })
+					closing(e, "07:30:05")
+				}
+				var links []stepRef
+				if test.kept {
+					links = []stepRef{{parent, "first.md"}}
+				}
+				e.mu.Lock()
+				entries := slices.Clone(e.queue.Entries)
+				e.mu.Unlock()
+				if len(entries) != 1 || entries[0].WentOn == nil || *entries[0].WentOn != (stepRef{moved, "second.md"}) {
+					t.Fatalf("what went back: %+v", entries)
+				}
+				if !slices.Equal(entries[0].AfterSteps, links) {
+					t.Errorf("the prompt waits for %v, want %v", entries[0].AfterSteps, links)
+				}
+				if when := whenOf(t, e, saturday(s, "07:30:10"))["second.md"]; when["code"] != "hours" {
+					t.Errorf("when = %v", when)
+				}
+				if test.gone {
+					return
+				}
+				if variant == ", after a restart" {
+					e.close()
+					e = idleEngine(t, s)
+				}
+				closing(e, "07:30:20")
+				next := saturday(s, "00:00:01").AddDate(0, 0, 1)
+				chainTick(e, next)
+				runs := 3
+				if test.sameRun {
+					runs = 2
+				}
+				wantChainRuns(t, e, runs, "second.md")
+				e.mu.Lock()
+				t.Cleanup(e.mu.Unlock)
+				r := e.runs[0]
+				e.advance(r, true, next)
+				p := r.getStep("second.md")
+				note, err := parentNote(e.s, e.failedParents(stepParents(r, p)))
+				must(t, err)
+				if p.Status != "running" {
+					t.Fatalf("in the next run the step is %s", p.Status)
+				}
+				if !test.told {
+					if len(p.FailedParents) != 0 || failedParentFacts(*p) != "" || note != "" {
+						t.Fatalf("the step is told of %+v: %q", p.FailedParents, note)
+					}
+					return
+				}
+				if failed := p.FailedParents; len(failed) != 1 || failed[0].Run != parent || failed[0].Step != "first.md" || failed[0].Status != "failed" {
+					t.Fatalf("the step is told of %+v, want first.md of %s as failed", failed, parent)
+				}
+				if facts := failedParentFacts(*p); !strings.Contains(facts, "Previous step: first failed") {
+					t.Fatalf("its report is told %q", facts)
+				}
+				if !strings.Contains(note, "first failed") || !strings.Contains(note, filepath.Join(parent, "first.md")) {
+					t.Fatalf("its session is told %q", note)
+				}
+			})
+		}
+	}
+}
+
+// TestChainClosingSwitchAfterMove: a prompt that went back behind a failed
+// step of an earlier run is blocked once Last run must succeed is turned on:
+// it names that step, and Retry of it is offered.
+func TestChainClosingSwitchAfterMove(t *testing.T) {
+	e, s := chainEngine(t, nil)
+	addToChain(t, e, 1, "first.md")
+	chainTick(e, saturday(s, "06:00:00"))
+	parent := newestRun(e)
+	addAfter(t, e, "second.md", nil, stepRef{parent, "first.md"})
+	stepEnds(t, e, parent, "first.md", "failed", saturday(s, "06:30:00"))
+	chainTick(e, saturday(s, "07:00:00"))
+	wantChainRuns(t, e, 2, "second.md")
+	moved := newestRun(e)
+	for _, clock := range []string{"07:30:00", "07:30:20"} {
+		locked(e, moved, func(r *run) {
+			if e.advance(r, false, saturday(s, clock)) {
+				must(t, e.persist(r))
+			}
+		})
+	}
+	if when := whenOf(t, e, saturday(s, "07:30:30"))["second.md"]; when["code"] != "hours" || when["retry"] == true {
+		t.Fatalf("before the switch: when = %v", when)
+	}
+	e.mu.Lock()
+	next := cloneQueue(e.queue)
+	if len(next.Entries) != 1 || len(next.Entries[0].AfterSteps) != 1 {
+		t.Fatalf("what went back: %+v", next.Entries)
+	}
+	next.Entries[0].RequiresSuccess = true
+	e.queue = next
+	e.mu.Unlock()
+	if when := whenOf(t, e, saturday(s, "07:30:40"))["second.md"]; when["code"] != "blocked" || when["issue"] != "first failed" || when["retry"] != true {
+		t.Fatalf("with the switch on: when = %v, want blocked by first failed, with Retry", when)
+	}
 }

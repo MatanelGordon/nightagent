@@ -42,6 +42,26 @@ export type SourceStart = {
   error?: string;
 };
 
+// SourcePoolClass is one class of connections of an SFTP source; SourcePool is all three, as the service counts them.
+export type SourcePoolClass = {
+  size: number;
+  in_use: number;
+  idle: number;
+  reconnecting: number;
+  waiting: number;
+  limited_to?: number;
+  last_error?: string;
+  last_error_at?: string;
+  retry_at?: string;
+};
+
+export type SourcePool = {
+  state: 'idle' | 'ok' | 'limited' | 'down' | string;
+  read: SourcePoolClass;
+  write: SourcePoolClass;
+  health: SourcePoolClass;
+};
+
 export type SourceStatus = {
   health: SourceHealth;
   last_read_at?: string;
@@ -55,6 +75,7 @@ export type SourceStatus = {
   publish_error_at?: string;
   waiting?: number;
   listed_at?: string;
+  pool?: SourcePool;
 };
 
 export type Source = {

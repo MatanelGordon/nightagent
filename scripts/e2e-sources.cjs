@@ -319,7 +319,10 @@ async function main() {
     await page.getByRole('heading', {name: 'Add a prompt'}).waitFor();
     await page.getByRole('button', {name: 'Upload'}).waitFor();
     assert.equal(await page.getByRole('group', {name: 'Team share'}).count(), 0);
-    await page.getByRole('button', {name: 'Drafts/Shares'}).click();
+    await page
+      .getByRole('group', {name: 'Prompt source'})
+      .getByRole('button', {name: 'Drafts', exact: true})
+      .click();
     await page.getByRole('heading', {name: 'Drafts'}).waitFor();
     await page.getByRole('option', {name: /inbox-note\.md/}).waitFor();
     await shot('add-device', page.getByRole('button', {name: 'Upload'}));
@@ -343,7 +346,10 @@ async function main() {
     await rm(path.join(inbox, 'kept-device.md'));
 
     await openAdd();
-    await page.getByRole('button', {name: 'Drafts/Shares'}).click();
+    await page
+      .getByRole('group', {name: 'Prompt source'})
+      .getByRole('button', {name: 'Drafts', exact: true})
+      .click();
     const teamGroup = page.getByRole('group', {name: 'Team share'});
     const teamOption = teamGroup.getByRole('option', {name: /team-search\.md/});
     await teamOption.waitFor();
@@ -648,6 +654,39 @@ async function main() {
     assert.equal(await overflows(page), false, 'Source sheet overflows at 390 px');
     await page.keyboard.press('Escape');
     await sheet.waitFor({state: 'detached'});
+    // The form of an SFTP source, with the button that fetches the host key and what it answers, fits a phone too.
+    await page.getByRole('button', {name: 'Add source', exact: true}).click();
+    const adding = page.getByRole('dialog', {name: 'Add source'});
+    await adding.getByRole('button', {name: /^SFTP/}).click();
+    await adding.getByText('More options').click();
+    const fetchKey = adding.getByRole('button', {name: 'Fetch host key'});
+    await fetchKey.click();
+    await adding.getByText('Enter the host first.').waitFor();
+    assert.equal(await overflows(page), false, 'SFTP source sheet overflows at 390 px');
+    const form = await adding
+      .locator('fieldset')
+      .first()
+      .evaluate((node) => {
+        const body = node.parentElement;
+        return {
+          wide: body.scrollWidth > body.clientWidth,
+          unnamed: [...node.querySelectorAll('input, select, button')].filter(
+            (item) =>
+              !item.labels?.length && !item.getAttribute('aria-label') && !item.textContent.trim(),
+          ).length,
+        };
+      });
+    assert.deepEqual(
+      form,
+      {wide: false, unnamed: 0},
+      'SFTP source form is too wide or has a control without a label at 390 px',
+    );
+    assert.ok(
+      (await fetchKey.boundingBox()).height >= 44,
+      'Fetch host key is lower than 44 px on a phone',
+    );
+    await page.keyboard.press('Escape');
+    await adding.waitFor({state: 'detached'});
   };
 
   try {

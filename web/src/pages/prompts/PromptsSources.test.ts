@@ -83,6 +83,8 @@ async function addressAtRest() {
 }
 
 beforeEach(async () => {
+  // These tests read the Flow's list for a phone, also with a few steps: they store that choice.
+  localStorage.setItem('nightagent.flow.view.queue', 'flow');
   location.hash = '#prompts';
   await addressAtRest();
   entries = []; handlers = [];
@@ -96,7 +98,7 @@ beforeEach(async () => {
     return new Response(JSON.stringify(reply.body), { status: reply.status ?? 200, headers: { 'Content-Type': 'application/json', ETag: `"${revision}"` } });
   }));
 });
-afterEach(async () => { vi.useRealTimers(); await addressAtRest(); vi.unstubAllGlobals(); });
+afterEach(async () => { localStorage.removeItem('nightagent.flow.view.queue'); vi.useRealTimers(); await addressAtRest(); vi.unstubAllGlobals(); });
 // A saved or deleted draft says so in a message box: none stays for the next test.
 afterEach(() => { for (const notice of get(notices)) dismiss(notice.id); });
 
@@ -479,12 +481,12 @@ describe('Adding from any source', () => {
   it('switches source in the picker and forgets a file of the old one', async () => {
     const user = userEvent.setup();
     show({ tab: 'add' });
-    await user.click(await screen.findByRole('button', { name: 'Drafts/Shares' }));
+    await user.click(await screen.findByRole('button', { name: 'Drafts' }));
     await user.click(await screen.findByRole('option', { name: /share\.md/ }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Add to queue' })).toBeEnabled());
     await user.click(screen.getByRole('button', { name: 'Upload' }));
     expect(screen.getByRole('button', { name: 'Add to queue' })).toBeDisabled();
-    await user.click(screen.getByRole('button', { name: 'Drafts/Shares' }));
+    await user.click(screen.getByRole('button', { name: 'Drafts' }));
     const labGroup = await screen.findByRole('group', { name: 'Lab' });
     expect(within(labGroup).getByRole('option', { name: /1a-lab\.md/ })).toHaveAttribute('aria-selected', 'false');
     expect(screen.getByRole('button', { name: 'Add to queue' })).toBeDisabled();

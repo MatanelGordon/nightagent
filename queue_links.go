@@ -59,16 +59,12 @@ func (e *engine) stepCounts(r *run, p *step, known map[stepRef]stepLink) *stepLi
 		} else if i != at && (!terminal(link.status) || stuckReason(link.status) != "") {
 			waits = &link
 		}
-		for _, ref := range before.AfterSteps {
-			link := e.linkThrough(ref, known).as(before.requiresSuccess())
-			if link.status == "gone" || link.status == "failed" && before.RequiresSuccess == nil {
-				continue
-			}
+		for _, link := range e.earlierLinks(before, known) {
 			switch verdict, _ := afterParents(before.requiresSuccess(), []string{link.status}); verdict {
 			case verdictSkip:
 				return shouldNotHaveRun(p, link.issue)
 			case verdictWait:
-				waits = &link
+				waits = &link.stepLink
 			}
 		}
 	}

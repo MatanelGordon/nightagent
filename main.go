@@ -79,32 +79,7 @@ func cli() error {
 	case "run-now":
 		return runNow(ctx, s)
 	case "validate":
-		if err = validateSourceEnvironment(s); err != nil {
-			return err
-		}
-		if err = s.dirs(); err != nil {
-			return err
-		}
-		issues, failures, err := validateSourcePrompts(ctx, s)
-		if err != nil {
-			return err
-		}
-		for _, issue := range issues {
-			fmt.Println(issue)
-		}
-		invalid, err := validateSchedules(ctx, s)
-		if err != nil {
-			return err
-		}
-		if failures += invalid; failures != 0 {
-			return fmt.Errorf("%d invalid prompts", failures)
-		}
-		if len(s.storedSources) == 0 {
-			fmt.Println("Configuration and inbox valid")
-		} else {
-			fmt.Println("Configuration and sources valid")
-		}
-		return nil
+		return validateCommand(ctx, s)
 	case "doctor":
 		return doctor(ctx, s)
 	case "diagnostics":
@@ -116,6 +91,45 @@ func cli() error {
 	default:
 		flags.Usage()
 		return fmt.Errorf("unknown command %q", command)
+	}
+}
+
+// validateCommand checks the configuration, the prompts and the schedules.
+func validateCommand(ctx context.Context, s *settings) error {
+	if err := validateSourceEnvironment(s); err != nil {
+		return err
+	}
+	warnOutputDir(s)
+	if err := s.dirs(); err != nil {
+		return err
+	}
+	issues, failures, err := validateSourcePrompts(ctx, s)
+	if err != nil {
+		return err
+	}
+	for _, issue := range issues {
+		fmt.Println(issue)
+	}
+	invalid, err := validateSchedules(ctx, s)
+	if err != nil {
+		return err
+	}
+	if failures += invalid; failures != 0 {
+		return fmt.Errorf("%d invalid prompts", failures)
+	}
+	if len(s.storedSources) == 0 {
+		fmt.Println("Configuration and inbox valid")
+	} else {
+		fmt.Println("Configuration and sources valid")
+	}
+	return nil
+}
+
+// warnOutputDir prints why harness.output_dir could not be checked. The service
+// starts with it, so it is no failure.
+func warnOutputDir(s *settings) {
+	if s.outputProblem != nil {
+		fmt.Println("WARN " + s.outputProblem.Error())
 	}
 }
 
@@ -204,6 +218,7 @@ func doctor(ctx context.Context, s *settings) error {
 	if warning := modelURLCredentialWarning(s); warning != "" {
 		fmt.Println("WARN " + warning)
 	}
+	warnOutputDir(s)
 	if !otherHarness(s.list("harness", "command")) {
 		if target, err := settingsTarget(""); err != nil {
 			check("Claude settings", err)

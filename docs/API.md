@@ -10,7 +10,7 @@ Prepend `server.base_path` to API, UI and file routes. `GET /healthz` is also av
 | GET /api/runs/{run} | Returns one run. A step from a [source](#sources) other than the default has `source`, and `publish` when its answers are copied there, see [Copies of answers](#copies-of-answers). Runs started by a schedule have an `origin`. A run has `trigger` (`schedule` for a start of the chain inside the working hours, `manual`, `recurring`, `immediate` or `rerun`; runs of earlier releases have none) and, once `history.keep_days` removed its prompt copies, `archive` (`state` `removed`, with `at` and `keep_days`). A step made from a kept copy of [History](#history) has `rerun_of` (`run`, `step` and `edited`). A step with prompt files has `files` (`count`, `bytes`, and SHA-256 `digest`). |
 | POST /api/runs | Send `{}` or an empty body to start the whole chain now, also outside the working hours: one run takes every prompt of the chain and the inbox files that run by name. Send `{"name":"work.md","content":"…"}` for new text, or `{"source":"team","file":"waiting.md","name":"work.md"}` for a waiting file; `source` may be empty for the Inbox and `name` is optional for a waiting file. These make an `immediate` run. Send `{"history":{"run":"…","step":"…","content":"…"}}` or `{"history_steps":{"run":"…","steps":["…"]}}` to make a `rerun` from kept copies; `content` is optional. Every selection is built like the same add to an empty chain, including its names, chains, links, prompt files, source and `rerun_of`, but the chain and waiting files stay unchanged. The new run has no stop time or cutoff. HTTP 201 returns the run and adds `behind` with the older unfinished run ID when it must wait. Errors use `{"error","code","fields"?,"retryable"}`: `nothing_scheduled`, `run_active`, retryable `start_busy`, `invalid_prompt`, or `start_failed`; selection errors match `POST /api/queue`. |
 | POST /api/runs/{run}/{pause\|resume} | Send `{}`. Controls dispatch for the run. |
-| POST /api/runs/{run}/{prompt}/{cancel\|retry\|rerun\|report} | Send `{}`. Cancels or requeues a step, requeues a chain suffix, or generates a report. Retry and rerun answer HTTP 409 when the run's prompt copies were removed, or a step's copy is missing from the archive, is not a file or cannot be read; nothing of the step is removed then. A step with status `moved` [went on in the chain](#what-the-closing-hours-leave): retry and rerun of it answer HTTP 409, and a rerun of an earlier step leaves it as it is. |
+| POST /api/runs/{run}/{prompt}/{cancel\|retry\|rerun\|report} | Send `{}`. Cancels or requeues a step, requeues a chain suffix, or generates a report. Retry and rerun answer HTTP 409 when the run's prompt copies were removed, or a step's copy is missing from the archive, is not a file or cannot be read; nothing of the step is removed then. A step with status `moved` [went on in the chain](#what-the-closing-hours-leave): retry and rerun of it answer HTTP 409, and a rerun of an earlier step leaves it as it is. A rerun also leaves a `done` step as it is, with its answer, patch and report, when a step of an earlier run that its prompt waited for holds it ([Run after a failure](#run-after-a-failure)). |
 | POST /api/runs/{run}/{prompt}/copy | Send `{}`. Tries a waiting copy of a step's answers to its source at once. Answers HTTP 202, see [Copies of answers](#copies-of-answers). |
 | GET /api/log/{run}/{prompt}/stream | SSE with byte-offset event IDs and JSON-encoded log chunks. Reconnection accepts `Last-Event-ID`. `?tail=BYTES` starts at the last lines of a long log. |
 | GET /api/prompts | Returns filename, chain, numeric order, validation and metadata. `has_files` is true when the prompt has a sibling `<stem>.files` directory; listing does not walk it. |
@@ -28,6 +28,7 @@ Prepend `server.base_path` to API, UI and file routes. `GET /healthz` is also av
 | DELETE /api/sources/{id} | Send `{}` with `If-Match`, or say what happens to its prompts in the chain, see [Remove a source](#remove-a-source). The built-in `default` source cannot be removed. Prompts, outputs and claims in a removed source stay there. |
 | POST /api/sources/reorder | Send `{"ids":["team","lab"]}` with `If-Match` to set the display order. |
 | POST /api/sources/test | Tests a draft source and returns its checks, and a `test_id` for saving it when all pass. This does not save the draft or block status requests. |
+| POST /api/sources/host-key | Asks an SSH server for its host key, for a source of kind `sftp`. It signs in nowhere and saves nothing, see [Fetch a host key](#fetch-a-host-key). |
 | GET, PUT, DELETE /api/sources/{id}/prompts/{name} | Reads, saves, renames or removes one prompt in a source. The collection route lists that source's prompts. |
 | POST /api/sources/{id}/prompts/reorder | Send two names as for `/api/prompts/reorder`. Only folder sources support reordering. Answers 409 `prompt_held` while a start or another NightAgent has one of the prompts, `prompt_changed` when one was replaced meanwhile, and `name_taken` when a new name is in use. |
 | GET /api/settings/assist | Whether the Settings assistant can be used, and the instructions that ship with NightAgent. `{ready, code?, reason?, model?, host?, default_prompt, request_chars, prompt_chars, reply, timeout?}`. |
@@ -42,12 +43,16 @@ Prepend `server.base_path` to API, UI and file routes. `GET /healthz` is also av
 | PUT /api/models/{id} | Replaces a model. Its ID and kind cannot change. A changed URL, model ID or token needs a matching `test_id`. |
 | DELETE /api/models/{id} | Send `{}` with `If-Match`. Deleting `default` clears `report.url`, `report.model` and `report.token`. |
 | POST /api/models/test | Tests a draft model and returns `{ok,message,latency_ms,test_id?}`. It does not save the draft. |
-| GET /api/settings | Effective saved values, environment override names, restart state, and `harness_presets`. Secrets are masked. The `logs` section and `folders.logs` are the settings of the [log](LOGS.md#settings). `values.schedule.windows` is always a list, `[]` without rows, and each row is in the [exact form](CONFIG.md#different-hours-on-different-days). When a variable decides the hours, `environment["schedule.windows"]` names it: `NIGHTAGENT_SCHEDULE_WINDOWS`, or else the one that sets the days, the start or the stop time. With one of those three the rows of the file are not used and `windows` is `[]`. Answers an `ETag`, also as `etag`, for the settings of the Settings page; sources and models have their own. |
-| PUT /api/settings | Accepts a partial set of section and key values; returns saved values and `restart_required`. Changed folders are checked first, and missing ones are created. Changing to a non-empty `report.url` requires `report.token` again or an explicit empty token; clearing the URL keeps the saved token. Older `claude.*` names are stored under `harness`; sending both names of one setting is an error. Send that `ETag` in `If-Match` to save only if nothing changed since: an old one answers 412 `settings_changed` and saves nothing. `{"schedule":{"windows":["Sun-Thu 18:30-07:30","Fri-Sat 00:00-23:00"]}}` sets the rows of the working hours, and `[]` goes back to `schedule.days`, `schedule.start` and `schedule.stop_after`. A row may be written loosely and is saved in the exact form; a wrong row answers 400 with its number, such as `{"error":"schedule.windows: row 2: pick at least one day"}`, a row that is not text, such as `null` or a number, does too, and more than 14 rows answer `schedule.windows: at most 14 rows`. With `If-Match`, a save that leaves no working hours where there were some, while prompts are in the chain, answers 409 `queue_waiting` and saves nothing: removing the last weekday, or going from rows to no weekday. Without `If-Match` it saves as before. The answer has the new `ETag`. |
+| GET /api/settings | Effective saved values, environment override names, restart state, and `harness_presets`. Secrets are masked. The `logs` section and `folders.logs` are the settings of the [log](LOGS.md#settings). `values.schedule.windows` is always a list, `[]` without rows, and each row is in the [exact form](CONFIG.md#different-hours-on-different-days). When a variable decides the hours, `environment["schedule.windows"]` names it: `NIGHTAGENT_SCHEDULE_WINDOWS`, or else the one that sets the days, the start or the stop time. With one of those three the rows of the file are not used and `windows` is `[]`. `warnings` is always a list of problems of the saved settings that did not stop the start, each as `{"setting":"harness.output_dir","text":"harness.output_dir must not be or pass through a symbolic link …"}`. The output folder is the only setting with one now. Each request looks at that folder again, for at most 2 seconds, so a repair clears the warning without a restart. When the saved settings are fine but those in use until the restart are not, the text says so. See [The output folder check](CONFIG.md#the-output-folder-check). Answers an `ETag`, also as `etag`, for the settings of the Settings page; sources and models have their own. |
+| PUT /api/settings | Accepts a partial set of section and key values; returns saved values, `restart_required` and `warnings`, with what the check of this save found, as `GET` has them. An output folder that cannot be checked refuses the save with 400 only when the save changes `harness.output_dir`, or brings the problem with a new `folders.*` path or template file. Changed folders are checked first, and missing ones are created. Changing to a non-empty `report.url` requires `report.token` again or an explicit empty token; clearing the URL keeps the saved token. Older `claude.*` names are stored under `harness`; sending both names of one setting is an error. Send that `ETag` in `If-Match` to save only if nothing changed since: an old one answers 412 `settings_changed` and saves nothing. `{"schedule":{"windows":["Sun-Thu 18:30-07:30","Fri-Sat 00:00-23:00"]}}` sets the rows of the working hours, and `[]` goes back to `schedule.days`, `schedule.start` and `schedule.stop_after`. A row may be written loosely and is saved in the exact form; a wrong row answers 400 with its number, such as `{"error":"schedule.windows: row 2: pick at least one day"}`, a row that is not text, such as `null` or a number, does too, and more than 14 rows answer `schedule.windows: at most 14 rows`. With `If-Match`, a save that leaves no working hours where there were some, while prompts are in the chain, answers 409 `queue_waiting` and saves nothing: removing the last weekday, or going from rows to no weekday. Without `If-Match` it saves as before. The answer has the new `ETag`. |
 | GET /api/folders | The folders of the settings, as the Folders & history page shows them: `folders` with the `path`, `state` (`ready`, `missing`, `read_only`, `not_folder`, `denied`, `no_answer`, `off_volume` in a container, or `off`), `entries`, `free_bytes`, `network` and `issues` of each; the `account` that NightAgent runs as; and `container` with its volumes, or null. `in_use` is the path until the next restart when it differs. |
 | POST /api/folders/check | Send `{"folders":{"inbox":"todo"}}`. The same answer for these folders, without saving or creating anything. `changes` lists what a save would do: `from`, `to`, whether it `creates` the folder and how many entries stay behind (`stays`). An issue with the level `error` on a changed folder makes `PUT /api/settings` answer 400. |
 | GET /api/fs/dirs | The folders inside `path`, for the folder picker: `folders`, `places` (where it can start), `writable`, and `more` when there are over 500. Without `path` it is the Data folder; a path that does not exist gives its nearest folder. Never lists files, links or hidden folders. Answers 403 `place_refused` outside the places. |
 | POST /api/fs/dirs | Send `{"path":"/mnt/nightagent/inbox"}`. Creates the folder and those above it inside one of the places, and answers 201. |
+| GET /api/projects | The [projects](#projects): `items` in the order they were added, each with its stored fields (`id`, `name`, `path` and the others) and `status.folder`, plus `machines`, `managed_root`, `disk` and `issue`. The list's tag is in the `ETag` header. Projects that are neither trashed nor removed are listed; `?state=removed` lists the removed ones. |
+| GET /api/projects/{id} | One project with its stored fields and `status`, also a removed one. The project's own tag is in the `ETag` header. |
+| POST /api/projects | Send `{"name":"Shop site","from":{"kind":"folder","path":"/srv/shop"}}`, without `If-Match`. Adds a project for a folder that exists and answers 201 with the item, its `ETag` and `warnings`. `id`, `description`, `context`, `decisions`, `defaults`, `one_at_a_time` and `dry_run` are optional. |
+| DELETE /api/projects/{id} | Send `{}` with the project's `If-Match`. Marks the project `removed` and answers with the list. The folder and its files are not touched. |
 | POST /api/test/harness | Send `{}`. Runs a tiny prompt with the saved settings. Returns the harness name, its answer and latency. `/api/test/claude` still works. |
 | POST /api/test/vllm | Send `{}`. Returns model name, connection result, and latency. |
 | GET /results/{run}/{file}.md | Serves the harness's final output as plain text. The same route also serves the `.diff` files that runs of earlier releases saved. |
@@ -115,6 +120,48 @@ Each check has `name`, `ok`, `latency_ms` and, when it failed, `detail`. The nam
 Send `test_id` beside the other keys of the object in the POST or PUT that saves it. It is valid for 10 minutes and one successful save, is lost at a restart, and fits only the tested values: ID, kind, every field of the kind after defaults and environment, `read_only` and `timeout`. A new source, or a PUT that changes one of these, answers 409 `source_test_required` without a matching `test_id`. A PUT that changes only `name`, `enabled`, `priority`, `schedule_by_name` or `snapshot` needs none, nor does `default`.
 
 Testing and saving answer 409 `credentials_required` when a masked secret would go to a changed `endpoint` or `ca_file`. Send the secret itself then. A secret from the environment may go only to an endpoint that is empty (AWS), unchanged, or also set by the environment.
+
+For a source of kind `sftp`, the same 409 `credentials_required` answers when a masked `password` would go to a changed `host`, `port` or `host_key`. Send the password itself then.
+
+### Fetch a host key
+
+`POST /api/sources/host-key` takes `{"host":"sftp.example.com","port":22}`; `port` may be left out and is then 22. NightAgent connects, reads the key that the server shows, and ends the connection before any sign-in. Nothing is saved, no setting changes, and no key or password is read. Only one fetch runs at a time, and it has 10 seconds.
+
+```json
+{
+  "host": "sftp.example.com",
+  "port": 22,
+  "type": "ssh-ed25519",
+  "fingerprint": "SHA256:…",
+  "host_key": "ssh-ed25519 AAAA…"
+}
+```
+
+The answer proves nothing about who answered. Compare `fingerprint` with the one the server's administrator gives before you save `host_key` in a source.
+
+| Code | Meaning |
+| --- | --- |
+| 400 | `host` is not the name or address of a server, or `port` is not from 1 to 65535. |
+| 429 `host_key_busy` | Another host key is being fetched. Try again in a moment. |
+| 502 `host_key_unavailable` | The server cannot be reached, is not an SSH server, or showed no key. |
+| 504 `host_key_timeout` | The server did not answer within 10 seconds. |
+
+### Connections of an SFTP source
+
+The fields of kind `sftp` are `host`, `port`, `user`, `path`, `host_key`, `auth`, `key_file`, `key_env`, `password` (secret, masked), `outputs`, `read_connections`, `write_connections` and `refresh_interval`, see [CONFIG.md](CONFIG.md).
+
+An item of kind `sftp` in `GET /api/sources` has `status.pool`, the state of its connections. Other kinds do not have it. Reading it asks the server nothing.
+
+```json
+{
+  "state": "limited",
+  "read": {"size": 3, "in_use": 1, "idle": 1, "reconnecting": 0, "waiting": 0, "limited_to": 2, "last_error": "the server allows no further connection or session", "last_error_at": "2027-01-01T03:00:00Z", "retry_at": "2027-01-01T03:01:00Z"},
+  "write": {"size": 2, "in_use": 0, "idle": 0, "reconnecting": 0, "waiting": 0},
+  "health": {"size": 1, "in_use": 0, "idle": 1, "reconnecting": 0, "waiting": 0}
+}
+```
+
+`state` is `idle` (nothing open yet), `ok`, `limited` (the server allows fewer connections than `size`) or `down` (the last connect failed; `retry_at` is when the next one is tried). `last_error` is at most 300 bytes and holds no secret. `limited_to` is there only for a kind of connection that the server limits, and says how many of them it allows now; `0` means none. `limited_to`, `last_error`, `last_error_at` and `retry_at` are left out when they do not apply.
 
 ### Order the sources
 
@@ -233,6 +280,80 @@ Giving a use to a model removes it from its previous model. A successful POST or
 
 Deleting a model with locked environment fields answers 409 `locked_by_environment`. For `default`, the lock applies to its URL, model ID or token. Tokens and user information from legacy URLs are masked in every answer and `settings.changed` record.
 
+## Projects
+
+A project is a named folder of the machine that NightAgent runs on. The list is kept in `.projects/projects.json` in the results folder, not in `nightagent.yaml`. In this release a project is only listed: it does not yet change where a prompt runs.
+
+`GET /api/projects` returns `items`, `machines` (`[]`), `managed_root` (`""`), `disk` (`null`) and `issue` (`null`): nothing fills the last four in this release. `items` is `[]` when there is no project. The `ETag` header is the tag of the list. `GET /api/projects/{id}` returns one item, also a removed one, and the project's own tag in its `ETag` header. An item has this shape:
+
+```json
+{
+  "id": "shop-site",
+  "name": "Shop site",
+  "machine": "",
+  "path": "/srv/shop",
+  "description": "",
+  "context": "",
+  "decisions": "normal",
+  "defaults": {"model": "", "timeout": "", "max_retries": null, "extra_args": []},
+  "one_at_a_time": true,
+  "managed": false,
+  "origin": {"kind": "folder"},
+  "temporary": null,
+  "state": "active",
+  "created": "2026-12-28T02:00:00Z",
+  "edited": "2026-12-28T02:00:00Z",
+  "status": {"folder": "ok"}
+}
+```
+
+`path` is the folder. `status.folder` is the folder as it is now: `ok`, `missing`, `unreadable` (a file is in its place, or NightAgent may not open it) or `unchecked` (it did not answer in time, or the project is removed and its folder is not looked at). A folder that was removed after the project was added stays in the list as `missing`. `state` is the state of the project, not of its folder: `active`, or `removed` after DELETE. The other fields are stored as they were sent, or with their defaults, and change nothing yet: `machine` (`""` is this machine), `description`, `context`, `decisions` (`normal`), `defaults` (`max_retries` `null` means the value of Settings), `one_at_a_time`, `managed`, `origin`, `temporary` and `edited`, which is `created` until a project can be changed.
+
+The list shows every project that is not removed. `?state=removed` shows only the removed ones, `?state=trashed` only the trashed ones (none in this release); any other value answers 400 `invalid_request`.
+
+`POST /api/projects` adds a project for a folder that is there already. `from` is `{"kind":"folder","path":"/srv/shop"}`; the kinds `empty` and `clone` answer 422 `invalid_project` with `fields.from`. It answers 201 with the item and `warnings`, a list of sentences that is `[]` when there is nothing to say, and the tag of the new project in the `ETag` header. `DELETE /api/projects/{id}` sets `state` to `removed` and keeps the entry: an ID is never used again, because old runs name it. There is no PUT yet.
+
+| Property | Rule |
+| --- | --- |
+| `name` | 1 to 120 characters, no control character. Two projects may have the same name. |
+| `id` | Optional. It starts with a small letter and has at most 32 small letters, digits and hyphens; without it NightAgent makes one from the name ("Shop site" becomes `shop-site`). `none`, `new` and the Windows device names (`con`, `prn`, `aux`, `nul`, `com1` to `com9`, `lpt1` to `lpt9`) are refused. The ID of a removed project is taken for good. |
+| `from.path` | A full path to a folder that exists, without `..` or a control character. NightAgent never creates, changes or deletes the folder of a project. The path is stored with its links resolved, so the item's `path` can differ from what was sent. |
+| `machine` | `""` or left out: only this machine can have a project in this release. |
+| `description` | Optional, up to 4,000 characters. |
+| `context` | Optional: `""`, a relative path inside the project or a full path, without `..`. `managed` is refused for an existing folder. |
+| `decisions` | `strict`, `normal` (default) or `loose`. |
+| `defaults` | `{model, timeout, max_retries, extra_args}`. `timeout` is empty or a time above zero such as `1h`; `max_retries` is 0 or more; left out, the item has `null`, the value of Settings. A property of the body cannot be `null`: leave it out instead, as for schedules. |
+| `one_at_a_time` | Default `true`. |
+| `temporary` | Left out. A value is refused: NightAgent only deletes folders that it made itself. |
+| `dry_run` | `true` runs every check and answers 200 with the item as it would be and the `warnings`, without an `ETag` header. Nothing is written. |
+
+`managed`, `origin`, `state`, `created` and `edited` cannot be sent: they answer 400 `invalid_request`, as any unknown property does.
+
+DELETE takes a body: `{}` and `{"files":"keep"}` mean the same, and the folder is kept. `{"files":"trash"}` answers 409 `not_managed` with `fields.files` for a folder that NightAgent did not make, and 422 `invalid_project` with `fields.files` for one it did, because this release cannot move a folder to the trash yet. Any other value of `files` answers 422 `invalid_project` with `fields.files`. An unknown property answers 400.
+
+A project chooses a folder and is not a sandbox, so any folder of the machine can be a project, a hidden one too, with these exceptions. The whole disk (`/`) is refused. So is a folder that is one of NightAgent's own, is inside one or contains one: the folder of the settings file (the configuration folder), the folders of Settings other than the Data folder (the inbox, the results and the others), the folder of the projects file and a folder that holds keys of NightAgent. The refusal names the folder and says whether the project's folder is inside it or contains it. A folder in the Data folder that is in none of them can be a project; the Data folder itself cannot, because it contains the others, and with the default `folders.share` the Data folder is inside the configuration folder, so nothing in it can. Also refused are a path with a control character (an invisible or line-separating one too), a path with `..` in it, a path through a link that leads nowhere, and a path that the system finds too long. The folders of settings that wait for a restart count too. The folder of a removed project is free for another project. A folder inside the folder of another project, or around it, is allowed and named in `warnings`.
+
+Every project has a tag of its own, made from its `id` and what a user can edit: `name`, `path`, `description`, `context`, `decisions`, `defaults`, `one_at_a_time` and `temporary`. It does not change with `state`, `status`, `created` or `edited`, and a change of another project never changes it. POST needs no `If-Match`. DELETE requires the project's tag in `If-Match`: a missing tag answers 428 `precondition_required`, a malformed one 400 `invalid_request`, and a tag of an earlier state of the project 412 `revision_changed`. Read the project again and repeat the change. An ID in the address that does not match the ID pattern answers 400 `invalid_request` for GET and DELETE; a bad `id` in the body of POST answers 422 `invalid_project`.
+
+NightAgent reads `projects.json` once, at the start. If the file cannot be read or is invalid, the service still starts, writes `project.state_failed` and answers every valid projects request, also POST with `dry_run`, with 503 `projects_unavailable` (`retryable` false) until a restart reads a good file. The file is left as it is. A failed save undoes the change in memory, answers 500 `internal_error` and sets the same fault: nothing changes until a restart. When only the last step of the save failed, `project.save_failed` says that the file was replaced, and the restart reads the list with the change. An edit of the file by hand while NightAgent runs is not seen, and the next change overwrites it. The version of the file is 1; a file of the first shape, with `folder` instead of `path`, still loads and the first change writes it in the new shape.
+
+| Status and code | When |
+| --- | --- |
+| 400 `invalid_request` | An unknown property, a malformed body, tag or ID in the address, or a `state` that is not `removed` or `trashed`. |
+| 403 `denied` | The service account may not open the folder. `fields` names `path`. |
+| 404 `not_found` | No project has this ID, the project is removed and DELETE is sent, or the route does not exist. |
+| 409 `id_exists` | Another project has this ID, or a removed one had it. `fields` names `id`. |
+| 409 `folder_taken` | Another project that is not removed has this folder. Capitals do not count: `/srv/Shop` and `/srv/shop` cannot both be projects. Folders are compared where their links lead; the folder of a project that does not answer in time is compared as it is stored. `fields` names `path`. |
+| 409 `not_managed` | DELETE with `files` `trash` for a folder that NightAgent did not make. `fields` names `files`. |
+| 412 `revision_changed` | The tag in `If-Match` is that of an earlier state of the project. |
+| 428 `precondition_required` | DELETE without `If-Match`. |
+| 422 `invalid_project` | A property that breaks the rules above, a folder that does not exist, is a file, is the whole disk or overlaps one of NightAgent's own folders, a path with `..`, a control character or a link that leads nowhere, or a `files` that cannot be used. `fields` names the property: `name`, `id`, `from`, `path`, `machine`, `description`, `context`, `decisions`, `defaults.timeout`, `defaults.max_retries`, `temporary` or `files`. |
+| 500 `internal_error` | The list could not be saved. |
+| 503 `no_answer` | The folder did not answer in time, for example on a network share that is down. |
+| 503 `projects_unavailable` | The file could not be read, or an earlier save failed. Correct the file or the folder, then restart NightAgent. |
+
+There is no `project_in_use` yet, because no prompt can name a project. The [log](EVENTS.md#projects) has `project.created`, `project.removed`, `project.save_failed` and `project.state_failed`.
+
 ## Connect an AI
 
 `GET /api/connect` returns `{enabled, path, login, tokens, environment, instructions, tools, events, hooks, hook_commands}` and either `assistant_model` or `assistant_problem`. `path` is that of the endpoint with the base path. `login` says whether the page asks for a password. `tokens` is `{"read":true,"write":false}`: which tokens exist, never the tokens. `environment` names the variable that holds a token. `tools` is what a session gets, each with `name`, `title`, `about`, `writes` and `hidden`. Each of `hooks` has its `id` and `last`, the outcome of its last delivery since the start: `{at,event,ok,test?,kind?,text,duration_ms}`.
@@ -305,7 +426,7 @@ The first entry behind a step also carries on the line of that step, with or wit
 | is done or failed, but should not have run, because that Retry was canceled | `blocked` with `reason: parent_skipped` and an `issue` that names the canceled step, such as `2b-tests should not have run, because 1b-plan was canceled`. The same holds when a step that it needs the success of failed in the Retry; a run of an earlier release does not block the entry for that. When the step before it went back to the chain instead, the `reason` is `parent_moved`. |
 | has not ended | `when.code` is `after`, with the file name of the step in `after`. |
 | failed, and the entry has `requires_success: false` | The link is met as after a step that is done: the entry starts, and its step is told what failed ([Run after a failure](#run-after-a-failure)). |
-| failed and the entry has `requires_success: true`, or was canceled or did not start | `when.code` is `blocked`, with `issue` such as `2b-tests failed`, `reason` and `step`. `retry: true` is there while `POST /api/runs/{run}/{prompt}/retry` would be accepted; it runs the step again, and the entry starts when it is done. `retry` is left out while that call would answer 409: another run is unfinished, the rule of [Run after a failure](#run-after-a-failure) does not let the step itself run (a step before it has not ended, or did not succeed while this step needs that), its report is being written, or the copy of its prompt is no longer in the archive. |
+| failed and the entry has `requires_success: true`, or was canceled or did not start | `when.code` is `blocked`, with `issue` such as `2b-tests failed`, `reason` and `step`. `retry: true` is there while `POST /api/runs/{run}/{prompt}/retry` would be accepted; it runs the step again, and the entry starts when it is done. `retry` is left out while that call would answer 409: another run is unfinished, the rule of [Run after a failure](#run-after-a-failure) does not let the step itself run (a step before it, in its run or in an earlier one, has not ended, or did not succeed while this step needs that), its report is being written, or the copy of its prompt is no longer in the archive. |
 | was skipped, went on in the chain, or its run is no longer in the history | `blocked` with `reason` and `step`, without `retry`. |
 
 `when.reason` names the cause for a client: `parent_failed`, `parent_canceled`, `parent_skipped`, `parent_not_started`, `parent_moved` (it went on in the chain) or `parent_gone` (its run is no longer in the history).
@@ -338,16 +459,16 @@ With several parents the first that skips decides; otherwise the step waits whil
 
 - `POST /api/queue` takes `"requires_success": true` or `false` for one prompt; with `history_steps` it answers 400 `invalid_request`, because each of those prompts keeps the value of its step. Without the field a prompt that History adds again keeps the value of its step, else the front matter of the prompt decides (`requires_success: true`), else it is `false`. `POST /api/queue/import` reads the front matter of each file; the import of an upgrade gives `true`. `POST /api/queue/drafts` keeps only what the text says.
 - `PUT /api/queue/{id}` with `{"requires_success": true}` by itself changes it, under `If-Match` like every change of an entry: 200 with the entry and the new `ETag` (a new revision also when the value stays), 412 `queue_changed` for an old revision, 404 `not_found`, 503 `queue_unavailable`, and 400 `invalid_request` when the body holds other fields too or none. It records `queue.changed` with `requires_success`, as a `PUT` of `content` does when its front matter changes the value. Turning it on behind a step that failed is accepted; the entry is then `blocked` with `reason: parent_failed`. A `PUT` of `content` whose front matter states the key sets the value again; a text without the key, and a rename, leave it.
-- A step of a run has `requires_success` too. A step without it is from a run made before this release and counts as `true`. A step that was skipped has the cause in its last event: `Skipped: the previous step failed`, `Skipped: the previous step was canceled` or `Skipped: the previous step was skipped`, and `step.skipped` carries it as `reason` (`parent_failed`, `parent_canceled`, `parent_skipped`) with `requires_success`.
+- A step of a run has `requires_success` too. A step without it is from a run made before this release and counts as `true`. A step that was skipped has the cause in its last event: `Skipped: the previous step failed`, `Skipped: the previous step was canceled` or `Skipped: the previous step was skipped`, and `step.skipped` carries it as `reason` (`parent_failed`, `parent_canceled`, `parent_skipped`) with `requires_success`. A step that a step of an earlier run holds has the words of its message after "because" instead, such as `Skipped: 2b-tests should not have run, because 1b-plan was canceled (2b-tests is a step of run 2026-12-21_2239)`, since no step of its own run was skipped; `reason` and `because` stay as they were.
 - A step that ran after a failed one got a note at the start of its new session (and again when the harness lost that session) that names each failed step with its error, on one line of at most 500 bytes, and the path of its answer. The step keeps what it was told as `failed_parents` (`step`, `status`, `why`, and `run` for a step of another run), saved when its first session starts and again after a Retry of the step. Every call to the report model gets a line `Previous step: <step> failed: <why>` from it, also when the report is made again after the failed step was retried.
-- Retry of a failed step does not run again the steps behind it that already ran; it runs those that were skipped or did not start. Retry of a step behind a failed one is accepted when that step's own rule lets it run.
+- Retry of a failed step does not run again the steps behind it that already ran; it runs those that were skipped or did not start. Retry of a step behind a failed one is accepted when that step's own rule lets it run. The rule asks earlier runs too: retry and rerun of a step answer HTTP 409 when a step of an earlier run that its prompt waited for (`after_steps`) was canceled, should not have run because the Retry of a step before it was canceled, or failed while this step requires success. The same holds for a step behind such a step in its run, also when that one is done. The error names the step that holds it and the run of that step, such as `2b-tests should not have run, because 1b-plan was canceled, so this step does not start (2b-tests is a step of run 2026-12-21_2239)`; the step that was canceled can be one of a run before that one. A step whose run is no longer in the history is not asked. A step without `requires_success`, from a run made before this release, is not refused for a failed step of an earlier run, only for one that was canceled or should not have run. A run asks the same before it starts a step: one that is queued again by the retry or rerun of a step before it, or that is still queued when the run goes on after a restart, is skipped, with `because` as the name of the step of the earlier run and a message that names that step and its run. A step that is running is not stopped; only what is behind it is skipped. A rerun queues the steps behind the step again, done ones too, and removes their answers, as inside one run, except a `done` step that a step of an earlier run holds (as above, or through a step before it in its run): it stays done with its answer, patch and report, because it could not run again, and it takes no part in the checks for a worker, a report or the copy of its prompt. A step that is not done, such as a failed, skipped, canceled or not started one, is queued again and then skipped, and nothing changes inside one run: a join behind a canceled step of its own run is queued again and skipped. Retry is unchanged. A step that is skipped this way never has `waits_for: "lane"`.
 - `queue.json` has `"version": 2`. A version 1 file is read once, with every entry as `requires_success: true`, and saved as version 2. A release before this one refuses a version 2 file, also an empty one: to go back, empty the chain, stop NightAgent and remove `results/.queue/queue.json`.
 
 ### What the closing hours leave
 
 When the working hours close during a run that the chain or `POST /api/runs` with `{}` started, a step that is running can finish. Every step that made no attempt goes back to the front of the chain, in order: NightAgent first saves the chain with these entries, then ends the steps in their run with status `moved` and records `step.moved`. After a restart between the two it finds the entries by their `went_on` and adds none twice.
 
-Such an entry has `from: "run"` and `went_on` (`run`, `step`). It keeps its name, or gets the next free one (`plan-2.md`) when the chain has that name by now, its chain letter where no other line has it, its prompt files and its links: to another step that went back as `after`, to a step of the run that is still running as `after_steps`. An entry that waited for a step that went back waits for its entry.
+Such an entry has `from: "run"` and `went_on` (`run`, `step`). It keeps its name, or gets the next free one (`plan-2.md`) when the chain has that name by now, its chain letter where no other line has it, its prompt files and its links: to another step that went back as `after`, to a step of the run that is still running as `after_steps`. A step keeps every step it waited for, done or not, in its run and in earlier runs, except one whose run is no longer in the history: a step can be run again, and the entry must then wait for it, or be held when that Retry is canceled. The next run tells the step of one that failed. An entry that waited for a step that went back waits for its entry.
 
 A `moved` step is no failure: `run.finished` counts it under `moved`, and retry and rerun of it answer HTTP 409. The stop time of such a run (`stop`) is when the working hours close; hours that never close give none. `POST /api/runs` with `{}` outside the hours gives the next `schedule.stop_after` that lies ahead, so a run never stops in the moment it is made. With rows in `schedule.windows` it gives the time the next working hours close, and so does a recurring run that starts outside the hours; one that starts inside them stops when they close. A recurring run keeps the earlier rule, and so does a run whose chain cannot be saved at that moment: their steps end as `not_started`. An `immediate` run and a `rerun` have no stop time. A step that a person canceled never goes back. While such a run is paused (`paused: true`), closing time leaves its steps that made no attempt as they are, and the run stays unfinished with the chain behind it; `POST /api/runs/{run}/resume` after the stop time sends them back to the chain then.
 

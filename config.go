@@ -76,6 +76,9 @@ type settings struct {
 	removed []removedKey
 	// missing says why there was no settings file to read, or is nil.
 	missing error
+	// outputProblem says why harness.output_dir could not be checked when these
+	// settings were loaded, or is nil (output_check.go).
+	outputProblem error
 }
 
 func loadSettings(path string) (*settings, error) {
@@ -392,7 +395,7 @@ func (s *settings) validate() error {
 	if err = validateHarness(s); err != nil {
 		return err
 	}
-	if err = validateOutputDir(s); err != nil {
+	if s.outputProblem, err = loadedOutputDir(s); err != nil {
 		return err
 	}
 	for _, limit := range []struct {

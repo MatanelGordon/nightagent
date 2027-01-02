@@ -182,7 +182,11 @@ func (e *engine) requeues(r *run, p *step, action string) ([]*step, error) {
 			break
 		}
 	}
-	if runVerdicts(r)[at] != verdictRun {
+	verdicts, earlier := e.verdictsOf(r)
+	if held := earlier[at]; held != nil {
+		return nil, errors.New(held.holds(", so this step does not start"))
+	}
+	if verdicts[at] != verdictRun {
 		return nil, errors.New("requeue the first unfinished step before it")
 	}
 	descendants := runDescendants(r, at)
@@ -191,10 +195,18 @@ func (e *engine) requeues(r *run, p *step, action string) ([]*step, error) {
 			return nil, errors.New("wait for the steps after it to finish")
 		}
 	}
+	// A done step that an earlier run holds cannot run again, so a Rerun leaves
+	// it done, with its answer: finished work is not thrown away for a step that
+	// cannot run. Inside one run nothing changes.
+	held := make([]bool, len(r.Steps))
+	if action == "rerun" {
+		held = e.heldSteps(r)
+	}
 	affected := []*step{p}
 	for _, i := range descendants {
 		q := r.Steps[i]
-		if q.Status != "moved" && (action == "rerun" || q.Status == "skipped" || q.Status == "not_started") {
+		keeps := action == "rerun" && q.Status == "done" && held[i]
+		if q.Status != "moved" && !keeps && (action == "rerun" || q.Status == "skipped" || q.Status == "not_started") {
 			affected = append(affected, q)
 		}
 	}

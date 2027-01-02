@@ -34,6 +34,9 @@
   export let ondone: (tab?: 'chain' | 'waiting', source?: string) => void = () => undefined;
   export let oncancel: () => void = () => undefined;
   const choosePromptFirst = 'Choose a prompt first.';
+  const nameTaken = 'That name is already in the queue. Choose another name.';
+  // missing says what no prompt is chosen for: nothing was picked, or what was written lacks its name or its text.
+  let missing = choosePromptFirst;
   const pageActive = resolveLoadsOnDestroy('add-prompt-sources');
   let initialized = '';
   let source = '';
@@ -69,6 +72,7 @@
   let leaving = false;
   let pendingLeave: (() => void) | null = null;
   let error = '';
+  let fileError = '';
   let summary = '';
   let showRename = false;
   let historyRename = '';
@@ -101,7 +105,7 @@
   $: seen = JSON.stringify([initialized, queue.revision, (queue.steps ?? []).map(stepKey), next.at, next.hours?.open, next.nightly?.code, activeRun]);
   $: askAgain(seen);
   $: {
-    origin; checking; error; valid; picked; displayName; entryByID; queue; requiresSuccess;
+    origin; missing; checking; error; valid; picked; displayName; entryByID; queue; requiresSuccess;
     summary = choiceSummary();
   }
   // Run now changes something only while the prompt would not start by itself right away: as the service says of
@@ -110,10 +114,11 @@
   $: if (timing === 'immediate' && !outside && !checking) timing = '';
   $: footerLabel = timing === 'draft' ? 'Save draft' : timing === 'immediate' || plan?.code === 'next' && !plan.behind ? 'Run now' : 'Add to queue';
   $: canSubmit = !!origin && (timing === 'draft' ? !draftReason : timing === 'immediate' ? outside : valid);
-  $: sentence = !origin ? choosePromptFirst : checking ? 'Checking…' : plan ? starts(plan, next) : error ? '' : 'Checking…';
+  $: sentence = !origin ? missing : checking ? 'Checking…' : plan ? starts(plan, next) : error === nameTaken ? error : error ? '' : 'Checking…';
   function initializeRoute(route: Record<string, string>, signature: string) {
     initialized = signature;
     leaving = false;
+    missing = choosePromptFirst;
     source = addressedSource(route.source, sources);
     inboxOffered = false;
     retryUsesInbox = false;
@@ -131,6 +136,7 @@
     timing = '';
     plan = undefined;
     error = '';
+    fileError = '';
     valid = false;
     showRename = false;
     historyRename = '';
@@ -150,12 +156,14 @@
 
   function clearChoice() {
     origin = '';
+    missing = choosePromptFirst;
     timing = '';
     source = '';
     file = '';
     name = '';
     uploadContent = '';
     error = '';
+    fileError = '';
     showRename = false;
     void validateChoice();
   }
@@ -214,7 +222,7 @@
   function pickedLabels() { return [...picked].map(labelFor); }
 
   function choiceSummary() {
-    if (!origin) return choosePromptFirst;
+    if (!origin) return missing;
     if (checking) return 'Checking this choice…';
     if (error) return '';
     if (!valid) return 'Checking this choice…';
@@ -248,11 +256,13 @@
     writtenContent = content;
     const trimmed = value.trim();
     const wrongName = /^[.]|[\\/]/.test(trimmed);
+    const wrongNameText = 'Enter a name without slashes or a leading dot.';
     name = trimmed && !/\.md$/i.test(trimmed) ? trimmed + '.md' : trimmed;
     origin = name && content.trim() && !wrongName ? 'write' : '';
+    missing = wrongName ? wrongNameText : !trimmed && content.trim() ? 'Give the prompt a name.' : trimmed && !content.trim() ? 'Write the prompt text.' : choosePromptFirst;
     if (!origin) {
       void validateChoice();
-      error = wrongName ? 'Enter a name without slashes or a leading dot.' : '';
+      error = wrongName ? wrongNameText : '';
       return;
     }
     checkSoon();
@@ -286,10 +296,10 @@
   async function chooseUpload(chosen: File | undefined) {
     if (!chosen || busy) return;
     if (origin && origin !== 'upload') clearChoice();
+    fileError = '';
     if (!chosen.name.toLowerCase().endsWith('.md')) {
-      error = `${chosen.name} is not a .md file. Choose a Markdown file.`;
-      valid = false;
-      return;
+      fileError = `${chosen.name} is not a .md file. Choose a Markdown file.`;
+      return; // A file chosen before stays the choice and can still be added.
     }
     let content: string;
     try { content = await chosen.text(); }
@@ -334,7 +344,7 @@
   function errorMessage(caught: unknown) {
     if (!(caught instanceof QueueClientError)) return 'The prompt could not be added. Try again or check the Activity page.';
     if (queueChanged(caught)) return 'The queue changed while you were choosing. Picks that are no longer there were removed, and NightAgent checks again.';
-    if (caught.code === 'name_taken') return 'That name is already in the queue. Choose another name.';
+    if (caught.code === 'name_taken') return nameTaken;
     if (sources.length && (caught.code === 'source_unavailable' || caught.code === 'source_gone')) {
       return sourceProblem(caught.code, origin, source, sources);
     }
@@ -525,6 +535,9 @@
       const added = await addQueueEntry(input, queue, false);
       // Without a plan it has left the queue before the answer: its run has started.
       notify({ tone: 'success', text: `${label} ${added.entries && added.entries.length > 1 ? 'were' : 'was'} added. ${starts(planOf(added) ?? { code: 'next' }, next)}`.trim(), key: 'add-prompt' });
+      // The Queue chooses List or Flow from what it is given first, so it gets the queue with the new prompt. A read
+      // that fails is told by the page; the prompt is added all the same, so the person still lands on the Queue.
+      await refresh().catch(() => undefined);
       leaving = true;
       ondone('chain');
     } catch (caught) {
@@ -556,7 +569,7 @@
     <RerunFiles run={historyRun} steps={historySteps} editable={editingHistory} editContent={historyContent} dirty={historyContent !== historyOriginalContent} {sources} {stepSources} onedit={(content) => { historyContent = content; checkSoon(); }} />
   {:else}
     <PromptFilePicker
-      bind:this={picker} {sources} {device} {writtenName} {writtenContent} onwrite={writePrompt}
+      bind:this={picker} {sources} {device} {fileError} {writtenName} {writtenContent} onwrite={writePrompt}
       selectedSource={origin === 'waiting' ? source : ''} selectedFile={origin === 'waiting' ? file : ''}
       bind:selectedItem
       onwaiting={chooseWaiting} onupload={chooseUpload} onclear={clearChoice}

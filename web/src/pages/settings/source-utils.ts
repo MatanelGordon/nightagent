@@ -1,5 +1,5 @@
 import { sourcePlace, storedSource, type QueueState } from '../../lib/queue';
-import { SOURCE_SECRET_MASK, type Source, type SourceDraft, type SourceHealth, type SourceKind, type SourceList } from '../../lib/sources';
+import { SOURCE_SECRET_MASK, type Source, type SourceDraft, type SourceField, type SourceHealth, type SourceKind, type SourceList } from '../../lib/sources';
 import { submittedFields } from './field-utils';
 
 export function clone<T>(value: T): T {
@@ -13,16 +13,59 @@ export function draftFrom(source: Source): SourceDraft {
   return draft;
 }
 
+// readOnlyKind says whether a kind only reads prompts for now. The service refuses such a source without read only.
+export const readOnlyKind = (name: string) => name === 'sftp';
+
 export function newDraft(kind: SourceKind): SourceDraft {
+  const readOnly = readOnlyKind(kind.name);
   return {
     id: '', kind: kind.name, name: '', enabled: true,
-    schedule_by_name: false, snapshot: 'move', read_only: false, timeout: '30s',
+    schedule_by_name: false, snapshot: readOnly ? 'keep' : 'move', read_only: readOnly, timeout: '30s',
     fields: Object.fromEntries(kind.fields.map((field) => [field.key, clone(field.default)]))
   };
 }
 
+// An SFTP source signs in with a private key or with a password. The fields of the other way are not drawn,
+// and they are sent empty, so a saved password never stays beside a key.
+const signInFields = { key: ['key_file', 'key_env'], password: ['password'] };
+export const signInOf = (draft: SourceDraft): 'key' | 'password' => draft.fields.auth === 'password' ? 'password' : 'key';
+
+export function hiddenFields(draft: SourceDraft, kind: SourceKind | undefined): string[] {
+  if (kind?.name !== 'sftp' || !kind.fields.some((field) => field.key === 'auth')) return [];
+  const other = signInFields[signInOf(draft) === 'key' ? 'password' : 'key'];
+  return other.filter((key) => kind.fields.some((field) => field.key === key));
+}
+
+// What the service allows for these fields of an SFTP source. It checks them itself; the form only says so earlier.
+const sftpCounts: Record<string, [number, number]> = { read_connections: [1, 8], write_connections: [1, 4] };
+const sftpHints: Record<string, string> = { read_connections: '1 to 8', write_connections: '1 to 4', refresh_interval: '10s to 1h' };
+
+// formFields are the fields of a kind as the form draws them. For SFTP the way to sign in stands before its own fields.
+export function formFields(draft: SourceDraft, kind: SourceKind): SourceField[] {
+  if (kind.name !== 'sftp') return kind.fields;
+  const hidden = hiddenFields(draft, kind);
+  const shown = kind.fields.filter((field) => !hidden.includes(field.key)).map((field) => {
+    const hint = sftpHints[field.key];
+    return hint && !field.help.includes(hint) ? { ...field, help: `${field.help} From ${hint}.`.trim() } : field;
+  });
+  const auth = shown.find((field) => field.key === 'auth');
+  const rest = shown.filter((field) => field !== auth);
+  const at = rest.findIndex((field) => Object.values(signInFields).flat().includes(field.key));
+  return auth && at >= 0 ? [...rest.slice(0, at), auth, ...rest.slice(at)] : shown;
+}
+
+function boundProblem(kind: string, key: string, value: string): string {
+  if (kind !== 'sftp') return '';
+  const count = sftpCounts[key];
+  if (count) return Number.isInteger(Number(value)) && Number(value) >= count[0] && Number(value) <= count[1] ? '' : `Use a whole number from ${count[0]} to ${count[1]}.`;
+  if (key !== 'refresh_interval') return '';
+  return seconds(value) >= 10 && seconds(value) <= 3600 ? '' : 'Use a time from 10s to 1h.';
+}
+
 export function submittedSource(draft: SourceDraft, list: SourceList): SourceDraft {
-  return submittedFields(draft, list);
+  const hidden = hiddenFields(draft, list.kinds.find((item) => item.name === draft.kind));
+  if (!hidden.length) return submittedFields(draft, list);
+  return submittedFields({ ...draft, fields: { ...draft.fields, ...Object.fromEntries(hidden.map((key) => [key, ''])) } }, list);
 }
 
 export function connectionKey(draft: SourceDraft): string {
@@ -59,11 +102,17 @@ export function draftProblems(draft: SourceDraft, baseline: SourceDraft, list: S
   if (isNew && !/^[a-z][a-z0-9-]{0,31}$/.test(draft.id)) problems.id = 'Start with a letter, then use lowercase letters, digits and hyphens, at most 32.';
   else if (isNew && list.items.some((item) => item.id === draft.id)) problems.id = 'A source with this ID already exists.';
   if (list.items.some((item) => item.builtin && item.id === draft.id)) return { ...problems, ...timeProblem(draft) };
-  for (const field of list.kinds.find((item) => item.name === draft.kind)?.fields ?? []) {
+  const kind = list.kinds.find((item) => item.name === draft.kind);
+  const hidden = hiddenFields(draft, kind);
+  for (const field of kind?.fields ?? []) {
+    if (hidden.includes(field.key)) continue;
     const value = String(draft.fields[field.key] ?? '').trim();
+    const problem = value ? boundProblem(draft.kind, field.key, value) : '';
+    if (problem) problems[field.key] = problem;
     if (value) continue;
     if (field.secret && baseline.fields[field.key] === SOURCE_SECRET_MASK && !cleared[field.key]) problems[field.key] = 'Type the new value, or keep the old one.';
-    else if (field.required) problems[field.key] = `${field.label} is needed.`;
+    // The password is only drawn for an SFTP source that signs in with it.
+    else if (field.required || draft.kind === 'sftp' && field.key === 'password') problems[field.key] = `${field.label} is needed.`;
   }
   return { ...problems, ...timeProblem(draft) };
 }
@@ -81,7 +130,7 @@ export function refusedField(message: string, draft: SourceDraft, kind: SourceKi
   }
   if (!message.startsWith(`${start}.`)) return {};
   const [, key, rest] = /^([a-z_]+)[\s:]+(.*)$/s.exec(message.slice(start.length + 1)) ?? [];
-  const labels: Record<string, string> = { id: 'ID', name: 'Name', timeout: 'Time limit', ...Object.fromEntries(kind.fields.map((field) => [field.key, field.label])) };
+  const labels: Record<string, string> = { id: 'ID', name: 'Name', timeout: 'Time limit', read_only: 'Read only', ...Object.fromEntries(kind.fields.map((field) => [field.key, field.label])) };
   return key && labels[key] ? { [key]: `${labels[key]} ${rest}`.replace(/\.?$/, '.') } : {};
 }
 
