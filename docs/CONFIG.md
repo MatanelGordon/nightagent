@@ -98,7 +98,7 @@ The `sftp` kind reads prompts from a folder on an SFTP server. It signs in with 
 | `port` | `22` | Port of the server. |
 | `user` | required | User to sign in as: one name of at most 64 bytes, without spaces. |
 | `path` | required | Folder on the server that holds the prompts. Absolute. |
-| `host_key` | required | The server's public key as one line, such as `ssh-ed25519 AAAA…`. NightAgent connects only to a server that shows this key. |
+| `host_key` | required | The server's public key as one line, such as `ssh-ed25519 AAAA…`. NightAgent connects only to a server that shows this key. Ed25519, ECDSA and RSA keys are accepted; a certificate and other types, such as `ssh-dss`, are refused. |
 | `auth` | `key` | How NightAgent signs in: `key` for a private key, or `password` for the password of the account. |
 | `key_file` | empty | Full path of a file on this machine with the private key, at most 64 KiB and outside the folders of NightAgent. NightAgent reads it when it connects and never stores its content. A key with a passphrase is not supported. |
 | `key_env` | empty | Name of an environment variable that holds the private key, in upper case, such as `NIGHTAGENT_SFTP_KEY`. |
@@ -125,6 +125,8 @@ With `auth: key`, set exactly one of `key_file` and `key_env` and no `password`.
 | `sources.<id>.write_connections must be from 1 to 4` | The number is outside its bounds. |
 | `sources.<id>.refresh_interval must be from 10s to 1h` | The time is outside its bounds. |
 | `sources.<id>.port must be from 1 to 65535` | The port is not a port. |
+| `sources.<id>.host_key must be one public key line, …` | The text is not one public key. |
+| `sources.<id>.host_key must be a plain host key of type Ed25519, ECDSA or RSA, not a certificate` | The line is a host certificate or a key of another type. |
 | `sources.<id>.read_only must be true: …` | The source is not read only. |
 | `sources.<id>.outputs must be empty: …` | `outputs` is set. |
 

@@ -157,7 +157,7 @@ An item of kind `sftp` in `GET /api/sources` has `status.pool`, the state of its
 }
 ```
 
-`state` is `idle` (nothing open yet), `ok`, `limited` (the server allows fewer connections than `size`; `limited_to` says how many) or `down` (the last connect failed; `retry_at` is when the next one is tried). `last_error` is at most 300 bytes and holds no secret. `limited_to`, `last_error`, `last_error_at` and `retry_at` are left out when they do not apply.
+`state` is `idle` (nothing open yet), `ok`, `limited` (the server allows fewer connections than `size`) or `down` (the last connect failed; `retry_at` is when the next one is tried). `last_error` is at most 300 bytes and holds no secret. `limited_to` is there only for a kind of connection that the server limits, and says how many of them it allows now; `0` means none. `limited_to`, `last_error`, `last_error_at` and `retry_at` are left out when they do not apply.
 
 ### Order the sources
 
