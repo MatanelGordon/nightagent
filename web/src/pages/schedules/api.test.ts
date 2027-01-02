@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { onRequestFailed } from '../../lib/api';
-import { listSchedules, previewDates, readSchedule } from './api';
+import { listAllSchedules, previewDates, readSchedule } from './api';
 
 describe('schedule API', () => {
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
@@ -64,7 +64,7 @@ const capabilities = { enabled: true, scripts_enabled: true, service_timezone: '
 const item = (n: number) => ({ id: `s${n}`, name: `S ${n}`, revision: 'r', enabled: true, timezone: 'UTC', type: 'daily', summary: '', state: 'scheduled' });
 const page = (from: number, to: number, next = '') => Response.json({ capabilities, items: Array.from({ length: to - from }, (_, i) => item(from + i)), next_cursor: next });
 
-describe('listSchedules', () => {
+describe('listAllSchedules', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it('reads every page and keeps the capabilities of the first', async () => {
@@ -72,7 +72,7 @@ describe('listSchedules', () => {
       .mockResolvedValueOnce(page(0, 200, 'c1'))
       .mockResolvedValueOnce(Response.json({ capabilities: { ...capabilities, enabled: false }, items: [item(200)], next_cursor: '' }));
     vi.stubGlobal('fetch', fetcher);
-    const list = await listSchedules({ q: 'x' });
+    const list = await listAllSchedules({ q: 'x' });
     expect(list.items).toHaveLength(201);
     expect(list.capabilities.enabled).toBe(true);
     const urls = fetcher.mock.calls.map(([url]) => new URL(String(url), 'http://x').searchParams);
@@ -88,19 +88,19 @@ describe('listSchedules', () => {
       .mockResolvedValueOnce(page(0, 1, 'c1')).mockResolvedValueOnce(changed())
       .mockResolvedValueOnce(page(0, 2));
     vi.stubGlobal('fetch', fetcher);
-    expect((await listSchedules()).items).toHaveLength(2);
+    expect((await listAllSchedules()).items).toHaveLength(2);
     expect(fetcher).toHaveBeenCalledTimes(3);
 
     const always = vi.fn(async () => changed());
     vi.stubGlobal('fetch', always);
-    await expect(listSchedules()).rejects.toThrow('The list changed.');
+    await expect(listAllSchedules()).rejects.toThrow('The list changed.');
     expect(always).toHaveBeenCalledTimes(4);
   });
 
   it('stops when a cursor comes twice', async () => {
     const fetcher = vi.fn(async () => page(0, 1, 'same'));
     vi.stubGlobal('fetch', fetcher);
-    const list = await listSchedules();
+    const list = await listAllSchedules();
     expect(list.items.length).toBeLessThanOrEqual(2);
     expect(fetcher).toHaveBeenCalledTimes(2);
   });

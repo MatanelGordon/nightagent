@@ -22,6 +22,10 @@ export type ScheduleDefinition = {
 };
 export type ScheduleHistory = RunRef & { revision: string; timezone: string; summary: string; finished?: string; attempts: number; report: string };
 
+// listSchedules reads the first page of the schedules; query narrows it down.
+export const listSchedules = (query: Record<string, string> = {}) =>
+  requestJSON<ScheduleList>(`schedules?${new URLSearchParams({ ...query, limit: '50' })}`);
+
 const PAGE_SIZE = '200';
 const RESTARTS = 3;
 
@@ -34,7 +38,7 @@ async function readPages(query: Record<string, string>): Promise<ScheduleList> {
   do {
     const page = await requestJSON<ScheduleList>(`schedules?${new URLSearchParams({ ...query, limit: PAGE_SIZE, ...(cursor ? { cursor } : {}) })}`);
     first ??= page;
-    items.push(...page.items);
+    items.push(...(page.items ?? []));
     cursor = page.next_cursor ?? '';
     if (seen.has(cursor)) break;
     seen.add(cursor);
@@ -42,9 +46,9 @@ async function readPages(query: Record<string, string>): Promise<ScheduleList> {
   return { capabilities: first.capabilities, items };
 }
 
-// listSchedules reads all pages of the schedules; query narrows it down. When the list changes between two pages
+// listAllSchedules reads all pages, for a list that counts them. When the list changes between two pages
 // the server says list_changed, and the reading starts again from the first page.
-export async function listSchedules(query: Record<string, string> = {}): Promise<ScheduleList> {
+export async function listAllSchedules(query: Record<string, string> = {}): Promise<ScheduleList> {
   for (let restart = 0; ; restart++) {
     try { return await readPages(query); }
     catch (reason) {

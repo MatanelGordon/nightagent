@@ -11,7 +11,7 @@
   import Switch from '../../lib/ui/Switch.svelte';
   import When from './when/When.svelte';
   import { describeWhen } from './when/describe';
-  import { listSchedules, readSchedule, toggleProblem, uiState, type ScheduleList, type ScheduleSummary } from './api';
+  import { listAllSchedules, readSchedule, toggleProblem, uiState, type ScheduleList, type ScheduleSummary } from './api';
 
   export let title = 'Schedules';
   const pageActive = resolveLoadsOnDestroy('schedules');
@@ -44,7 +44,7 @@
     const mine = ++asking;
     try {
       const asked = filtered;
-      const next = await listSchedules({ q, state, type });
+      const next = await listAllSchedules({ q, state, type });
       if (!pageActive() || mine < shown) return;
       shown = mine;
       data = next;
