@@ -1,6 +1,6 @@
 /* The Moon home: the words around the moon, the corners and the plain view. Colours come from tokens.css and the stone of each moon. */
 .moon-home {
-  position: fixed; inset: 0; overflow: hidden; touch-action: none; user-select: none; cursor: grab; color: var(--color-fg); font: 14px/1.5 var(--font-sans, system-ui, sans-serif);
+  position: fixed; inset: 0; overflow: hidden; touch-action: pinch-zoom; user-select: none; cursor: grab; color: var(--color-fg); font: 14px/1.5 var(--font-sans, system-ui, sans-serif);
   background:
     radial-gradient(90% 70% at 14% 4%, color-mix(in srgb, var(--color-ink-600) 60%, transparent), transparent 65%),
     radial-gradient(80% 60% at 92% 96%, color-mix(in srgb, var(--color-ink-700) 50%, transparent), transparent 62%),

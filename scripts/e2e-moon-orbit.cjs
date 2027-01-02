@@ -67,6 +67,9 @@ async function checkOrbit({check}, service, page) {
           JSON.stringify(one),
         );
       assert.equal(await page.locator('[data-moon]').count(), 4);
+      // One finger turns the orbit, and two fingers still zoom the page.
+      const touch = (home) => getComputedStyle(home).touchAction;
+      assert.equal(await page.locator('.moon-home').evaluate(touch), 'pinch-zoom');
     },
   );
   await check(
