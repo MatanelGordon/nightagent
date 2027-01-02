@@ -12,13 +12,10 @@ import (
 
 func TestProjectsStoreMissingFileIsEmpty(t *testing.T) {
 	s := quietSettings(t, nil)
-	disk, tag, err := readProjects(s)
+	disk, err := readProjects(s)
 	must(t, err)
 	if disk.Version != projectsVersion || disk.Projects == nil || len(disk.Projects) != 0 {
 		t.Fatalf("the list without a file: %+v", disk)
-	}
-	if tag != `"`+digest(nil)+`"` {
-		t.Errorf("the tag without a file: %s", tag)
 	}
 	if _, err := os.Lstat(filepath.Dir(projectsPath(s))); !os.IsNotExist(err) {
 		t.Errorf("a read made the folder: %v", err)
@@ -46,16 +43,13 @@ func TestProjectsStoreRoundTrip(t *testing.T) {
 	if info.Mode().Perm() != 0600 {
 		t.Errorf("the mode is %v, want 0600", info.Mode().Perm())
 	}
-	got, tag, err := readProjects(s)
+	got, err := readProjects(s)
 	must(t, err)
 	if got.Version != 1 || !reflect.DeepEqual(got.Projects, want.Projects) {
 		t.Errorf("read %+v, want %+v", got, want)
 	}
 	b, err := os.ReadFile(projectsPath(s))
 	must(t, err)
-	if tag != `"`+digest(b)+`"` {
-		t.Errorf("the tag %s is not the digest of the file", tag)
-	}
 	// The file has the names of the spec, and every field of a plain project.
 	file := string(b)
 	for _, part := range []string{
@@ -86,7 +80,7 @@ func TestProjectsStoreReadsM6File(t *testing.T) {
 `
 	must(t, os.MkdirAll(filepath.Dir(projectsPath(s)), 0700))
 	must(t, os.WriteFile(projectsPath(s), []byte(content), 0600))
-	got, tag, err := readProjects(s)
+	got, err := readProjects(s)
 	must(t, err)
 	shop, docs := time.Date(2026, 5, 4, 3, 2, 1, 0, time.UTC), time.Date(2026, 5, 5, 3, 2, 1, 0, time.UTC)
 	want := []project{
@@ -97,9 +91,6 @@ func TestProjectsStoreReadsM6File(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got.Projects, want) {
 		t.Errorf("read %+v, want %+v", got.Projects, want)
-	}
-	if tag != `"`+digest([]byte(content))+`"` {
-		t.Errorf("the tag %s is not the digest of the file", tag)
 	}
 	after, err := os.ReadFile(projectsPath(s))
 	must(t, err)
@@ -133,7 +124,7 @@ func TestProjectsStoreRefusesBadIDs(t *testing.T) {
 			content := `{"version":1,"projects":[` + entries + `]}`
 			must(t, os.MkdirAll(filepath.Dir(projectsPath(s)), 0700))
 			must(t, os.WriteFile(projectsPath(s), []byte(content), 0600))
-			if disk, _, err := readProjects(s); err == nil {
+			if disk, err := readProjects(s); err == nil {
 				t.Fatalf("the file was read: %+v", disk.Projects)
 			}
 			after, err := os.ReadFile(projectsPath(s))
@@ -163,7 +154,7 @@ func TestProjectsStoreRefusesUnknownVersionAndKeys(t *testing.T) {
 			s := quietSettings(t, nil)
 			must(t, os.MkdirAll(filepath.Dir(projectsPath(s)), 0700))
 			must(t, os.WriteFile(projectsPath(s), []byte(content), 0600))
-			if _, _, err := readProjects(s); err == nil {
+			if _, err := readProjects(s); err == nil {
 				t.Fatal("the file was read")
 			}
 			after, err := os.ReadFile(projectsPath(s))
@@ -172,5 +163,32 @@ func TestProjectsStoreRefusesUnknownVersionAndKeys(t *testing.T) {
 				t.Errorf("the file changed to %s", after)
 			}
 		})
+	}
+}
+
+// The tag of a project covers what a user can edit, and nothing else.
+func TestProjectTag(t *testing.T) {
+	base := newProject("shop", "Shop", "/srv/shop", time.Date(2026, 5, 4, 3, 2, 1, 0, time.UTC))
+	tag := projectTag(base)
+	same := base
+	same.State, same.Created, same.Edited, same.Managed = projectStateRemoved, time.Now(), time.Now(), true
+	if projectTag(same) != tag {
+		t.Error("the state, the times or managed changed the tag")
+	}
+	retries := 1
+	for name, change := range map[string]func(*project){
+		"id": func(p *project) { p.ID = "other" }, "name": func(p *project) { p.Name = "B" }, "path": func(p *project) { p.Path = "/b" },
+		"description": func(p *project) { p.Description = "d" }, "context": func(p *project) { p.Context = "c" },
+		"decisions": func(p *project) { p.Decisions = "loose" }, "defaults": func(p *project) { p.Defaults.MaxRetries = &retries },
+		"one_at_a_time": func(p *project) { p.OneAtATime = false }, "temporary": func(p *project) { p.Temporary = &projectTemporary{Days: 1} },
+	} {
+		changed := base
+		change(&changed)
+		if projectTag(changed) == tag {
+			t.Errorf("a change of %s left the tag", name)
+		}
+	}
+	if !strings.HasPrefix(tag, `"`) || !strings.HasSuffix(tag, `"`) || len(tag) != 66 {
+		t.Errorf("the tag %s is no quoted digest", tag)
 	}
 }

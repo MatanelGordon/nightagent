@@ -18,9 +18,8 @@ import (
 )
 
 type projectsAnswer struct {
-	ETag    string        `json:"etag"`
-	SavedIn string        `json:"saved_in"`
-	Items   []projectItem `json:"items"`
+	ETag  string        `json:"-"` // the header of the answer
+	Items []projectItem `json:"items"`
 	// The four keys that the list has from the start and that nothing fills yet.
 	Machines    json.RawMessage `json:"machines"`
 	ManagedRoot *string         `json:"managed_root"`
@@ -28,7 +27,7 @@ type projectsAnswer struct {
 	Issue       json.RawMessage `json:"issue"`
 }
 
-// ifMatch sends the tag that a request read the list with.
+// ifMatch sends the tag that a request read the project with.
 func ifMatch(tag string) func(*http.Request) {
 	return func(r *http.Request) { r.Header.Set("If-Match", tag) }
 }
@@ -42,10 +41,40 @@ func projectsList(t *testing.T, e *engine) projectsAnswer {
 	}
 	var answer projectsAnswer
 	must(t, json.Unmarshal(response.Body.Bytes(), &answer))
-	if answer.ETag == "" || answer.ETag != response.Header().Get("ETag") {
-		t.Fatalf("etag %q, header %q", answer.ETag, response.Header().Get("ETag"))
+	if answer.ETag = response.Header().Get("ETag"); answer.ETag == "" {
+		t.Fatalf("the list has no ETag: %s", response.Body)
 	}
 	return answer
+}
+
+// projectTagOf is the tag of one project, read as a client reads it.
+func projectTagOf(t *testing.T, e *engine, id string) string {
+	t.Helper()
+	response := send(e, "GET", "/api/projects/"+id, "", nil)
+	if response.Code != 200 || response.Header().Get("ETag") == "" {
+		t.Fatalf("GET /api/projects/%s: %d %s", id, response.Code, response.Body)
+	}
+	return response.Header().Get("ETag")
+}
+
+// deleteProject removes a project with the tag that it has now.
+func deleteProject(t *testing.T, e *engine, id, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	return send(e, "DELETE", "/api/projects/"+id, body, ifMatch(projectTagOf(t, e, id)))
+}
+
+// restarted closes the engine and starts another one on the same settings.
+func restarted(t *testing.T, e *engine, s *settings) *engine {
+	t.Helper()
+	e.close()
+	return idleEngine(t, s)
+}
+
+// projectsFileOf writes projects.json before an engine is started.
+func projectsFileOf(t *testing.T, s *settings, content string) {
+	t.Helper()
+	must(t, os.MkdirAll(filepath.Dir(projectsPath(s)), 0700))
+	write(t, projectsPath(s), content)
 }
 
 // projectFolderIn makes a folder apart from NightAgent's own folders, with
@@ -78,7 +107,7 @@ func projectBodyFrom(id, name string, from projectFrom) string {
 // addTestProject adds a project over the API, or fails the test.
 func addTestProject(t *testing.T, e *engine, id, name, folder string) {
 	t.Helper()
-	response := send(e, "POST", "/api/projects", projectBody(id, name, folder), ifMatch(projectsList(t, e).ETag))
+	response := send(e, "POST", "/api/projects", projectBody(id, name, folder), nil)
 	if response.Code != 201 {
 		t.Fatalf("POST /api/projects: %d %s", response.Code, response.Body)
 	}
@@ -102,8 +131,13 @@ func TestProjectsAPIListEmpty(t *testing.T) {
 		t.Fatalf("the empty list: %d %s", response.Code, response.Body)
 	}
 	answer := projectsList(t, e)
-	if answer.SavedIn != projectsPath(s) || answer.ETag != `"`+digest(nil)+`"` {
-		t.Errorf("the empty list: %+v", answer)
+	if answer.ETag != projectsTag(projectsDisk{Version: projectsVersion, Projects: []project{}}) {
+		t.Errorf("the tag of the empty list: %+v", answer)
+	}
+	var keys map[string]json.RawMessage
+	must(t, json.Unmarshal(response.Body.Bytes(), &keys))
+	if len(keys) != 5 || keys["items"] == nil || keys["machines"] == nil || keys["managed_root"] == nil || keys["disk"] == nil || keys["issue"] == nil {
+		t.Errorf("the list has the keys %v, want items, machines, managed_root, disk and issue", keys)
 	}
 	if string(answer.Machines) != "[]" || answer.ManagedRoot == nil || *answer.ManagedRoot != "" || string(answer.Disk) != "null" || string(answer.Issue) != "null" {
 		t.Errorf("machines, managed_root, disk and issue of the empty list: %s", response.Body)
@@ -119,7 +153,7 @@ func TestProjectsAPIAddListDelete(t *testing.T) {
 	folder := projectFolderIn(t, s, "shop")
 	write(t, filepath.Join(folder, "keep.txt"), "kept")
 	first := projectsList(t, e)
-	response := send(e, "POST", "/api/projects", projectBody("", " Shop site ", folder+"/"), ifMatch(first.ETag))
+	response := send(e, "POST", "/api/projects", projectBody("", " Shop site ", folder+"/"), nil)
 	if response.Code != 201 {
 		t.Fatalf("add: %d %s", response.Code, response.Body)
 	}
@@ -139,17 +173,17 @@ func TestProjectsAPIAddListDelete(t *testing.T) {
 		t.Errorf("the item has the key folder: %s", response.Body)
 	}
 	listed := projectsList(t, e)
-	if len(listed.Items) != 1 || !reflect.DeepEqual(listed.Items[0], added) || listed.ETag == first.ETag || listed.ETag != response.Header().Get("ETag") {
+	if len(listed.Items) != 1 || !reflect.DeepEqual(listed.Items[0], added) || listed.ETag == first.ETag || response.Header().Get("ETag") != projectTag(added.project) || projectTagOf(t, e, "shop-site") != projectTag(added.project) {
 		t.Fatalf("listed %+v, added %+v with %s", listed, added, response.Header().Get("ETag"))
 	}
 	addTestProject(t, e, "docs", "Docs", projectFolderIn(t, s, "docs"))
-	response = send(e, "DELETE", "/api/projects/shop-site", "{}", ifMatch(projectsList(t, e).ETag))
+	response = deleteProject(t, e, "shop-site", "{}")
 	var rest projectsAnswer
 	must(t, json.Unmarshal(response.Body.Bytes(), &rest))
-	if response.Code != 200 || len(rest.Items) != 1 || rest.Items[0].ID != "docs" || rest.ETag != response.Header().Get("ETag") {
+	if response.Code != 200 || len(rest.Items) != 1 || rest.Items[0].ID != "docs" {
 		t.Fatalf("remove: %d %s", response.Code, response.Body)
 	}
-	if got := projectsList(t, e); len(got.Items) != 1 || got.ETag != rest.ETag {
+	if got := projectsList(t, e); len(got.Items) != 1 || got.ETag != response.Header().Get("ETag") {
 		t.Errorf("after the removal: %+v", got)
 	}
 	if b, err := os.ReadFile(filepath.Join(folder, "keep.txt")); err != nil || string(b) != "kept" {
@@ -167,7 +201,6 @@ func TestProjectsAPIRefusals(t *testing.T) {
 		return path
 	}
 	free := folder(filepath.Join(dir, "free"))
-	braced := folder(filepath.Join(dir, "{free}"))
 	keys := folder(filepath.Join(dir, "keys"))
 	t.Setenv("CREDENTIALS_DIRECTORY", keys)
 	write(t, filepath.Join(dir, "file.txt"), "a file")
@@ -211,9 +244,11 @@ func TestProjectsAPIRefusals(t *testing.T) {
 		{name: "a timeout below zero", body: with("defaults", map[string]any{"timeout": "-1h"}), status: 422, code: "invalid_project", field: "defaults.timeout"},
 		{name: "retries below zero", body: with("defaults", map[string]any{"max_retries": -1}), status: 422, code: "invalid_project", field: "defaults.max_retries"},
 		{name: "a relative folder", body: projectBody("a", "A", "free"), status: 422, code: "invalid_project", field: "path"},
-		{name: "a long folder", body: projectBody("a", "A", "/"+strings.Repeat("f", outputDirBytes)), status: 422, code: "invalid_project", field: "path"},
+		{name: "a path that is too long for the system", body: projectBody("a", "A", "/"+strings.Repeat("f", 5000)), status: 422, code: "invalid_project", field: "path", says: "too long"},
+		{name: "a name that is too long for the system", body: projectBody("a", "A", "/"+strings.Repeat("f", 300)), status: 422, code: "invalid_project", field: "path", says: "too long"},
+		{name: "a control character in the path", body: projectBody("a", "A", free+"\u0007"), status: 422, code: "invalid_project", field: "path", says: "control character"},
+		{name: "a line separator in the path", body: projectBody("a", "A", free+"\u2028x"), status: 422, code: "invalid_project", field: "path", says: "control character"},
 		{name: "a folder with dots", body: projectBody("a", "A", shop+"/../free"), status: 422, code: "invalid_project", field: "path"},
-		{name: "a folder with a brace", body: projectBody("a", "A", braced), status: 422, code: "invalid_project", field: "path", says: "a brace"},
 		{name: "a link to nothing", body: projectBody("a", "A", filepath.Join(dir, "dangling")), status: 422, code: "invalid_project", field: "path", says: "dangling is a link to nothing", skip: !links},
 		{name: "the whole disk", body: projectBody("a", "A", "/"), status: 422, code: "invalid_project", field: "path", says: "The whole disk cannot be a project."},
 		{name: "the Data folder", body: projectBody("a", "A", folderPath(s, "share")), status: 422, code: "invalid_project", field: "path", says: own},
@@ -227,7 +262,7 @@ func TestProjectsAPIRefusals(t *testing.T) {
 		{name: "the folder of the projects", body: projectBody("a", "A", filepath.Dir(projectsPath(s))), status: 422, code: "invalid_project", field: "path", says: own},
 		{name: "a missing folder", body: projectBody("a", "A", filepath.Join(dir, "none")), status: 422, code: "invalid_project", field: "path"},
 		{name: "a file", body: projectBody("a", "A", filepath.Join(dir, "file.txt")), status: 422, code: "invalid_project", field: "path"},
-		{name: "no access", body: projectBody("a", "A", closed), status: 403, code: "denied", skip: os.Geteuid() == 0},
+		{name: "no access", body: projectBody("a", "A", closed), status: 403, code: "denied", field: "path", skip: os.Geteuid() == 0},
 		{name: "the same ID", body: projectBody("shop", "A", free), status: 409, code: "id_exists", field: "id"},
 		{name: "the same folder", body: projectBody("a", "A", shop+"/"), status: 409, code: "folder_taken", field: "path"},
 		{name: "the same folder through a link", body: projectBody("a", "A", filepath.Join(dir, "alias")), status: 409, code: "folder_taken", field: "path", skip: !links},
@@ -242,10 +277,12 @@ func TestProjectsAPIRefusals(t *testing.T) {
 		{name: "an unknown ID", method: "DELETE", target: "/api/projects/none", body: "{}", status: 404, code: "not_found"},
 		{name: "a change", method: "PUT", target: "/api/projects/shop", body: projectBody("shop", "B", free), status: 404, code: "not_found"},
 		{name: "a deeper address", method: "DELETE", target: "/api/projects/shop/folder", body: "{}", status: 404, code: "not_found"},
-		{name: "one project", method: "GET", target: "/api/projects/shop", status: 404, code: "not_found"},
+		{name: "an unknown project", method: "GET", target: "/api/projects/nothing", status: 404, code: "not_found"},
+		{name: "a bad ID to read", method: "GET", target: "/api/projects/Shop", status: 400, code: "invalid_request", says: "Invalid project ID."},
+		{name: "a bad ID to remove", method: "DELETE", target: "/api/projects/a_b", body: "{}", status: 400, code: "invalid_request", says: "Invalid project ID."},
 	}
 	before := projectsFile(t, s)
-	tag := projectsList(t, e).ETag
+	tag := projectTagOf(t, e, "shop")
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			if c.skip {
@@ -271,25 +308,109 @@ func TestProjectsAPIRefusals(t *testing.T) {
 	}
 }
 
-func TestProjectsAPITooMany(t *testing.T) {
+// More than 64 projects are all looked at, and the 51st and the 71st can be
+// added: there is no limit, and the folders are looked at 32 at a time.
+func TestProjectsAPIManyProjects(t *testing.T) {
 	s := quietSettings(t, nil)
-	e := idleEngine(t, s)
 	full := projectsDisk{Version: projectsVersion}
-	for i := range projectsMax {
+	for i := range 70 {
 		full.Projects = append(full.Projects, newProject(fmt.Sprintf("p%d", i), fmt.Sprintf("P %d", i), fmt.Sprintf("/srv/p%d", i), time.Now().UTC()))
 	}
+	full.Projects[5].Path = projectFolderIn(t, s, "there")
 	must(t, writeProjects(s, full))
-	before := projectsFile(t, s)
+	e := idleEngine(t, s)
 	list := projectsList(t, e)
-	if len(list.Items) != projectsMax || list.Items[0].Status.Folder != "missing" {
-		t.Fatalf("a full list: %d items, %+v", len(list.Items), list.Items[0])
+	if len(list.Items) != 70 {
+		t.Fatalf("%d items, want 70", len(list.Items))
 	}
-	response := send(e, "POST", "/api/projects", projectBody("more", "More", projectFolderIn(t, s, "more")), ifMatch(list.ETag))
-	if response.Code != 409 || !strings.Contains(response.Body.String(), `"code":"too_many"`) {
-		t.Errorf("the 51st project: %d %s", response.Code, response.Body)
+	for i, item := range list.Items {
+		if want := map[bool]string{true: "ok", false: "missing"}[i == 5]; item.Status.Folder != want {
+			t.Fatalf("project %d has the folder %q, want %q", i, item.Status.Folder, want)
+		}
 	}
-	if after := projectsFile(t, s); after != before {
-		t.Error("the file changed")
+	for _, id := range []string{"more", "last"} {
+		if response := send(e, "POST", "/api/projects", projectBody(id, id, projectFolderIn(t, s, id)), nil); response.Code != 201 {
+			t.Fatalf("the project %s beyond the 70: %d %s", id, response.Code, response.Body)
+		}
+	}
+	if got := projectsList(t, e); len(got.Items) != 72 {
+		t.Errorf("%d projects, want 72", len(got.Items))
+	}
+}
+
+// One folder that does not answer leaves every other folder with its own word.
+func TestProjectsAPIOneDeadFolderAmongMany(t *testing.T) {
+	s := quietSettings(t, nil)
+	e := idleEngine(t, s)
+	dead := projectFolderIn(t, s, "dead")
+	addTestProject(t, e, "dead", "Dead", dead)
+	for i := range 40 {
+		addTestProject(t, e, fmt.Sprintf("ok%d", i), "Ok", projectFolderIn(t, s, fmt.Sprintf("ok%d", i)))
+	}
+	gone := projectFolderIn(t, s, "gone")
+	addTestProject(t, e, "gone", "Gone", gone)
+	must(t, os.Remove(gone))
+	limit := folderCheckTime
+	t.Cleanup(func() { folderCheckTime = limit })
+	folderCheckTime = 50 * time.Millisecond
+	release, blocked := make(chan struct{}), make(chan struct{})
+	defer close(release)
+	go func() {
+		_ = projectChecks.answer(context.Background(), dead, func() error { close(blocked); <-release; return nil })
+	}()
+	<-blocked
+	for _, item := range projectsList(t, e).Items {
+		want := "ok"
+		switch item.ID {
+		case "dead":
+			want = "unchecked"
+		case "gone":
+			want = "missing"
+		}
+		if item.Status.Folder != want {
+			t.Errorf("%s has the folder %q, want %q", item.ID, item.Status.Folder, want)
+		}
+	}
+}
+
+// More folders that do not answer than folderChecks has keys leave the other
+// projects, an add and the folders of Settings as they are.
+func TestProjectsAPIManyDeadFolders(t *testing.T) {
+	const dead = 70
+	s := quietSettings(t, nil)
+	full, now := projectsDisk{Version: projectsVersion}, time.Now().UTC()
+	release := make(chan struct{})
+	defer close(release)
+	root := resolvedFolder(t.TempDir())
+	for i := range dead {
+		path, blocked := filepath.Join(root, fmt.Sprintf("dead%d", i)), make(chan struct{})
+		full.Projects = append(full.Projects, newProject(fmt.Sprintf("dead%d", i), "Dead", path, now))
+		go func() {
+			_ = projectChecks.answer(context.Background(), path, func() error { close(blocked); <-release; return nil })
+		}()
+		<-blocked
+	}
+	full.Projects = append(full.Projects, newProject("live", "Live", projectFolderIn(t, s, "live"), now))
+	must(t, writeProjects(s, full))
+	e := idleEngine(t, s)
+	limit := folderCheckTime
+	t.Cleanup(func() { folderCheckTime = limit })
+	// An add that is the first to meet the dead folders ends in time: one look
+	// after the other at 32 each would take longer than browseTime.
+	folderCheckTime = browseTime / 2
+	addTestProject(t, e, "first", "First", projectFolderIn(t, s, "first"))
+	folderCheckTime = 50 * time.Millisecond
+	for range 2 { // the second list meets the looks that the first left behind
+		items := projectsList(t, e).Items
+		if len(items) != dead+2 || items[0].Status.Folder != "unchecked" || items[dead].Status.Folder != "ok" {
+			t.Fatalf("%d items, the first %+v, the last %+v", len(items), items[0].Status, items[len(items)-1].Status)
+		}
+	}
+	folderCheckTime = limit
+	addTestProject(t, e, "more", "More", projectFolderIn(t, s, "more"))
+	share := folderPath(s, "share")
+	if facts := lookAtFolders(t.Context(), []string{share})[share]; facts.state == folderNoAnswer {
+		t.Error("the folders of projects used up the looks of Settings")
 	}
 }
 
@@ -298,7 +419,6 @@ func TestProjectsAPINoAnswer(t *testing.T) {
 	s := quietSettings(t, nil)
 	e := idleEngine(t, s)
 	folder := projectFolderIn(t, s, "share")
-	tag := projectsList(t, e).ETag
 	release, blocked := make(chan struct{}), make(chan struct{})
 	defer close(release)
 	go func() {
@@ -309,7 +429,6 @@ func TestProjectsAPINoAnswer(t *testing.T) {
 		ctx, cancel := context.WithTimeout(r.Context(), 50*time.Millisecond)
 		t.Cleanup(cancel)
 		*r = *r.WithContext(ctx)
-		r.Header.Set("If-Match", tag)
 	})
 	if response.Code != 503 || !strings.Contains(response.Body.String(), `"code":"no_answer"`) {
 		t.Errorf("a folder that does not answer: %d %s", response.Code, response.Body)
@@ -332,7 +451,7 @@ func TestProjectsAPIAddBesideFolderWithoutAnswer(t *testing.T) {
 	release, blocked := make(chan struct{}), make(chan struct{})
 	defer close(release)
 	go func() {
-		_ = folderChecks.answer(context.Background(), "check "+shop, func() error { close(blocked); <-release; return nil })
+		_ = projectChecks.answer(context.Background(), shop, func() error { close(blocked); <-release; return nil })
 	}()
 	<-blocked
 	response := send(e, "POST", "/api/projects", projectBody("shop", "Shop", shop), nil)
@@ -341,41 +460,6 @@ func TestProjectsAPIAddBesideFolderWithoutAnswer(t *testing.T) {
 	}
 	if response = send(e, "POST", "/api/projects", projectBody("docs", "Docs", docs), nil); response.Code != 201 {
 		t.Fatalf("an add while the folder of another project does not answer: %d %s", response.Code, response.Body)
-	}
-}
-
-func TestProjectsAPITags(t *testing.T) {
-	s := quietSettings(t, nil)
-	e := idleEngine(t, s)
-	one, two := projectFolderIn(t, s, "one"), projectFolderIn(t, s, "two")
-	wantCode := func(response *httptest.ResponseRecorder, status int, code string) {
-		t.Helper()
-		if response.Code != status || !strings.Contains(response.Body.String(), `"code":"`+code+`"`) {
-			t.Errorf("%d %s, want %d %s", response.Code, response.Body, status, code)
-		}
-	}
-	wantCode(send(e, "DELETE", "/api/projects/one", "{}", nil), 428, "precondition_required")
-	wantCode(send(e, "DELETE", "/api/projects/one", "{}", ifMatch("no quotes")), 400, "invalid_request")
-	wantCode(send(e, "DELETE", "/api/projects/one", "{}", ifMatch(`"another"`)), 412, "projects_changed")
-	if projectsFile(t, s) != "" {
-		t.Fatal("a refused tag wrote the file")
-	}
-	// An add needs no tag: it is checked and appended under one lock. A tag
-	// that is sent all the same is not looked at.
-	tag := projectsList(t, e).ETag
-	if response := send(e, "POST", "/api/projects", projectBody("one", "One", one), nil); response.Code != 201 || response.Header().Get("ETag") == tag {
-		t.Fatalf("an add without a tag: %d %s", response.Code, response.Body)
-	}
-	if response := send(e, "POST", "/api/projects", projectBody("two", "Two", two), ifMatch(tag)); response.Code != 201 {
-		t.Fatalf("an add with the tag of an earlier list: %d %s", response.Code, response.Body)
-	}
-	wantCode(send(e, "DELETE", "/api/projects/one", "{}", ifMatch(tag)), 412, "projects_changed")
-	// A hand edit changes the tag too.
-	current := projectsList(t, e).ETag
-	write(t, projectsPath(s), projectsFile(t, s)+"\n")
-	wantCode(send(e, "DELETE", "/api/projects/one", "{}", ifMatch(current)), 412, "projects_changed")
-	if got := projectsList(t, e); len(got.Items) != 2 || got.ETag == current {
-		t.Errorf("after the refusals: %+v", got)
 	}
 }
 
@@ -403,41 +487,6 @@ func TestProjectsAPIMissingFolderShowsState(t *testing.T) {
 	}
 }
 
-// A file that this release cannot read stops the projects, and nothing else.
-func TestProjectsAPIUnreadableFile(t *testing.T) {
-	s := quietSettings(t, nil)
-	const later = `{"version":2,"projects":[{"id":"a","temporary":true}]}`
-	must(t, os.MkdirAll(filepath.Dir(projectsPath(s)), 0700))
-	write(t, projectsPath(s), later)
-	e := idleEngine(t, s) // the file is there before the start, and does not stop it
-	got := captureEvents(t)
-	for _, request := range [][3]string{
-		{"GET", "/api/projects", ""},
-		{"POST", "/api/projects", projectBody("a", "A", projectFolderIn(t, s, "a"))},
-		{"DELETE", "/api/projects/a", "{}"},
-	} {
-		response := send(e, request[0], request[1], request[2], ifMatch(`"`+digest([]byte(later))+`"`))
-		var issue scheduleError
-		must(t, json.Unmarshal(response.Body.Bytes(), &issue))
-		if response.Code != 500 || issue.Code != "projects_unreadable" || !strings.Contains(issue.Message, projectsPath(s)) {
-			t.Errorf("%s %s: %d %s", request[0], request[1], response.Code, response.Body)
-		}
-	}
-	if failed := got.named("request.failed"); len(failed) != 3 {
-		t.Errorf("%d records of request.failed, want 3", len(failed))
-	} else {
-		wantRequestFailed(t, failed[:1], "GET", "/api/projects", 500)
-	}
-	if after := projectsFile(t, s); after != later {
-		t.Errorf("the file changed to %s", after)
-	}
-	for _, target := range []string{"/api/status", "/api/queue", "/api/folders"} {
-		if response := send(e, "GET", target, "", nil); response.Code != 200 {
-			t.Errorf("GET %s with an unreadable projects file: %d %s", target, response.Code, response.Body)
-		}
-	}
-}
-
 // Projects change neither the settings file nor what NightAgent takes for a run.
 func TestProjectsLeaveSettingsAndRunsAlone(t *testing.T) {
 	s := quietSettings(t, nil)
@@ -455,7 +504,7 @@ func TestProjectsLeaveSettingsAndRunsAlone(t *testing.T) {
 	must(t, err)
 	addTestProject(t, e, "shop", "Shop site", projectFolderIn(t, s, "shop"))
 	addTestProject(t, e, "docs", "Docs", projectFolderIn(t, s, "docs"))
-	send(e, "DELETE", "/api/projects/docs", "{}", ifMatch(projectsList(t, e).ETag))
+	deleteProject(t, e, "docs", "{}")
 	e.close()
 	if !bytes.Equal(settingsFile(), before) {
 		t.Error("the settings file changed")
@@ -548,19 +597,19 @@ func TestProjectsFolderStatusWords(t *testing.T) {
 	}
 }
 
-// The file of the first shape is rewritten in the shape of the spec by the
-// first change, with nothing lost, and only once.
+// The file of the first shape is read as it is, and rewritten in the shape of
+// the spec by the first change, with nothing lost, and only once. A removed
+// project stays in it as removed.
 func TestProjectsAPIRewritesM6FileOnce(t *testing.T) {
 	for _, first := range []string{"POST", "DELETE"} {
 		t.Run(first, func(t *testing.T) {
 			s := quietSettings(t, nil)
-			e := idleEngine(t, s)
 			shop, docs := projectFolderIn(t, s, "shop"), projectFolderIn(t, s, "docs")
 			old := `{"version":1,"projects":[` +
 				`{"id":"shop","name":"Shop site","folder":` + quotedJSON(t, shop) + `,"created":"2026-05-04T03:02:01Z"},` +
 				`{"id":"docs","name":"Docs","folder":` + quotedJSON(t, docs) + `,"created":"2026-05-05T03:02:01Z"}]}`
-			must(t, os.MkdirAll(filepath.Dir(projectsPath(s)), 0700))
-			write(t, projectsPath(s), old)
+			projectsFileOf(t, s, old)
+			e := idleEngine(t, s)
 			listed := projectsList(t, e)
 			if len(listed.Items) != 2 || listed.Items[0].Path != shop || listed.Items[0].Status.Folder != "ok" || projectsFile(t, s) != old {
 				t.Fatalf("the list of the first shape: %+v", listed.Items)
@@ -573,16 +622,16 @@ func TestProjectsAPIRewritesM6FileOnce(t *testing.T) {
 			if first == "POST" {
 				addTestProject(t, e, "more", "More", projectFolderIn(t, s, "more"))
 			} else {
-				if response := send(e, "DELETE", "/api/projects/docs", "{}", ifMatch(listed.ETag)); response.Code != 200 {
+				if response := deleteProject(t, e, "docs", "{}"); response.Code != 200 {
 					t.Fatalf("remove: %d %s", response.Code, response.Body)
 				}
-				want, paths = want[:1], 1
+				want[1].State, paths = projectStateRemoved, 2
 			}
 			file := projectsFile(t, s)
 			if strings.Contains(file, `"folder":`) || strings.Count(file, `"path":`) != paths || !strings.Contains(file, `"version": 1`) {
 				t.Fatalf("the file after the first change:\n%s", file)
 			}
-			got, _, err := readProjects(s)
+			got, err := readProjects(s)
 			must(t, err)
 			if !reflect.DeepEqual(got.Projects[:len(want)], want) {
 				t.Errorf("the old projects are %+v, want %+v", got.Projects[:len(want)], want)

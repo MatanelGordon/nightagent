@@ -20,7 +20,7 @@ function json(body: unknown, status = 200) {
 }
 
 function answers(...bodies: Response[]) {
-  const fetcher = vi.fn(async (_input: RequestInfo | URL) => bodies.shift() ?? json({ etag: '"e"', saved_in: savedIn, items: [] }));
+  const fetcher = vi.fn(async (_input: RequestInfo | URL) => bodies.shift() ?? json({ items: [] }));
   vi.stubGlobal('fetch', fetcher);
   return fetcher;
 }
@@ -29,7 +29,7 @@ describe('the Projects section of Settings', () => {
   afterEach(() => { vi.unstubAllGlobals(); });
 
   it('lists each project with its ID, its path and the state of its folder', async () => {
-    const fetcher = answers(json({ etag: '"e"', saved_in: savedIn, items: [shop, docs] }));
+    const fetcher = answers(json({ items: [shop, docs] }));
     render(ProjectsSettings, { workdir: '/home/night/work' });
     const table = await screen.findByRole('table', { name: 'Projects' });
     expect(within(table).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['Project', 'State']);
@@ -53,7 +53,7 @@ describe('the Projects section of Settings', () => {
   });
 
   it('says No projects yet for an empty list', async () => {
-    answers(json({ etag: '"e"', saved_in: savedIn, items: [] }));
+    answers(json({ items: [] }));
     render(ProjectsSettings, { workdir: '/home/night/work' });
     expect(await screen.findByRole('heading', { name: 'No projects yet' })).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('Prompts work in the harness folder, /home/night/work, or in the folder they name. That goes on as before. Make a project to pick a folder by name and to give it a description and defaults.');
@@ -63,7 +63,7 @@ describe('the Projects section of Settings', () => {
   });
 
   it('names no harness folder in the empty list when none is set', async () => {
-    answers(json({ etag: '"e"', saved_in: savedIn, items: [] }));
+    answers(json({ items: [] }));
     render(ProjectsSettings, { workdir: '' });
     await screen.findByRole('heading', { name: 'No projects yet' });
     expect(screen.getByRole('status')).toHaveTextContent('Prompts work in the harness folder or in the folder they name. That goes on as before.');
@@ -72,7 +72,7 @@ describe('the Projects section of Settings', () => {
   it('names no harness folder in the empty list when the setting is not a full path', async () => {
     // The default setting is ".": it is joined to the configuration folder only when a step runs.
     for (const workdir of ['.', 'work']) {
-      answers(json({ etag: '"e"', saved_in: savedIn, items: [] }));
+      answers(json({ items: [] }));
       const view = render(ProjectsSettings, { workdir });
       await screen.findByRole('heading', { name: 'No projects yet' });
       expect(screen.getByRole('status')).toHaveTextContent('Prompts work in the harness folder or in the folder they name. That goes on as before.');
@@ -81,7 +81,7 @@ describe('the Projects section of Settings', () => {
   });
 
   it('marks a missing folder', async () => {
-    answers(json({ etag: '"e"', saved_in: savedIn, items: [shop, docs] }));
+    answers(json({ items: [shop, docs] }));
     render(ProjectsSettings, { workdir: '/home/night/work' });
     const row = within(await screen.findByRole('table', { name: 'Projects' })).getByRole('row', { name: /Docs/ });
     // The word says it, not the colour of the dot alone.
@@ -90,7 +90,7 @@ describe('the Projects section of Settings', () => {
   });
 
   it('says in words when a folder cannot be opened or was not checked', async () => {
-    answers(json({ etag: '"e"', saved_in: savedIn, items: [project('a', 'Alpha', '/srv/a', 'unreadable'), project('b', 'Beta', '/srv/b', 'unchecked'), project('c', 'Gamma', '/srv/c', 'replaced')] }));
+    answers(json({ items: [project('a', 'Alpha', '/srv/a', 'unreadable'), project('b', 'Beta', '/srv/b', 'unchecked'), project('c', 'Gamma', '/srv/c', 'replaced')] }));
     render(ProjectsSettings, { workdir: '/home/night/work' });
     const table = await screen.findByRole('table', { name: 'Projects' });
     expect(within(within(table).getByRole('row', { name: /Alpha/ })).getByText('Cannot be opened')).toBeInTheDocument();
@@ -101,12 +101,12 @@ describe('the Projects section of Settings', () => {
 
   it('shows the error and loads again with Try again', async () => {
     const fetcher = answers(
-      json({ error: 'NightAgent cannot read the projects in projects.json.', code: 'projects_unreadable', retryable: false }, 500),
-      json({ etag: '"e"', saved_in: savedIn, items: [shop] })
+      json({ error: 'NightAgent cannot read the projects in projects.json. Correct or move the file, then restart NightAgent. See the service log.', code: 'projects_unavailable', retryable: false }, 503),
+      json({ items: [shop] })
     );
     render(ProjectsSettings, { workdir: '/home/night/work' });
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('NightAgent cannot read the projects in projects.json.');
+    expect(alert).toHaveTextContent('NightAgent cannot read the projects in projects.json. Correct or move the file, then restart NightAgent. See the service log.');
     await userEvent.setup().click(within(alert).getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('table', { name: 'Projects' })).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();

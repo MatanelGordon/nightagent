@@ -10,7 +10,7 @@ export type Project = {
   one_at_a_time: boolean; managed: boolean; origin: { kind: string; url?: string; at?: string };
   temporary: { days: number } | null; state: string; created: string; edited: string; status: { folder: FolderStatus };
 };
-export type ProjectList = { etag: string; saved_in: string; items: Project[]; machines: unknown[]; managed_root: string; disk: unknown; issue: unknown };
+export type ProjectList = { items: Project[]; machines: unknown[]; managed_root: string; disk: unknown; issue: unknown };
 
 export function listProjects(): Promise<ProjectList> {
   return requestJSON<ProjectList>('projects');

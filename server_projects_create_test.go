@@ -68,7 +68,7 @@ func TestProjectsAPICreate(t *testing.T) {
 		t.Errorf("added %+v", added)
 	}
 	listed := projectsList(t, e)
-	if len(listed.Items) != 1 || !reflect.DeepEqual(listed.Items[0], added.projectItem) || listed.ETag != response.Header().Get("ETag") {
+	if len(listed.Items) != 1 || !reflect.DeepEqual(listed.Items[0], added.projectItem) || response.Header().Get("ETag") != projectTag(added.project) {
 		t.Fatalf("listed %+v, added %+v", listed.Items, added)
 	}
 
@@ -172,15 +172,14 @@ func TestProjectsAPIFolderOfPendingSettings(t *testing.T) {
 // leads to cannot be the folder of a second project.
 func TestProjectsAPIStoredLinkTakesFolder(t *testing.T) {
 	s := quietSettings(t, nil)
-	e := idleEngine(t, s)
 	shop := projectFolderIn(t, s, "shop")
 	link := filepath.Join(filepath.Dir(shop), "link")
 	if err := os.Symlink(shop, link); err != nil {
 		t.Skip("this machine cannot make a link")
 	}
 	old := `{"version":1,"projects":[{"id":"shop","name":"Shop site","folder":` + quotedJSON(t, link) + `,"created":"2026-05-04T03:02:01Z"}]}`
-	must(t, os.MkdirAll(filepath.Dir(projectsPath(s)), 0700))
-	write(t, projectsPath(s), old)
+	projectsFileOf(t, s, old)
+	e := idleEngine(t, s)
 	for _, sent := range []string{shop, link} {
 		response := send(e, "POST", "/api/projects", projectBody("second", "Second", sent), nil)
 		if response.Code != 409 || !strings.Contains(response.Body.String(), `"code":"folder_taken"`) {
@@ -189,5 +188,33 @@ func TestProjectsAPIStoredLinkTakesFolder(t *testing.T) {
 	}
 	if projectsFile(t, s) != old {
 		t.Error("the file changed")
+	}
+}
+
+// A path with braces, and one of more than 1024 bytes that is there, are
+// projects: only the system limits a path. A context has no such limit either.
+func TestProjectsAPIPathsWithoutOldLimits(t *testing.T) {
+	s := quietSettings(t, nil)
+	e := idleEngine(t, s)
+	braced := filepath.Join(projectFolderIn(t, s, "parent"), "{site}")
+	must(t, os.Mkdir(braced, 0700))
+	deep := projectFolderIn(t, s, "deep")
+	for len(deep) <= 1100 {
+		deep = filepath.Join(deep, strings.Repeat("d", 40))
+	}
+	must(t, os.MkdirAll(deep, 0700))
+	context := strings.Repeat("c/", 600)
+	for _, c := range []struct{ body, path string }{
+		{projectBody("braced", "Braced", braced), braced},
+		{projectBody("deep", "Deep", deep), deep},
+		{projectBodyWith("context", "Context", projectFolderIn(t, s, "ctx"), map[string]any{"context": context}), ""},
+	} {
+		added := addedProject(t, send(e, "POST", "/api/projects", c.body, nil), 201)
+		if c.path != "" && added.Path != c.path {
+			t.Errorf("the path is %q, want %q", added.Path, c.path)
+		}
+	}
+	if got, err := readProjects(s); err != nil || len(got.Projects) != 3 || len(got.Projects[1].Path) <= 1024 || got.Projects[2].Context != context {
+		t.Errorf("the stored projects: %+v, %v", got.Projects, err)
 	}
 }

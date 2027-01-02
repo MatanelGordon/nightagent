@@ -2,18 +2,21 @@ package main
 
 import (
 	"context"
+	"errors"
 	"net/http"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
+	"syscall"
 	"time"
 	"unicode"
 	"unicode/utf8"
 )
 
 const (
-	projectsMax             = 50 // one list stays under the gate of folderChecks
 	projectNameRunes        = 120
 	projectDescriptionRunes = 4000
 )
@@ -105,8 +108,8 @@ func projectOf(in projectInput) (project, error) {
 		return refuse("temporary", "Not possible for an existing folder. NightAgent only deletes folders that it made itself.")
 	case in.Context == "managed":
 		return refuse("context", "Not possible for an existing folder. Send the path of a folder, or leave context empty.")
-	case len(in.Context) > outputDirBytes || strings.ContainsFunc(in.Context, unicode.IsControl):
-		return refuse("context", "The context folder is a path of at most 1024 bytes without control characters.")
+	case strings.ContainsFunc(in.Context, unicode.IsControl):
+		return refuse("context", "The context folder is a path without control characters.")
 	case slices.Contains(strings.Split(filepath.ToSlash(in.Context), "/"), ".."):
 		return refuse("context", "The path of the context folder cannot have a \"..\" in it.")
 	case utf8.RuneCountInString(in.Description) > projectDescriptionRunes:
@@ -133,6 +136,19 @@ func projectOf(in projectInput) (project, error) {
 	return p, nil
 }
 
+// projectIDTaken refuses the ID of another project. That of a removed one
+// stays taken, because old runs name it.
+func projectIDTaken(have []project, id string) error {
+	i := slices.IndexFunc(have, func(p project) bool { return p.ID == id })
+	switch {
+	case i < 0:
+		return nil
+	case have[i].State == projectStateRemoved:
+		return newScheduleError(http.StatusConflict, "id_exists", "A removed project had this ID, and an ID is never used again. Send another id.").at("id")
+	}
+	return newScheduleError(http.StatusConflict, "id_exists", "A project with this ID already exists.").at("id")
+}
+
 // checkProject gives p its folder and says what the user should know about
 // it, or why it cannot be a project. It looks at folders, so it runs inside
 // inFolderTime. The folder must be there: NightAgent does not make it.
@@ -141,19 +157,25 @@ func checkProject(ctx context.Context, s, pending *settings, have []project, p p
 	if err != nil {
 		return projectAdded{}, err
 	}
-	// The folder of another project can be on a share that does not answer. Each
-	// is looked at for no longer than folderCheckTime, and one that does not
-	// answer is compared by its stored path.
-	folders := make([]string, len(have))
-	for i, other := range have {
-		folders[i] = other.Path
+	// A removed project has given up its folder. The folder of another one can be
+	// on a share that does not answer. All looks together take no longer than
+	// folderCheckTime, so that they end within the time of the add, and a folder
+	// without an answer is compared by its stored path.
+	ctx, cancel := context.WithTimeout(ctx, folderCheckTime)
+	defer cancel()
+	folders := []string{}
+	for _, other := range have {
+		if other.State != projectStateRemoved {
+			folders = append(folders, other.Path)
+		}
 	}
-	facts := lookAtFolders(ctx, folders)
+	facts := lookAtProjectFolders(ctx, folders)
 	warnings := []string{}
 	for _, other := range have {
+		if other.State == projectStateRemoved {
+			continue
+		}
 		switch there := facts[other.Path].real; {
-		case other.ID == p.ID:
-			return projectAdded{}, newScheduleError(http.StatusConflict, "id_exists", "A project with this ID already exists.").at("id")
 		case strings.EqualFold(there, real):
 			return projectAdded{}, newScheduleError(http.StatusConflict, "folder_taken", "The project "+other.Name+" already has this folder.").at("path")
 		case containsFold(there, real):
@@ -161,9 +183,6 @@ func checkProject(ctx context.Context, s, pending *settings, have []project, p p
 		case containsFold(real, there):
 			warnings = append(warnings, "The folder of the project "+other.Name+" is inside this folder.")
 		}
-	}
-	if len(have) >= projectsMax {
-		return projectAdded{}, newScheduleError(http.StatusConflict, "too_many", "NightAgent keeps at most 50 projects. Remove one first.")
 	}
 	p.Path = real
 	return projectAdded{projectItem{project: p, Status: projectStatus{Folder: projectFolderStatus(state)}}, warnings}, nil
@@ -193,19 +212,20 @@ func projectFolder(s, pending *settings, sent string) (string, string, error) {
 	switch {
 	case !filepath.IsAbs(sent):
 		return refuse("Send the full path of the folder, such as /srv/shop.")
-	case len(sent) > outputDirBytes:
-		return refuse("The path of a folder has at most 1024 bytes.")
 	case slices.Contains(strings.Split(filepath.ToSlash(sent), "/"), ".."):
 		return refuse("The path of a folder cannot have a \"..\" in it.")
 	}
 	folder := filepath.Clean(sent)
+	if _, err := os.Lstat(folder); errors.Is(err, syscall.ENAMETOOLONG) {
+		return refuse("The system finds this path too long.")
+	}
 	if link := danglingLink(folder); link != "" {
 		return refuse(link + " is a link to nothing. Correct or remove the link first.")
 	}
 	real := resolvedFolder(folder)
 	switch {
-	case strings.ContainsFunc(sent, unsafeOutputRune) || strings.ContainsFunc(real, unsafeOutputRune):
-		return refuse("The path of a folder cannot have a control character or a brace in it.")
+	case strings.ContainsFunc(sent, unsafeProjectRune) || strings.ContainsFunc(real, unsafeProjectRune):
+		return refuse("The path of a folder cannot have a control character in it.")
 	case filepath.Dir(real) == real:
 		return refuse("The whole disk cannot be a project.")
 	}
@@ -225,9 +245,61 @@ func projectFolder(s, pending *settings, sent string) (string, string, error) {
 	case folderNotFolder:
 		return refuse("This is a file, not a folder.")
 	case folderDenied:
-		return "", "", newScheduleError(http.StatusForbidden, "denied", "NightAgent runs as "+serviceAccount()+" and may not open this folder.")
+		return "", "", newScheduleError(http.StatusForbidden, "denied", "NightAgent runs as "+serviceAccount()+" and may not open this folder.").at("path")
 	}
 	return real, found.state, nil
+}
+
+// unsafeProjectRune is a rune that a path cannot have: the ones of
+// unsafeOutputRune, but a brace is a letter of a folder name here.
+func unsafeProjectRune(r rune) bool { return r != '{' && r != '}' && unsafeOutputRune(r) }
+
+// projectChecks bounds the looks at folders of projects. It is not
+// folderChecks: a look that does not come back keeps its key there, so many
+// projects on a dead share would use up its 64 keys, and no folder of
+// Settings could be looked at. It has no limit of its own, because a folder
+// that is stuck is not looked at twice and the list has an end.
+var projectChecks = &folderGate{}
+
+// projectLooks lets at most 32 folders of projects be waited for at a time.
+var projectLooks = make(chan struct{}, 32)
+
+// lookAtProjectFolders looks at each folder by itself, for no longer than
+// folderCheckTime each, so that one that does not answer cannot make another
+// one "unchecked". The answer has a key for every path.
+func lookAtProjectFolders(ctx context.Context, paths []string) map[string]folderFacts {
+	found := make([]folderFacts, len(paths))
+	var wait sync.WaitGroup
+	for i, path := range paths {
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			found[i] = lookAtProjectFolder(ctx, path)
+		}()
+	}
+	wait.Wait()
+	result := make(map[string]folderFacts, len(paths))
+	for _, facts := range found {
+		result[facts.path] = facts
+	}
+	return result
+}
+
+func lookAtProjectFolder(ctx context.Context, path string) folderFacts {
+	none := folderFacts{path: path, real: path, state: folderNoAnswer}
+	select {
+	case projectLooks <- struct{}{}:
+		defer func() { <-projectLooks }()
+	case <-ctx.Done():
+		return none
+	}
+	ctx, cancel := context.WithTimeout(ctx, folderCheckTime)
+	defer cancel()
+	var facts folderFacts
+	if projectChecks.answer(ctx, path, func() error { facts = lookAtFolder(path); return nil }) != nil {
+		return none // facts belongs to the look, which can still run
+	}
+	return facts
 }
 
 // overlapsOwn says which of NightAgent's own folders the folder real overlaps
