@@ -33,6 +33,7 @@
   let applied = false;
   // The column is there only when a schedule has a project, so that the page stays as it was without projects.
   $: projects = !!data?.items.some((item) => item.project);
+  $: issue = data?.capabilities.issue;
   $: first = !applied && !!data && data.items.length === 0;
 
   // Reading all pages takes time. Only an answer for the filters that were asked for last is shown, and not
@@ -131,9 +132,11 @@
   {/if}
   {#if loading}<Empty title="Loading schedules…" state="loading" />
   {:else if error}<Notice class="mt-4" action="Try again" onclick={() => load()}><p>{error}</p></Notice>
+  {:else if first && issue}<Notice class="mt-4"><p>{issue.error}</p></Notice><a class="btn mt-4" href="#schedules/new">New schedule</a>
   {:else if first}<Empty title="No schedules yet" description="A schedule runs a prompt on its own timetable."><a class="btn mt-4" href="#schedules/new">New schedule</a></Empty>
-  {:else if data && data.items.length === 0}<Empty title="No schedule matches" />
+  {:else if data && data.items.length === 0}{#if issue}<Notice class="mt-4"><p>{issue.error}</p></Notice>{/if}<Empty title="No schedule matches" />
   {:else if data}
+    {#if issue}<Notice class="mt-4"><p>{issue.error}</p></Notice>{/if}
     {#if !data.capabilities.enabled}<p class="mt-4 rounded-panel border border-warn/40 bg-warn/10 px-4 py-3 text-warn" role="status">Automatic scheduling is off. Saved prompts will wait.</p>{/if}
     <div class="@container mt-5 min-w-0">
     <ul class="divide-y divide-line border-y border-line @min-[800px]:hidden" aria-label="Schedules">
