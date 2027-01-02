@@ -1,9 +1,9 @@
 <script lang="ts">
   // The gear's panel: what most people change (Simple) and the rest (Advanced). Every control saves at once.
   import InterfaceSwitch from '../../lib/interface/InterfaceSwitch.svelte';
+  import Dialog from '../../lib/ui/Dialog.svelte';
   import Segmented from '../../lib/ui/Segmented.svelte';
   import Switch from '../../lib/ui/Switch.svelte';
-  import { modal } from '../../lib/ui/modal';
   import type { ColourLevel, LookID, MoonOptions, PaceID } from '../contracts';
   import { lookNames, moonOptions, saveOptions } from '../options';
   import { levelOf } from '../scene/palette';
@@ -26,12 +26,8 @@
 </script>
 
 {#if open}
-  <div class="gear-scrim" role="presentation" on:pointerdown|self={onclose}>
-    <div use:modal={{ onescape: onclose }} class="gear-panel float" role="dialog" aria-modal="true" aria-labelledby="gear-title" tabindex="-1" data-gear>
-      <div class="gear-head">
-        <h2 id="gear-title">Settings</h2>
-        <button type="button" class="btn-icon gear-close" aria-label="Close settings" data-autofocus on:click={onclose}>×</button>
-      </div>
+  <Dialog title="Settings" role="dialog" closeLabel="Close settings" width="max-w-[420px]" {onclose}>
+    <div class="gear" data-gear>
       <Segmented label="How much to show" options={depths} value={options.depth} onchange={(value) => saveOptions({ depth: value as MoonOptions['depth'] })} />
 
       <div class="gear-body">
@@ -82,22 +78,18 @@
       </div>
       <p class="help gear-credits">Moon images: NASA's Scientific Visualization Studio, Ernie Wright (USRA), Noah Petro (NASA/GSFC). 3D by three.js (MIT).</p>
     </div>
-  </div>
+  </Dialog>
 {/if}
 
 <style>
-  .gear-scrim { position: fixed; inset: 0; z-index: 60; display: grid; place-items: end start; padding: 16px; background: color-mix(in srgb, var(--color-ink-950) 60%, transparent); overflow-y: auto; }
-  .gear-panel { box-sizing: border-box; width: min(100%, 420px); max-height: calc(100dvh - 32px); overflow-y: auto; padding: 16px; outline: none; font-size: 14px; }
-  .gear-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
-  .gear-head h2 { margin: 0; font-size: 20px; font-weight: 600; }
-  .gear-close { width: 44px; height: 44px; font-size: 24px; line-height: 1; }
+  .gear { margin-top: 12px; font-size: 14px; }
   .gear-body { display: grid; gap: 16px; margin-top: 16px; }
   .gear-row { display: grid; gap: 8px; min-width: 0; }
   .gear-inline { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
   .gear-group { margin: 8px 0 0; padding-top: 16px; border-top: 1px solid var(--color-line); font-size: 16px; font-weight: 600; }
-  .gear-panel :global(.seg) { display: flex; flex-wrap: wrap; }
-  .gear-panel :global(.seg-item) { flex: 1 1 0; justify-content: center; min-height: 44px; font-size: 14px; }
-  .gear-panel :global(.h-control) { min-height: 44px; }
+  .gear :global(.seg) { display: flex; flex-wrap: wrap; }
+  .gear :global(.seg-item) { flex: 1 1 0; justify-content: center; min-height: 44px; font-size: 14px; }
+  .gear :global(.h-control) { min-height: 44px; }
   .gear-all { display: inline-flex; align-items: center; min-height: 44px; font-size: 14px; }
   .gear-credits { margin: 16px 0 0; font-size: 12px; overflow-wrap: anywhere; }
 </style>
