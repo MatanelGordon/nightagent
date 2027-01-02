@@ -1,0 +1,269 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import OutputNote from './OutputNote.svelte';
+import { bytesOf, fillIn } from './output-note';
+
+const text = 'Put new files in {output_dir}. Keep {output_dir} tidy.';
+const base = { text, default_text: text, is_default: true, path: '/srv/output.txt', editable: true, problem: '', output_dir: '/srv/out' };
+type Call = { method: string; body?: unknown; match: string | null };
+
+// service plays /api/output-note with one file and one tag. fail is the refusal of the next PUT or DELETE.
+function service(start: Partial<typeof base> = {}) {
+  let note = { ...base, ...start };
+  let tag = 1;
+  const calls: Call[] = [];
+  const state = { fail: null as null | { status: number; code: string; message: string }, reads: 0, slow: null as null | Promise<void> };
+  const answer = () => Response.json(note, { headers: { ETag: `"${tag}"` } });
+  vi.stubGlobal('fetch', vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+    const method = init?.method ?? 'GET';
+    const match = new Headers(init?.headers).get('If-Match');
+    calls.push({ method, body: init?.body ? JSON.parse(String(init.body)) : undefined, match });
+    if (method === 'GET') { state.reads += 1; const wait = state.slow; state.slow = null; const body = answer(); await wait; return body; }
+    if (state.fail) { const { status, code, message } = state.fail; state.fail = null; return Response.json({ code, message }, { status }); }
+    if (match !== `"${tag}"`) return Response.json({ code: 'revision_changed', message: 'The note changed.' }, { status: 412 });
+    const body = init?.body ? JSON.parse(String(init.body)) as { text: string } : { text: note.default_text };
+    note = { ...note, text: method === 'DELETE' ? note.default_text : body.text, is_default: method === 'DELETE' || body.text === note.default_text };
+    tag += 1;
+    return answer();
+  }));
+  return { calls, state, elsewhere: (next: string) => { note = { ...note, text: next, is_default: false }; tag += 1; } };
+}
+const mount = (props: Record<string, unknown> = {}) => render(OutputNote, { folder: '/srv/out', savedFolder: '/srv/out', revision: 'a', ...props });
+const edit = () => screen.findByRole('button', { name: 'Edit the note' });
+const box = () => screen.getByRole('textbox', { name: 'Output note' }) as HTMLTextAreaElement;
+const typeText = (value: string) => fireEvent.input(box(), { target: { value } });
+const open = async () => { await userEvent.setup().click(await edit()); await screen.findByRole('textbox', { name: 'Output note' }); };
+const save = () => screen.getByRole('button', { name: 'Save' });
+
+afterEach(() => { vi.unstubAllGlobals(); window.location.hash = ''; });
+
+describe('OutputNote words and preview', () => {
+  it('says that no note is sent while the folder is empty, and shows the text as it is', async () => {
+    service();
+    mount({ folder: '', savedFolder: '' });
+    expect(await screen.findByText('No output folder is set, so no note is sent. The prompt decides where its new files go.')).toBeVisible();
+    expect(screen.getByTestId('note-preview')).toHaveTextContent(text);
+    expect(screen.getByText(/used once a folder is set/)).toBeVisible();
+  });
+
+  it('shows the saved folder in the text, in every place', async () => {
+    service();
+    mount();
+    expect(await screen.findByText('A prompt without a project and without a working folder of its own starts with this note:')).toBeVisible();
+    expect(screen.getByTestId('note-preview').textContent).toBe('Put new files in /srv/out. Keep /srv/out tidy.');
+    expect(screen.getByText('The built-in text')).toBeVisible();
+    expect(screen.getByText('/srv/output.txt')).toBeVisible();
+  });
+
+  it('follows the folder of the form and says it is used after saving', async () => {
+    service();
+    mount({ folder: '/new/out' });
+    expect(await screen.findByText(/^After you save, a prompt without a project/)).toBeVisible();
+    expect(screen.getByTestId('note-preview').textContent).toBe('Put new files in /new/out. Keep /new/out tidy.');
+  });
+
+  it('says so when an emptied folder is not saved yet', async () => {
+    service();
+    mount({ folder: '' });
+    expect(await screen.findByText('The output folder is empty, so after you save no note is sent. The prompt decides where its new files go.')).toBeVisible();
+  });
+
+  it('puts a folder with replace patterns in as it is', async () => {
+    service({ output_dir: '/a/$&/$1/b' });
+    mount({ folder: '/a/$&/$1/b', savedFolder: '/a/$&/$1/b' });
+    await edit();
+    expect(screen.getByTestId('note-preview').textContent).toBe('Put new files in /a/$&/$1/b. Keep /a/$&/$1/b tidy.');
+    expect(fillIn('{output_dir}', '$&')).toBe('$&');
+  });
+
+  it('counts bytes, not characters', () => {
+    expect(bytesOf('é')).toBe(2);
+    expect(bytesOf('€')).toBe(3);
+  });
+
+  it('says which text is used when it is the own one', async () => {
+    service({ text: 'Mine {output_dir}', is_default: false });
+    mount();
+    expect(await screen.findByText('Your own text')).toBeVisible();
+  });
+});
+
+describe('OutputNote reading', () => {
+  it('has no button, and says why, when the note cannot be edited', async () => {
+    service({ editable: false, problem: 'The file is a folder.' });
+    mount();
+    expect(await screen.findByText('The file is a folder.')).toBeVisible();
+    expect(screen.getByText('/srv/output.txt')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Edit the note' })).toBeNull();
+  });
+
+  it('shows a failed read as a notice with Try again', async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(Response.json({ code: 'no_answer', message: 'The disk does not answer.' }, { status: 503 }));
+    vi.stubGlobal('fetch', fetcher);
+    mount();
+    expect(await screen.findByRole('alert')).toHaveTextContent('The disk does not answer');
+    service();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await edit()).toBeVisible();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('reads the note again when the revision changes, and drops an older answer', async () => {
+    const api = service();
+    let release = () => {};
+    api.state.slow = new Promise<void>((done) => { release = done; });
+    const view = mount();
+    await waitFor(() => expect(api.state.reads).toBe(1));
+    api.elsewhere('Newer {output_dir}');
+    await view.rerender({ revision: 'b' });
+    await screen.findByText('Your own text');
+    release();
+    await new Promise((done) => setTimeout(done, 10));
+    expect(screen.getByTestId('note-preview').textContent).toBe('Newer /srv/out');
+    expect(api.state.reads).toBe(2);
+  });
+});
+
+describe('OutputNote editing', () => {
+  it('saves with the tag, says so, and gives the focus back', async () => {
+    const api = service();
+    mount();
+    await open();
+    expect(save()).toBeDisabled();
+    await typeText('Use {output_dir} please.');
+    expect(screen.getByTestId('editor-preview').textContent).toBe('Use /srv/out please.');
+    await userEvent.setup().click(save());
+    expect(await screen.findByText('The note is saved. New sessions use it.')).toBeVisible();
+    expect(api.calls.at(-1)).toEqual({ method: 'PUT', body: { text: 'Use {output_dir} please.' }, match: '"1"' });
+    expect(screen.queryByRole('textbox', { name: 'Output note' })).toBeNull();
+    expect(await edit()).toHaveFocus();
+    expect(screen.getByText('Your own text')).toBeVisible();
+  });
+
+  it('counts bytes and turns off Save over the limit', async () => {
+    service();
+    mount();
+    await open();
+    await typeText('{output_dir}' + 'é'.repeat(2045));
+    expect(screen.getByText('4,102 of 4,096 bytes')).toHaveClass('text-bad');
+    expect(save()).toBeDisabled();
+    expect(screen.getByRole('alert')).toHaveTextContent('over 4,096 bytes');
+    await typeText('{output_dir}' + 'é'.repeat(2000));
+    expect(screen.getByText('4,012 of 4,096 bytes')).not.toHaveClass('text-bad');
+    expect(save()).toBeEnabled();
+  });
+
+  it('needs {output_dir}, and says so only after typing', async () => {
+    service();
+    mount();
+    await open();
+    expect(screen.queryByRole('alert')).toBeNull();
+    await typeText('No folder here.');
+    expect(screen.getByRole('alert')).toHaveTextContent('must contain {output_dir}');
+    expect(save()).toBeDisabled();
+  });
+
+  it('shows the refusal of the service and keeps the text', async () => {
+    const api = service();
+    mount();
+    await open();
+    await typeText('Mine {output_dir}');
+    api.state.fail = { status: 503, code: 'no_answer', message: 'The disk does not answer.' };
+    await userEvent.setup().click(save());
+    expect(await screen.findByText(/Not saved: The disk does not answer/)).toBeVisible();
+    expect(box()).toHaveValue('Mine {output_dir}');
+  });
+
+  it('keeps the typed text in a conflict and lets the person keep it', async () => {
+    const api = service();
+    mount();
+    await open();
+    await typeText('Mine {output_dir}');
+    api.elsewhere('Theirs {output_dir}');
+    const user = userEvent.setup();
+    await user.click(save());
+    expect(await screen.findByText(/The note was changed elsewhere/)).toBeVisible();
+    expect(box()).toHaveValue('Mine {output_dir}');
+    await user.click(screen.getByRole('button', { name: 'Keep my text' }));
+    await user.click(save());
+    expect(await screen.findByText('The note is saved. New sessions use it.')).toBeVisible();
+    expect(api.calls.at(-1)).toMatchObject({ method: 'PUT', match: '"2"', body: { text: 'Mine {output_dir}' } });
+  });
+
+  it('takes the saved version in a conflict', async () => {
+    const api = service();
+    mount();
+    await open();
+    await typeText('Mine {output_dir}');
+    api.elsewhere('Theirs {output_dir}');
+    const user = userEvent.setup();
+    await user.click(save());
+    await user.click(await screen.findByRole('button', { name: 'Use the saved version' }));
+    expect(box()).toHaveValue('Theirs {output_dir}');
+    expect(screen.queryByText(/The note was changed elsewhere/)).toBeNull();
+    expect(save()).toBeDisabled();
+  });
+});
+
+describe('OutputNote reset', () => {
+  it('asks, deletes with the tag and says the built-in text is used again', async () => {
+    const api = service({ text: 'Mine {output_dir}', is_default: false });
+    mount();
+    await open();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Reset to default' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Reset the output note?' });
+    expect(dialog).toHaveTextContent('Your text is deleted and the built-in text is used again.');
+    await user.click(within(dialog).getByRole('button', { name: 'Reset to default' }));
+    expect(await screen.findByText('The built-in text is used again.')).toBeVisible();
+    expect(api.calls.at(-1)).toEqual({ method: 'DELETE', body: {}, match: '"1"' });
+    expect(screen.queryByRole('textbox', { name: 'Output note' })).toBeNull();
+    expect(screen.getByText('The built-in text')).toBeVisible();
+  });
+
+  it('is off while the built-in text is used', async () => {
+    service();
+    mount();
+    await open();
+    expect(screen.getByRole('button', { name: 'Reset to default' })).toBeDisabled();
+  });
+});
+
+describe('OutputNote leaving', () => {
+  it('asks before closing typed text, and keeps it when told to', async () => {
+    service();
+    mount();
+    await open();
+    await typeText('Mine {output_dir}');
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Discard what you typed?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
+    expect(box()).toHaveValue('Mine {output_dir}');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await user.click(within(await screen.findByRole('alertdialog', { name: 'Discard what you typed?' })).getByRole('button', { name: 'Discard' }));
+    expect(screen.queryByRole('textbox', { name: 'Output note' })).toBeNull();
+    expect(await edit()).toBeVisible();
+  });
+
+  it('closes at once when nothing was typed', async () => {
+    service();
+    mount();
+    await open();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('textbox', { name: 'Output note' })).toBeNull();
+  });
+
+  it('asks on Escape and marks the page as unsaved for a reload', async () => {
+    service();
+    mount();
+    await open();
+    await typeText('Mine {output_dir}');
+    const reload = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(reload);
+    expect(reload.defaultPrevented).toBe(true);
+    await userEvent.setup().keyboard('{Escape}');
+    expect(await screen.findByRole('alertdialog', { name: 'Discard what you typed?' })).toBeVisible();
+  });
+});

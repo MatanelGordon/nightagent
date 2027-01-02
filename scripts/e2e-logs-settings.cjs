@@ -3,7 +3,8 @@
 // Settings coverage used by the logs browser partition against the real service.
 
 const assert = require('node:assert/strict');
-const {readFile} = require('node:fs/promises');
+const {access, mkdtemp, readFile, realpath} = require('node:fs/promises');
+const path = require('node:path');
 
 const SECTIONS = ['Working hours', 'Appearance', 'Budget & retries', 'Harness', 'LLM models', 'Activity', 'Schedules', 'Folders & history', 'Server', 'Sources', 'Projects', 'Assistant instructions', 'Connect an AI'];
 const LOG_KEYS = ['logs.level', 'logs.file_mb', 'logs.keep_days', 'logs.total_mb', 'logs.step_max_mb', 'logs.step_keep_days', 'logs.chat_context', 'logs.chat_rounds', 'logs.chat_template'];
@@ -144,6 +145,76 @@ async function keyboard(t, width) {
   await page.context().close();
 }
 
+async function note(t) {
+  const response = await fetch(t.url + 'api/output-note');
+  assert.equal(response.status, 200);
+  return response.json();
+}
+
+// The note of prompts without a project: no folder means no note, and the editor saves and resets the file.
+async function outputNote(t, width) {
+  const {page, open, field, save} = await settingsPage(t, width);
+  await open('Harness');
+  const folder = field('harness.output_dir');
+  await folder.waitFor();
+  const preview = page.locator('[data-testid="note-preview"]');
+  await page.getByText('No output folder is set, so no note is sent. The prompt decides where its new files go.', {exact:true}).waitFor();
+  assert.equal((await note(t)).output_dir, '');
+  await t.sideways(page);
+
+  const out = await realpath(await mkdtemp(path.join(t.dir, 'night-note-')));
+  await folder.fill(out);
+  await page.getByText(/^After you save, a prompt without a project/).waitFor();
+  await save();
+  await page.getByText('A prompt without a project and without a working folder of its own starts with this note:', {exact:true}).waitFor();
+  const builtin = await note(t);
+  assert.equal(builtin.output_dir, out);
+  assert.equal(builtin.is_default, true);
+  assert.equal((await preview.innerText()).trim(), builtin.text.split('{output_dir}').join(out).trim());
+
+  const editor = page.getByRole('dialog', {name:'Output note'});
+  const box = editor.getByRole('textbox', {name:'Output note'});
+  const statusLine = text => page.getByText(text, {exact:true}).waitFor();
+  const own = 'Put new files in {output_dir}/night and nowhere else.';
+  await page.getByRole('button', {name:'Edit the note', exact:true}).click();
+  await box.fill(own);
+  await editor.getByRole('button', {name:'Save', exact:true}).click();
+  await statusLine('The note is saved. New sessions use it.');
+  assert.ok(await page.getByRole('button', {name:'Edit the note', exact:true}).evaluate(element => element === document.activeElement), 'the focus does not return to Edit the note');
+  const saved = await note(t);
+  assert.equal(saved.text, own);
+  assert.equal(saved.is_default, false);
+  assert.equal(await readFile(saved.path, 'utf8'), own);
+  assert.equal((await preview.innerText()).trim(), own.split('{output_dir}').join(out));
+
+  await page.getByRole('button', {name:'Edit the note', exact:true}).click();
+  await box.fill('No folder in this text.');
+  await editor.getByRole('alert').getByText(/must contain \{output_dir\}/).waitFor();
+  assert.equal(await editor.getByRole('button', {name:'Save', exact:true}).isDisabled(), true, 'Save is on without {output_dir}');
+  await t.sideways(page);
+  await editor.getByRole('button', {name:'Cancel', exact:true}).click();
+  await page.getByRole('alertdialog', {name:'Discard what you typed?'}).getByRole('button', {name:'Discard', exact:true}).click();
+  await editor.waitFor({state:'detached'});
+  assert.equal((await note(t)).text, own);
+
+  await page.getByRole('button', {name:'Edit the note', exact:true}).click();
+  await editor.getByRole('button', {name:'Reset to default', exact:true}).click();
+  await page.getByRole('alertdialog', {name:'Reset the output note?'}).getByRole('button', {name:'Reset to default', exact:true}).click();
+  await statusLine('The built-in text is used again.');
+  const reset = await note(t);
+  assert.equal(reset.is_default, true);
+  assert.equal(reset.text, builtin.text);
+  await assert.rejects(access(saved.path), 'the file of the note is still there');
+  await t.sideways(page);
+
+  await folder.fill('');
+  await save();
+  await page.getByText('No output folder is set, so no note is sent. The prompt decides where its new files go.', {exact:true}).waitFor();
+  assert.equal((await values(t)).harness.output_dir, '');
+  assert.equal((await note(t)).output_dir, '');
+  await page.context().close();
+}
+
 module.exports = {
   async run(t) {
     t.allow(/status of 400/);
@@ -151,6 +222,7 @@ module.exports = {
       await sectionsAndLogs(t, width);
       await keyboard(t, width);
       await saves(t, width);
+      await outputNote(t, width);
       await t.restart();
     }
   }
