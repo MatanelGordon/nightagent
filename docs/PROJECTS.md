@@ -10,7 +10,7 @@ Any folder that exists can be a project: a hidden one too, and one that you reac
 
 Add a project in **Settings › Projects**, or with `POST /api/projects`. Remove it there, or with `DELETE /api/projects/{id}`. Change one with `PUT /api/projects/{id}`, or on the page of the project: open its name in the list and choose **Edit**. A change replaces the name, the path, the description and the other properties that can be edited. A folder that is gone can still be renamed, because a path that you do not change is not looked at.
 
-Adding, changing or removing a project never creates, changes or deletes a folder or a file in it. Only the folder picker of **Choose…** can make a new, empty folder, when you ask it to. Removing a project leaves the folder as it is, and the ID of a removed project is never used again. A prompt that is already in the chain and names the project you remove is not stopped: its step fails when its turn comes. A prompt that is added later is refused, see [Choosing a project for a queued prompt](#choosing-a-project-for-a-queued-prompt).
+Adding, changing or removing a project never creates, changes or deletes a folder or a file in it. Only the folder picker of **Choose…** can make a new, empty folder, when you ask it to. Removing a project leaves the folder as it is, and the ID of a removed project is never used again. A prompt that is already in the chain and names the project you remove is not stopped: its step fails when its turn comes. A prompt with its name that you add with `POST /api/queue` later is refused, see [Choosing a project for a queued prompt](#choosing-a-project-for-a-queued-prompt).
 
 ## Choosing a project
 
@@ -55,7 +55,7 @@ A prompt in a project has no output note, and its `output_dir` has no effect. `{
 - With `none`, a relative `workdir` in the text counts from the configuration folder, as in any prompt without a project.
 - With a project, a `workdir` that is a full path makes the prompt invalid, as in the table above.
 - A text that is invalid by itself stays invalid, whatever is chosen.
-- A project that is unknown, removed, trashed or not ready refuses the prompt when it is added or changed, also when only the front matter names it. A folder that is missing, or a share that does not answer, may be right again by night, so the prompt is added with a warning.
+- A project that is unknown, removed, trashed or not ready refuses the prompt when it is added or changed, also when only the front matter names it. A folder that is missing, or a share that does not answer, may be right again by night, so the prompt is added with a warning. Importing the waiting files, starts by name, schedules and a run that starts at once do not check this: the step of such a prompt fails when it runs.
 - **Put back** and moving the chain to the drafts write the original text. A choice that was made beside it is not in that file.
 
 ### What a step records
@@ -76,7 +76,7 @@ The inode is the number that the disk gives a folder, and it does not tell every
 - Front matter that is typed on a phone is not read yet when the keyboard turns `---` into a long dash. NightAgent does not notice it, so the prompt runs without its project, like any other text. Check the first line, or switch smart punctuation off.
 - When a line `---` with a space behind it ends the front matter, NightAgent does not end it there yet, and a part of the text can be lost.
 - Reports do not show the project yet.
-- The Add a prompt dialog and the schedule editor have no choice of a project yet. Only the API has ([Choose a project](API.md#choose-a-project-for-a-queued-prompt)). An ID that does not exist is first seen when the step runs, except for a prompt that is added to the chain.
+- The Add a prompt dialog and the schedule editor have no choice of a project yet. Only the API has ([Choose a project](API.md#choose-a-project-for-a-queued-prompt)). Where an ID that does not exist is refused, and where it is first seen when the step runs, is in [Choosing a project for a queued prompt](#choosing-a-project-for-a-queued-prompt).
 - The defaults of a project and one at a time change nothing yet.
 - Nothing stops you yet from removing a project that a waiting prompt names. Its step then fails with `project.unavailable`.
 

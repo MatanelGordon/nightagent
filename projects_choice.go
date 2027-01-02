@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 
 	"go.yaml.in/yaml/v4"
 )
@@ -100,11 +101,15 @@ func noteProjectChange(before, now *projectChoice, data fields) {
 }
 
 // withProject is the prompt with the choice applied. A workdir that is fine by
-// itself can be wrong beside the chosen project.
+// itself can be wrong beside the chosen project. Nothing else checks the choice
+// of a run.json, and one that cannot be read must not mean another folder.
 func (p prompt) withProject(c *projectChoice) prompt {
 	p.ProjectChoice, p.Options = c, c.in(p.Options)
-	if c != nil && p.Issue == "" {
-		p.Issue = projectIssue(p.Options)
+	if c == nil || p.Issue != "" {
+		return p
+	}
+	if p.Issue = projectIssue(p.Options); c.check() != nil {
+		p.Issue = errProjectChoice.Error()
 	}
 	return p
 }
@@ -144,26 +149,53 @@ func (e *engine) projectsListed(candidates ...queueCandidate) error {
 }
 
 // projectWarnings says which projects of prompts that were just added cannot be
-// used now, one text for each project and workdir. All looks together end after
-// twice folderCheckTime, because a dead share never answers. The caller does not
-// hold e.mu, and no start waits for it.
+// used now, one text for each reason. The projects are looked at together, so a
+// slow one takes no time from the others, and no longer than twice
+// folderCheckTime, because a dead share never answers. The caller does not hold
+// e.mu, and no start waits for it.
 func (e *engine) projectWarnings(ctx context.Context, s *settings, prompts ...overrides) []string {
 	ctx, cancel := context.WithTimeout(ctx, 2*folderCheckTime)
 	defer cancel()
-	var warnings []string
-	seen := map[[2]string]bool{}
+	var ids []string
+	named := map[string][]overrides{}
 	for _, o := range prompts {
 		id, _ := o.projectID()
-		key := [2]string{id, o.Workdir}
-		if id == "" || seen[key] {
+		if id == "" || slices.ContainsFunc(named[id], func(other overrides) bool { return other.Workdir == o.Workdir }) {
 			continue
 		}
-		if ctx.Err() != nil {
+		if named[id] == nil {
+			ids = append(ids, id)
+		}
+		named[id] = append(named[id], o)
+	}
+	found := make([][]string, len(ids))
+	var wait sync.WaitGroup
+	for i, id := range ids {
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			found[i] = e.warningsOf(ctx, s, id, named[id])
+		}()
+	}
+	wait.Wait()
+	return slices.Concat(found...)
+}
+
+// warningsOf looks at the project id for each workdir, one after the other, so
+// that a dead share holds one look and not one for each workdir.
+func (e *engine) warningsOf(ctx context.Context, s *settings, id string, prompts []overrides) []string {
+	var warnings []string
+	for i, o := range prompts {
+		if i > 0 && ctx.Err() != nil {
 			break
 		}
-		seen[key] = true
-		if _, _, problem := e.projectWorkdir(ctx, s, o); problem != nil {
-			warnings = append(warnings, "The project "+id+" cannot be used now: "+strings.TrimSuffix(problem.text, ".")+". If that is still so when the prompt starts, its step fails.")
+		_, _, problem := e.projectWorkdir(ctx, s, o)
+		if problem == nil {
+			continue
+		}
+		text := "The project " + id + " cannot be used now: " + strings.TrimSuffix(problem.text, ".") + ". If that is still so when the prompt starts, its step fails."
+		if !slices.Contains(warnings, text) {
+			warnings = append(warnings, text)
 		}
 	}
 	return warnings

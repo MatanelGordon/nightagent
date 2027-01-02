@@ -533,7 +533,7 @@ func (e *engine) queuePut(w http.ResponseWriter, r *http.Request, id string) (an
 			candidate.project = chosen
 		}
 		err = validateQueuePrompt(candidate)
-		if err == nil && (input.Content != nil || input.Project != nil) { // a prompt whose project is gone can get a new name
+		if err == nil && (input.Project != nil || digest(raw) != entry.Digest) { // a prompt whose project is gone can get a new name; the page sends its text too
 			candidate, err = candidate.withOptions()
 		}
 		if err != nil {

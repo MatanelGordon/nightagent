@@ -259,18 +259,21 @@ func TestProjectChoiceWarnings(t *testing.T) {
 		const limit = time.Second
 		shortProjectLook(t, limit/2)
 		blockedProjectLook(t)
-		blocked, looks := projectLook, 0
+		blocked := projectLook
 		projectLook = func(s *settings, path, workdir string) (projectPlace, *projectProblem) {
-			if looks++; looks > 1 {
-				return blocked(s, path, workdir)
+			switch filepath.Base(path) {
+			case "p0", "p1": // slow, and one of them alone uses more than half of the limit
+				time.Sleep(limit * 6 / 10)
+				return projectPlace{}, nil
+			case "p7":
+				return projectPlace{}, &projectProblem{why: "missing", path: path, text: "it is missing"}
 			}
-			time.Sleep(limit * 7 / 10) // the next look has only the rest of the limit
-			return projectPlace{}, nil
+			return blocked(s, path, workdir)
 		}
 		begun := time.Now()
 		got := warnings(t, queueCall(t, e, "POST", "/api/queue", fmt.Sprintf(`{"history_steps":{"run":%q,"steps":[%s]},"new_chain":true}`, id, strings.Join(names, ","))), 201)
-		if took := time.Since(begun); len(got) != 1 || took > limit*3/2 {
-			t.Errorf("%d warnings after %s, want 1 within %s", len(got), took, limit)
+		if took := time.Since(begun); len(got) != 6 || !strings.Contains(fmt.Sprint(got[len(got)-1]), "p7 cannot be used now: it is missing") || took > limit*3/2 {
+			t.Errorf("after %s: %q, want p2 to p7 within %s", took, got, limit)
 		}
 	})
 	t.Run("a list that cannot be read", func(t *testing.T) {
@@ -343,6 +346,10 @@ func TestProjectChoicePut(t *testing.T) {
 			path := "/api/queue/" + entry.ID
 			queueWant(t, queueCall(t, e, "PUT", path, `{"name":"new-`+entry.Name+`"}`), 200, "")
 			wantProjectRefused(t, queueCall(t, e, "PUT", path, `{"project":{"use":"project","id":"shop"}}`), 422, "invalid_prompt", "there is no project")
+		}
+		// The page sends the text with the name, also when only the name is new.
+		if response := queueCall(t, e, "PUT", "/api/queue/"+named.ID, fmt.Sprintf(`{"name":"again.md","content":%q}`, text)); response.Code != 200 || strings.Contains(response.Body.String(), "warnings") {
+			t.Errorf("a new name with the same text: %d %s", response.Code, response.Body)
 		}
 		wantProjectRefused(t, queueCall(t, e, "PUT", "/api/queue/"+chosen.ID, `{"content":"Other"}`), 422, "invalid_prompt", "there is no project")
 		if now := entryNow(t, e, chosen.ID); now.Digest != chosen.Digest || now.Name != "new-chosen.md" {

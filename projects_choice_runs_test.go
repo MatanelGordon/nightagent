@@ -241,6 +241,39 @@ func TestProjectChoiceRunsNotRefused(t *testing.T) {
 	}
 }
 
+// An edited text can have a workdir that is wrong beside the kept choice. Such
+// a prompt can never run, so it starts nothing.
+func TestProjectChoiceRunsWorkdir(t *testing.T) {
+	e, _, _ := choiceEngine(t)
+	queuedOne(t, e, "cart.md", "Work", choose(`{"use":"project","id":"shop"}`))
+	id := startQueuedNight(t, e).ID
+	e.startLoop()
+	name := finish(t, e, id, ended).Steps[0].Name
+	body := func(workdir string) string {
+		return fmt.Sprintf(`{"history":{"run":%q,"step":%q,"content":%q}}`, id, name, promptWith("workdir: "+workdir, "Work"))
+	}
+	wantProjectRefused(t, queueCall(t, e, "POST", "/api/runs", body("/srv")), 422, "invalid_prompt", "workdir must be a folder inside the project")
+	e.mu.Lock()
+	runs := len(e.runs)
+	e.mu.Unlock()
+	if runs != 1 {
+		t.Errorf("there are %d runs, want 1", runs)
+	}
+	queueWant(t, queueCall(t, e, "POST", "/api/runs", body("cart")), http.StatusCreated, "")
+}
+
+// A choice in run.json that cannot be read fails the step. It must not work in
+// another folder.
+func TestProjectChoiceDamagedStep(t *testing.T) {
+	for _, damaged := range []projectChoice{{}, {Use: projectUsePrompt}, {Use: projectUseID}, {Use: "later"}} {
+		p := newPlaceRun(t, promptWith("project: shop", "Work"), nil)
+		p.in.project = &damaged
+		if o := p.attempt(t.Context()); o.err == nil || !o.final || !strings.Contains(o.err.Error(), "project must be") || len(workedIn(t)) != 0 {
+			t.Errorf("%+v: the attempt ended with %v (final %t) and worked in %v", damaged, o.err, o.final, workedIn(t))
+		}
+	}
+}
+
 // A stored choice that no request can make is a damaged queue.
 func TestProjectChoiceStored(t *testing.T) {
 	for stored, good := range map[string]bool{

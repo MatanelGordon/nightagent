@@ -66,9 +66,14 @@ Releases before the record of a project in a step ignore `project` in `run.json`
 1. Wait until no run whose step records its project (`project` in `run.json`) is unfinished, or cancel it. The older release would go on in the wrong folder, `harness.workdir`, and with the saved session of the project.
 2. Then do what this section says for the front matter (above) and for the projects folder (below).
 
-Releases before the choice of a project for a queued prompt refuse a `queue.json` that has `project` on an entry, and then no run starts at all. Before you go back, set every such entry to `{"use":"prompt"}` with `PUT /api/queue/{id}`, or remove the entry, or let it run. For a step with `project_choice` in an unfinished run, wait or cancel it: the older release reads only the front matter and would work in another folder. Do not use **Retry** or **Rerun** there either, for the same reason.
-
 Finished runs can stay: the older release ignores the field. Do not use **Retry** or **Rerun** there in a run that has a step with `project` in its `run.json`: both also queue steps behind the one you choose. They first remove the answers and reports of those steps, and would then start the harness with an empty prompt in `harness.workdir`. `results/.projects` can stay too: a release does not look at it. Only a build from between two releases that already had projects reads `projects.json`, and it refuses the file once a step ran in a project. Stop NightAgent and take each line with `last_run_at` out of the file first, or its projects stay unavailable.
+
+Releases before the choice of a project for a queued prompt refuse a `queue.json` that has `project` on an entry, and then no run starts at all. They ignore `project_choice` in `run.json` and read only the front matter, so such a step would work in another folder. Before you go back, in this order:
+
+1. Let every run that has a step with `project_choice` in its `run.json` end, or cancel it. This comes first, because a step that made no attempt goes back to the chain with its choice when the working hours close.
+2. Let each prompt of the chain that has `project` in `GET /api/queue` run, or remove it. `{"use":"prompt"}` with `PUT /api/queue/{id}` takes the choice away too, but then the front matter decides where the prompt works. Use it only when the front matter names the right place, or send the corrected `content` in the same request.
+
+In the older release, do not use **Retry**, **Rerun** or **Run again** on a step with `project_choice`.
 
 Releases before the projects folder refuse the section `projects` and the key `folders.projects`, and saving from Settings writes both. Before you go back, remove the section `projects` and `folders.projects` from the settings file (in Docker, `/config/nightagent.yaml`), and the variables `NIGHTAGENT_FOLDERS_PROJECTS` and `NIGHTAGENT_PROJECTS_*` from `nightagent.env`. The folder itself and its hidden file `.nightagent-projects` can stay. See [The projects folder](CONFIG.md#the-projects-folder).
 
