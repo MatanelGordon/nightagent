@@ -303,7 +303,7 @@ func TestAskRequiresSuccess(t *testing.T) {
 		{"maybe", "add", nil},
 	} {
 		t.Run(test.change+" "+test.value, func(t *testing.T) {
-			given := askStep{Action: "plan", Change: test.change, RequiresSuccess: test.value}.given(planKinds[test.change])
+			given := askStep{Action: "plan", Change: test.change, RequiresSuccess: askFlag(test.value)}.given(planKinds[test.change])
 			if got, has := given["requires_success"]; has != (test.want != nil) || has && got != test.want {
 				t.Errorf("given %v, want requires_success %v", given, test.want)
 			}
@@ -311,9 +311,19 @@ func TestAskRequiresSuccess(t *testing.T) {
 	}
 	// The model sees its own reply again, as the string it gave.
 	for value, want := range map[string]any{"true": "true", "false": "false", "": nil} {
-		if got := (askStep{Action: "plan", Change: "add", RequiresSuccess: value}).brief()["requires_success"]; got != want {
+		if got := (askStep{Action: "plan", Change: "add", RequiresSuccess: askFlag(value)}).brief()["requires_success"]; got != want {
 			t.Errorf("the brief of %q has requires_success %v, want %v", value, got, want)
 		}
+	}
+	// Without a schema a model may write a JSON boolean, as night_plan takes it.
+	for value, want := range map[string]string{`true`: "true", `false`: "false", `null`: "", `""`: "", `"true"`: "true"} {
+		next, problem := askStepOf(`{"action":"answer","text":"Yes.","requires_success":` + value + `}`)
+		if got := string(next.RequiresSuccess); problem != "" || got != want {
+			t.Errorf("a reply with requires_success %s: %q, problem %q, want %q", value, got, problem, want)
+		}
+	}
+	if _, problem := askStepOf(`{"action":"answer","text":"Yes.","requires_success":[1]}`); problem == "" {
+		t.Error("a list passes as requires_success")
 	}
 	schema := askSchema(true)["json_schema"].(map[string]any)["schema"].(map[string]any)["properties"].(map[string]any)
 	if got := fmt.Sprint(schema["requires_success"]); got != "map[enum:[ true false] type:string]" {
