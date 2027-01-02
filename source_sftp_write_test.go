@@ -236,25 +236,43 @@ func TestSFTPWriteSettlesALostAnswer(t *testing.T) {
 	}
 }
 
-// A server that made the new name and died before it took the old one away
-// leaves both. The put finds its file and removes the other name.
-func TestSFTPWriteSettlesAHalfDoneRename(t *testing.T) {
+// OpenSSH renames by a second name and then the removal of the first one. When
+// it stops between the two, the put finds its file under both names and removes
+// the first. OpenSSH then fails to remove that one and takes the final name away
+// again, so the put must not have said that it worked.
+func TestSFTPWriteTrustsNoHalfDoneRename(t *testing.T) {
 	server, keyFile, hooks := startSFTPWriteServer(t)
 	src := sftpWriteSource(t, server, keyFile, nil)
+	settled, late := make(chan struct{}), make(chan error, 1)
 	hooks.set(func(op, name string) error {
 		if op != "Rename" {
 			return nil
 		}
 		request := sftp.NewRequest("Link", name)
 		request.Target = "/prompts/a.md"
-		must(t, hooks.cmd.Filecmd(request))
+		if err := hooks.cmd.Filecmd(request); err != nil {
+			late <- err
+			return err
+		}
 		server.Drop()
-		return errors.New("cut")
+		<-settled
+		if err := hooks.cmd.Filecmd(sftp.NewRequest("Remove", name)); err == nil {
+			late <- errors.New("the temp file was still there")
+			return nil
+		}
+		late <- hooks.cmd.Filecmd(sftp.NewRequest("Remove", "/prompts/a.md"))
+		return errors.New("late")
 	}, nil)
-	must(t, src.Put(context.Background(), "a.md", []byte("mine"), false))
+	err := src.Put(context.Background(), "a.md", []byte("mine"), false)
 	// The in-memory server lists a second name as the first one, so the file is read by its name.
-	if got := hooks.text(t, "/prompts/a.md"); got != "mine" || hooks.count("Remove") != 1 {
-		t.Fatalf("the name holds %q after %d removals", got, hooks.count("Remove"))
+	got := hooks.text(t, "/prompts/a.md")
+	close(settled)
+	must(t, <-late)
+	if !errors.Is(err, errSFTPUncertain) || got != "mine" {
+		t.Fatalf("error = %v with %q under the name, want errSFTPUncertain", err, got)
+	}
+	if files := hooks.files(t); files["/prompts/a.md"] != "" || len(hooks.temps(t)) != 0 {
+		t.Fatalf("the server holds %v, so this test proves nothing", files)
 	}
 }
 

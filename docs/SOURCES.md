@@ -367,10 +367,13 @@ its 5 seconds on that link; the next start finishes what is left.
   segment that was running is tried once more on a new connection. If that
   fails too, the call fails, and you can repeat it.
 - **After it was sent**, NightAgent looks on a new connection. If the temporary
-  file is still there, the rename did not happen: the temporary file is
-  removed and the error is returned. If it is gone and the final name has the
-  size and time that were written, and for a file of at most 4 MiB also the
-  same text, the write **succeeded**. The same look follows when the server
+  file is still there, it is removed, so that the rename cannot happen later,
+  and the error is returned. For a write that must not replace, the final name
+  can hold the new file at that moment too: OpenSSH gives the second name first
+  and then removes the first one. It can still take the final name away again,
+  so that is not known either (the text below). If the temporary file is gone
+  and the final name has the size and time that were written, and for a file of
+  at most 4 MiB also the same text, the write **succeeded**. The same look follows when the server
   answers the rename with an error. Anything else gives
   "the connection was lost before the server confirmed the write, so it is not
   known whether the file is there". After that text, look at the folder and at

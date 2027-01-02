@@ -43,9 +43,6 @@ func (p *sftpPut) settle(conn *sftpConn, cause error, answered bool) (result err
 	if !p.sent || !gone && (answered || p.Replace) {
 		return cause, true
 	}
-	// A server may do a rename that never replaces as a second name and then
-	// the removal of the first (OpenSSH does), so the final name can be there
-	// although the temp file was too.
 	there, err := p.arrived(conn)
 	switch {
 	case err != nil:
@@ -56,13 +53,13 @@ func (p *sftpPut) settle(conn *sftpConn, cause error, answered bool) (result err
 		return sftpUncertain(cause), true // it was renamed, and then replaced or removed by another
 	case !there:
 		return cause, true
-	case p.Size > sftpSegmentBytes:
-		// Both names were there, and another program can have taken the final one
-		// in the same second with a file of the same size. The text is too long
-		// to compare.
-		return sftpUncertain(cause), true
 	}
-	return nil, true
+	// Both names were there. OpenSSH does a rename that never replaces as a
+	// second name and then the removal of the first. The lost connection can
+	// still be between the two: its removal fails then, because the temp file was
+	// removed here, and it takes the final name away again. So the file is there
+	// now and may be gone in a moment.
+	return sftpUncertain(cause), true
 }
 
 // settleReplacing is settle once the old file may be deleted: the temp file may
