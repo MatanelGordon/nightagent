@@ -617,7 +617,10 @@ describe('the When column', () => {
     }) as typeof setInterval);
     const waiting: Array<(response: Response) => void> = [];
     const listOf = (name: string) => json({ capabilities, items: [{ ...daily, id: name, name }], next_cursor: '' });
-    vi.mocked(fetch).mockResolvedValueOnce(listOf('First')).mockImplementation(() => new Promise<Response>((done) => { waiting.push(done); }));
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(listOf('First'))
+      // The log of the UI sends its lines with fetch too, some time after an earlier test wrote them.
+      .mockImplementation((input: RequestInfo | URL) => String(input).includes('/api/schedules?') ? new Promise<Response>((done) => { waiting.push(done); }) : Promise.resolve(json({})));
     render(SchedulesPage);
     await screen.findAllByRole('link', { name: /First/ });
     poll();
@@ -640,12 +643,39 @@ describe('the When column', () => {
   it('polls again after a while when a poll hangs', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     let asked = 0;
-    vi.mocked(fetch).mockImplementation(() => ++asked === 1 ? Promise.resolve(json({ capabilities, items: [schedule], next_cursor: '' })) : new Promise<Response>(() => undefined));
+    vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) => !String(input).includes('/api/schedules?') ? Promise.resolve(json({})) : ++asked === 1 ? Promise.resolve(json({ capabilities, items: [schedule], next_cursor: '' })) : new Promise<Response>(() => undefined));
     render(SchedulesPage);
     await screen.findAllByRole('link', { name: /Build check/ });
     await vi.advanceTimersByTimeAsync(20_000);
     expect(asked).toBe(2);
     await vi.advanceTimersByTimeAsync(20_000);
     expect(asked).toBe(3);
+  });
+
+  it('keeps the filters when a chip finds nothing', async () => {
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => json({ capabilities, items: String(input).includes('state=problem') ? [] : [schedule], next_cursor: '' }));
+    render(SchedulesPage);
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Problems' }));
+    expect(await screen.findByText('No schedule matches')).toBeVisible();
+    expect(screen.queryByText('No schedules yet')).toBeNull();
+    expect(screen.getByRole('search', { name: 'Filter schedules' })).toBeVisible();
+  });
+
+  it('does not leave the list of the old filter under a new one that failed', async () => {
+    let fails = true;
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
+      if (String(input).includes('state=problem') && fails) throw new Error('offline');
+      return json({ capabilities, items: [schedule], next_cursor: '' });
+    });
+    render(SchedulesPage);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Problems' }));
+    expect(await screen.findByText('offline')).toBeVisible();
+    expect(screen.queryByRole('link', { name: /Build check/ })).toBeNull();
+    expect(screen.queryByText(/of 1 enabled/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Problems' })).toBeVisible();
+    fails = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findAllByRole('link', { name: /Build check/ })).toHaveLength(2);
   });
 });

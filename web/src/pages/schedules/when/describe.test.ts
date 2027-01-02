@@ -47,11 +47,18 @@ describe('describeWhen: interval', () => {
     ['6h', 'Every 6 hours, at 00:00, 06:00, 12:00 and 18:00', minutes('00:00', '06:00', '12:00', '18:00')],
     ['1h', 'Every hour, first at 00:00 each day', Array.from({ length: 24 }, (_, i) => i * 60)],
     ['90m', 'Every 90 minutes, first at 00:00 each day', minutes('00:00', '01:30', '03:00', '04:30', '06:00', '07:30', '09:00', '10:30', '12:00', '13:30', '15:00', '16:30', '18:00', '19:30', '21:00', '22:30')],
-    ['1d', 'Every day at 00:00', [0]],
+    ['1d', 'Every 24 hours, at 00:00', [0]],
     ['12h', 'Every 12 hours, at 00:00 and 12:00', minutes('00:00', '12:00')],
     ['30m', 'Every 30 minutes, first at 00:00 each day', Array.from({ length: 48 }, (_, i) => i * 30)]
   ])('%s has marks of the same time every day', (value, sentence, strip) => {
     expect(every(value)).toEqual({ kind: 'interval', sentence, strip });
+  });
+
+  it('says that the times are the present ones where the clock changes', () => {
+    const berlin = (value: string) => every(value, '2027-01-02T08:00:00Z', { timezone: 'Europe/Berlin' }).sentence;
+    expect(berlin('1d')).toBe('Every 24 hours, now at 09:00');
+    expect(berlin('12h')).toBe('Every 12 hours, now at 09:00 and 21:00');
+    expect(every('1d', '2027-01-02T08:00:00Z', { timezone: 'Asia/Kolkata' }).sentence).toBe('Every 24 hours, at 13:30');
   });
 
   it('starts the marks at the time of the anchor', () => {

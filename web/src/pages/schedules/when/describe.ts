@@ -100,10 +100,16 @@ function stripOf(anchorMs: number, seconds: number, offsetMs: number): number[] 
 }
 
 // The times of an interval that are the same every day: all of them when they are few, or the first one.
-function stripWords(strip: number[]): string {
+// now: 'now ' in a zone whose clock changes, because the change moves these times.
+function stripWords(strip: number[], now: string): string {
   const times = strip.map((minute) => clock(Math.floor(minute / 60), minute % 60));
-  if (times.length === 1) return ` at ${times[0]}`;
-  return times.length <= 4 ? `, at ${joinList(times)}` : `, first at ${times[0]} each day`;
+  return times.length <= 4 ? `, ${now}at ${joinList(times)}` : `, ${now}first at ${times[0]} each day`;
+}
+
+// Whether the zone has another offset half a year later, which is so where the clock changes twice a year.
+function clockChanges(zone: string | undefined, at: number, offsetMs: number): boolean {
+  const later = wallClock(zone, at + 182 * DAY_SECONDS * 1000);
+  return !!later && later.offsetMs !== offsetMs;
 }
 
 function countedFrom(zone: string, anchorMs: number): string {
@@ -125,7 +131,9 @@ function intervalView(rule: Rule, zone: string | undefined, at: number, summary:
   const wall = wallClock(zone, at);
   if (!repeatsDaily || !wall) return view;
   const strip = stripOf(anchorMs, seconds, wall.offsetMs);
-  return { ...view, sentence: words + stripWords(strip), strip };
+  // An interval of a day is no daily rule: after a clock change it runs at another time.
+  const length = seconds === DAY_SECONDS ? 'Every 24 hours' : words;
+  return { ...view, sentence: length + stripWords(strip, clockChanges(zone, at, wall.offsetMs) ? 'now ' : ''), strip };
 }
 
 function ruleView(rule: Rule, zone: string | undefined, at: number, summary: string): WhenView {

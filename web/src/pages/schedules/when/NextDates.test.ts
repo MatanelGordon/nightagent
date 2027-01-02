@@ -79,6 +79,7 @@ describe('NextDates', () => {
     expect(await screen.findByRole('list', { name: 'Next dates' })).toBeVisible();
     expect(screen.queryByText(/could not be shown/)).toBeNull();
     expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Next 5 dates' })).toHaveFocus();
   });
 
   it('keeps the button of a script with its focus, asks once at a time and tells a screen reader that the dates are there', async () => {

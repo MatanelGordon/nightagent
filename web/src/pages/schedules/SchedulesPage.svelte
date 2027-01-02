@@ -27,7 +27,6 @@
   let saving = false;
   let toggleError = '';
   let poll: ReturnType<typeof setInterval> | undefined;
-  $: filtered = !!(q || state || type);
   // No schedule at all: the page is then one invitation, without a count or filters.
   // It follows the filters that gave data, not what is being typed.
   let applied = false;
@@ -36,6 +35,7 @@
   // Reading all pages takes time. Only an answer for the filters that were asked for last is shown, and not
   // over a newer one.
   let question = '';
+  let answered = '';
   let asking = 0;
   let shown = 0;
   // A poll waits for the one before it, but not for ever: a request that hangs must not stop the list.
@@ -47,24 +47,28 @@
   async function load(background = false) {
     if (!background) loading = true;
     const mine = ++asking;
-    const asked = filtered;
     const filters = { q, state, type };
+    const asked = !!(q || state || type);
     const key = JSON.stringify(filters);
     question = key;
+    let ended = true;
     const outdated = () => !pageActive() || key !== question || mine < shown;
     try {
       const next = await listAllSchedules(filters);
       if (outdated()) return;
       shown = mine;
       data = next;
+      answered = key;
       applied = asked;
       error = '';
       resolve('load:schedules');
     } catch (reason) {
-      if (outdated()) return;
-      if (data) notify({ tone: 'error', text: 'Schedules could not be updated. Try again or check the Activity page.', key: 'load:schedules' });
+      // A poll that fails leaves the answer to the reading the person waits for.
+      if (outdated() || (background && loading)) { ended = false; return; }
+      // The list on the page stays only when it is the one of these filters.
+      if (data && key === answered) { error = ''; notify({ tone: 'error', text: 'Schedules could not be updated. Try again or check the Activity page.', key: 'load:schedules' }); }
       else error = reason instanceof Error ? reason.message : String(reason);
-    } finally { if (pageActive() && key === question) loading = false; }
+    } finally { if (ended && pageActive() && key === question) loading = false; }
   }
 
   async function pollList() {
@@ -112,7 +116,7 @@
 <section data-route="schedules" aria-label={title} class="min-w-0 overflow-x-hidden">
   <h1 class="sr-only">{title}</h1>
   {#if data && !first}
-    <p class="text-sm text-muted">{data.items.filter((item) => item.enabled).length} of {data.items.length} enabled</p>
+    <p class="text-sm text-muted">{#if error}The count could not be read.{:else}{data.items.filter((item) => item.enabled).length} of {data.items.length} enabled{/if}</p>
     <div class="mt-4 grid grid-cols-2 gap-2 tab:flex tab:flex-wrap tab:items-center" role="search" aria-label="Filter schedules">
       <SearchField class="col-span-2 tab:max-w-[420px] tab:flex-1" label="Search by name or ID" placeholder="Search by name or ID" bind:value={q} on:change={() => load()} />
       <!-- Five choices or fewer that exclude each other are chips; a longer list is a select. -->
@@ -123,7 +127,7 @@
     </div>
   {/if}
   {#if loading}<Empty title="Loading schedules…" state="loading" />
-  {:else if error && !data}<Notice class="mt-4" action="Try again" onclick={() => load()}><p>{error}</p></Notice>
+  {:else if error}<Notice class="mt-4" action="Try again" onclick={() => load()}><p>{error}</p></Notice>
   {:else if first}<Empty title="No schedules yet" description="A schedule runs a prompt on its own timetable."><a class="btn mt-4" href="#schedules/new">New schedule</a></Empty>
   {:else if data && data.items.length === 0}<Empty title="No schedule matches" />
   {:else if data}
