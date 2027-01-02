@@ -11,7 +11,7 @@ Every record in NightAgent's log files names one of the events below. [LOGS.md](
 - Names of fields end in their unit: `_ms`, `_s`, `_at` (a time in UTC), `_bytes`. Others are counts, names or words.
 - `debug` events are written only when `logs.level` is `debug`. `service.*` events are written at every level.
 
-114 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [Projects](#projects) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Activity page](#the-chat-of-the-activity-page) · [Schedules](#schedules) · [MCP and hooks](#mcp-and-hooks) · [The log itself](#the-log-itself) · [source](#source) · [ui](#ui) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
+113 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [Projects](#projects) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Activity page](#the-chat-of-the-activity-page) · [Schedules](#schedules) · [MCP and hooks](#mcp-and-hooks) · [The log itself](#the-log-itself) · [source](#source) · [ui](#ui) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
 
 ## Service and web server
 
@@ -584,7 +584,7 @@ What to do: Check folders.context and its permissions.
 
 ### `prompt.deleted`
 
-**info**. A prompt was deleted in the app.
+**info**. A prompt was deleted in the app; or, with a run, a start removed the original of a prompt whose copy that earlier run had, and did not run it again.
 
 | Field | Meaning |
 |---|---|
@@ -626,17 +626,6 @@ What to do: For a changed prompt, check whether the edit should run. For set_asi
 | `why` | changed: it or its files changed after the run took them; unreadable: it could not be read again; not_removed: it could not be removed; unreachable: its source could not be reached; claim_kept: its claim could not be released; claim_unknown: the connection was lost while it was claimed, so it may still be claimed; set_aside: the next start moved the claimed file of an earlier one to .nightagent/replaced, because it may have changed after its run or a new prompt has its name; being_written: the start did not take it, because it or a prompt of its chain was written to just before, and it changed again or could not be watched and claimed in time; read_refused: the start did not take it, because the server did not let it read this prompt or one of its chain after the claim, so it is in its source again. |
 | `source` (optional) | The waiting-file source; absent for folders.inbox. |
 | `err` | The full error text, at most 2,000 characters. |
-
-### `prompt.original_removed`
-
-**info**. A start removed the original of a prompt whose copy ran in an earlier run, which had to leave it in its source; it did not run again.
-
-What to do: run is the earlier run, and its archive has the text. If the file was a new prompt, schedule it again from there.
-
-| Field | Meaning |
-|---|---|
-| `file` | The name of the prompt. |
-| `source` (optional) | The waiting-file source; absent for folders.inbox. |
 
 ### `prompt.enqueued`
 

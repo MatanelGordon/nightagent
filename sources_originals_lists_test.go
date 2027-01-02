@@ -101,18 +101,20 @@ func TestSourceOriginalsListsNewUpload(t *testing.T) {
 
 func TestSourceOriginalsListsCountByName(t *testing.T) {
 	e, _, _ := leftInInbox(t)
-	count := func(runs int) {
+	count := func(runs int, starts bool) {
 		t.Helper()
 		if view := e.queueView(e.s, cloneQueue(e.queue)); view.ByName["runs"] != runs {
 			t.Errorf("by name: %v, want %d that run", view.ByName, runs)
 		}
-		if scheduled := e.scheduledByName(t.Context(), e.s); scheduled != (runs > 0) {
-			t.Errorf("a start by name has something to run: %v, want %d prompts", scheduled, runs)
+		if scheduled := e.scheduledByName(t.Context(), e.s); scheduled != starts {
+			t.Errorf("a start by name is made: %v, want %v", scheduled, starts)
 		}
 	}
-	count(0)
+	count(0, true) // Only a start takes the original away, or sees that its files are new.
 	prompts(t, e.s, map[string]string{"1b-new.md": "new"})
-	count(1)
+	count(1, true)
+	originalsStart(t, e, "new")
+	count(0, false)
 }
 
 // All waiting prompts are imported, and the text that ran is not one of them.

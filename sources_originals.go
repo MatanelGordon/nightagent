@@ -47,7 +47,8 @@ func (e *engine) sourceHolds() sourceHolds {
 // empty for a source that keeps its files: what stays there is no original that was
 // left, and it runs at every start. The ID of a source is not enough, because the
 // source can show another folder later, where an equal file is a prompt of its own.
-// It has no part that can change while the folder stays the same, and no secret.
+// The account of an SFTP source is part of it, because each can have its own root.
+// It has no other part that can change while the folder stays the same, and no secret.
 func originalPlace(config sourceConfig, s *settings) string {
 	if !sourceClaims(config, s) {
 		return ""
@@ -62,7 +63,7 @@ func originalPlace(config sourceConfig, s *settings) string {
 		if value := config.Fields["port"]; value != nil {
 			port = fmt.Sprint(value)
 		}
-		parts = append(parts, strings.ToLower(fieldText(config.Fields["host"])), port, fieldText(config.Fields["path"]))
+		parts = append(parts, strings.ToLower(fieldText(config.Fields["host"])), port, fieldText(config.Fields["user"]), fieldText(config.Fields["path"]))
 	case config.Kind == "s3":
 		for _, key := range []string{"endpoint", "bucket", "prefix", "inbox"} {
 			parts = append(parts, fieldText(config.Fields[key]))
@@ -71,11 +72,14 @@ func originalPlace(config sourceConfig, s *settings) string {
 	return digest(fmt.Appendf(nil, "%q", parts))
 }
 
-// originalPlaces are the places of the sources as they are now.
+// originalPlaces are the places of the sources whose prompts run by their names now.
+// Of another one no start takes an original, so there its marks wait.
 func (e *engine) originalPlaces() map[string]string {
 	places := map[string]string{}
 	for id, src := range e.currentSources().byID {
-		places[canonicalWaitingSource(id)] = originalPlace(src.Config(), e.s)
+		if src.Config().ScheduleByName {
+			places[canonicalWaitingSource(id)] = originalPlace(src.Config(), e.s)
+		}
 	}
 	return places
 }
@@ -179,15 +183,15 @@ func (e *engine) markOriginals(items []prompt, collected *collectedStart) {
 // leavesOriginal is the place where the original of this entry stays, or empty when
 // the start took it or it was not there. When the source changed during the
 // collection, that is the place where the start looked. A source that is switched
-// off counts too (so not sourceNamed): it can be switched on again, and then the
-// original would run.
+// off or not scheduled by name counts too: it can be switched on again, and then
+// the original would run.
 func (e *engine) leavesOriginal(entry queueEntry, collected *collectedStart) string {
 	id := entry.Source
 	if id == "" {
 		id = defaultSourceID
 	}
 	src, ok := e.currentSources().byID[id]
-	if !ok || !src.Config().ScheduleByName {
+	if !ok {
 		return ""
 	}
 	place := originalPlace(src.Config(), e.s)
@@ -277,11 +281,14 @@ func (e *engine) clearOriginals(collected *collectedStart, gone func(*sourceColl
 }
 
 // removed are the taken prompts that the end of the lease does not name, so they
-// are gone. A report without a name can mean any of them.
+// are gone. A report without a name can mean any of them, and one of a file that was
+// set aside is about the claim of an earlier start.
 func (item *sourceCollection) removed(left []sourceLeft) []string {
 	named := map[string]bool{}
 	for _, kept := range left {
-		named[kept.Name] = true
+		if kept.Why != "set_aside" {
+			named[kept.Name] = true
+		}
 	}
 	var gone []string
 	for _, entry := range item.taken {
@@ -298,11 +305,22 @@ func (item *sourceCollection) removed(left []sourceLeft) []string {
 func (item *sourceCollection) endedOriginals(left []sourceLeft) []string {
 	var ended []string
 	for _, kept := range left {
-		if kept.Why == "changed" && slices.ContainsFunc(item.taken, func(entry sourceEntry) bool { return entry.Name == kept.Name }) {
-			ended = append(ended, kept.Name)
+		if entry, ok := item.takenAs(kept.Name); ok && kept.Why == "changed" {
+			ended = append(ended, entry.Name)
 		}
 	}
 	return ended
+}
+
+// takenAs is the taken prompt that a report names, which may hide a part of its name.
+func (item *sourceCollection) takenAs(name string) (sourceEntry, bool) {
+	at := slices.IndexFunc(item.taken, func(entry sourceEntry) bool {
+		return name == entry.Name || name == item.reportName(entry.Name)
+	})
+	if at < 0 {
+		return sourceEntry{}, false
+	}
+	return item.taken[at], true
 }
 
 // noteRemoved writes which originals of earlier runs went away, each with the run
@@ -318,7 +336,7 @@ func (item *sourceCollection) noteRemoved(left []sourceLeft) {
 		if id != defaultSourceID {
 			data["source"] = id
 		}
-		events.emit(promptOriginalRemoved, where{Run: item.queued[entry.Name].run}, fmt.Sprintf("%s was removed from its source, because this run had its text already", name), data)
+		events.emit(promptDeleted, where{Run: item.queued[entry.Name].run}, fmt.Sprintf("%s was removed from its source, because this run had its text already", name), data)
 	}
 }
 
@@ -346,37 +364,47 @@ func (item *sourceCollection) takesOnlyLeft() bool {
 // prompt that is still written or that the server refused to read, may be the reason
 // that nothing runs: then the start found something, so it is an error that names it,
 // and the chain tries again soon. A refusal is named first, because only it is a
-// failure of the source (sourceUseCounts).
+// failure of the source (sourceUseCounts). An original that could not be removed is
+// reported with the run that left it. The removal has no more time than the collection
+// waits for it: one that ends later is seen by nobody, and its mark would stay.
 func (item *sourceCollection) finishEmpty(stop <-chan struct{}) {
-	waiting, taken := item.left, item.taken
-	left := finishSource(item, len(taken) > 0, false, stop)
+	waiting, taken := item.left, len(item.taken) > 0
+	left := finishSourceWithin(item, taken, false, finishLeast, stop)
 	item.finished = true
 	for _, name := range item.removed(left) {
 		delete(item.listed, name)
 	}
 	item.noteRemoved(left)
 	item.ended = item.endedOriginals(left)
-	item.taken, item.chains = nil, nil
-	var refused []sourceLeft
+	item.chains = nil
+	var refused, others []sourceLeft
 	for _, kept := range left {
-		own := slices.ContainsFunc(taken, func(entry sourceEntry) bool {
-			return kept.Name == entry.Name || kept.Name == item.reportName(entry.Name)
-		})
-		if kept.Why == "claim_kept" && !own {
+		entry, own := item.takenAs(kept.Name)
+		if own && slices.Contains([]string{"not_removed", "unreadable", "unreachable", "claim_kept"}, kept.Why) {
+			noteSourceLeft(item.queued[entry.Name].run, map[string][]sourceLeft{item.source.Config().ID: {kept}})
+			continue
+		}
+		others = append(others, kept)
+	}
+	left = others
+	for _, kept := range left {
+		entry, own := item.takenAs(kept.Name)
+		if kept.Why == "claim_kept" {
 			item.skip("unavailable", "", fmt.Errorf("%s: %w: %w", kept.Name, errSourceClaimKept, kept.Err))
 			item.left = left
 			return
 		}
-		if kept.Why == "being_written" && len(taken) > 0 {
+		if kept.Why == "being_written" && taken {
 			waiting = append(waiting, kept)
 		}
-		if kept.Why == "read_refused" && len(taken) > 0 {
+		if kept.Why == "read_refused" && taken {
 			refused = append(refused, kept)
 		}
-		if kept.Why == "changed" && slices.Contains(item.ended, kept.Name) { // The next start runs it, so the chain tries again soon.
-			waiting = append(waiting, sourceLeft{Name: kept.Name, Why: kept.Why, Err: fmt.Errorf("%s: %w: %w", item.reportName(kept.Name), errOriginalChanged, kept.Err)})
+		if own && kept.Why == "changed" { // The next start runs it, so the chain tries again soon.
+			waiting = append(waiting, sourceLeft{Name: kept.Name, Why: kept.Why, Err: fmt.Errorf("%s: %w: %w", item.reportName(entry.Name), errOriginalChanged, kept.Err)})
 		}
 	}
+	item.taken = nil
 	waiting = append(refused, waiting...)
 	if len(waiting) > 0 {
 		item.left = waiting

@@ -186,6 +186,9 @@ func TestSourceOriginalsNotRestedByTheServer(t *testing.T) {
 				}
 			} else {
 				originalsNothing(t, e)
+				if kept := log.named("prompt.kept"); len(kept) != 1 || kept[0].Run != e.runs[0].ID || !is(kept[0], "why", "not_removed") {
+					t.Fatalf("the reports are %+v, want one of the run that had the text", kept)
+				}
 			}
 			if files := server.files(t, "/prompts"); !slices.Contains(files, "/prompts/1a-x.md=the text") {
 				t.Fatalf("the original is not in the folder: %q", files)
@@ -247,8 +250,8 @@ func TestSourceOriginalsRefusedAfterTheClaim(t *testing.T) {
 	server.wantFiles(t)
 }
 
-// The place is the folder and nothing else, so a new password, another name of the
-// account or a longer time limit ends no mark.
+// The place is the folder and nothing else, so a new password or a longer time limit
+// ends no mark. An SFTP account is part of it, because each can have its own root.
 func TestSourceOriginalsPlace(t *testing.T) {
 	s := quietSettings(t, nil)
 	sftp := sourceConfig{ID: "drop", Kind: "sftp", Snapshot: "move", Fields: map[string]any{"host": "files.example.com", "port": 22, "user": "night", "path": "/prompts"}}
@@ -267,7 +270,8 @@ func TestSourceOriginalsPlace(t *testing.T) {
 		before, after sourceConfig
 		same          bool
 	}{
-		"SFTP account":      {sftp, with(sftp, "user", "other"), true},
+		"SFTP password":     {sftp, with(sftp, "password", "other"), true},
+		"SFTP account":      {sftp, with(sftp, "user", "other"), false},
 		"SFTP host in caps": {sftp, with(sftp, "host", "Files.Example.com"), true},
 		"SFTP default port": {sftp, with(sftp, "port", nil), true},
 		"SFTP host":         {sftp, with(sftp, "host", "other.example.com"), false},
@@ -293,15 +297,13 @@ func TestSourceOriginalsPlace(t *testing.T) {
 	}
 }
 
-var _ = registerEventLines("prompt.original_removed info file source?")
-
-var _ = addEventCases(eventCase{event: "prompt.original_removed", cause: func(t *testing.T, got *capturedEvents) {
+var _ = addEventCases(eventCase{event: "prompt.deleted", variant: "left original", cause: func(t *testing.T, got *capturedEvents) {
 	root, inbox := oldInbox(t)
 	e, _ := folderClaimEngine(t, root)
 	leaveInFolder(t, e, "shared", inbox)
 	first := e.runs[0].ID
 	originalsNothing(t, e)
-	if removed := got.named("prompt.original_removed"); len(removed) != 1 || removed[0].Run != first || !is(removed[0], "file", "1a-x.md") || !is(removed[0], "source", "shared") {
+	if removed := got.named("prompt.deleted"); len(removed) != 1 || removed[0].Run != first || !is(removed[0], "file", "1a-x.md") || !is(removed[0], "source", "shared") {
 		t.Fatalf("the events are %+v, want one of the run %s", removed, first)
 	}
 	write(t, filepath.Join(inbox, "1a-x.md"), "the text")
@@ -310,7 +312,7 @@ var _ = addEventCases(eventCase{event: "prompt.original_removed", cause: func(t 
 	second := e.runs[0].ID
 	write(t, filepath.Join(inbox, "1b-q.md"), "q")
 	originalsStart(t, e, "q") // The original goes away with a run of another prompt.
-	if removed := got.named("prompt.original_removed"); len(removed) != 2 || removed[1].Run != second {
+	if removed := got.named("prompt.deleted"); len(removed) != 2 || removed[1].Run != second {
 		t.Fatalf("the events are %+v, want a second one of the run %s", removed, second)
 	}
 }})

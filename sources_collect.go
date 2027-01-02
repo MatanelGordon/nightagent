@@ -661,7 +661,11 @@ var finishLeast = 5 * time.Second
 // finishSource ends the lease of one source. With patience it goes on without a
 // source that does not answer, whose claims the next start settles.
 func finishSource(item *sourceCollection, committed, patience bool, stop <-chan struct{}) []sourceLeft {
-	limit, least := finishTime(item.source.Config().Kind, committed, len(item.taken)), finishLeast
+	return finishSourceWithin(item, committed, patience, finishTime(item.source.Config().Kind, committed, len(item.taken)), stop)
+}
+
+func finishSourceWithin(item *sourceCollection, committed, patience bool, limit time.Duration, stop <-chan struct{}) []sourceLeft {
+	least := finishLeast
 	finish := func() []sourceLeft {
 		ctx, cancel := context.WithTimeout(context.Background(), limit)
 		defer cancel()

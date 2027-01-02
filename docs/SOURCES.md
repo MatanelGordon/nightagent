@@ -340,11 +340,11 @@ it is invalid, refused or unreadable, the connection is lost, the claim fails, o
 prompt of its name chain is held), the original stays in the folder and the run remembers
 it: its step has `original_left`, for SFTP, folder and S3 sources. A mark
 belongs to the folder it was made in: a source that points to another folder or server
-(also under a new host name) does not use it, so after a move the original runs once
+(also under a new host name or account) does not use it, so after a move the original runs once
 more. A source that keeps its files or is read only ignores marks; one that is switched
-off while the copy runs is remembered. A later start takes a file of that name with the
+off or not scheduled by name while the copy runs is remembered until it is again. A later start takes a file of that name with the
 same text and a time at least a second before the run started as the original that was
-left: it is removed by the rule of **After a start** (`prompt.original_removed` names
+left: it is removed by the rule of **After a start** (`prompt.deleted` names
 it), is not listed as one that will run, and never runs. Another text, a newer time or
 none, a change while it is read, or new or changed files beside a folder or S3 prompt
 make a new prompt, and it runs. The mark ends when a complete list lacks the original,
