@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -30,7 +31,7 @@ type recurring struct {
 	ctx     context.Context
 	changed chan struct{}
 	lock    *os.File // the lock file, held open in root; never changed after the start
-	away    bool     // at the start root had none of the known schedules; never changed after it
+	away    bool     // at the start root had no schedule, but should have; never changed after it
 
 	files sync.Mutex // Serialises folder scans and managed saves.
 
@@ -88,7 +89,7 @@ func (e *engine) startRecurring() error {
 		return err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	r.ctx, r.lock, r.away = ctx, lock, r.knownAway()
+	r.ctx, r.lock, r.away = ctx, lock, r.stillAway()
 	r.scan(time.Now())
 	e.mu.Lock()
 	e.recurring = r
@@ -103,9 +104,33 @@ func (e *engine) startRecurring() error {
 	return nil
 }
 
+// awayMarker is a file beside the records of the schedules. It says that a start
+// found none of them: the scans then retire the records, so a later start could not
+// tell by them that schedules are missing.
+const awayMarker = ".away"
+
+// stillAway says that the schedules are missing since this start or an earlier one,
+// and remembers it until a start finds a schedule in the folder.
+func (r *recurring) stillAway() bool {
+	marker := filepath.Join(r.store.dir, awayMarker)
+	if r.knownAway() {
+		// Without the marker this start still knows it, and only the next one does not.
+		_ = atomic(marker, nil, 0600)
+		return true
+	}
+	if _, err := os.Lstat(marker); errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
+	found, _, err := scanSchedules(r.root)
+	if err != nil || len(found) == 0 {
+		return true
+	}
+	_ = os.Remove(marker)
+	return false
+}
+
 // knownAway says that the folder has none of the schedules that were there when
-// NightAgent stopped, as when a share is not mounted yet. The next start does not
-// know them any more.
+// NightAgent stopped, as when a share is not mounted yet.
 func (r *recurring) knownAway() bool {
 	known := false
 	for id, item := range r.items {

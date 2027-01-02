@@ -88,7 +88,7 @@ A project cannot be removed while something uses it. Three things do:
 - a prompt in the chain that names it, by its own choice or by its front matter;
 - a schedule that names it, also one that is off.
 
-**Remove** then says "Not removed" and lists what uses the project (at most five of each kind, then "and N more"). Change or finish those, then remove the project again. The same happens when NightAgent cannot be sure, for example when the chain or the schedules cannot be read: it then refuses, and the sentence says why. That is also so when the folder of the schedules had none of the schedules that NightAgent knew when it started, for example because a share was not mounted yet. NightAgent remembers this until the next start only, so mount the share before you restart it.
+**Remove** then says "Not removed" and lists what uses the project (at most five of each kind, then "and N more"). Change or finish those, then remove the project again. The same happens when NightAgent cannot be sure, for example when the chain or the schedules cannot be read: it then refuses, and the sentence says why. That is also so when the folder of the schedules had none of the schedules that NightAgent knew when it started, for example because a share was not mounted yet. Mount the share, then restart NightAgent. It remembers this until a start finds a schedule in the folder, so if you removed all schedules yourself while NightAgent was off, add one and restart it.
 
 A new folder (`path`) for the project is refused only while a run that is not finished uses it. Prompts in the chain and schedules do not stop that, and the other properties can always be changed.
 

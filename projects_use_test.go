@@ -19,6 +19,8 @@ type usedBy struct {
 	Runs []struct {
 		Run  string `json:"run"`
 		Step string `json:"step"`
+		// Stopping is not there while the run is unfinished.
+		Stopping bool `json:"stopping"`
 	} `json:"runs"`
 	Queue []struct {
 		ID   string `json:"id"`
@@ -42,7 +44,11 @@ func (u *usedBy) words() string {
 	}
 	words := []string{}
 	for _, r := range u.Runs {
-		words = append(words, "run "+r.Step)
+		word := "run " + r.Step
+		if r.Stopping {
+			word += " stopping"
+		}
+		words = append(words, word)
 	}
 	for _, q := range u.Queue {
 		words = append(words, "queue "+q.Name)
@@ -113,6 +119,20 @@ func scheduleByHand(t *testing.T, e *engine, id, settings, text string) {
 	t.Helper()
 	writeSchedule(t, e.recurring.root, id, filesFor(settings, text))
 	scanned(e)
+}
+
+// retired waits until the scans have accepted that the schedule is gone.
+func retired(t *testing.T, e *engine, id string) {
+	t.Helper()
+	for until := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		scanned(e)
+		if record, err := e.recurring.store.read(id); err == nil && record.Retired {
+			return
+		}
+		if time.Now().After(until) {
+			t.Fatalf("the record of %s is not retired", id)
+		}
+	}
 }
 
 // scanned scans until an edit of the folder counts.
@@ -191,7 +211,7 @@ func TestProjectUseKinds(t *testing.T) {
 			defer e.mu.Unlock()
 			e.workers[at] = func() {}
 			t.Cleanup(func() { e.mu.Lock(); defer e.mu.Unlock(); delete(e.workers, at) })
-		}, "run 1a-work.md"},
+		}, "run 1a-work.md stopping"},
 		"steps of an earlier release": {func(t *testing.T, e *engine) {
 			r := waitingRun(t, e, inProject(e.s, "1a-done.md", "shop"), inProject(e.s, "1b-wait.md", "shop"), historyInboxPrompt(e.s, "1c-plain.md", "Work"))
 			stepsOf(e, r, func(st *step) {
@@ -353,10 +373,33 @@ func TestProjectUseSchedulesAwayAtStart(t *testing.T) {
 	if refused := wantInUse(t, deleteProject(t, e, "shop", "{}")); !strings.Contains(refused.Error, "none of the schedules that it knew") || usedNow(t, e).words() != "1 unknown" {
 		t.Errorf("the refusal: %q", refused.Error)
 	}
+	// The scans hold the schedule as removed by now, and the next start still knows.
+	retired(t, e, "nightly")
 	e = restarted(t, e, s)
 	must(t, e.startRecurring())
+	scanned(e)
+	if refused := wantInUse(t, deleteProject(t, e, "shop", "{}")); !strings.Contains(refused.Error, "none of the schedules that it knew") {
+		t.Errorf("after the next start: %q", refused.Error)
+	}
+	// The share is back at the third start, and the schedule itself counts again.
+	e.close()
+	must(t, os.RemoveAll(root))
+	must(t, os.Rename(root+"-away", root))
+	e = idleEngine(t, s)
+	must(t, e.startRecurring())
+	scanned(e)
+	if refused := wantInUse(t, deleteProject(t, e, "shop", "{}")); strings.Contains(refused.Error, "none of the schedules") || !strings.Contains(refused.Error, "A schedule uses it") {
+		t.Errorf("with the share: %q", refused.Error)
+	}
+	// Nothing is remembered any more: a start with the schedule gone for good, after
+	// it was removed while NightAgent ran, knows that there is none.
+	must(t, os.RemoveAll(filepath.Join(root, "nightly")))
+	retired(t, e, "nightly")
+	e = restarted(t, e, s)
+	must(t, e.startRecurring())
+	scanned(e)
 	if response := deleteProject(t, e, "shop", "{}"); response.Code != 200 {
-		t.Errorf("after the next start: %d %s", response.Code, response.Body)
+		t.Errorf("without schedules: %d %s", response.Code, response.Body)
 	}
 }
 

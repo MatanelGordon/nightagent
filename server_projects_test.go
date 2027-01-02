@@ -57,17 +57,24 @@ func projectTagOf(t *testing.T, e *engine, id string) string {
 	return response.Header().Get("ETag")
 }
 
+var startsForRemoval sync.Mutex
+
 // deleteProject removes a project with the tag that it has now.
 // sendRemoval sends DELETE to a service, which knows its schedules: without them a
 // project counts as in use.
 func sendRemoval(t *testing.T, e *engine, path, body string, header func(*http.Request)) *httptest.ResponseRecorder {
 	t.Helper()
-	e.mu.Lock()
-	started := e.recurring != nil
-	e.mu.Unlock()
-	if !started {
-		must(t, e.startRecurring())
-	}
+	func() {
+		// Removals at the same time must not start them twice.
+		startsForRemoval.Lock()
+		defer startsForRemoval.Unlock()
+		e.mu.Lock()
+		started := e.recurring != nil
+		e.mu.Unlock()
+		if !started {
+			must(t, e.startRecurring())
+		}
+	}()
 	return send(e, "DELETE", path, body, header)
 }
 

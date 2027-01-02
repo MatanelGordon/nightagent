@@ -275,7 +275,7 @@ func (u *projectUses) addSchedules(found map[string]definition) {
 const (
 	schedulesOff        = "The schedules could not start, so NightAgent does not know them. See the service log, then restart NightAgent."
 	schedulesElsewhere  = "The folder of the schedules is not the one that NightAgent opened at its start. If it is on a share, check that the share is mounted. Otherwise restart NightAgent."
-	schedulesAway       = "At its start NightAgent found none of the schedules that it knew. If their folder is on a share, check that the share is mounted, then restart NightAgent."
+	schedulesAway       = "At its start NightAgent found none of the schedules that it knew. If their folder is on a share, check that the share is mounted, then restart NightAgent. If you removed them all yourself, add a schedule, then restart NightAgent."
 	schedulesUnreadable = "The folder of the schedules cannot be read. Check that it is there and that NightAgent may open it."
 )
 
