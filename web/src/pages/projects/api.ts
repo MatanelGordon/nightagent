@@ -1,4 +1,4 @@
-import { requestJSON, requestResponse } from '../../lib/api';
+import { READ_TIMEOUT, requestJSON, requestResponse, type ResponseOptions } from '../../lib/api';
 
 // What NightAgent found when it looked at the folder of a project for this answer.
 export type FolderStatus = 'ok' | 'missing' | 'unreadable' | 'unchecked';
@@ -30,7 +30,7 @@ async function refusal(response: Response): Promise<ProjectError> {
   return new ProjectError(body.error || `${response.status} ${response.statusText}`.trim(), response.status, body.code ?? '', fields);
 }
 
-async function send<T>(path: string, init: RequestInit = {}): Promise<{ body: T; response: Response }> {
+async function send<T>(path: string, init: ResponseOptions = {}): Promise<{ body: T; response: Response }> {
   const headers = new Headers(init.headers);
   if (init.body !== undefined) headers.set('Content-Type', 'application/json');
   const response = await requestResponse(path, { ...init, headers, signal: init.signal ?? undefined });
@@ -44,7 +44,7 @@ export function createProject(project: NewProject): Promise<CreatedProject> {
 
 // The tag says which version of the project a later removal is meant for.
 export async function readProject(id: string): Promise<{ project: Project; tag: string }> {
-  const { body, response } = await send<Project>(`projects/${encodeURIComponent(id)}`);
+  const { body, response } = await send<Project>(`projects/${encodeURIComponent(id)}`, { timeout: READ_TIMEOUT });
   return { project: body, tag: response.headers.get('ETag') ?? '' };
 }
 
@@ -53,7 +53,7 @@ export function removeProject(id: string, tag: string): Promise<ProjectList> {
 }
 
 export function listProjects(): Promise<ProjectList> {
-  return requestJSON<ProjectList>('projects');
+  return requestJSON<ProjectList>('projects', { timeout: READ_TIMEOUT });
 }
 
 // The dots are those of the folders of the Settings page (settings/folders/folder-utils.ts).

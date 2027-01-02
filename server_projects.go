@@ -120,7 +120,8 @@ func projectNotFound() *scheduleError {
 }
 
 // projectItems adds the state of the folder to each project. The folders are
-// looked at together, each for no longer than folderCheckTime. The folder of a
+// looked at together, each for no longer than folderCheckTime, and then the
+// branches of those that answered. The folder of a
 // removed project is not looked at.
 func projectItems(ctx context.Context, projects []project) []projectItem {
 	paths := []string{}
@@ -130,11 +131,18 @@ func projectItems(ctx context.Context, projects []project) []projectItem {
 		}
 	}
 	facts := lookAtProjectFolders(ctx, paths)
+	folders := []string{}
+	for _, path := range paths {
+		if projectFolderStatus(facts[path].state) == "ok" {
+			folders = append(folders, path)
+		}
+	}
+	branches := lookAtBranches(ctx, folders)
 	items := make([]projectItem, len(projects))
 	for i, p := range projects {
 		status := projectStatus{Folder: "unchecked"}
 		if p.State != projectStateRemoved {
-			status = projectStatus{Folder: projectFolderStatus(facts[p.Path].state), Branch: facts[p.Path].branch}
+			status = projectStatus{Folder: projectFolderStatus(facts[p.Path].state), Branch: branches[p.Path]}
 		}
 		items[i] = projectItem{project: p, Status: status}
 	}
@@ -227,12 +235,13 @@ func (e *engine) addProject(w http.ResponseWriter, r *http.Request, s, pending *
 		respondError(w, r, err)
 		return
 	}
-	took := time.Since(started)
+	if !in.DryRun {
+		emitProjectCreated(added.project, time.Since(started))
+	}
 	if added.Status.Folder == "ok" { // Outside the lock, which a slow file must not hold.
 		added.Status.Branch = lookAtBranch(r.Context(), added.Path)
 	}
 	if !in.DryRun {
-		emitProjectCreated(added.project, took)
 		w.Header().Set("ETag", projectTag(added.project))
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)

@@ -21,13 +21,30 @@
   let removing: Project | null = null;
   let root: HTMLElement;
 
+  // Which list is the newest: each read and each list that is shown counts. So a slow answer does not bring back
+  // what a newer list no longer has.
+  let asked = 0;
+
+  // A list that is up to date answers the note that it could not be read.
+  function show(next: ProjectList) {
+    asked++;
+    if (open) data = next;
+    resolve('action:projects');
+  }
+  async function read() {
+    const turn = ++asked;
+    try {
+      const next = await listProjects();
+      if (turn === asked) show(next);
+    } catch (reason) { if (turn === asked) throw reason; }
+  }
+
   // The list is read once when the section opens. It does not change by itself, so the section does not ask again.
   async function load() {
     loading = true;
     error = '';
     try {
-      const next = await listProjects();
-      if (open) data = next;
+      await read();
     } catch (reason) {
       if (open) error = errorText(reason);
     } finally { if (open) loading = false; }
@@ -45,9 +62,9 @@
   async function added(created: CreatedProject) {
     const { warnings = [], ...item } = created;
     try {
-      const next = await listProjects();
-      if (open) data = next;
+      await read();
     } catch {
+      asked++;
       if (open && data) data = { ...data, items: [...data.items.filter((entry) => entry.id !== item.id), item as Project] };
     }
     notify({ tone: warnings.length ? 'warning' : 'success', text: [`${item.name} was added.`, ...warnings].join(' '), key: 'success:projects' });
@@ -60,7 +77,7 @@
 
   async function removed(next: ProjectList, note: string) {
     removing = null;
-    if (open) data = next;
+    show(next);
     notify({ tone: 'success', text: note, key: 'success:projects' });
     await settle();
   }
@@ -69,9 +86,7 @@
   // what happened before; it is said again when the list cannot be read.
   async function readAgain(outcome = ''): Promise<boolean> {
     try {
-      const next = await listProjects();
-      if (open) data = next;
-      resolve('action:projects');
+      await read();
       return true;
     } catch (reason) {
       notify({ tone: 'error', text: `${outcome} The list could not be read again.`.trim(), detail: errorText(reason), key: 'action:projects', action: { label: 'Read again', run: () => { void readAgain(outcome); } } });
@@ -102,7 +117,7 @@
     {#if !items.length}
       <Empty title="No projects yet"><p class="mt-1 text-muted">Prompts work in the harness folder{#if workdir.startsWith('/')}, <span class="font-mono break-all">{workdir}</span>,{/if} or in the folder they name. That goes on as before. Make a project to pick a folder by name and to give it a description and defaults.</p><div class="mt-4"><button type="button" class="btn" data-new-project on:click={() => adding = true}><Icon name="plus" />New project</button></div></Empty>
     {:else}
-      <div class="flex justify-end"><button type="button" class="btn" data-new-project on:click={() => adding = true}><Icon name="plus" />New project</button></div>
+      <div class="mb-3 flex justify-end"><button type="button" class="btn" data-new-project on:click={() => adding = true}><Icon name="plus" />New project</button></div>
       <Table label={words.projects} columns={['Project', 'State', 'Actions']} {rows} keys={items.map((item) => item.id)}>
         <svelte:fragment slot="cell" let:cell let:column let:index>
           {#if column === 0}<span class="block">{cell}</span><span class="block font-mono text-xs text-faint">{items[index].id}</span><span class="block font-mono text-xs text-muted break-all">{items[index].path}</span>

@@ -38,7 +38,7 @@ describe('a new project', () => {
     expect(name()).toHaveAttribute('placeholder', 'Web shop');
     expect(id()).toHaveAttribute('placeholder', 'web-shop');
     expect(screen.getByText('Prompts use this. It cannot change.')).toBeInTheDocument();
-    expect(screen.getByRole('textbox', { name: /Description/ })).toHaveAttribute('placeholder', 'What is this, who uses it, and what must never happen?');
+    expect(screen.getByRole('textbox', { name: 'Description, optional' })).toHaveAttribute('placeholder', 'What is this, who uses it, and what must never happen?');
     expect(screen.getByText('It is not added to prompts.')).toBeInTheDocument();
   });
 

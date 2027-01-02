@@ -70,29 +70,56 @@ func TestProjectsBranchByKind(t *testing.T) {
 	}
 }
 
-func TestProjectsBranchFifoDoesNotHang(t *testing.T) {
-	s := quietSettings(t, nil)
-	e := idleEngine(t, s)
-	folder := projectFolderIn(t, s, "f")
-	must(t, os.MkdirAll(filepath.Join(folder, ".git"), 0700))
-	if err := syscall.Mkfifo(filepath.Join(folder, ".git", "HEAD"), 0600); err != nil {
+func TestProjectsBranchFifoIsNotRead(t *testing.T) {
+	folder := projectFolderIn(t, nil, "f")
+	head := filepath.Join(folder, ".git", "HEAD")
+	must(t, os.MkdirAll(filepath.Dir(head), 0700))
+	if err := syscall.Mkfifo(head, 0600); err != nil {
 		t.Skip("no fifo here:", err)
 	}
-	done := make(chan map[string]any, 1)
+	// It is called without the time limit of lookAtBranch, which would hide a
+	// call that waits for a writer.
+	read := func(kind string) {
+		t.Helper()
+		done := make(chan string, 1)
+		go func() { done <- gitBranch(folder) }()
+		select {
+		case branch := <-done:
+			if branch != "" {
+				t.Errorf("%s gave the branch %q", kind, branch)
+			}
+		case <-time.After(time.Second):
+			t.Fatalf("%s made the look wait", kind)
+		}
+	}
+	read("a fifo without a writer")
+	writer, err := os.OpenFile(head, os.O_RDWR, 0)
+	must(t, err)
+	defer func() { _ = writer.Close() }()
+	_, err = writer.WriteString("ref: refs/heads/main\n")
+	must(t, err)
+	read("a fifo with the text of a branch")
+}
+
+// A change of one project does not wait for the .git/HEAD of another one.
+func TestProjectsBranchOfAnotherIsNotReadByAnAdd(t *testing.T) {
+	s := quietSettings(t, nil)
+	e := idleEngine(t, s)
+	shop, docs := projectFolderIn(t, s, "shop"), projectFolderIn(t, s, "docs")
+	gitHead(t, shop, "ref: refs/heads/main\n")
+	addTestProject(t, e, "shop", "Shop", shop)
+	release, blocked := make(chan struct{}), make(chan struct{})
+	defer close(release)
 	go func() {
-		response := send(e, "POST", "/api/projects", projectBody("fifo", "Fifo", folder), nil)
-		if response.Code != 201 {
-			t.Errorf("add: %d %s", response.Code, response.Body)
-		}
-		done <- folderStatusOf(t, e, "fifo")
+		_ = projectChecks.answer(context.Background(), gitHeadFile(shop), func() error { close(blocked); <-release; return nil })
 	}()
-	select {
-	case status := <-done:
-		if _, has := status["branch"]; has {
-			t.Errorf("a fifo gave a branch: %v", status)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("a fifo as HEAD made the request hang")
+	<-blocked
+	started := time.Now()
+	if response := send(e, "POST", "/api/projects", projectBody("docs", "Docs", docs), nil); response.Code != 201 {
+		t.Fatalf("add: %d %s", response.Code, response.Body)
+	}
+	if took := time.Since(started); took >= folderCheckTime {
+		t.Errorf("the add took %s, so it waited for the branch of another project", took)
 	}
 }
 

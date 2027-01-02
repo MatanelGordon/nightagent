@@ -142,7 +142,7 @@
     <ProjectField id={inputs.path} label="Folder" mono placeholder="/srv/work/shop" help="The full path. It must exist." value={path} error={problems.path ?? ''} onchange={(value) => edit('path', value)}><button type="button" class="btn shrink-0" on:click={() => picking = true}>Choose…</button></ProjectField>
     <ProjectField id={inputs.name} label="Name" placeholder="Web shop" value={name} error={problems.name ?? ''} onchange={(value) => edit('name', value)} />
     <ProjectField id={inputs.id} label="ID" mono placeholder="web-shop" help="Prompts use this. It cannot change." value={id} error={problems.id ?? ''} onchange={typeId} />
-    <ProjectField id={inputs.description} label="Description" optional multiline placeholder="What is this, who uses it, and what must never happen?" help="It is not added to prompts." value={description} error={problems.description ?? ''} onchange={(value) => edit('description', value)} />
+    <ProjectField id={inputs.description} label="Description, optional" multiline placeholder="What is this, who uses it, and what must never happen?" help="It is not added to prompts." value={description} error={problems.description ?? ''} onchange={(value) => edit('description', value)} />
   </fieldset></div>
   <footer slot="footer" class="flex flex-none items-center justify-end gap-2 border-t border-line px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3">
     <button type="button" class="btn-quiet" disabled={saving} on:click={requestClose}>Cancel</button>

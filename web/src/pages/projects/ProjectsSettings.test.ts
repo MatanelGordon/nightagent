@@ -230,6 +230,60 @@ describe('the Projects section of Settings', () => {
     expect(fetcher).toHaveBeenCalledTimes(5);
   });
 
+  // The project was not removed and the list could not be read, which a note says.
+  async function failedRemoval(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(await screen.findByRole('button', { name: 'Remove Shop site' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Remove' })).toBeEnabled());
+    await user.click(screen.getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(get(notices).map((notice) => notice.tone)).toEqual(['error']));
+  }
+  const tagged = () => json(shop, 200, { ETag: '"5"' });
+  const failed = [refused(412, 'revision_changed', 'Changed.'), refused(503, 'no_answer', 'NightAgent did not answer.')];
+
+  it('takes back the note of a failed removal when the next one works', async () => {
+    answers(json({ items: [shop, docs] }), tagged(), ...failed.map((answer) => answer.clone()), tagged(), json({ items: [docs] }));
+    render(ProjectsSettings, { workdir: '' });
+    const user = userEvent.setup();
+    await failedRemoval(user);
+    await user.click(screen.getByRole('button', { name: 'Remove Shop site' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Remove' })).toBeEnabled());
+    await user.click(screen.getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(get(notices).map((notice) => notice.text)).toEqual(['Shop site was removed. Its folder is still there.']));
+  });
+
+  it('drops a slow list that a newer one has overtaken', async () => {
+    let finish: (response: Response) => void = () => undefined;
+    const slow = new Promise<Response>((resolve) => { finish = resolve; });
+    answers(json({ items: [shop, docs] }), tagged(), ...failed.map((answer) => answer.clone()), slow, tagged(), json({ items: [docs] }));
+    render(ProjectsSettings, { workdir: '' });
+    const user = userEvent.setup();
+    await failedRemoval(user);
+    get(notices)[0].action?.run?.();
+    await user.click(screen.getByRole('button', { name: 'Remove Shop site' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Remove' })).toBeEnabled());
+    await user.click(screen.getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(screen.queryByText('Shop site')).not.toBeInTheDocument());
+    finish(json({ items: [shop, docs] }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByText('Shop site')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remove Docs' })).toBeInTheDocument();
+  });
+
+  it('closes the sheet with the project of the answer when the list does not come', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const never = (_input: RequestInfo | URL, init?: RequestInit) => new Promise<Response>((_resolve, reject) => { init?.signal?.addEventListener('abort', () => reject(init.signal?.reason)); });
+      const ready = [json({ items: [docs] }), json(shop, 201)];
+      vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL, init?: RequestInit) => { const next = ready.shift(); return next ? Promise.resolve(next) : never(input, init); }));
+      render(ProjectsSettings, { workdir: '' });
+      await makeOne(userEvent.setup({ advanceTimers: vi.advanceTimersByTime }));
+      expect(screen.getByRole('button', { name: 'Creating…' })).toBeInTheDocument();
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(await screen.findByRole('button', { name: 'Remove Shop site' })).toBeInTheDocument();
+      expect(screen.queryByRole('dialog', { name: 'New project' })).not.toBeInTheDocument();
+    } finally { vi.useRealTimers(); }
+  });
+
   it('opens the sheet beside the empty state, not inside what a screen reader reads out', async () => {
     answers(json({ items: [] }));
     render(ProjectsSettings, { workdir: '' });

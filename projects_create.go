@@ -311,8 +311,8 @@ var projectLooks = make(chan struct{}, 32)
 // lookAtProjectFolders looks at each folder by itself, for no longer than
 // folderCheckTime each, so that one that does not answer cannot make another
 // one "unchecked". The answer has a key for every path.
-func lookAtProjectFolders(ctx context.Context, paths []string) map[string]projectFacts {
-	found := make([]projectFacts, len(paths))
+func lookAtProjectFolders(ctx context.Context, paths []string) map[string]folderFacts {
+	found := make([]folderFacts, len(paths))
 	var wait sync.WaitGroup
 	for i, path := range paths {
 		wait.Add(1)
@@ -322,17 +322,15 @@ func lookAtProjectFolders(ctx context.Context, paths []string) map[string]projec
 		}()
 	}
 	wait.Wait()
-	result := make(map[string]projectFacts, len(paths))
+	result := make(map[string]folderFacts, len(paths))
 	for _, facts := range found {
 		result[facts.path] = facts
 	}
 	return result
 }
 
-// The branch is a look of its own in the time that is left, so that a .git/HEAD
-// that does not answer leaves out the branch and nothing else.
-func lookAtProjectFolder(ctx context.Context, path string) projectFacts {
-	none := projectFacts{folderFacts: folderFacts{path: path, real: path, state: folderNoAnswer}}
+func lookAtProjectFolder(ctx context.Context, path string) folderFacts {
+	none := folderFacts{path: path, real: path, state: folderNoAnswer}
 	select {
 	case projectLooks <- struct{}{}:
 		defer func() { <-projectLooks }()
@@ -345,11 +343,7 @@ func lookAtProjectFolder(ctx context.Context, path string) projectFacts {
 	if projectChecks.answer(ctx, path, func() error { facts = lookAtFolder(path); return nil }) != nil {
 		return none // facts belongs to the look, which can still run
 	}
-	found := projectFacts{folderFacts: facts}
-	if projectFolderStatus(facts.state) == "ok" {
-		found.branch = lookAtBranch(ctx, path)
-	}
-	return found
+	return facts
 }
 
 // overlapsOwn says which of NightAgent's own folders the folder real overlaps
