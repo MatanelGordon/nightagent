@@ -207,7 +207,7 @@ An SFTP source that may write keeps its working files in a folder named `.nighta
 
 After a change of the ID of a source, or when a source is removed, its claims stay where they are. They belong to the old ID: settle them as in the first row.
 
-After a change of the folder, the host or another part of the connection while a start has prompts claimed, those prompts can stay in `.nightagent/claims` of the old folder. No later start looks there: settle them as in the first row. While a source is switched off, or **Run by name** is off, its claims wait, and the first start after both are on again settles them.
+After a change of the folder or the server while a start has prompts claimed, those prompts can stay in `.nightagent/claims` of the old folder. No later start looks there: settle them as in the first row. After any other change of the connection, such as the user or the key, the next start that asks the source settles them. While a source is switched off or read only, or **Run by name** is off, its claims wait for that start too.
 
 ## Run artifacts and offline smoke test
 
