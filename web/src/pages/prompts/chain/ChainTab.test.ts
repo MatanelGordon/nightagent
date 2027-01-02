@@ -119,6 +119,15 @@ describe('ChainTab', () => {
     expect(screen.getByLabelText('Queue flow canvas')).toBeInTheDocument();
   });
 
+  it('gives the panel the room of its content from the tab width on, and none below', () => {
+    render(ChainTab, { props: { queue, next: closed } });
+    const panel = flow().closest('.panel')!;
+    const classes = panel.className.split(/\s+/);
+    expect(classes).toContain('tab:min-h-[280px]');
+    // Below the tab width no height is forced: the cards stand one under the other.
+    expect(classes.filter((name) => /^min-h-|^h-/.test(name))).toEqual([]);
+  });
+
   it('counts every step it draws up to three, keeps the first view while the queue grows, and keeps a stored List', async () => {
     localStorage.removeItem('nightagent.flow.view.queue');
     const four = chainOf([entry, entryOf(3), entryOf(4), entryOf(5)]);

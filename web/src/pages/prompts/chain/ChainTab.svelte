@@ -347,7 +347,7 @@
   {:else if graph.nodes.length === 0}
     <Empty title="The queue is empty" description="Add a prompt. In working hours it starts by itself."><button type="button" class="btn mt-4" on:click={() => onadd()}>Add a prompt</button></Empty>
   {:else}
-    <div class="panel mt-4 min-w-0 p-3 tab:p-4">
+    <div class="panel mt-4 min-w-0 p-3 tab:min-h-[280px] tab:p-4">
       <!-- Few steps read best as a List. The graph takes this once, when it is first drawn, so the view does not flip under the reader. -->
       <ChainGraph label="Queue" viewKey="queue" initialView={nodes.length <= 3 ? 'list' : 'flow'} tall {nodes} edges={graph.edges} lanes={graph.lanes} focus={graph.focus} anchor={graph.anchor} onopen={open} ontoggle={toggleRequires} />
     </div>

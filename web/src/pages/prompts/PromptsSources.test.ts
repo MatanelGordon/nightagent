@@ -481,12 +481,12 @@ describe('Adding from any source', () => {
   it('switches source in the picker and forgets a file of the old one', async () => {
     const user = userEvent.setup();
     show({ tab: 'add' });
-    await user.click(await screen.findByRole('button', { name: 'Drafts/Shares' }));
+    await user.click(await screen.findByRole('button', { name: 'Drafts' }));
     await user.click(await screen.findByRole('option', { name: /share\.md/ }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Add to queue' })).toBeEnabled());
     await user.click(screen.getByRole('button', { name: 'Upload' }));
     expect(screen.getByRole('button', { name: 'Add to queue' })).toBeDisabled();
-    await user.click(screen.getByRole('button', { name: 'Drafts/Shares' }));
+    await user.click(screen.getByRole('button', { name: 'Drafts' }));
     const labGroup = await screen.findByRole('group', { name: 'Lab' });
     expect(within(labGroup).getByRole('option', { name: /1a-lab\.md/ })).toHaveAttribute('aria-selected', 'false');
     expect(screen.getByRole('button', { name: 'Add to queue' })).toBeDisabled();

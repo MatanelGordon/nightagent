@@ -47,7 +47,7 @@ describe('AddPrompt', () => {
       return normal(input, init);
     });
     render(AddPrompt, { props: props({ queue: empty }) });
-    expect(within(screen.getByRole('group', { name: 'Prompt source' })).getByRole('button', { name: 'Write' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(screen.getByRole('group', { name: 'Prompt source' })).getByRole('button', { name: 'New prompt' })).toHaveAttribute('aria-pressed', 'true');
     await fireEvent.input(screen.getByLabelText('Name'), { target: { value: 'Release notes' } });
     await fireEvent.input(screen.getByLabelText('Prompt text'), { target: { value: '# Review the release' } });
     // The editor names the file as it will be saved.
@@ -234,7 +234,7 @@ describe('AddPrompt', () => {
     noSwitch();
     expect(whatItWaitsFor()).toHaveTextContent('Waits for nothing.');
 
-    await user.click(button('Drafts/Shares'));
+    await user.click(button('Drafts'));
     await user.click(await screen.findByRole('option', { name: /next\.md/ }));
     await waitFor(() => expect(button('Add to queue')).toBeEnabled());
     expect(whenItStarts()).toHaveTextContent(atTheOpening);
@@ -524,10 +524,10 @@ describe('AddPrompt', () => {
     const user = userEvent.setup();
     render(AddPrompt, { props: props({ queue: empty }) });
     await write('Release', '# Review the release');
-    for (const other of ['Upload', 'Drafts/Shares']) {
+    for (const other of ['Upload', 'Drafts']) {
       await user.click(button(other));
       expect(button('Add to queue')).toBeDisabled();
-      await user.click(button('Write'));
+      await user.click(button('New prompt'));
       expect(screen.getByLabelText('Name')).toHaveValue('Release');
       expect(screen.getByLabelText('Prompt text')).toHaveValue('# Review the release');
     }
@@ -535,7 +535,7 @@ describe('AddPrompt', () => {
     await fireEvent.drop(picker, { dataTransfer: { files: [new File(['# Dropped'], 'dropped.md')] } });
     expect(await screen.findByText('dropped.md')).toBeVisible();
     await waitFor(() => expect(sent('POST', '/api/queue').at(-1)).toMatchObject({ name: 'dropped.md', content: '# Dropped' }));
-    await user.click(button('Write'));
+    await user.click(button('New prompt'));
     expect(screen.getByLabelText('Prompt text')).toHaveValue('# Review the release');
     await waitFor(() => expect(button('Add to queue')).toBeEnabled());
     await user.click(button('Add to queue'));
@@ -605,7 +605,7 @@ describe('AddPrompt', () => {
     const question = within(screen.getByRole('alertdialog', { name: 'Discard unsaved prompt changes?' }));
     await user.click(question.getByRole('button', { name: 'Keep editing' }));
     expect(ondone).not.toHaveBeenCalled();
-    await user.click(button('Write'));
+    await user.click(button('New prompt'));
     expect(screen.getByLabelText('Prompt text')).toHaveValue('# Review the release');
 
     await fireEvent.drop(picker, { dataTransfer: { files: [new File(['# Dropped'], 'dropped.md')] } });

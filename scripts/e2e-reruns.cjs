@@ -168,7 +168,10 @@ async function main() {
     await goto('prompts/add');
     await heading('Add a prompt').waitFor();
     await expectCount(page.getByRole('radio'), 2);
-    await page.getByRole('button', {name: 'Drafts/Shares'}).click();
+    await page
+      .getByRole('group', {name: 'Prompt source'})
+      .getByRole('button', {name: 'Drafts', exact: true})
+      .click();
     await page.getByRole('option', {name: /normal\.md, Normal prompt/}).click();
     const dependency = page.getByRole('region', {name: 'What it waits for', exact: true});
     assert.ok((await dependency.boundingBox()).height <= 60);
