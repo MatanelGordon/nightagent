@@ -4,6 +4,7 @@
   export let label: string;
   export let options: Segment[] = [];
   export let value: string;
+  export let describedby: string | undefined = undefined;
   export let onchange: (value: string) => void = () => undefined;
 
   function choose(next: Segment, button?: HTMLButtonElement) {
@@ -28,7 +29,7 @@
   }
 </script>
 
-<div class="seg" role="group" aria-label={label}>
+<div class="seg" role="group" aria-label={label} aria-describedby={describedby}>
   {#each options as option, index}
     <button
       type="button"

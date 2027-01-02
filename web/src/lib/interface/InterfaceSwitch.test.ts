@@ -20,7 +20,13 @@ describe('InterfaceSwitch', () => {
     expect(screen.getByRole('group', { name: 'Interface' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Classic' }).getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByRole('button', { name: 'Moon' }).getAttribute('aria-pressed')).toBe('false');
-    expect(screen.getByText('Moon mode shows the pages as moons around the moon. The choice is remembered in this browser only.')).toBeTruthy();
+    expect(screen.getByText('Moon mode shows the pages as moons around the moon. Choosing one loads the page again. The choice is remembered in this browser only.')).toBeTruthy();
+  });
+
+  // The arrow keys choose at once, so a screen reader says what that does before a key is pressed.
+  it('describes the group with its help, which says that the page loads again', () => {
+    render(InterfaceSwitch, { current: 'classic', browser: fakeWindow().browser });
+    expect(screen.getByRole('group', { name: 'Interface' })).toHaveAccessibleDescription(/Choosing one loads the page again\./);
   });
 
   it('loads the address of Moon and remembers it when the page goes', async () => {
