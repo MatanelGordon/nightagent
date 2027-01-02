@@ -51,7 +51,7 @@ var errForeignFolder = errors.New("the folder of this step in run.json is not on
 
 // pinnedWayOut ends the reason of an attempt that could not use the folder that
 // its step has for good.
-const pinnedWayOut = ". Retry keeps this folder, and Run again gives the prompt a new one"
+const pinnedWayOut = ". Retry keeps this folder. Run again takes the folder from the settings as they are now"
 
 // check says whether NightAgent can have made told for the ID. It does not look
 // at the disk.
