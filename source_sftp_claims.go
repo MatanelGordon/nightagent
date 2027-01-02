@@ -281,14 +281,15 @@ func (s *sftpSource) takePrompt(conn *sftpConn, token string, state *sftpLease, 
 		return false, false, nil
 	}
 	delete(state.young, entry.Name)
-	if entry.Copied && errors.Is(err, errSFTPReadChanged) {
-		// Its copy runs, so the original must not run again from the folder. Its text
-		// is not known, so it must not be deleted either: the next Begin compares it.
-		state.digests[entry.Name], state.young[entry.Name] = entry.Digest, ""
+	if entry.Copied && (entry.Digest == "" || errors.Is(err, errSFTPReadChanged)) {
+		// Its copy runs, so the original must not run again from the folder. Whether
+		// it has the text of the copy is not known, so it must not be deleted either:
+		// the next Begin compares it with the run.
+		state.digests[entry.Name], state.young[entry.Name] = "", ""
 		return true, false, nil
 	}
 	same := current.Version == entry.Version && (entry.Digest == "" || current.Digest == entry.Digest)
-	if entry.Copied && entry.Digest != "" { // Its text runs from the chain, whatever its time is now.
+	if entry.Copied { // Its text runs from the chain, whatever its time is now.
 		same = current.Digest == entry.Digest
 	}
 	if err == nil && same {
