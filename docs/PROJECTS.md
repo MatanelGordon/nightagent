@@ -117,7 +117,7 @@ A step does not start while another step works in the same project folder, or in
 
 A step has the folder while it is running, while it waits to try again, while it waits for a usage limit, and after Cancel until its process has ended. After a restart, a step that was interrupted keeps its folder until it runs again.
 
-- A waiting step holds no lane and no folder, so this wait cannot lock a run up. Chains in other folders use the free lanes.
+- A waiting step holds no lane, and no folder unless a restart interrupted it. An interrupted step waits only for a free lane or for a step at work, so this wait cannot lock a run up. Chains in other folders use the free lanes.
 - The order of the run decides who is next when several steps wait for one folder.
 - A change of the switch or of the path counts for the steps that have not started. A step at work is not stopped and goes on.
 - Paths are compared as they are saved, with their links followed at the time. A folder that is mounted in two places counts as two folders.

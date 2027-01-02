@@ -15,8 +15,10 @@ import (
 // lanes of that run are those of the machine.
 //
 // A project with one_at_a_time has one more limit: a step does not start while
-// another one has its folder (projectHolder). A step that waits has no lane and
-// no folder itself, so steps that wait can never lock a run up.
+// another one has its folder (projectHolder). A step that waits has no lane, and
+// no folder unless a restart interrupted it. An interrupted one waits only for
+// a lane or for a step at work, and a step at work never waits for a folder, so
+// this can never lock a run up.
 
 // holdsLane says whether a step with that status is at work, also while it
 // waits for a usage limit or for its next attempt. A step whose worker still
