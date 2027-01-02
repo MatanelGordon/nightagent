@@ -11,6 +11,7 @@ type projectAction struct {
 }
 
 var projectActions = map[string]projectAction{
+	"brief": {http.MethodGet, (*engine).projectBrief},
 	"retry": {http.MethodPost, (*engine).retryProject},
 	"runs":  {http.MethodGet, (*engine).projectRuns},
 }
