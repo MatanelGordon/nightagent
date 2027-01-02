@@ -20,7 +20,7 @@ import (
 type projectsAnswer struct {
 	ETag  string        `json:"-"` // the header of the answer
 	Items []projectItem `json:"items"`
-	// The four keys that the list has from the start and that nothing fills yet.
+	// The keys of the list beside the items. Nothing fills the other three yet.
 	Machines    json.RawMessage `json:"machines"`
 	ManagedRoot *string         `json:"managed_root"`
 	Disk        json.RawMessage `json:"disk"`
@@ -139,7 +139,7 @@ func TestProjectsAPIListEmpty(t *testing.T) {
 	if len(keys) != 5 || keys["items"] == nil || keys["machines"] == nil || keys["managed_root"] == nil || keys["disk"] == nil || keys["issue"] == nil {
 		t.Errorf("the list has the keys %v, want items, machines, managed_root, disk and issue", keys)
 	}
-	if string(answer.Machines) != "[]" || answer.ManagedRoot == nil || *answer.ManagedRoot != "" || string(answer.Disk) != "null" || string(answer.Issue) != "null" {
+	if string(answer.Machines) != "[]" || answer.ManagedRoot == nil || *answer.ManagedRoot != folderPath(s, "projects") || string(answer.Disk) != "null" || string(answer.Issue) != "null" {
 		t.Errorf("machines, managed_root, disk and issue of the empty list: %s", response.Body)
 	}
 	if _, err := os.Lstat(filepath.Dir(projectsPath(s))); !os.IsNotExist(err) {
@@ -276,7 +276,7 @@ func TestProjectsAPIRefusals(t *testing.T) {
 		{name: "the same folder through a link", body: projectBody("a", "A", filepath.Join(dir, "alias")), status: 409, code: "folder_taken", field: "path", skip: !links},
 		{name: "a refused body that is only tried", body: projectBodyWith("shop", "A", free, map[string]any{"dry_run": true}), status: 409, code: "id_exists", field: "id"},
 		{name: "no from", body: `{"name":"A"}`, status: 422, code: "invalid_project", field: "from"},
-		{name: "a new empty folder", body: projectBodyFrom("a", "A", projectFrom{Kind: "empty"}), status: 422, code: "invalid_project", field: "from"},
+		{name: "a new empty folder with a path", body: projectBodyFrom("a", "A", projectFrom{Kind: "empty", Path: free}), status: 422, code: "invalid_project", field: "from"},
 		{name: "a clone", body: projectBodyFrom("a", "A", projectFrom{Kind: "clone", URL: "https://example.com/a.git"}), status: 422, code: "invalid_project", field: "from"},
 		{name: "a from of no kind", body: projectBodyFrom("a", "A", projectFrom{Path: free}), status: 422, code: "invalid_project", field: "from"},
 		{name: "the body of the first shape", body: `{"name":"A","folder":"/srv"}`, status: 400, code: "invalid_request"},
@@ -594,11 +594,11 @@ func TestProjectsConcurrentAdds(t *testing.T) {
 	}
 }
 
-// Every state of a folder has one of the four words of status.folder.
+// Every state of a folder has one of the five words of status.folder.
 func TestProjectsFolderStatusWords(t *testing.T) {
 	for state, want := range map[string]string{
 		folderReady: "ok", folderReadOnly: "ok", folderMissing: "missing", folderNotFolder: "unreadable",
-		folderDenied: "unreadable", folderNoAnswer: "unchecked", "": "unchecked",
+		folderDenied: "unreadable", folderReplaced: "replaced", folderNoAnswer: "unchecked", "": "unchecked",
 	} {
 		if got := projectFolderStatus(state); got != want {
 			t.Errorf("the folder state %q is %q, want %q", state, got, want)

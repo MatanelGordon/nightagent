@@ -155,6 +155,10 @@ func folderInode(path string) uint64 {
 	if err != nil {
 		return 0
 	}
+	return inodeOf(info)
+}
+
+func inodeOf(info os.FileInfo) uint64 {
 	if stat, ok := info.Sys().(*syscall.Stat_t); ok {
 		return stat.Ino
 	}

@@ -9,17 +9,22 @@
   import FolderPicker from '../settings/folders/FolderPicker.svelte';
   import { guardLeave } from '../../lib/ui/leave-guard';
   import { createProject, ProjectError, type CreatedProject } from './api';
-  import { idFromName, idWords, problemsOf, sentence, type Problems } from './project-form';
+  import { idFromName, idIsValid, idWords, problemsOf, sentence, type FolderKind, type Problems } from './project-form';
   import ProjectField from './ProjectField.svelte';
 
   // onadded gets the answer of the service and closes the sheet, which stays busy until then.
   export let onadded: (created: CreatedProject) => void | Promise<void>;
   export let onclose: () => void;
+  // The service made the project as failed: it is in the list as not made. The sheet has nothing more to say.
+  export let onfailed: (name: string, message: string, id: string) => void | Promise<void> = () => undefined;
+  // The projects folder of the list. It is empty where NightAgent cannot make a folder.
+  export let managedRoot = '';
 
   // The fields in the order they stand in the sheet, and the id of the input of each.
-  const order: Array<keyof Problems> = ['path', 'name', 'id', 'description'];
-  const inputs: Record<keyof Problems, string> = { path: 'project-path', name: 'project-name', id: 'project-id', description: 'project-description' };
+  const order: Array<keyof Problems> = ['from', 'path', 'name', 'id', 'description'];
+  const inputs: Record<keyof Problems, string> = { from: 'project-from-empty', path: 'project-path', name: 'project-name', id: 'project-id', description: 'project-description' };
 
+  let kind: FolderKind = 'folder';
   let path = '';
   let name = '';
   let id = '';
@@ -34,7 +39,14 @@
   let sheet: HTMLElement | null = null;
   let content: HTMLElement | null = null;
 
-  $: dirty = !!(path || name || description || idTyped);
+  $: dirty = !!(path || name || description || idTyped || kind !== 'folder');
+  $: made = kind === 'empty' && idIsValid(id) ? `${managedRoot.replace(/\/+$/, '')}/${id}/work` : '';
+
+  function pickKind(next: FolderKind) {
+    alert = '';
+    problems = { ...problems, from: '', path: '' };
+    kind = next;
+  }
 
   function edit(key: keyof Problems, value: string) {
     alert = '';
@@ -67,11 +79,11 @@
   // What the service says about one property stands under its field, in our words where we have them.
   function refusedFields(reason: ProjectError): Problems {
     const fields: Record<string, string> = { ...reason.fields };
-    if (fields.from && !fields.path) fields.path = fields.from;
+    if (fields.from && kind === 'folder') { fields.path ||= fields.from; delete fields.from; }
     const found: Problems = {};
     for (const key of order) if (fields[key]) found[key] = fields[key];
     if (reason.code === 'id_exists') found.id = 'This ID is or was in use. Old runs still name it.';
-    if (reason.code === 'folder_taken') found.path = 'Another project already has this folder.';
+    if (reason.code === 'folder_taken' && !fields.id) found.path = 'Another project already has this folder.';
     return found;
   }
   async function refused(reason: unknown) {
@@ -84,14 +96,16 @@
   async function create() {
     if (saving) return;
     alert = '';
-    const found = problemsOf({ name, id, path });
+    const found = problemsOf({ name, id, path, kind });
     if (Object.keys(found).length) { await show(found); return; }
     saving = true; problems = {};
     try {
       const text = description.trim();
-      const created = await createProject({ name: name.trim(), id, from: { kind: 'folder', path: path.trim() }, ...(text ? { description: text } : {}) });
+      const created = await createProject({ name: name.trim(), id, from: kind === 'empty' ? { kind: 'empty' } : { kind: 'folder', path: path.trim() }, ...(text ? { description: text } : {}) });
       await onadded(created);
     } catch (reason) {
+      // A project that was not made is handled by the list while the sheet stays busy, as for a project that was made.
+      if (reason instanceof ProjectError && reason.code === 'create_failed') { await onfailed(name.trim(), reason.message, id); return; }
       // The fields must be enabled again before the focus can go to one of them.
       saving = false;
       await refused(reason);
@@ -116,10 +130,15 @@
   </header>
   <div role="presentation" on:keydown={enter}><fieldset class="min-w-0 space-y-4" disabled={saving}>
     {#if alert}<Notice class="break-words">{alert}</Notice>{/if}
-    <div><p class="label">The folder</p><p class="mt-1">An existing folder</p><p class="help">Any folder. NightAgent never deletes it.</p></div>
-    <ProjectField id={inputs.path} label="Folder" mono placeholder="/srv/work/shop" help="The full path. It must exist." value={path} error={problems.path ?? ''} onchange={(value) => edit('path', value)}><button type="button" class="btn shrink-0" on:click={() => picking = true}>Choose…</button></ProjectField>
+    <fieldset class="min-w-0"><legend class="label">The folder</legend>
+      <label class="choice mt-2"><input type="radio" name="project-from" id="project-from-folder" checked={kind === 'folder'} on:change={() => pickKind('folder')}><span>An existing folder <span class="block text-xs text-muted">Any folder. NightAgent never deletes it.</span></span></label>
+      <label class="choice mt-2"><input type="radio" name="project-from" id={inputs.from} checked={kind === 'empty'} disabled={!managedRoot} data-problem={!!problems.from} on:change={() => pickKind('empty')}><span>A new empty folder <span class="block text-xs text-muted">{#if managedRoot}Made in <span class="font-mono break-all">{managedRoot}</span>.{:else}Not possible here: prompts run on another machine through nightagent-ssh.{/if}</span></span></label>
+      {#if kind === 'empty' && problems.from}<p class="mt-1 text-xs text-bad" role="alert">{problems.from}</p>{/if}
+    </fieldset>
+    {#if kind === 'folder'}<ProjectField id={inputs.path} label="Folder" mono placeholder="/srv/work/shop" help="The full path. It must exist." value={path} error={problems.path ?? ''} onchange={(value) => edit('path', value)}><button type="button" class="btn shrink-0" on:click={() => picking = true}>Choose…</button></ProjectField>{/if}
     <ProjectField id={inputs.name} label="Name" placeholder="Web shop" value={name} error={problems.name ?? ''} onchange={(value) => edit('name', value)} />
-    <ProjectField id={inputs.id} label="ID" mono placeholder="web-shop" help="Prompts use this. It cannot change." value={id} error={problems.id ?? ''} onchange={typeId} />
+    <ProjectField id={inputs.id} label="ID" mono placeholder="web-shop" help={kind === 'empty' ? 'Prompts use this. It cannot change. It is also the name of the folder.' : 'Prompts use this. It cannot change.'} value={id} error={problems.id ?? ''} onchange={typeId} />
+    {#if made}<div><p class="label">The folder that will be made</p><p class="mt-1 break-all font-mono">{made}</p></div>{/if}
     <ProjectField id={inputs.description} label="Description, optional" multiline placeholder="What is this, who uses it, and what must never happen?" help="It is not added to prompts." value={description} error={problems.description ?? ''} onchange={(value) => edit('description', value)} />
   </fieldset></div>
   <footer slot="footer" class="flex flex-none items-center justify-end gap-2 border-t border-line px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3">

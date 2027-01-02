@@ -153,7 +153,7 @@ NightAgent tells the harness which run and step it serves in `NIGHTAGENT_RUN_ID`
 
 The image's night note tells the agent that files in its folder are copied back. It is `/opt/nightagent/templates/night-note-ssh.txt`, and `harness.night_note` can point at your own.
 
-Projects cannot be used by prompts in the Docker image yet, because its harness works on another machine: a step that names a project fails with `project.unavailable`.
+Projects cannot be used by prompts in the Docker image yet, because its harness works on another machine: a step that names a project fails with `project.unavailable`. For the same reason NightAgent cannot make projects there: **A new empty folder** is not offered, and `POST /api/projects` with `from.kind` `empty` answers 422.
 
 ## Security
 

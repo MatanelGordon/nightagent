@@ -115,7 +115,7 @@ func (e *engine) projectWorkdir(ctx context.Context, s *settings, o overrides) (
 	if problem != nil {
 		return p, projectPlace{}, problem
 	}
-	place, problem := lookedUpProject(ctx, s, p.Path, o.Workdir)
+	place, problem := lookedUpProject(ctx, s, p, o.Workdir)
 	return p, place, problem
 }
 
@@ -184,8 +184,8 @@ var overdueLooks sync.Map
 // step has a look of its own, so that two steps cannot use up each other's time.
 // But no look starts while an overdue one still hangs at the same folder: each
 // would keep one more thread of the service.
-func lookedUpProject(ctx context.Context, s *settings, path, workdir string) (projectPlace, *projectProblem) {
-	limit := 2 * folderCheckTime
+func lookedUpProject(ctx context.Context, s *settings, p project, workdir string) (projectPlace, *projectProblem) {
+	limit, path := 2*folderCheckTime, p.Path
 	silent := &projectProblem{why: "no_answer", path: path, text: fmt.Sprintf("its folder %s did not answer within %s: check that the disk or the network share is there", path, limit)}
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
@@ -205,7 +205,7 @@ func lookedUpProject(ctx context.Context, s *settings, path, workdir string) (pr
 	var problem *projectProblem
 	go func() {
 		defer close(ended)
-		place, problem = look(own, path, workdir)
+		place, problem = look(own, p, workdir)
 	}()
 	select {
 	case <-ended:
@@ -219,8 +219,10 @@ func lookedUpProject(ctx context.Context, s *settings, path, workdir string) (pr
 // checkedProjectFolder is the folder to work in, with its links resolved: that
 // of the project, or the workdir in it, and the inode of the first. The stored
 // path had its links resolved when it was saved, so one that leads elsewhere
-// now is another folder.
-func checkedProjectFolder(s *settings, path, workdir string) (projectPlace, *projectProblem) {
+// now is another folder. A folder that NightAgent made must still be that one:
+// another inode there is never only a lost session.
+func checkedProjectFolder(s *settings, p project, workdir string) (projectPlace, *projectProblem) {
+	path := p.Path
 	if !filepath.IsAbs(path) { // projects.json is read without a check of the path
 		return projectPlace{}, &projectProblem{why: "moved", path: path, text: fmt.Sprintf("it has no full path of a folder, only %q", path)}
 	}
@@ -234,9 +236,13 @@ func checkedProjectFolder(s *settings, path, workdir string) (projectPlace, *pro
 	case real != filepath.Clean(path):
 		return projectPlace{}, &projectProblem{why: "moved", path: path, text: "its folder " + path + " now leads to " + real + ", which is another folder"}
 	}
-	if message := overlapsOwn(ownFolders(s), real); message != "" {
-		reason := strings.TrimSuffix(strings.Replace(message, "This folder", "it", 1), ".")
+	if reason := ownFolderReason(s, p, real); reason != "" {
 		return projectPlace{}, &projectProblem{why: "own_folder", path: path, text: "its folder " + path + " is not allowed: " + reason}
+	}
+	if p.Managed {
+		if problem := madeFolderProblem(p); problem != nil {
+			return projectPlace{}, problem
+		}
 	}
 	place := projectPlace{folder: real, inode: folderInode(real)}
 	if workdir == "" {
@@ -248,6 +254,34 @@ func checkedProjectFolder(s *settings, path, workdir string) (projectPlace, *pro
 	}
 	place.folder = folder
 	return place, nil
+}
+
+// madeFolderProblem is why the folder of a managed project is not surely the one
+// that NightAgent made, or nil.
+func madeFolderProblem(p project) *projectProblem {
+	state, err := lookAtMadeFolder(p)
+	switch {
+	case err == nil:
+		return nil
+	case state == folderReplaced:
+		return &projectProblem{why: state, path: p.Path, text: "its folder " + p.Path + " is not the one that NightAgent made: bring that one back, with the folder around it"}
+	}
+	return &projectProblem{why: state, path: p.Path, text: "NightAgent could not check that its folder " + p.Path + " is the one that it made: " + err.Error()}
+}
+
+// ownFolderReason says which folder of NightAgent is in the way of the folder
+// real of the project, or "". One that NightAgent made may lie where the projects
+// folder may.
+func ownFolderReason(s *settings, p project, real string) string {
+	if !p.Managed {
+		return strings.TrimSuffix(strings.Replace(overlapsOwn(ownFolders(s), real), "This folder", "it", 1), ".")
+	}
+	for _, rule := range projectsRules(s, resolvedFolder) {
+		if other := resolvedFolder(rule.path); rule.broken(real, other) {
+			return "it is not apart from " + other + ", which NightAgent uses itself"
+		}
+	}
+	return ""
 }
 
 // checkedProjectWorkdir is the folder that workdir names in the project, whose

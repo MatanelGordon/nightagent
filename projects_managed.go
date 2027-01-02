@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -13,13 +11,12 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strings"
 	"sync"
 	"syscall"
 )
 
-// The projects folder, folders.projects, is where NightAgent will make and
-// delete the folders of projects. openManagedRoot and managedRoot decide
+// The projects folder, folders.projects, is where NightAgent makes the folders
+// of projects (projects_make.go). openManagedRoot and managedRoot decide
 // whether it may touch that folder at all.
 
 const (
@@ -30,7 +27,8 @@ const (
 	projectsMarkNew = projectsMark + ".new"
 )
 
-// projectsRootID is the form of the id: 16 bytes as small hex digits.
+// projectsRootID is the form of the id, and of the token of a box: 16 bytes as
+// small hex digits.
 var projectsRootID = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
 // projectsFolderChosen says whether somebody set folders.projects. Until then
@@ -47,6 +45,12 @@ type projectsRule struct {
 	inside bool   // it may be inside path
 	text   string // what the setting must do
 	real   bool   // path has its links resolved already
+}
+
+// broken says that the projects folder, or a folder in it, is not apart from
+// other, which is path as written or with its links resolved.
+func (rule projectsRule) broken(folder, other string) bool {
+	return containsFold(folder, other) || containsFold(other, folder) && !rule.inside
 }
 
 func projectsRules(s *settings, resolve func(string) string) []projectsRule {
@@ -93,9 +97,7 @@ func projectsFolderApart(s *settings, rules []projectsRule, resolve func(string)
 		if !rule.real {
 			other = reals[rule.path]
 		}
-		around := containsFold(own, rule.path) || containsFold(reals[own], other)
-		inside := containsFold(rule.path, own) || containsFold(other, reals[own])
-		if around || inside && !rule.inside {
+		if rule.broken(own, rule.path) || rule.broken(reals[own], other) {
 			return "", "", errors.New("folders.projects " + rule.text)
 		}
 	}
@@ -208,18 +210,9 @@ func managedRoot(s, pending *settings, disk projectsDisk) (*os.Root, projectsDis
 		root, err := openManagedRoot(s, disk)
 		return root, disk, err
 	}
-	path, real, err := managedFolder(s, disk.Projects)
+	path, real, err := firstRootFolder(s, pending, disk)
 	if err != nil {
 		return nil, disk, err
-	}
-	if pending != nil && pending != s {
-		next, _, err := managedFolder(pending, disk.Projects)
-		if err != nil {
-			return nil, disk, err
-		}
-		if next != path {
-			return nil, disk, rootUnavailable("The projects folder is "+path+" until NightAgent is restarted, and "+next+" after that. Restart NightAgent first.", errRootPending)
-		}
 	}
 	if err = makeRootFolder(path, real); err != nil {
 		return nil, disk, newRootRefused(path, err)
@@ -235,6 +228,54 @@ func managedRoot(s, pending *settings, disk projectsDisk) (*os.Root, projectsDis
 	}
 	disk.RootID = id
 	return root, disk, nil
+}
+
+// firstRootFolder is managedFolder for the first managed project.
+func firstRootFolder(s, pending *settings, disk projectsDisk) (path, real string, err error) {
+	path, real, err = managedFolder(s, disk.Projects)
+	if err != nil || pending == nil || pending == s {
+		return path, real, err
+	}
+	next, _, err := managedFolder(pending, disk.Projects)
+	if err != nil {
+		return "", "", err
+	}
+	if next != path {
+		return "", "", rootUnavailable("The projects folder is "+path+" until NightAgent is restarted, and "+next+" after that. Restart NightAgent first.", errRootPending)
+	}
+	return path, real, nil
+}
+
+// checkFirstRoot says whether managedRoot could make the first use of the
+// folder, and makes and writes nothing. It returns the path with its links
+// resolved.
+func checkFirstRoot(s, pending *settings, disk projectsDisk) (string, error) {
+	path, real, err := firstRootFolder(s, pending, disk)
+	if err != nil {
+		return "", err
+	}
+	if danglingLink(path) != "" {
+		return "", newRootRefused(path, errRootLink)
+	}
+	root, err := openRootFolder(path, real)
+	if errors.Is(err, fs.ErrNotExist) {
+		if !folderCreatable(real) {
+			return "", newRootRefused(path, fs.ErrPermission)
+		}
+		return real, nil
+	}
+	if err != nil {
+		return "", newRootRefused(path, err)
+	}
+	defer func() { _ = root.Close() }()
+	missing, err := lacksFirstMark(root)
+	if missing {
+		err = syscall.Access(real, mayWrite) // the mark is still to be written
+	}
+	if err != nil {
+		return "", newRootRefused(path, err)
+	}
+	return real, nil
 }
 
 // makeRootFolder makes the folder when it is missing. The names of the folders
@@ -284,41 +325,8 @@ func openRootFolder(path, real string) (*os.Root, error) {
 	return root, nil
 }
 
-// readProjectsMark returns the id in the mark. Only a regular file is a mark,
-// and what is read is the file that was looked at, also when the name changes
-// meanwhile.
-func readProjectsMark(root *os.Root) (string, error) {
-	before, err := root.Lstat(projectsMark)
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return "", errMarkMissing
-	case err != nil:
-		return "", err
-	case !before.Mode().IsRegular():
-		return "", errMarkDamaged
-	}
-	file, err := root.OpenFile(projectsMark, os.O_RDONLY|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = file.Close() }()
-	after, err := file.Stat()
-	if err != nil {
-		return "", err
-	}
-	if !os.SameFile(before, after) {
-		return "", errMarkDamaged
-	}
-	content, err := io.ReadAll(io.LimitReader(file, 64))
-	if err != nil {
-		return "", err
-	}
-	id, whole := strings.CutSuffix(string(content), "\n")
-	if !whole || !projectsRootID.MatchString(id) {
-		return "", errMarkDamaged
-	}
-	return id, nil
-}
+// readProjectsMark returns the id in the mark.
+func readProjectsMark(root *os.Root) (string, error) { return readToken(root, projectsMark) }
 
 // firstMarks lets one first mark at a time be made, because all use the name
 // projectsMarkNew.
@@ -331,28 +339,38 @@ var firstMarks sync.Mutex
 func firstProjectsMark(root *os.Root) (string, error) {
 	firstMarks.Lock()
 	defer firstMarks.Unlock()
-	files, err := hasOtherFiles(root)
-	if err != nil {
-		return "", err
-	}
-	_, err = readProjectsMark(root)
-	missing := errors.Is(err, errMarkMissing)
-	switch {
-	case files && missing:
-		return "", errRootNotEmpty
-	case files:
-		return "", errRootTaken
-	case missing:
+	missing, err := lacksFirstMark(root)
+	if missing {
 		err = writeProjectsMark(root)
 	}
 	if err != nil {
 		return "", err
 	}
 	// A mark that is taken may not be on the disk yet either.
-	if err = sharedSync(syncRoot(root)); err != nil {
+	if err = sharedSync(syncIn(root, ".")); err != nil {
 		return "", err
 	}
 	return readProjectsMark(root)
+}
+
+// lacksFirstMark says whether the folder has no mark yet, or why it cannot be
+// the folder of the first managed project.
+func lacksFirstMark(root *os.Root) (bool, error) {
+	files, err := hasOtherFiles(root)
+	if err != nil {
+		return false, err
+	}
+	_, err = readProjectsMark(root)
+	missing := errors.Is(err, errMarkMissing)
+	switch {
+	case files && missing:
+		return false, errRootNotEmpty
+	case files:
+		return false, errRootTaken
+	case missing:
+		return true, nil
+	}
+	return false, err
 }
 
 // hasOtherFiles says whether the folder has more than the mark and a mark that
@@ -382,29 +400,21 @@ var linkMark = func(root *os.Root) error { return root.Link(projectsMarkNew, pro
 // as it is, because a list can have its id, so the caller reads which one is
 // there.
 func writeProjectsMark(root *os.Root) (err error) {
-	id := make([]byte, 16)
-	if _, err := rand.Read(id); err != nil {
+	id, err := newToken()
+	if err != nil {
 		return err
 	}
 	if err := root.Remove(projectsMarkNew); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	file, err := root.OpenFile(projectsMarkNew, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-	if err != nil {
+	if err = writeToken(root, projectsMarkNew, id); err != nil {
 		return err
-	}
-	_, err = file.WriteString(hex.EncodeToString(id) + "\n")
-	if err == nil {
-		err = file.Sync()
 	}
 	defer func() {
 		if err != nil { // What is left does not count as content, but the disk can be full.
 			_ = root.Remove(projectsMarkNew)
 		}
 	}()
-	if err = errors.Join(err, file.Close()); err != nil {
-		return err
-	}
 	err = linkMark(root)
 	switch {
 	case errors.Is(err, fs.ErrExist):
@@ -420,14 +430,6 @@ func writeProjectsMark(root *os.Root) (err error) {
 		return err
 	}
 	return root.Remove(projectsMarkNew)
-}
-
-func syncRoot(root *os.Root) error {
-	dir, err := root.Open(".")
-	if err != nil {
-		return err
-	}
-	return errors.Join(dir.Sync(), dir.Close())
 }
 
 // knownRootRefused is the refusal of a folder whose id is in the list.
