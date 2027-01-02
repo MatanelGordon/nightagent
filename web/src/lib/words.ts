@@ -15,6 +15,8 @@ export const words = {
   usageLimitWait: 'Usage-limit wait',
   schedule: 'Schedule',
   schedules: 'Schedules',
+  project: 'Project',
+  projects: 'Projects',
   settings: 'Settings',
   byRun: 'By run',
   byPrompt: 'By prompt',

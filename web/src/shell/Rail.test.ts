@@ -1,7 +1,7 @@
 import {render, screen} from '@testing-library/svelte';
 import {describe, expect, it} from 'vitest';
 import {parseHash} from '../lib/router';
-import {primaryNavigation} from './navigation';
+import {moreNavigation, primaryNavigation} from './navigation';
 import Rail from './Rail.svelte';
 
 describe('the rail', () => {
@@ -10,6 +10,7 @@ describe('the rail', () => {
     render(Rail, {route: parseHash('#runs'), online: true});
     for (const label of [
       ...primaryNavigation.map((item) => item.label),
+      'Projects',
       'Settings',
       'NightAgent',
     ]) {

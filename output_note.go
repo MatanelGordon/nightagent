@@ -27,6 +27,13 @@ func outputDir(s *settings) string {
 	return filepath.Clean(s.path(value))
 }
 
+// outputDirInside says that harness.output_dir is a relative path, which has to
+// stay inside the folder of the configuration file.
+func outputDirInside(s *settings) bool {
+	value, _ := s.values["harness"]["output_dir"].(string)
+	return value != "" && !filepath.IsAbs(value)
+}
+
 // promptOutputDir is the folder a prompt is told to put new files in: none
 // when the setting is empty or the prompt has a workdir of its own.
 func promptOutputDir(s *settings, p prompt) string {
@@ -75,11 +82,20 @@ func newSessionPreamble(s *settings, j job, input prompt, in attemptInput) (stri
 
 // validateOutputDir refuses a harness.output_dir that could change where files
 // go or put new files where NightAgent reads prompts and keeps its own files.
+// It reads the disk and can block there; output_check.go has the bounded looks.
 func validateOutputDir(s *settings) error {
 	value, _ := s.values["harness"]["output_dir"].(string)
 	if value == "" {
 		return nil
 	}
+	if err := outputDirValue(value); err != nil {
+		return err
+	}
+	return outputFolderRules(s, outputDir(s), outputDirInside(s))
+}
+
+// outputDirValue has the rules for the text of the setting, which need no disk.
+func outputDirValue(value string) error {
 	if len(value) > outputDirBytes {
 		return fmt.Errorf("harness.output_dir is longer than %d bytes", outputDirBytes)
 	}
@@ -91,12 +107,26 @@ func validateOutputDir(s *settings) error {
 			return errors.New("harness.output_dir must not contain \"..\"")
 		}
 	}
-	if link := danglingLink(outputDir(s)); link != "" {
-		return fmt.Errorf("harness.output_dir must not be or pass through a symbolic link whose target does not exist (%s): it could later point into a folder of NightAgent", link)
+	return nil
+}
+
+// outputFolderRules has the rules for a folder that new files go to, which need
+// not be the one of the setting. inside asks for a place in the folder of the
+// configuration file. A link that cannot be followed is returned, as an
+// outputUnchecked, only when no rule refuses the folder by what is known.
+func outputFolderRules(s *settings, folder string, inside bool) error {
+	var unchecked error
+	note := func(problem error) {
+		if unchecked == nil {
+			unchecked = problem
+		}
 	}
-	dir := resolvedPath(outputDir(s))
+	if link := danglingLink(folder); link != "" {
+		note(&outputUnchecked{fmt.Sprintf("harness.output_dir must not be or pass through a symbolic link whose target does not exist (%s): it could later point into a folder of NightAgent", link)})
+	}
+	dir := resolvedPath(folder)
 	home := resolvedPath(filepath.Dir(s.file))
-	if !filepath.IsAbs(value) && !containsFold(home, dir) {
+	if inside && !containsFold(home, dir) {
 		return errors.New("harness.output_dir must stay inside the folder of the configuration file, or be an absolute path")
 	}
 	if strings.EqualFold(home, dir) {
@@ -107,11 +137,11 @@ func validateOutputDir(s *settings) error {
 		if folder == "" {
 			continue
 		}
-		if link := danglingLink(folder); link != "" {
-			return unfollowedFolder("folders."+key, link)
-		}
 		if containsFold(resolvedPath(folder), dir) {
 			return fmt.Errorf("harness.output_dir must not be folders.%s or a folder inside it: NightAgent reads and writes there itself", key)
+		}
+		if link := danglingLink(folder); link != "" {
+			note(unfollowedFolder("folders."+key, link))
 		}
 	}
 	for _, name := range templateSettings {
@@ -120,22 +150,22 @@ func validateOutputDir(s *settings) error {
 		if file == "" {
 			continue
 		}
-		if link := danglingLink(filepath.Dir(s.path(file))); link != "" {
-			return unfollowedFolder(name, link)
-		}
 		// A template beside the configuration file does not close the whole folder.
 		if folder := resolvedPath(filepath.Dir(s.path(file))); !strings.EqualFold(folder, home) && containsFold(folder, dir) {
 			return fmt.Errorf("harness.output_dir must not be the folder of %s or a folder inside it: NightAgent keeps its templates there", name)
 		}
+		if link := danglingLink(filepath.Dir(s.path(file))); link != "" {
+			note(unfollowedFolder(name, link))
+		}
 	}
-	return nil
+	return unchecked
 }
 
-// unfollowedFolder refuses the output folder while a folder it must stay out
-// of is behind a link that cannot be followed: nothing says where that folder
-// will be once the target is made, so it could become the output folder.
+// unfollowedFolder is the problem of an output folder while a folder it must
+// stay out of is behind a link that cannot be followed: nothing says where that
+// folder will be once the target is made, so it could become the output folder.
 func unfollowedFolder(setting, link string) error {
-	return fmt.Errorf("harness.output_dir cannot be checked against %s, which is or passes through a symbolic link whose target does not exist (%s): repair the link or change %s first", setting, link, setting)
+	return &outputUnchecked{fmt.Sprintf("harness.output_dir cannot be checked against %s, which is or passes through a symbolic link whose target does not exist (%s): repair the link or change %s first", setting, link, setting)}
 }
 
 // templateSettings are the settings that name a template file.
@@ -192,9 +222,37 @@ func containsFold(parent, path string) bool {
 	return contains(strings.ToLower(parent), strings.ToLower(path))
 }
 
-// recordOutputDir keeps on the step the folder its new session was told to put
-// new files in, for the report, and nothing when no note was added. A state that cannot be
-// saved is an error: the harness is not started.
+// toldOutput is the output folder that a session was told, by the note or in
+// place of {output_dir}. Dir is "" when a prompt with {output_dir} had none.
+type toldOutput struct {
+	Dir string `json:"dir"`
+	// Inside says that the setting was a relative path, so that the folder has
+	// to stay inside the folder of the configuration file.
+	Inside bool `json:"inside,omitempty"`
+}
+
+// newToldOutput is what a new session of a prompt is told, or nil for nothing.
+func newToldOutput(s *settings, p prompt) *toldOutput {
+	dir := promptOutputDir(s, p)
+	if dir == "" && (p.Options.Workdir != "" || !strings.Contains(p.Body, "{output_dir}")) {
+		return nil
+	}
+	return &toldOutput{Dir: dir, Inside: dir != "" && outputDirInside(s)}
+}
+
+// toldOutputDir is what the saved session of the step was told. A step of an
+// earlier release has only the folder of the note: when that is the folder of
+// the setting, the setting says whether it has to stay inside.
+func (p *step) toldOutputDir(s *settings) *toldOutput {
+	if p.Told == nil && p.OutputDir != "" {
+		return &toldOutput{Dir: p.OutputDir, Inside: p.OutputDir == outputDir(s) && outputDirInside(s)}
+	}
+	return p.Told
+}
+
+// recordOutputDir keeps on the step the folder its new session was told, for
+// the check of a session that goes on, and for the report when the note named
+// it. A state that cannot be saved is an error: the harness is not started.
 func (e *engine) recordOutputDir(s *settings, j job, input prompt, in attemptInput) error {
 	dir := promptOutputDir(s, input)
 	if strings.Contains(input.Body, "{output_dir}") {
@@ -203,13 +261,17 @@ func (e *engine) recordOutputDir(s *settings, j job, input prompt, in attemptInp
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	r := e.getRun(j.run)
-	if r == nil || r.getStep(j.step) == nil || r.getStep(j.step).OutputDir == dir {
+	if r == nil || r.getStep(j.step) == nil {
 		return nil
 	}
-	before := r.getStep(j.step).OutputDir
-	r.getStep(j.step).OutputDir = dir
+	p, told := r.getStep(j.step), newToldOutput(s, input)
+	beforeDir, beforeTold := p.OutputDir, p.Told
+	if beforeDir == dir && (beforeTold == told || beforeTold != nil && told != nil && *beforeTold == *told) {
+		return nil
+	}
+	p.OutputDir, p.Told = dir, told
 	if err := e.persist(r); err != nil {
-		r.getStep(j.step).OutputDir = before
+		p.OutputDir, p.Told = beforeDir, beforeTold
 		in.cancel(errStateNotSaved)
 		return fmt.Errorf("save the output folder of the step: %w", err)
 	}

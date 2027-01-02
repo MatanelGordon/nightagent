@@ -363,10 +363,12 @@ Every pull request to `main` runs `make test`, the log tests with the race detec
 | `main.go` | Command line and commands |
 | `engine.go`, `engine_*.go` | Run state and recovery; starting runs (`engine_start.go`), dispatch and step changes (`engine_dispatch.go`), pause, retry and cancel (`engine_control.go`) |
 | `runner.go`, `runner_*.go` | The harness process and usage limits; attempts (`runner_attempt.go`), their end and retries (`runner_complete.go`) |
+| `output_note.go`, `output_check.go` | The output folder (`harness.output_dir`): the note that names it and its rules; the checks at the start, at a save and before a session |
 | `harness.go`, `harnessoutput.go` | The harness command, presets and reading its output |
 | `prompts.go` | Prompt names and front matter |
 | `source*.go`, `s3*.go`, `server_sources*.go` | Prompt sources: settings, shared folders and S3 storage, collecting at a start, claims, copies of answers, and the API |
 | `recurring*.go` | Schedules: definitions, dates, scripts, files, state, dispatch and API |
+| `projects.go`, `server_projects.go` | Projects: the named folders in `results/.projects/projects.json` and their API |
 | `report.go`, `report_*.go` | Summaries and HTML reports; making a report (`report_make.go`), calls to the vLLM server (`report_model.go`) |
 | `events.go`, `eventslogs.go` | Every log event: name, level, meaning, fields and hints; and the `session.*` rows that the Activity page makes from sessions |
 | `eventlog_*.go`, `scrub.go` | The log: records, files, rotation, removal, repeats, the journal, and hiding secrets |
