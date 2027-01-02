@@ -88,7 +88,25 @@ func sftpKeepApart(conn *sftpConn, folder, outputs string) error {
 	if err != nil || !ok {
 		return err
 	}
-	if sftpInside(resolved, other) || sftpInside(other, resolved) {
+	return sftpApart(resolved, other)
+}
+
+// sftpNewApart is sftpKeepApart for an answers folder that is about to be made.
+func sftpNewApart(conn *sftpConn, folder, outputs string) error {
+	resolved, ok, err := sftpRealPath(conn, folder)
+	if err != nil || !ok {
+		return err
+	}
+	above, ok, err := sftpRealPath(conn, path.Dir(outputs))
+	if err != nil || !ok {
+		return err
+	}
+	return sftpApart(resolved, path.Join(above, path.Base(outputs)))
+}
+
+// sftpApart compares the real names of the prompts folder and the answers folder.
+func sftpApart(folder, outputs string) error {
+	if sftpInside(folder, outputs) || sftpInside(outputs, folder) {
 		return errors.New("the answers folder and the prompts folder are the same place on the server, or one is inside the other (a link may lead there)")
 	}
 	return nil
@@ -119,11 +137,12 @@ func sftpProbe(conn *sftpConn, root string) (err error) {
 	if err != nil {
 		return err
 	}
+	var left []string // what this check made and is still there
 	defer func() {
 		// Whatever is left is removed. When the time of the call is over the
 		// connection is closed and this does nothing: the sweep of old temp
 		// files takes what is left then.
-		for _, name := range []string{first, second} {
+		for _, name := range left {
 			conn.allow(sftpAnswerBytes)
 			if removeErr := conn.Remove(name); removeErr != nil && !errors.Is(removeErr, fs.ErrNotExist) && err == nil {
 				err = fmt.Errorf("the test file %s could not be removed: %w", path.Base(name), conn.problem(removeErr))
@@ -133,18 +152,17 @@ func sftpProbe(conn *sftpConn, root string) (err error) {
 	conn.allow(sftpAnswerBytes)
 	file, err := conn.OpenFile(first, os.O_WRONLY|os.O_CREATE|os.O_EXCL)
 	if err != nil {
+		// What has the name, if anything, is not ours and is not removed.
 		return fmt.Errorf("a test file cannot be made: %w", conn.problem(err))
 	}
-	_, err = file.Write([]byte("NightAgent tests this folder\n"))
+	left = []string{first}
+	// The same steps as a put, by the same rules.
+	err = sftpSetMode(conn, file, "a test file")
 	if err == nil {
-		// A server that cannot change the mode still stores the file, and a
-		// lost connection shows at the next step.
-		_ = file.Chmod(sftpFileMode)
+		_, err = file.Write([]byte("NightAgent tests this folder\n"))
 	}
 	if err == nil {
-		if _, offered := conn.HasExtension("fsync@openssh.com"); offered {
-			err = file.Sync()
-		}
+		err = sftpSync(conn, file)
 	}
 	if closeErr := file.Close(); err == nil {
 		err = closeErr
@@ -159,8 +177,13 @@ func sftpProbe(conn *sftpConn, root string) (err error) {
 		err = conn.Rename(first, second)
 	}
 	if err != nil {
-		return fmt.Errorf("a test file cannot be renamed: %w", conn.problem(err))
+		err = fmt.Errorf("a test file cannot be renamed: %w", conn.problem(err))
+		if _, lookErr := conn.Lstat(first); errors.Is(lookErr, fs.ErrNotExist) {
+			left = []string{second} // it was done all the same
+		}
+		return err
 	}
+	left = []string{second}
 	return nil
 }
 

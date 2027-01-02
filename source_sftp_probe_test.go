@@ -165,3 +165,32 @@ func TestSFTPProbeOfAReadOnlySourceWritesNothing(t *testing.T) {
 		t.Fatalf("/prompts holds %q", names)
 	}
 }
+
+// The write check and a put go by one rule for the mode of a file: where every
+// put fails the check fails too, with the same reason.
+func TestSFTPProbeAgreesWithAPutAboutTheMode(t *testing.T) {
+	for _, test := range []struct {
+		answer error
+		good   bool
+	}{{sftp.ErrSSHFxOpUnsupported, true}, {sftp.ErrSSHFxPermissionDenied, false}, {sftp.ErrSSHFxFailure, false}} {
+		server, keyFile, hooks := startSFTPWriteServer(t)
+		src := sftpWriteSource(t, server, keyFile, nil)
+		hooks.set(func(op, _ string) error {
+			if op == "Setstat" {
+				return test.answer
+			}
+			return nil
+		}, nil)
+		health := src.Check(context.Background())
+		err := src.Put(context.Background(), "a.md", []byte("new"), true)
+		if health.OK != test.good || (err == nil) != test.good {
+			t.Fatalf("%v: the check is good: %v, the put = %v, want both %v", test.answer, health.OK, err, test.good)
+		}
+		if !test.good && (!strings.Contains(health.Checks[4].Detail, "cannot be set") || !strings.Contains(err.Error(), "cannot be set")) {
+			t.Fatalf("%v: check %q, put %v, want the mode named in both", test.answer, health.Checks[4].Detail, err)
+		}
+		if left := hooks.temps(t); len(left) != 0 {
+			t.Fatalf("%v: temp files are left: %v", test.answer, left)
+		}
+	}
+}

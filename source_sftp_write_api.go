@@ -11,6 +11,8 @@ import (
 	"path"
 	"strings"
 	"time"
+
+	"github.com/pkg/sftp"
 )
 
 const (
@@ -18,6 +20,7 @@ const (
 	sftpClaimsFolder   = "claims"
 	sftpReplacedFolder = "replaced"
 	sftpTempFolder     = "tmp"
+	sftpKeptEnd        = ".kept" // after the name of a temp file that no sweep takes
 
 	sftpNameBytes      = 255
 	sftpPathBytes      = 4096
@@ -130,6 +133,50 @@ func sftpMakeFolders(conn *sftpConn, root string, names ...string) (string, erro
 	return full, nil
 }
 
+// sftpCheckFolders says whether every folder below root is a folder itself. A
+// link is refused: it would lead away. A missing one gives fs.ErrNotExist. A
+// call of the pool that removes something asks this first, because what an
+// earlier call saw can have been swapped since.
+func sftpCheckFolders(conn *sftpConn, root string, names ...string) error {
+	if _, err := sftpBelow(root, names...); err != nil {
+		return err
+	}
+	current := path.Clean(root)
+	for _, name := range names {
+		conn.allow(sftpAnswerBytes)
+		current = path.Join(current, name)
+		info, err := conn.Lstat(current)
+		if err = conn.problem(err); err != nil {
+			return fmt.Errorf("the folder %s cannot be looked at: %w", conn.named(name), err)
+		}
+		if !info.IsDir() {
+			return fmt.Errorf("%s: %w", conn.named(name), errSFTPNotFolder)
+		}
+	}
+	return nil
+}
+
+// named is a name for an error text. A server that got the password at the
+// sign-in can list a file with that name, and the text would carry it into the
+// record of a run: such a name is left out.
+func (c *sftpConn) named(name string) string {
+	if c.secret != "" && sftpHolds(name, c.secret) {
+		return "an entry"
+	}
+	return name
+}
+
+// sftpSetMode gives a file that was just made its mode. A server that has no
+// modes stores the file all the same, with its own default. Every other refusal
+// fails, for a put and for the write check alike, so the check never passes
+// where a put fails.
+func sftpSetMode(conn *sftpConn, file *sftp.File, name string) error {
+	if err := file.Chmod(sftpFileMode); err != nil && !sftpUnsupported(err) {
+		return fmt.Errorf("the mode of %s cannot be set: %w", name, conn.problem(err))
+	}
+	return nil
+}
+
 // sftpMoveNew renames a file to a name that is free, and never replaces one.
 func sftpMoveNew(conn *sftpConn, from, to string) error {
 	conn.allow(sftpAnswerBytes)
@@ -158,7 +205,7 @@ func sftpRemoveFile(conn *sftpConn, full string) error {
 	conn.allow(sftpAnswerBytes)
 	info, err := conn.Lstat(full)
 	if err == nil && info.IsDir() {
-		return fmt.Errorf("%s is a folder", path.Base(full))
+		return fmt.Errorf("%s is a folder", conn.named(path.Base(full)))
 	}
 	if err == nil {
 		err = conn.Remove(full)

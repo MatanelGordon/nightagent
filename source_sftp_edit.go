@@ -33,7 +33,7 @@ func (s *sftpSource) removeListed(ctx context.Context, _ string, listed sourceEn
 			err = sftpRemoveFile(conn, full)
 		}
 		if errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("%w: %s", errPromptGone, listed.Name)
+			return fmt.Errorf("%w: %s", errPromptGone, conn.named(listed.Name))
 		}
 		return err
 	})
@@ -88,23 +88,34 @@ func (s *sftpSource) renamePrompt(ctx context.Context, _ string, listed sourceEn
 		}
 		if err := sftpIsListed(conn, from, listed, errRenameChanged); err != nil {
 			if errors.Is(err, fs.ErrNotExist) {
-				return fmt.Errorf("%w: %s", errPromptGone, listed.Name)
+				moved = false // what has the new name, if anything, is not this prompt
+				return fmt.Errorf("%w: %s", errPromptGone, conn.named(listed.Name))
 			}
 			return err
 		}
 		moved = true
-		if err := sftpMoveNew(conn, from, target); err != nil {
+		err := sftpMoveNew(conn, from, target)
+		if errors.Is(err, fs.ErrExist) {
 			// Taken by another program: the name is not ours, so nothing goes back.
-			moved = !errors.Is(err, fs.ErrExist)
+			moved = false
 			return err
 		}
-		// A start may have claimed it, or another program changed it, since the look.
-		err := sftpIsListed(conn, target, listed, errRenameChanged)
-		if errors.Is(err, fs.ErrNotExist) {
+		// A start may have claimed it, or another program changed it, since the
+		// look. And a server can do the rename and answer with an error all the
+		// same, so what has the new name decides, not the answer.
+		there := sftpIsListed(conn, target, listed, errRenameChanged)
+		missing, changed := errors.Is(there, fs.ErrNotExist), errors.Is(there, errRenameChanged)
+		switch {
+		case errors.Is(err, fs.ErrNotExist) && (missing || changed), err == nil && missing:
+			// A start claimed it before or after the move. A file that has the new
+			// name now belongs to another program.
 			moved = false
 			return errRenameHeld
+		case err != nil && there != nil:
+			moved = !missing // it was refused, and there is nothing to undo
+			return err
 		}
-		return err
+		return there
 	}
 	job := sftpWrite{Root: s.folder, Rel: []string{to}, Content: bytes.NewReader(raw), Size: int64(len(raw)), Replace: true}
 	err = s.writeAfter(ctx, job, move)
@@ -128,5 +139,14 @@ func sftpMoveBack(conn *sftpConn, target, from string) error {
 	} else if err != nil {
 		return conn.problem(err)
 	}
-	return sftpMoveNew(conn, target, from)
+	err := sftpMoveNew(conn, target, from)
+	if err == nil || errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	// Here too the server may have done what it answered with an error.
+	_, targetErr := conn.Lstat(target)
+	if _, fromErr := conn.Lstat(from); fromErr == nil && errors.Is(targetErr, fs.ErrNotExist) {
+		return nil
+	}
+	return err
 }

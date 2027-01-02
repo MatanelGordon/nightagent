@@ -14,10 +14,14 @@ var sftpTempPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
 // sftpSweepTemp deletes old leftovers in <root>/.nightagent/tmp: the temp files
 // of writes whose connection or NightAgent ended. It takes only regular files
 // with a name that NightAgent gives, older than sftpTempAge, and tries
-// sftpSweepMost of them at a time. The age is the time of the file at the
-// server against the clock here, so a server whose clock is more than a day
-// behind could lose a write that is under way: that write then fails, and it
-// never leaves a part of a file under its final name.
+// sftpSweepMost of them at a time.
+//
+// The age is the time of the file against the time of the temp folder, which the
+// server moves on whenever a file in it is made, renamed or removed. So both are
+// of one clock, and a NightAgent with a wrong clock never takes a file that is
+// still written. On a server that does not move the time of a folder nothing is
+// swept. now only guards against a folder whose time is more than a day ahead,
+// which is not the time of a clock that can be trusted.
 //
 // On a server without posix-rename a temp file can be the only copy of a file
 // (source_sftp_write.go), so there nothing is deleted.
@@ -25,9 +29,12 @@ func sftpSweepTemp(conn *sftpConn, root string, now time.Time) (removed int, err
 	if !conn.renamesAtomically() {
 		return 0, nil
 	}
-	folder, err := sftpOwnTemp(conn, root)
+	folder, changed, err := sftpOwnTemp(conn, root)
 	if err != nil || folder == "" {
 		return 0, err
+	}
+	if changed.Sub(now) > sftpTempAge {
+		return 0, nil
 	}
 	conn.allow(sftpListBytes)
 	infos, err := conn.ReadDirContext(conn.ctx, folder)
@@ -39,7 +46,7 @@ func sftpSweepTemp(conn *sftpConn, root string, now time.Time) (removed int, err
 	}
 	tried := 0
 	for _, info := range infos {
-		if !sftpTempPattern.MatchString(info.Name()) || !info.Mode().IsRegular() || now.Sub(info.ModTime()) <= sftpTempAge {
+		if !sftpTempPattern.MatchString(info.Name()) || !info.Mode().IsRegular() || changed.Sub(info.ModTime()) <= sftpTempAge {
 			continue
 		}
 		if tried++; tried > sftpSweepMost {
@@ -59,26 +66,26 @@ func sftpSweepTemp(conn *sftpConn, root string, now time.Time) (removed int, err
 	return removed, nil
 }
 
-// sftpOwnTemp is the temp folder below root, or "" when there is none. It makes
-// nothing, and a link on the way is refused.
-func sftpOwnTemp(conn *sftpConn, root string) (string, error) {
+// sftpOwnTemp is the temp folder below root and its time, or "" when there is
+// none. It makes nothing, and a link on the way is refused.
+func sftpOwnTemp(conn *sftpConn, root string) (folder string, changed time.Time, err error) {
 	conn.allow(sftpAnswerBytes)
 	current := path.Clean(root)
 	for _, name := range []string{sftpOwnFolder, sftpTempFolder} {
 		next, err := sftpBelow(current, name)
 		if err != nil {
-			return "", err
+			return "", changed, err
 		}
 		info, err := conn.Lstat(next)
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
-			return "", nil
+			return "", changed, nil
 		case err != nil:
-			return "", conn.problem(err)
+			return "", changed, conn.problem(err)
 		case !info.IsDir():
-			return "", fmt.Errorf("%s: %w", name, errSFTPNotFolder)
+			return "", changed, fmt.Errorf("%s: %w", name, errSFTPNotFolder)
 		}
-		current = next
+		current, changed = next, info.ModTime()
 	}
-	return current, nil
+	return current, changed, nil
 }
