@@ -44,7 +44,7 @@ test('make e2e and the CI matrix run the whole list', () => {
     encoding: 'utf8',
   });
   assert.equal(make.status, 0, make.stderr);
-  assert.match(make.stdout, /^\S*node scripts\/e2e-run\.cjs 2\/5$/m);
+  assert.match(make.stdout, /heavy-lock\.sh -- \S*node scripts\/e2e-run\.cjs 2\/5$/m);
   const file = path.join(root, '.github', 'workflows', 'tests.yml');
   if (!existsSync(file)) return; // the development zip has no workflows
   const workflow = readFileSync(file, 'utf8');
