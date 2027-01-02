@@ -207,6 +207,19 @@ func TestOutputDirSaves(t *testing.T) {
 			t.Errorf("a good folder instead: %d %s", code, body)
 		}
 	})
+	t.Run("a template and a folder change with a dead link", func(t *testing.T) {
+		// The problem was there before, and neither change brings it.
+		s := deadOutputSettings(t)
+		e := idleEngine(t, s)
+		for _, body := range []string{`{"harness":{"night_note":"notes/night-note.txt"}}`, `{"folders":{"scheduled":"elsewhere"}}`} {
+			if code, answer := put(e, body); code != 200 || len(settingsWarnings(t, []byte(answer))) != 1 {
+				t.Errorf("%s: %d %s", body, code, answer)
+			}
+		}
+		if code, answer := put(e, `{"harness":{"output_dir":"out/new"}}`); code != 400 {
+			t.Errorf("another folder behind the same link: %d %s", code, answer)
+		}
+	})
 	t.Run("an unrelated save without an answer", func(t *testing.T) {
 		s := quietSettings(t, func(c config) { c["harness"]["output_dir"] = "out" })
 		e := idleEngine(t, s)

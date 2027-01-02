@@ -241,10 +241,11 @@ func newToldOutput(s *settings, p prompt) *toldOutput {
 }
 
 // toldOutputDir is what the saved session of the step was told. A step of an
-// earlier release has only the folder of the note.
-func (p *step) toldOutputDir() *toldOutput {
+// earlier release has only the folder of the note: when that is the folder of
+// the setting, the setting says whether it has to stay inside.
+func (p *step) toldOutputDir(s *settings) *toldOutput {
 	if p.Told == nil && p.OutputDir != "" {
-		return &toldOutput{Dir: p.OutputDir}
+		return &toldOutput{Dir: p.OutputDir, Inside: p.OutputDir == outputDir(s) && outputDirInside(s)}
 	}
 	return p.Told
 }

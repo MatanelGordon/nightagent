@@ -27,7 +27,7 @@ func resumableOutput(t *testing.T, body string, options overrides) resumedOutput
 	harnessGiven(t, first)
 	in.session = first.session
 	told := ""
-	locked(e, j.run, func(r *run) { in.told, told = r.getStep(j.step).toldOutputDir(), r.getStep(j.step).OutputDir })
+	locked(e, j.run, func(r *run) { in.told, told = r.getStep(j.step).toldOutputDir(s), r.getStep(j.step).OutputDir })
 	return resumedOutput{s, e, j, told, in}
 }
 
@@ -126,9 +126,13 @@ func TestOutputDirResumed(t *testing.T) {
 		linkOrSkip(t, t.TempDir(), r.told)
 		r.refused(t, r.attempt(r.with(t, "other")), "must stay inside the folder of the configuration file")
 		r.refused(t, r.attempt(r.s), "must stay inside the folder of the configuration file")
-		// A step of an earlier release does not say how it was told.
-		r.in.told = (&step{OutputDir: r.told}).toldOutputDir()
-		r.goesOn(t, r.attempt(r.with(t, "other")))
+		// A step of an earlier release does not say how it was told. The setting
+		// does, as long as it is the same.
+		old, other := &step{OutputDir: r.told}, r.with(t, "other")
+		r.in.told = old.toldOutputDir(r.s)
+		r.refused(t, r.attempt(r.s), "must stay inside the folder of the configuration file")
+		r.in.told = old.toldOutputDir(other)
+		r.goesOn(t, r.attempt(other))
 	})
 	t.Run("told by the prompt itself", func(t *testing.T) {
 		r := resumableOutput(t, "Write to {output_dir}/a.txt", overrides{})
@@ -163,7 +167,7 @@ func TestOutputDirResumed(t *testing.T) {
 		o := first.attempt(s)
 		harnessGiven(t, o)
 		first.in.session = o.session
-		locked(e, r.ID, func(r *run) { first.in.told = r.Steps[0].toldOutputDir() })
+		locked(e, r.ID, func(r *run) { first.in.told = r.Steps[0].toldOutputDir(s) })
 		bad := first.with(t, "out")
 		linkOrSkip(t, folderPath(s, "inbox"), outputDir(bad))
 		first.goesOn(t, first.attempt(bad)) // it only saw the words

@@ -103,14 +103,19 @@ func boundedOutputDir(ctx context.Context, s *settings, rules func(*settings) er
 }
 
 // outputSaveRefusal refuses settings that bring a problem of the output folder:
-// they name another folder than before for it, or for what it is compared with.
-// A problem that was there already refuses no save, or a service that started
-// with it could save nothing.
+// another output folder that cannot be checked, or a change of what it is
+// compared with that makes a problem which was not known before. A problem that
+// was there already refuses no other save, or a service that started with it
+// could not even move its History folder.
 func outputSaveRefusal(before, after *settings) error {
-	if after.outputProblem == nil || !outputRulesDiffer(before, after) {
+	problem, known := after.outputProblem, before.outputProblem
+	switch {
+	case problem == nil || !outputRulesDiffer(before, after):
+		return nil
+	case outputDir(before) == outputDir(after) && known != nil && known.Error() == problem.Error():
 		return nil
 	}
-	return after.outputProblem
+	return problem
 }
 
 // outputRulesDiffer says whether a and b decide differently about the output folder.

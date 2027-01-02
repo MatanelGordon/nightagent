@@ -81,10 +81,13 @@ func TestOutputDirCheckInTime(t *testing.T) {
 	t.Run("a look that is overdue already is asked again too", func(t *testing.T) {
 		s, e, j := outputCheckRun(t, "Work")
 		answers := blockedOutputCheck(t, s, 500*time.Millisecond)
-		short, cancel := context.WithTimeout(context.Background(), time.Millisecond)
+		short, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 		defer cancel()
 		if _, err := lookAtOutputDir(short, s, outputDir(s), validateOutputDir); err == nil {
 			t.Fatal("the held look answered")
+		}
+		if !waitForLook(s, overdue) {
+			t.Fatal("the held look is not overdue")
 		}
 		time.AfterFunc(50*time.Millisecond, answers)
 		harnessGiven(t, inTime(t, func() outcome { return attempt(context.Background(), e, s, j, attemptInput{}) }))
@@ -104,7 +107,7 @@ func TestOutputDirCheckInTime(t *testing.T) {
 	})
 	t.Run("canceled in the second round", func(t *testing.T) {
 		s, e, j := outputCheckRun(t, "Work")
-		blockedOutputCheck(t, s, 500*time.Millisecond)
+		blockedOutputCheck(t, s, 2*time.Second)
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
 		go func() { waitForLook(s, overdue); cancel() }()

@@ -38,6 +38,9 @@ func (e *engine) launch(r *run, p *step, now time.Time) {
 	if p.Output != nil && p.Output.State == "removed" { // a rerun stores its output again
 		p.Output = nil
 	}
+	if p.Session == "" {
+		p.Told = nil // it belongs to the session
+	}
 	session := p.Session
 	p.Attempts++
 	if before.Attempts == 0 {
@@ -74,7 +77,7 @@ func (e *engine) launch(r *run, p *step, now time.Time) {
 			lanes[ref.Step] = earlier.getStep(ref.Step).Chain
 		}
 	}
-	in := attemptInput{session: session, branch: stepBranch(e.s, r, p), digest: p.Digest, source: p.Source, options: p.Options, files: p.Files, parents: parents, failed: e.failedParents(parents), lanes: lanes, at: now, cancel: stop, told: p.toldOutputDir()}
+	in := attemptInput{session: session, branch: stepBranch(e.s, r, p), digest: p.Digest, source: p.Source, options: p.Options, files: p.Files, parents: parents, failed: e.failedParents(parents), lanes: lanes, at: now, cancel: stop, told: p.toldOutputDir(e.s)}
 	s := e.s
 	e.tasks.Add(1)
 	go func() {

@@ -16,7 +16,7 @@ function service(first?: Array<{ setting: string; text: string }>, afterSave?: A
     return Response.json({ start: { ok: true } });
   }));
 }
-const open = async () => { render(SettingsPage); await fireEvent.click(await screen.findByRole('tab', { name: 'Harness' })); return screen.findByLabelText('Output folder'); };
+const open = async () => { render(SettingsPage); await fireEvent.click(await screen.findByRole('tab', { name: /^Harness/ })); return screen.findByLabelText('Output folder'); };
 
 afterEach(() => { vi.unstubAllGlobals(); window.location.hash = ''; });
 
@@ -66,11 +66,11 @@ describe('Settings warnings', () => {
   it('marks the Harness tab, and reads the warnings again when it is opened or the page is shown', async () => {
     service([{ setting: 'harness.output_dir', text }]);
     render(SettingsPage);
-    const tab = await screen.findByRole('tab', { name: 'Harness' });
-    await waitFor(() => expect(within(tab).getByLabelText('Warning')).toBeInTheDocument());
+    const tab = await screen.findByRole('tab', { name: /^Harness/ });
+    await waitFor(() => expect(tab).toHaveAccessibleName('Harness, warning'));
     service([]);
     await fireEvent.click(tab);
-    await waitFor(() => expect(within(tab).queryByLabelText('Warning')).toBeNull());
+    await waitFor(() => expect(tab).toHaveAccessibleName('Harness'));
     expect(screen.queryByText(shown)).toBeNull();
     service([{ setting: 'harness.output_dir', text }]);
     document.dispatchEvent(new Event('visibilitychange'));

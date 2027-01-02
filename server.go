@@ -296,8 +296,10 @@ func (e *engine) api(w http.ResponseWriter, r *http.Request, parts []string) {
 		if !ok {
 			return
 		}
-		// A save checks the output folder under the lock. A disk that hangs is
-		// waited for here, and the look under the lock is then refused at once.
+		// A save checks the output folder under the lock. When the disk of the
+		// saved one hangs, the wait is here and the look under the lock is refused
+		// at once. Another folder that this save names is still waited for there,
+		// for one look.
 		_, _ = e.outputProblemsNow(r.Context())
 	}
 	if len(parts) >= 3 && parts[0] == "prompts" && parts[2] == "files" {
