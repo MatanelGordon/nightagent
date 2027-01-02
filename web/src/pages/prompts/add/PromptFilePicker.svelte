@@ -9,6 +9,7 @@
   import PromptEditor from '../../../lib/ui/PromptEditor.svelte';
   import SearchField from '../../../lib/ui/SearchField.svelte';
   import Segmented from '../../../lib/ui/Segmented.svelte';
+  import { words } from '../../../lib/words';
   import type { DeviceChoice, PromptSourceGroup } from './form';
   import PromptSourceList from './PromptSourceList.svelte';
 
@@ -16,6 +17,8 @@
   export let selectedSource = '';
   export let selectedFile = '';
   export let device: DeviceChoice | null = null;
+  // fileError names a refused file; it shows where the file was dropped.
+  export let fileError = '';
   export let writtenName = '';
   export let writtenContent = '';
   export let onwrite: (name: string, content: string) => void = () => undefined;
@@ -37,6 +40,7 @@
 
   $: if (selectedFile) mode = 'shared';
   $: if (device) mode = 'device';
+  $: if (fileError) mode = 'device'; // A refused file is named in the upload area, also when it was dropped on the page.
   $: enabled = sources.filter((source) => source.enabled);
   $: inboxSource = enabled.find((source) => source.builtin);
   $: added = enabled.filter((source) => !source.builtin);
@@ -131,7 +135,7 @@
   <header class="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
     <span class="grid size-5 place-items-center rounded-full bg-ink-700 font-mono text-xs">1</span>
     <h3 id="add-file" class="subheading">The prompt</h3>
-    <div class="ml-auto"><Segmented label="Prompt source" value={mode} options={[{ value: 'write', label: 'Write' }, { value: 'device', label: 'Upload' }, { value: 'shared', label: 'Drafts/Shares' }]} onchange={chooseMode} /></div>
+    <div class="ml-auto"><Segmented label="Prompt source" value={mode} options={[{ value: 'write', label: 'New prompt' }, { value: 'device', label: 'Upload' }, { value: 'shared', label: words.drafts }]} onchange={chooseMode} /></div>
   </header>
 
   {#if chosen}
@@ -142,6 +146,7 @@
       </div>
       <button type="button" class="btn shrink-0" on:click={() => mode === 'device' ? fileInput.click() : onclear()}>Change</button>
     </div>
+    {#if fileError}<p class="[overflow-wrap:anywhere] px-4 pb-3 text-sm text-bad" role="alert">{fileError}</p>{/if}
     {#if mode === 'shared' && listing?.error}
       {#if selectedSource}
         <div class="px-4 pb-3"><SourceNotice {sources} id={selectedSource} listed={false} loading={listing.loading} error={listing.error} errorCode={listing.errorCode} onrefresh={refreshSelected} /></div>
@@ -161,7 +166,7 @@
         <span class="text-sm font-medium pointer-coarse:hidden" data-drop-copy>Drop a Markdown file here</span>
         <span class="help">NightAgent copies it to its own machine, never to a share or bucket.</span>
         <button type="button" class="btn mt-1" on:click={() => fileInput.click()}>Choose a file…</button>
-
+        {#if fileError}<p class="[overflow-wrap:anywhere] text-sm text-bad" role="alert">{fileError}</p>{/if}
       </div>
     </div>
   {:else}

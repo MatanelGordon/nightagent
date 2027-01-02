@@ -51,6 +51,7 @@ Import components from `web/src/lib/ui/<Name>.svelte`.
 - `TimeZone`: `mode="rule|display"`, `id`, `value`, `zones`, `onchange`.
 - Messages use `notify` from `lib/notices` with a `tone`: `success`, `info`, `warning` or `error`. The app's `NoticeHost`
   shows each as a Windows 98 message box (`MessageBox`) at the end of the body, over drawers and dialogs, and blocks nothing.
+  A bar that is fixed at the lower edge carries `data-notice-floor`: a new box opens above it, with room for three more.
   Success and info close after six seconds, but not under the pointer, during a drag or with the focus inside; warnings and
   errors stay until **OK** or Esc. A box moves by its title bar (pointer, or the arrow keys, 32 px with Shift) and never out
   of sight; the next one opens where it was left. Its look is `lib/notices/win98.css`, a small part of
@@ -101,12 +102,12 @@ One step can have several next steps. They start together when it ends, as far a
 - **Add a prompt.** Every prompt of the queue and every step of an unfinished run that has not ended can be picked. Behind a pick that already has a next step a note (`data-add-split`) says so: "1a plan.md already has a next step: 2a build.md. Both start when it ends, side by side if a lane is free." Behind a step of a run it says that the prompt starts in the next run, and for a join that it runs once everything it waits for has ended. It names two next steps at most and counts the others, and leaves out those that the new prompt waits for itself, because they are picked or a pick waits for them; with none left there is no note. Whether the prompt goes on with the chain of a pick or starts one of its own is what NightAgent does: behind steps of runs it goes on with the first pick without `line_goes_on`. The arrows inside a run come from `after` of its steps, and `requires_success` makes them the special ones. The list of a phone shows `next: 2a build.md` in the place of `last`.
 - **A pick** is dropped only when its step is gone, not when the step gets a next step meanwhile.
 
-## Projects page
+## Projects in Settings
 
-**Projects** (`#projects`, `web/src/pages/projects/ProjectsPage.svelte`) lists the projects of `GET /api/projects`. It only reads: a project is added and removed with the [API](API.md#projects).
+**Settings › Projects** (`#settings/projects`, `web/src/pages/projects/ProjectsSettings.svelte`) lists the projects of `GET /api/projects`. It only reads: a project is added and removed with the [API](API.md#projects), and the line under the list says so ("Add one with the API: POST /api/projects. A project does not yet change where a prompt runs.").
 
-- **Navigation.** The link stands at the foot of the desktop rail, above **Settings**, and on a phone under **More**. Both come from `moreNavigation` in `web/src/shell/navigation.ts`.
-- **List.** The shared `Table` named **Projects** with the columns **Name** (with the ID under it), **Folder** and **State**, and the number of projects above it. Below 640 px each row is a card and a long path wraps.
-- **State.** A dot and a word, as for the folders in Settings: Ready, Missing, Read-only, Not a folder, No access, No answer. The word says it, not the colour alone.
-- **Saved in.** The line under the list names the file that holds the projects.
-- **Empty, loading and errors.** "No projects yet" with one sentence on what a project is; "Loading projects…"; an error from the API in a `Notice` with **Try again**. The page loads once when it opens and does not ask again by itself.
+- **Place.** Projects is a section of Settings, after **Sources**, and is read when the section opens. It has no settings, so the save bar does not react to it. The main menu has no entry for it, and the earlier address `#projects` leads to `#settings/projects`. On a phone it is a page of its own with **All settings** above it.
+- **Head.** The sentence under the heading links "prompts without one" to **Settings › Harness** (`#settings/harness`); the row of the Settings list on a phone has a short text of its own. While the section has no control, its panel takes keyboard focus (`tabindex="0"`).
+- **List.** The shared `Table` named **Projects** with the columns **Project** (the name, with the ID and the path under it in the mono font) and **State**. Below 640 px each row is a card and a long path wraps.
+- **State.** A dot and a word for `status.folder`, the folder as it is now: OK, Folder missing, Cannot be opened, Not checked. The word says it, not the colour alone.
+- **Empty, loading and errors.** "No projects yet" with the folder that prompts work in without a project (the harness folder of `harness.workdir`, named when it is a full path; a relative one such as the default `.` is left out); "Loading projects…"; an error from the API in a `Notice` with **Try again**, such as the 503 `projects_unavailable` message when NightAgent could not read the projects file (it stays until a restart, so trying again does not help then). The section does not ask again by itself.

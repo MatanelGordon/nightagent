@@ -93,7 +93,8 @@ func (e *engine) dispatch(now time.Time) {
 }
 
 // advance moves the steps of an unfinished run on: it skips those behind a
-// failed step, ends those that ran out of time, launches the next ones while
+// failed step, in the run or in an earlier one (overRuns), ends those that ran
+// out of time, launches the next ones while
 // lanes are free (engine_lanes.go), and finishes the run when every step has
 // ended. owner says whether the run may launch steps. Each change is saved
 // before its record; after a save that failed (e.fault), nothing more moves.
@@ -103,6 +104,7 @@ func (e *engine) advance(r *run, owner bool, now time.Time) bool {
 	parents := runParents(r)
 	verdicts := make([]parentsVerdict, len(r.Steps))
 	because := make([]string, len(r.Steps))
+	earlier, known := make([]*earlierLink, len(r.Steps)), map[stepRef]stepLink{}
 	held, lanes := e.lanesHeld(r), e.s.integer("chains", "max_parallel_chains")
 	allDone := true
 	var back []int // the steps that go on in the chain
@@ -111,15 +113,20 @@ func (e *engine) advance(r *run, owner bool, now time.Time) bool {
 			return false
 		}
 		verdict, decider, end := stepVerdict(r, i, parents[i], verdicts)
-		verdicts[i], because[i] = verdict, skipCause(r, decider, because)
+		because[i] = skipCause(r, decider, because)
+		verdict, earlier[i] = e.overRuns(r, p, verdict, decider, end, earlier, known)
+		if earlier[i] != nil {
+			// The cause lies outside the run, so what is behind p names p.
+			because[i] = ""
+		}
+		verdicts[i] = verdict
 		idle := !terminal(p.Status) && e.workers[job{r.ID, p.Name}] == nil
 		stopped := !r.Stop.IsZero() && !now.Before(r.Stop)
 		moved := true
 		switch {
 		case verdict == verdictSkip && (idle || p.Status == "not_started"):
-			root, rootEnd := skipRoot(r, decider, end, because[i])
-			code, note := skipReason(rootEnd)
-			transition(r, p, change{event: stepSkipped, state: "skipped", note: note, message: skipMessage(p, root, rootEnd), fields: fields{"chain": p.Chain, "because": because[i], "reason": code, "requires_success": p.requiresSuccess()}, save: save}, now)
+			code, note, message, cause := skipWords(r, p, decider, end, because[i], earlier[i])
+			transition(r, p, change{event: stepSkipped, state: "skipped", note: note, message: message, fields: fields{"chain": p.Chain, "because": cause, "reason": code, "requires_success": p.requiresSuccess()}, save: save}, now)
 		case !idle:
 			moved = false
 		case p.Attempts == 0 && stopped && goesOn(r) && r.Paused:

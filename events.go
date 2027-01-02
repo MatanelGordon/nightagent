@@ -15,7 +15,7 @@ import (
 
 // eventAreas are the words before the dot. The retired events of the Git
 // support keep their old areas, which no new event may use.
-var eventAreas = []string{"service", "server", "request", "login", "settings", "run", "step", "prompt", "source", "queue", "history", "report", "model", "harness", "schedule", "log", "session", "chat", "ui", "mcp", "hook"}
+var eventAreas = []string{"service", "server", "request", "login", "settings", "run", "step", "prompt", "source", "queue", "project", "history", "report", "model", "harness", "schedule", "log", "session", "chat", "ui", "mcp", "hook"}
 
 // causeFields name the cause of a repeat. Records of a folding event are only
 // summed up when these, and run, step, schedule and err, are the same.
@@ -357,7 +357,7 @@ var (
 		Meaning: "A step it waits for was canceled or skipped, or failed while this step requires success",
 		Fields: []fieldDef{
 			field("chain", "The chain of the step"),
-			field("because", "The first step before it that failed, was canceled or was skipped"),
+			field("because", "The first step before it that failed, was canceled or was skipped. For a step that a step of an earlier run holds, that step: the message names its run"),
 			field("reason?", "parent_failed, parent_canceled or parent_skipped: how the step it waits for ended. Records from before requires_success have none"),
 			field("requires_success?", "Whether the step runs only if every step it waits for succeeded. Records from before requires_success have none"),
 			sourceOfStep,
@@ -381,6 +381,10 @@ var (
 	stepCanceled = define(eventDef{Name: "step.canceled", Level: "info",
 		Meaning: "The operator canceled the step",
 		Fields:  []fieldDef{field("was", "Its state before"), sourceOfStep}})
+	stepAnswerNotSaved = define(eventDef{Name: "step.answer_not_saved", Level: "warn",
+		Meaning: "The operator canceled the step and its answer could not be saved. The step stays canceled",
+		Hint:    "Read err: free space on the share, or correct what stands in place of the answer file.",
+		Fields:  []fieldDef{field("file", "The name of the answer file"), sourceOfStep}})
 	stepRequeued = define(eventDef{Name: "step.requeued", Level: "info",
 		Meaning: "The operator asked for a retry or a rerun. One record per step that runs again",
 		Fields: []fieldDef{

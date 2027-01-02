@@ -132,8 +132,12 @@ type engine struct {
 	folderSaves sync.Mutex
 
 	// projectSaves lets one request at a time change projects.json. mu is not
-	// held while the file or a folder of a project is looked at.
+	// held while the file is written or a folder of a project is looked at.
 	projectSaves sync.Mutex
+	// projects is projects.json as it was read and saved, and projectsFault is
+	// why it cannot be used until a restart; both under mu.
+	projects      projectsDisk
+	projectsFault error
 
 	mu      sync.Mutex
 	s       *settings
@@ -231,6 +235,7 @@ func newEngine(s *settings) (*engine, error) {
 	}
 	e.bringHistory()
 	_ = e.loadQueue()
+	e.loadProjects()
 	e.queueImportOnce(e.opened)
 	e.dropHeldNight()
 	e.noteMissedHours(e.previous.At, e.opened)

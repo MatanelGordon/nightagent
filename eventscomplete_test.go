@@ -366,6 +366,7 @@ var eventSections = []struct{ title, areas string }{
 	{"Worktrees and Git", "worktree git"},
 	{"Prompts", "prompt"},
 	{"Queue", "queue"},
+	{"Projects", "project"},
 	{"History", "history"},
 	{"Reports, the model and the tests", "report model harness"},
 	{"The chat of the Activity page", "chat"},

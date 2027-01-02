@@ -133,8 +133,9 @@ function runState(next: NextRun, planned: string): RunState {
 export const blockedFile = 'The name fits, but a start would skip this file for now.';
 
 // A file that runs by its name starts when the working hours open, or earlier with a prompt of the chain.
+// A plain draft has no text: every row of the Drafts tab is one, so the word would say nothing.
 export function waitingState(item: Pick<WaitingItem, 'queued' | 'runs' | 'blocked'>, next: NextRun): RunState {
   if (item.queued) return { text: 'copy in the queue', reason: '' };
   if (item.blocked) return { text: blockedFile, reason: '' };
-  return item.runs ? runState(next, `Starts ${runTime(next)}`) : { text: 'Draft', reason: '' };
+  return item.runs ? runState(next, `Starts ${runTime(next)}`) : { text: '', reason: '' };
 }

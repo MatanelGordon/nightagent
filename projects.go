@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"time"
 )
@@ -16,17 +18,109 @@ import (
 // means raises it, so that a release that does not know it refuses the file.
 const projectsVersion = 1
 
-// project is a named folder of this machine that prompts can work in.
+// project is a named folder that prompts can work in, as projects.json holds
+// it. Every field is written, so a reader never has to guess a default.
 type project struct {
-	ID      string    `json:"id"` // fixed once made
-	Name    string    `json:"name"`
-	Folder  string    `json:"folder"` // absolute, cleaned, as typed (links not resolved)
-	Created time.Time `json:"created"`
+	ID          string            `json:"id"`      // fixed once made
+	Name        string            `json:"name"`    //
+	Machine     string            `json:"machine"` // "" is this machine
+	Path        string            `json:"path"`    // absolute and cleaned
+	Description string            `json:"description"`
+	Context     string            `json:"context"`
+	Decisions   string            `json:"decisions"` // strict, normal or loose
+	Defaults    projectDefaults   `json:"defaults"`
+	OneAtATime  bool              `json:"one_at_a_time"`
+	Managed     bool              `json:"managed"` // true only if NightAgent made the folder
+	Origin      projectOrigin     `json:"origin"`
+	Temporary   *projectTemporary `json:"temporary"` // nil is a project that stays
+	State       string            `json:"state"`     // of the project, not of its folder
+	Created     time.Time         `json:"created"`
+	Edited      time.Time         `json:"edited"`
+}
+
+// projectDefaults are the front matter keys of the same names. An empty value
+// uses Settings.
+type projectDefaults struct {
+	Model      string   `json:"model"`
+	Timeout    string   `json:"timeout"`
+	MaxRetries *int     `json:"max_retries"` // nil uses Settings
+	ExtraArgs  []string `json:"extra_args"`  // never nil, so the file has []
+}
+
+// projectOrigin says where the folder came from. It is only shown.
+type projectOrigin struct {
+	Kind string     `json:"kind"`
+	URL  string     `json:"url,omitempty"`
+	At   *time.Time `json:"at,omitempty"`
+}
+
+type projectTemporary struct {
+	Days int `json:"days"`
+}
+
+const (
+	projectActive       = "active"
+	projectStateRemoved = "removed"
+	projectStateTrashed = "trashed"
+	projectNormal       = "normal"
+	projectFromFolder   = "folder"
+	projectFromNothing  = "empty"
+	projectFromClone    = "clone"
+)
+
+var (
+	projectStates    = []string{"creating", "failed", projectActive, "trashing", "trashed", "deleting", "removed"}
+	projectDecisions = []string{"strict", projectNormal, "loose"}
+	projectOrigins   = []string{projectFromFolder, projectFromNothing, projectFromClone}
+)
+
+// newProject is a project for a folder that is there already, with the
+// defaults of every other field.
+func newProject(id, name, path string, created time.Time) project {
+	return project{
+		ID: id, Name: name, Path: path, Decisions: projectNormal, Defaults: projectDefaults{ExtraArgs: []string{}},
+		OneAtATime: true, Origin: projectOrigin{Kind: projectFromFolder}, State: projectActive, Created: created, Edited: created,
+	}
 }
 
 type projectsDisk struct {
 	Version  int       `json:"version"`
 	Projects []project `json:"projects"`
+}
+
+// projectEntry is an entry as a file can have it. The first shape of the file,
+// which no release had, named the folder "folder" and had only id, name and
+// created beside it.
+type projectEntry struct {
+	project
+	Folder *string `json:"folder"`
+}
+
+// stored returns the project of an entry. An entry of the first shape gets the
+// defaults, and its folder as it is written: it is not resolved here, because
+// a share may not answer.
+func (entry projectEntry) stored() (project, error) {
+	p := entry.project
+	if entry.Folder != nil {
+		// The first shape had nothing else, so an entry with more is a hand
+		// edit whose other fields the defaults would overwrite.
+		if !reflect.DeepEqual(p, project{ID: p.ID, Name: p.Name, Created: p.Created}) {
+			return project{}, errors.New("has folder and fields of the later shape")
+		}
+		return newProject(p.ID, p.Name, *entry.Folder, p.Created), nil
+	}
+	switch {
+	case !slices.Contains(projectStates, p.State):
+		return project{}, fmt.Errorf("has the unknown state %q", p.State)
+	case !slices.Contains(projectDecisions, p.Decisions):
+		return project{}, fmt.Errorf("has the unknown decisions %q", p.Decisions)
+	case !slices.Contains(projectOrigins, p.Origin.Kind):
+		return project{}, fmt.Errorf("has the unknown origin %q", p.Origin.Kind)
+	}
+	if p.Defaults.ExtraArgs == nil {
+		p.Defaults.ExtraArgs = []string{}
+	}
+	return p, nil
 }
 
 // projectsPath is the file of the projects. It is beside the queue, in a
@@ -35,44 +129,55 @@ func projectsPath(s *settings) string {
 	return filepath.Join(s.folder("results"), ".projects", "projects.json")
 }
 
-// readProjects returns the projects and the tag of the file. A missing file is
-// an empty list, and a read makes neither the file nor its folder. A file of
-// another version, with an unknown key, or with an ID that the API does not
-// write (empty, malformed or repeated) is an error and stays as it is.
-func readProjects(s *settings) (projectsDisk, string, error) {
+// readProjects returns the projects of the file. A missing file is an empty
+// list, and a read makes neither the file nor its folder. A file of another
+// version, with an unknown key, with an ID that the API does not write (empty,
+// malformed or repeated) or with a state, decisions or origin that this
+// release does not know is an error and stays as it is. A file of the first
+// shape is read too, and the next save writes it in this shape.
+func readProjects(s *settings) (projectsDisk, error) {
 	empty := projectsDisk{Version: projectsVersion, Projects: []project{}}
 	b, err := os.ReadFile(projectsPath(s))
 	if errors.Is(err, fs.ErrNotExist) {
-		return empty, projectsTag(nil), nil
+		return empty, nil
 	}
 	if err != nil {
-		return empty, "", err
+		return empty, err
 	}
-	var disk projectsDisk
+	var file struct {
+		Version  int            `json:"version"`
+		Projects []projectEntry `json:"projects"`
+	}
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
-	if err = dec.Decode(&disk); err != nil {
-		return empty, "", err
+	if err = dec.Decode(&file); err != nil {
+		return empty, err
 	}
-	if disk.Version != projectsVersion {
-		return empty, "", fmt.Errorf("unsupported projects version %d", disk.Version)
+	if file.Version != projectsVersion {
+		return empty, fmt.Errorf("unsupported projects version %d", file.Version)
 	}
-	if disk.Projects == nil {
-		disk.Projects = []project{}
-	}
-	for i, p := range disk.Projects {
+	disk := projectsDisk{Version: file.Version, Projects: make([]project, len(file.Projects))}
+	for i, entry := range file.Projects {
+		p, err := entry.stored()
+		if err != nil {
+			return empty, fmt.Errorf("project %d %w", i+1, err)
+		}
+		disk.Projects[i] = p
 		if !sourceIDPattern.MatchString(p.ID) {
-			return empty, "", fmt.Errorf("project %d has the ID %q, which is not a project ID", i+1, p.ID)
+			return empty, fmt.Errorf("project %d has the ID %q, which is not a project ID", i+1, p.ID)
 		}
 		if slices.ContainsFunc(disk.Projects[:i], func(other project) bool { return other.ID == p.ID }) {
-			return empty, "", fmt.Errorf("the project ID %q is there more than once", p.ID)
+			return empty, fmt.Errorf("the project ID %q is there more than once", p.ID)
 		}
 	}
-	return disk, projectsTag(b), nil
+	return disk, nil
 }
 
-// writeProjects replaces the file. The caller holds projectSaves.
-func writeProjects(s *settings, disk projectsDisk) error {
+// writeProjects replaces the file. Tests replace it to make a save fail. The
+// caller holds projectSaves.
+var writeProjects = saveProjects
+
+func saveProjects(s *settings, disk projectsDisk) error {
 	if err := os.MkdirAll(filepath.Dir(projectsPath(s)), 0700); err != nil {
 		return err
 	}
@@ -83,5 +188,75 @@ func writeProjects(s *settings, disk projectsDisk) error {
 	return atomic(projectsPath(s), b, 0600)
 }
 
-// projectsTag is the ETag of the bytes of the file, so a hand edit changes it.
-func projectsTag(b []byte) string { return `"` + digest(b) + `"` }
+// projectTag is the ETag of what a user can edit in a project. The state, the
+// status and the times are not in it, so a folder that goes missing, or a
+// change of another project, leaves it as it is.
+func projectTag(p project) string {
+	b, _ := json.Marshal(struct {
+		ID          string            `json:"id"`
+		Name        string            `json:"name"`
+		Path        string            `json:"path"`
+		Description string            `json:"description"`
+		Context     string            `json:"context"`
+		Decisions   string            `json:"decisions"`
+		Defaults    projectDefaults   `json:"defaults"`
+		OneAtATime  bool              `json:"one_at_a_time"`
+		Temporary   *projectTemporary `json:"temporary"`
+	}{p.ID, p.Name, p.Path, p.Description, p.Context, p.Decisions, p.Defaults, p.OneAtATime, p.Temporary})
+	return `"` + digest(b) + `"`
+}
+
+// projectsTag is the ETag of the whole stored list.
+func projectsTag(disk projectsDisk) string {
+	b, _ := json.Marshal(disk)
+	return `"` + digest(b) + `"`
+}
+
+// loadProjects reads projects.json once, at the start. A file that cannot be
+// read does not stop the service: it stays as it is, and every request about
+// projects is refused until a restart reads a good one.
+func (e *engine) loadProjects() {
+	disk, err := readProjects(e.s)
+	if err != nil {
+		e.failProjects(e.s, err, "read")
+		return
+	}
+	e.mu.Lock()
+	e.projects = disk
+	e.mu.Unlock()
+}
+
+// failProjects sets the fault. Nothing clears it but a restart. action is
+// "read" for the file at the start, or the change that could not be saved.
+func (e *engine) failProjects(s *settings, err error, action string) {
+	path := projectsPath(s)
+	message := "NightAgent cannot read the projects in " + path + ". Correct or move the file, then restart NightAgent. See the service log."
+	if action != "read" {
+		message = "NightAgent could not save the projects in " + path + ". Check the free space and permissions of the results folder, then restart NightAgent."
+	}
+	fault := newScheduleError(http.StatusServiceUnavailable, "projects_unavailable", message)
+	e.mu.Lock()
+	first := e.projectsFault == nil
+	if first {
+		e.projectsFault = fault
+	}
+	e.mu.Unlock()
+	switch {
+	case !first:
+	case action == "read":
+		events.emit(projectStateFailed, where{}, "The projects could not be loaded, so no project changes until NightAgent is restarted", fields{"file": path, "err": savedError(path, err)})
+	default:
+		events.emit(projectSaveFailed, where{}, "A change of the projects could not be saved", fields{"file": path, "action": action, "err": savedError(path, err)})
+	}
+}
+
+// projectsNow is a copy of the list, or the fault. Entries are never changed
+// in place, so the copy of the slice is enough.
+func (e *engine) projectsNow() (projectsDisk, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.projectsFault != nil {
+		return projectsDisk{}, e.projectsFault
+	}
+	return projectsDisk{Version: projectsVersion, Projects: slices.Clone(e.projects.Projects)}, nil
+}

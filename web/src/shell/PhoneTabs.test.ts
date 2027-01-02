@@ -27,11 +27,16 @@ describe('PhoneTabs', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it('lists Projects before Settings in More', async () => {
+  it('marks the bar as the floor of the message boxes', () => {
+    render(PhoneTabs, { route });
+    expect(screen.getByRole('navigation', { name: 'Main' })).toHaveAttribute('data-notice-floor');
+  });
+
+  it('lists Settings alone in More: Projects is one of its sections', async () => {
     render(PhoneTabs, { route });
     await userEvent.setup().click(screen.getByRole('button', { name: 'More' }));
     const links = within(screen.getByRole('dialog', { name: 'More' })).getAllByRole('link');
-    expect(links.map((link) => [link.textContent?.trim(), link.getAttribute('href')])).toEqual([['Projects', '#projects'], ['Settings', '#settings']]);
+    expect(links.map((link) => [link.textContent?.trim(), link.getAttribute('href')])).toEqual([['Settings', '#settings']]);
   });
 
   it('closes the sheet with its Close button', async () => {

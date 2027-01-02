@@ -16,8 +16,9 @@
     : ['step', 'report', 'page'].includes(route.id) ? [{ label: words.runs, href: '#runs' }, { label: route.params.run || words.run, href: `#run/${encodeURIComponent(route.params.run)}` }]
     : route.id.startsWith('schedule-') || route.id === 'schedule' ? [{ label: words.schedules, href: '#schedules' }] : [];
 
-  // A step, its report and its page are named by the step; every other page by its own name.
-  $: current = ['step', 'report', 'page'].includes(route.id) && route.params.step ? route.params.step : route.title;
+  // A step, its report and its page are named by the step, a run by its id; every other page by its own name.
+  $: current = ['step', 'report', 'page'].includes(route.id) && route.params.step ? route.params.step
+    : route.id === 'run' && route.params.run ? route.params.run : route.title;
 
   $: done = run?.steps.filter((step) => isTerminal(step.status)).length ?? 0;
 </script>
