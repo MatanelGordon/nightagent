@@ -39,7 +39,9 @@ function checks() {
   }
   function summary() {
     const failed = results.filter((result) => !result.ok);
-    console.log(`\nSheep: ${results.length - failed.length} checks passed, ${failed.length} failed.`);
+    console.log(
+      `\nSheep: ${results.length - failed.length} checks passed, ${failed.length} failed.`,
+    );
     for (const result of failed) console.log(`  FINDING ${result.name}: ${result.why}`);
     return failed.length === 0;
   }
@@ -83,27 +85,47 @@ async function visit(page, app, query, hash = '') {
   await page.locator('.moon-home, aside[aria-label="Main"]').first().waitFor();
 }
 
-const classic = (page, service, extra = '') => visit(page, service.app, 'ui=classic' + extra, '#settings');
+const classic = (page, service, extra = '') =>
+  visit(page, service.app, 'ui=classic' + extra, '#settings');
 
-const logoOf = (page) => page.getByRole('complementary', {name: 'Main'}).getByRole('link', {name: 'NightAgent', exact: true});
+const logoOf = (page) =>
+  page
+    .getByRole('complementary', {name: 'Main'})
+    .getByRole('link', {name: 'NightAgent', exact: true});
 const moonLogo = (page) => page.getByRole('button', {name: 'NightAgent', exact: true});
 const title = (page) => page.getByText('Counting sheep', {exact: true});
 const back = (page) => page.getByRole('button', {name: 'Back to work'});
-const sheepButton = (page, number) => page.getByRole('button', {name: new RegExp(`^Sheep ${number}, `)});
+const sheepButton = (page, number) =>
+  page.getByRole('button', {name: new RegExp(`^Sheep ${number}, `)});
 const sheepButtons = (page) => page.getByRole('button', {name: /^Sheep \d, /});
 const flat = (page) => page.getByRole('img', {name: /^Sheep jumping a fence/});
 
 const names = (page) => sheepButtons(page).allTextContents();
 const state = (page) =>
-  page.evaluate(() => ({hash: location.hash, search: location.search, length: history.length, sheep: history.state?.nightagentSheep === true}));
-const sideways = (page) => page.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) > innerWidth);
+  page.evaluate(() => ({
+    hash: location.hash,
+    search: location.search,
+    length: history.length,
+    sheep: history.state?.nightagentSheep === true,
+  }));
+const sideways = (page) =>
+  page.evaluate(
+    () => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) > innerWidth,
+  );
 const canvases = (page) => page.locator('canvas').count();
 const onLogo = (page, label) =>
-  page.evaluate((name) => document.activeElement?.getAttribute('aria-label') === name || document.activeElement?.textContent?.trim() === name, label);
+  page.evaluate(
+    (name) =>
+      document.activeElement?.getAttribute('aria-label') === name ||
+      document.activeElement?.textContent?.trim() === name,
+    label,
+  );
 const poses = (page) =>
   page.evaluate(() => {
     const svg = document.querySelector('svg[aria-label^="Sheep jumping a fence"]');
-    return svg ? [...svg.querySelectorAll('g[transform]')].map((g) => g.getAttribute('transform')).join('|') : '';
+    return svg
+      ? [...svg.querySelectorAll('g[transform]')].map((g) => g.getAttribute('transform')).join('|')
+      : '';
   });
 const frames = (page) => page.evaluate(() => window.__frames);
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -127,7 +149,10 @@ async function small(locator, least = 44) {
       elements
         .map((element) => [element, element.getBoundingClientRect()])
         .filter(([, box]) => box.width < smallest - 0.5 || box.height < smallest - 0.5)
-        .map(([element, box]) => `${(element.textContent || element.tagName).trim()}: ${Math.round(box.width)}x${Math.round(box.height)}`),
+        .map(
+          ([element, box]) =>
+            `${(element.textContent || element.tagName).trim()}: ${Math.round(box.width)}x${Math.round(box.height)}`,
+        ),
     least,
   );
 }
@@ -164,27 +189,40 @@ async function checkLogoAndKeys({check}, service, page) {
     all.forEach((name, index) => assert.equal(name, `Sheep ${index + 1}, ${MOODS[0]}`));
   });
 
-  await check('Enter on a sheep makes it angrier, and several presses reach the top level and stay there', async () => {
-    const one = sheepButton(page, 1);
-    await one.focus();
-    for (let level = 1; level < MOODS.length; level++) {
-      await page.keyboard.press('Enter');
-      await until(`Sheep 1 to be ${MOODS[level]}`, async () => (await one.textContent()) === `Sheep 1, ${MOODS[level]}`);
-    }
-    for (let again = 0; again < 2; again++) await page.keyboard.press('Enter');
-    await pause(300);
-    assert.equal(await one.textContent(), `Sheep 1, ${MOODS[5]}`);
-    assert.equal(await sheepButton(page, 2).textContent(), `Sheep 2, ${MOODS[0]}`, 'another sheep got angry');
-  });
+  await check(
+    'Enter on a sheep makes it angrier, and several presses reach the top level and stay there',
+    async () => {
+      const one = sheepButton(page, 1);
+      await one.focus();
+      for (let level = 1; level < MOODS.length; level++) {
+        await page.keyboard.press('Enter');
+        await until(
+          `Sheep 1 to be ${MOODS[level]}`,
+          async () => (await one.textContent()) === `Sheep 1, ${MOODS[level]}`,
+        );
+      }
+      for (let again = 0; again < 2; again++) await page.keyboard.press('Enter');
+      await pause(300);
+      assert.equal(await one.textContent(), `Sheep 1, ${MOODS[5]}`);
+      assert.equal(
+        await sheepButton(page, 2).textContent(),
+        `Sheep 2, ${MOODS[0]}`,
+        'another sheep got angry',
+      );
+    },
+  );
 
-  await check('Esc closes the page and the focus is back on the logo, and the address is the one before', async () => {
-    await page.keyboard.press('Escape');
-    await closed(page);
-    assert.equal(await onLogo(page, 'NightAgent'), true, 'the focus is not on the logo');
-    const now = await state(page);
-    assert.equal(now.hash, '#settings');
-    assert.equal(now.sheep, false);
-  });
+  await check(
+    'Esc closes the page and the focus is back on the logo, and the address is the one before',
+    async () => {
+      await page.keyboard.press('Escape');
+      await closed(page);
+      assert.equal(await onLogo(page, 'NightAgent'), true, 'the focus is not on the logo');
+      const now = await state(page);
+      assert.equal(now.hash, '#settings');
+      assert.equal(now.sheep, false);
+    },
+  );
 
   await check('"Back to work" closes, and so does the browser\'s Back', async () => {
     await open(page, logoOf(page));
@@ -227,8 +265,16 @@ async function checkFlat({check}, service, page, reduced) {
       await pause(900);
       assert.equal(await poses(page), first.poses, 'the sheep moved');
       assert.equal(await frames(page), first.frames, 'the page asked for animation frames');
-      assert.equal(await page.evaluate(() => document.getAnimations().length), 0, 'an animation runs');
-      assert.equal(await page.getByText(/Sheep that jumped/).count(), 0, 'it counts jumps nobody sees');
+      assert.equal(
+        await page.evaluate(() => document.getAnimations().length),
+        0,
+        'an animation runs',
+      );
+      assert.equal(
+        await page.getByText(/Sheep that jumped/).count(),
+        0,
+        'it counts jumps nobody sees',
+      );
     });
   } else {
     await check('without less motion the sheep move', async () => {
@@ -236,11 +282,20 @@ async function checkFlat({check}, service, page, reduced) {
       await until('the sheep to move', async () => (await poses(page)) !== first);
     });
   }
-  await check(`${how}: a press on a sheep in the picture makes it angrier, and no three.js file was requested`, async () => {
-    const before = await names(page);
-    await page.locator('svg[aria-label^="Sheep jumping a fence"] g[transform]').first().dispatchEvent('click');
-    await until('a sheep to be angrier', async () => (await names(page)).join() !== before.join());
-  });
+  await check(
+    `${how}: a press on a sheep in the picture makes it angrier, and no three.js file was requested`,
+    async () => {
+      const before = await names(page);
+      await page
+        .locator('svg[aria-label^="Sheep jumping a fence"] g[transform]')
+        .first()
+        .dispatchEvent('click');
+      await until(
+        'a sheep to be angrier',
+        async () => (await names(page)).join() !== before.join(),
+      );
+    },
+  );
   await page.keyboard.press('Escape');
   await closed(page);
 }
@@ -259,23 +314,32 @@ async function checkLoads({check}, service, browser) {
     return found;
   };
   try {
-    await check('the classic first load requests no file of the sheep or three.js before the logo is pressed', async () => {
-      await page.goto('about:blank');
-      asked.length = 0;
-      for (const hash of ['#prompts', '#runs', '#schedules', '#settings']) {
-        await page.goto(`${service.app}?ui=classic${hash}`);
-        await logoOf(page).waitFor();
-        await pause(800); // the status is asked again and again, so the network is never quite idle
-      }
-      assert.ok(asked.some((url) => /\.js(?:\?|$)/.test(url)), 'the pages loaded no script at all');
-      assert.deepEqual(await bad(asked), []);
-    });
+    await check(
+      'the classic first load requests no file of the sheep or three.js before the logo is pressed',
+      async () => {
+        await page.goto('about:blank');
+        asked.length = 0;
+        for (const hash of ['#prompts', '#runs', '#schedules', '#settings']) {
+          await page.goto(`${service.app}?ui=classic${hash}`);
+          await logoOf(page).waitFor();
+          await pause(800); // the status is asked again and again, so the network is never quite idle
+        }
+        assert.ok(
+          asked.some((url) => /\.js(?:\?|$)/.test(url)),
+          'the pages loaded no script at all',
+        );
+        assert.deepEqual(await bad(asked), []);
+      },
+    );
     await check('a press loads the page, and without WebGL 2 no file with three.js', async () => {
       await page.goto(`${service.app}?ui=classic#settings`);
       await logoOf(page).waitFor();
       asked.length = 0;
       await open(page, logoOf(page));
-      assert.ok(asked.some((url) => /\.js(?:\?|$)/.test(url)), 'the press requested no script');
+      assert.ok(
+        asked.some((url) => /\.js(?:\?|$)/.test(url)),
+        'the press requested no script',
+      );
       const found = (await bad(asked)).filter((line) => /WebGLRenderer|three/.test(line));
       assert.deepEqual(found, []);
       await page.keyboard.press('Escape');
@@ -287,83 +351,110 @@ async function checkLoads({check}, service, browser) {
 }
 
 async function checkSound({check}, service, page) {
-  await check('sound is off by default: no running audio context, and a switch, if there is one, is off', async () => {
-    await classic(page, service);
-    await open(page, logoOf(page));
-    await sheepButton(page, 1).focus();
-    for (let at = 0; at < 3; at++) await page.keyboard.press('Enter');
-    await pause(600);
-    const running = await page.evaluate(() => window.__audio.filter((one) => one.state === 'running').length);
-    assert.equal(running, 0, `${running} audio contexts are running`);
-    assert.equal(await page.evaluate(() => [...document.querySelectorAll('audio')].filter((one) => !one.paused).length), 0);
-    const switches = page.getByRole('switch', {name: /sound/i});
-    for (let at = 0; at < (await switches.count()); at++) assert.equal(await switches.nth(at).getAttribute('aria-checked'), 'false');
-    await page.keyboard.press('Escape');
-    await closed(page);
-  });
+  await check(
+    'sound is off by default: no running audio context, and a switch, if there is one, is off',
+    async () => {
+      await classic(page, service);
+      await open(page, logoOf(page));
+      await sheepButton(page, 1).focus();
+      for (let at = 0; at < 3; at++) await page.keyboard.press('Enter');
+      await pause(600);
+      const running = await page.evaluate(
+        () => window.__audio.filter((one) => one.state === 'running').length,
+      );
+      assert.equal(running, 0, `${running} audio contexts are running`);
+      assert.equal(
+        await page.evaluate(
+          () => [...document.querySelectorAll('audio')].filter((one) => !one.paused).length,
+        ),
+        0,
+      );
+      const switches = page.getByRole('switch', {name: /sound/i});
+      for (let at = 0; at < (await switches.count()); at++)
+        assert.equal(await switches.nth(at).getAttribute('aria-checked'), 'false');
+      await page.keyboard.press('Escape');
+      await closed(page);
+    },
+  );
 }
 
 async function checkMoon({check}, service, page) {
-  await check('Moon mode: the logo on the home opens the same page, and Esc brings the focus back to it', async () => {
-    await visit(page, service.app, 'ui=moon');
-    await open(page, moonLogo(page));
-    await sheepButtons(page).nth(4).waitFor();
-    assert.equal((await names(page)).length, 5);
-    await page.keyboard.press('Escape');
-    await closed(page);
-    assert.equal(await page.locator('.moon-home').count(), 1, 'the home is gone');
-    assert.equal(await onLogo(page, 'NightAgent'), true, 'the focus is not on the logo');
-  });
+  await check(
+    'Moon mode: the logo on the home opens the same page, and Esc brings the focus back to it',
+    async () => {
+      await visit(page, service.app, 'ui=moon');
+      await open(page, moonLogo(page));
+      await sheepButtons(page).nth(4).waitFor();
+      assert.equal((await names(page)).length, 5);
+      await page.keyboard.press('Escape');
+      await closed(page);
+      assert.equal(await page.locator('.moon-home').count(), 1, 'the home is gone');
+      assert.equal(await onLogo(page, 'NightAgent'), true, 'the focus is not on the logo');
+    },
+  );
 }
 
 async function checkPhone({check}, service, browser) {
-  await check('390x844 in Moon mode: no sideways scrolling, and the close button and the sheep are at least 44 px', async () => {
-    const {context} = await newContext(browser, service, {viewport: phone});
-    try {
-      const page = await context.newPage();
-      await visit(page, service.app, 'ui=moon');
-      assert.equal(await sideways(page), false, 'the home scrolls sideways');
-      await open(page, moonLogo(page));
-      await sheepButtons(page).nth(4).waitFor();
-      assert.equal(await sideways(page), false, 'the page scrolls sideways');
-      assert.deepEqual(await small(back(page)), [], 'the close button is too small');
-      assert.deepEqual(await small(sheepButtons(page)), [], 'a sheep is too small');
-      await sheepButton(page, 1).click();
-      assert.equal(await sideways(page), false, 'the page scrolls sideways after a press');
-      await back(page).click();
-      await closed(page);
-    } finally {
-      await context.close();
-    }
-  });
+  await check(
+    '390x844 in Moon mode: no sideways scrolling, and the close button and the sheep are at least 44 px',
+    async () => {
+      const {context} = await newContext(browser, service, {viewport: phone});
+      try {
+        const page = await context.newPage();
+        await visit(page, service.app, 'ui=moon');
+        assert.equal(await sideways(page), false, 'the home scrolls sideways');
+        await open(page, moonLogo(page));
+        await sheepButtons(page).nth(4).waitFor();
+        assert.equal(await sideways(page), false, 'the page scrolls sideways');
+        assert.deepEqual(await small(back(page)), [], 'the close button is too small');
+        assert.deepEqual(await small(sheepButtons(page)), [], 'a sheep is too small');
+        await sheepButton(page, 1).click();
+        assert.equal(await sideways(page), false, 'the page scrolls sideways after a press');
+        await back(page).click();
+        await closed(page);
+      } finally {
+        await context.close();
+      }
+    },
+  );
 }
 
 // The canvas version: with ?force software drawing is accepted. A press where a sheep is (they run, so the
 // canvas is tried over a grid until one answers) makes some sheep angrier; closing leaves no canvas.
 async function checkCanvas({check}, service, page) {
   // Some builds of Chromium report no performance caveat for SwiftShader, so the page is held to the browser's answer.
-  await check('software WebGL without ?force shows the SVG version where the browser calls it slow, else the canvas', async () => {
-    await classic(page, service);
-    const given = await page.evaluate(() => {
-      const context = document.createElement('canvas').getContext('webgl2', {failIfMajorPerformanceCaveat: true});
-      context?.getExtension('WEBGL_lose_context')?.loseContext();
-      return Boolean(context);
-    });
-    if (given) console.log('  note: this browser reports no performance caveat for software WebGL');
-    await open(page, logoOf(page));
-    await (given ? page.locator('canvas') : flat(page)).waitFor();
-    assert.equal(await canvases(page), given ? 1 : 0);
-    assert.equal(await flat(page).count(), given ? 0 : 1);
-    await back(page).click();
-    await closed(page);
-  });
+  await check(
+    'software WebGL without ?force shows the SVG version where the browser calls it slow, else the canvas',
+    async () => {
+      await classic(page, service);
+      const given = await page.evaluate(() => {
+        const context = document
+          .createElement('canvas')
+          .getContext('webgl2', {failIfMajorPerformanceCaveat: true});
+        context?.getExtension('WEBGL_lose_context')?.loseContext();
+        return Boolean(context);
+      });
+      if (given)
+        console.log('  note: this browser reports no performance caveat for software WebGL');
+      await open(page, logoOf(page));
+      await (given ? page.locator('canvas') : flat(page)).waitFor();
+      assert.equal(await canvases(page), given ? 1 : 0);
+      assert.equal(await flat(page).count(), given ? 0 : 1);
+      await back(page).click();
+      await closed(page);
+    },
+  );
   await check('software WebGL with ?force shows the canvas version', async () => {
     await classic(page, service, '&force');
     await open(page, logoOf(page));
     const canvas = page.locator('canvas');
     await canvas.waitFor();
     assert.equal(await flat(page).count(), 0, 'the SVG version is there too');
-    assert.equal(await canvas.evaluate((one) => Boolean(one.getContext('webgl2'))), true, 'the canvas has no WebGL 2');
+    assert.equal(
+      await canvas.evaluate((one) => Boolean(one.getContext('webgl2'))),
+      true,
+      'the canvas has no WebGL 2',
+    );
     assert.ok((await canvas.boundingBox()).height > 100, 'the canvas has no size');
   });
   await check('a press on the canvas where a sheep is makes some sheep angrier', async () => {
@@ -409,9 +500,12 @@ async function exercise(browsers, service, {check, summary}) {
     console.log('\nSoftware WebGL');
     await checkCanvas({check}, service, softPage);
 
-    await check('no page error, no console error and no request outside the service in any browser', async () => {
-      for (const one of all) one.verify();
-    });
+    await check(
+      'no page error, no console error and no request outside the service in any browser',
+      async () => {
+        for (const one of all) one.verify();
+      },
+    );
   } finally {
     for (const one of all) await one.context.close();
   }
@@ -424,7 +518,9 @@ async function main() {
   try {
     const results = checks();
     const options = {basePath: '', port, schedule: dailySchedule(), viewport: desktop};
-    await withService(browsers.off, options, (service) => exercise(browsers, service, results).then((ok) => (passed = ok)));
+    await withService(browsers.off, options, (service) =>
+      exercise(browsers, service, results).then((ok) => (passed = ok)),
+    );
   } finally {
     for (const browser of Object.values(browsers)) await browser.close();
   }
