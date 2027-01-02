@@ -509,6 +509,9 @@ remain:
   start of the run is ours. A server clock ahead by more than the age of the upload
   makes the original look new, and it runs twice. One behind can make the same text,
   uploaded again soon after the run, count as the original.
+  The same double run is possible on a server that gives a file a new time when it is
+  renamed (some object stores behind SFTP do; OpenSSH does not), when a start claims
+  the original and gives it back.
 - **The mark goes with its run** when the history removes it, and runs of earlier
   releases have none. A file put back by hand with its old time, before a start has
   seen the folder without it, counts as the original once. A folder that is empty

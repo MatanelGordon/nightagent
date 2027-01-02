@@ -144,6 +144,9 @@ func TestSourceOriginalsNewTextWhileItIsRead(t *testing.T) {
 
 // When a mark cannot be removed from run.json, the next start tries again.
 func TestSourceOriginalsNewAfterAFailedSave(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can write into a folder without the write permission")
+	}
 	server := startSFTPClaimServer(t)
 	server.put(t, "1a-x.md", "the text")
 	e, _ := sftpWritingEngine(t, server)
