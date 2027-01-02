@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { afterUpdate, beforeUpdate } from 'svelte';
   import Breadcrumb from '../lib/ui/Breadcrumb.svelte';
   import { words } from '../lib/words';
   import { plural } from '../lib/format';
@@ -7,6 +8,7 @@
   import { isTerminal, type Run } from '../lib/timeline/run-data';
   import Icon from '../lib/ui/Icon.svelte';
   import IconButton from '../lib/ui/IconButton.svelte';
+  import { pageAction } from './navigation';
 
   export let route: Route;
   export let run: Run | null = null;
@@ -20,6 +22,18 @@
   $: current = ['step', 'report', 'page'].includes(route.id) && route.params.step ? route.params.step
     : route.id === 'run' && route.params.run ? route.params.run : route.title;
 
+  $: action = pageAction(route);
+
+  // The page that the action opens has no action of its own. The link goes while it has the focus, so the focus
+  // goes on to that page and is not lost, unless the page has taken it.
+  let opener: HTMLAnchorElement | null = null;
+  let focused = false;
+  beforeUpdate(() => { focused = !!opener && document.activeElement === opener; });
+  afterUpdate(() => {
+    if (focused && !opener && document.activeElement === document.body) document.querySelector<HTMLElement>('#main')?.focus({ preventScroll: true });
+    focused = false;
+  });
+
   $: done = run?.steps.filter((step) => isTerminal(step.status)).length ?? 0;
 </script>
 
@@ -32,6 +46,8 @@
       <i class="dot animate-pulse bg-running"></i><span class="font-mono">{run.id}</span><span class="text-faint">{done}/{run.steps.length}</span><Icon name={run.paused ? 'play' : 'pause'} size="size-3.5" />
     </a>
   {/if}
+  <!-- Last before Settings, so that the pill is left of it and the action never moves. -->
+  {#if action}<a bind:this={opener} href={action.href} class="btn-primary flex-none max-tab:min-h-11" data-page-action><Icon name="plus" />{action.label}</a>{/if}
   <!-- On a phone Settings is behind the More entry of the bottom bar, and from the desktop width the rail names it. -->
   <div class="hidden tab:flex desk:hidden" data-top-settings>
     <IconButton label={words.settings} icon="settings" onclick={() => navigateHash('#settings')} />

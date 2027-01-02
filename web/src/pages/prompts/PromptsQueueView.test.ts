@@ -4,6 +4,7 @@ import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dismiss, notices } from '../../lib/notices';
 import PromptsPage from './PromptsPage.svelte';
+import { pressAddPrompt } from './test-bar';
 import '../../lib/flow/FlowCanvas.svelte';
 
 const opening = '2026-12-23T22:30:00Z';
@@ -55,8 +56,8 @@ afterEach(() => {
 // Chooses merge.md in Add a prompt, up to the point where Add to queue can be pressed.
 async function chooseMerge(user: ReturnType<typeof userEvent.setup>) {
   await screen.findByRole('list', { name: 'Queue as a list' });
-  await user.click(screen.getByRole('button', { name: 'Add a prompt' }));
-  const add = screen.getByRole('heading', { name: 'Add a prompt' }).closest('section');
+  await pressAddPrompt(user);
+  const add = (await screen.findByRole('heading', { name: 'Add a prompt' })).closest('section');
   if (!add) throw new Error('The Add a prompt section was not found.');
   await user.click(within(add).getByRole('button', { name: 'Drafts' }));
   await user.click(await within(add).findByRole('option', { name: /merge\.md/ }));

@@ -6,7 +6,6 @@
   import { notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
   import Empty from '../../lib/ui/Empty.svelte';
   import Notice from '../../lib/ui/Notice.svelte';
-  import Icon from '../../lib/ui/Icon.svelte';
   import SearchField from '../../lib/ui/SearchField.svelte';
   import Status from '../../lib/ui/Status.svelte';
   import Switch from '../../lib/ui/Switch.svelte';
@@ -86,10 +85,7 @@
 <section data-route="schedules" aria-label={title} class="min-w-0 overflow-x-hidden">
   <h1 class="sr-only">{title}</h1>
   {#if data && !first}
-    <div class="flex items-start justify-between gap-4">
-      <p class="pt-1.5 text-sm text-muted">{data.items.filter((item) => item.enabled).length} of {data.items.length} enabled</p>
-      <a href="#schedules/new" class="btn-primary shrink-0"><Icon name="plus" />New schedule</a>
-    </div>
+    <p class="text-sm text-muted">{data.items.filter((item) => item.enabled).length} of {data.items.length} enabled</p>
     <div class="mt-4 grid grid-cols-2 gap-2 tab:flex tab:flex-wrap tab:items-center" role="search" aria-label="Filter schedules">
       <SearchField class="col-span-2 tab:max-w-[420px] tab:flex-1" label="Search by name or ID" placeholder="Search by name or ID" bind:value={q} on:change={() => load()} />
       <!-- Five choices or fewer that exclude each other are chips; a longer list is a select. -->
@@ -101,7 +97,7 @@
   {/if}
   {#if loading}<Empty title="Loading schedules…" state="loading" />
   {:else if error && !data}<Notice class="mt-4" action="Try again" onclick={() => load()}><p>{error}</p></Notice>
-  {:else if first}<Empty title="No schedules yet" description="A schedule runs a prompt on its own timetable."><a class="btn-primary mt-4" href="#schedules/new">New schedule</a></Empty>
+  {:else if first}<Empty title="No schedules yet" description="A schedule runs a prompt on its own timetable."><a class="btn mt-4" href="#schedules/new">New schedule</a></Empty>
   {:else if data && data.items.length === 0}<Empty title="No schedule matches" />
   {:else if data}
     {#if !data.capabilities.enabled}<p class="mt-4 rounded-panel border border-warn/40 bg-warn/10 px-4 py-3 text-warn" role="status">Automatic scheduling is off. Saved prompts will wait.</p>{/if}

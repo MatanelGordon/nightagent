@@ -59,6 +59,13 @@ describe('schedule pages', () => {
     expect(screen.getByRole('alertdialog', { name: 'Disable schedule' })).toBeVisible();
   });
 
+  it('leaves the New schedule button to the top bar and keeps the count on its own', async () => {
+    render(SchedulesPage);
+    const count = await screen.findByText(/\d+ of \d+ enabled/);
+    expect(screen.queryByRole('link', { name: 'New schedule' })).toBeNull();
+    expect(count.parentElement).toBe(screen.getByRole('search', { name: 'Filter schedules' }).parentElement);
+  });
+
   it('shows the name of a schedule as a link on the phone card as in the table', async () => {
     location.hash = '#schedules';
     render(SchedulesPage);
@@ -104,7 +111,11 @@ describe('schedule pages', () => {
     vi.mocked(fetch).mockResolvedValueOnce(json({ capabilities, items: [], next_cursor: '' }));
     const view = render(SchedulesPage);
     expect(await screen.findByText('No schedules yet')).toBeVisible();
-    expect(screen.getAllByRole('link', { name: 'New schedule' })).toHaveLength(1);
+    const invitation = screen.getByRole('link', { name: 'New schedule' });
+    expect(invitation).toHaveAttribute('href', '#schedules/new');
+    // The top bar has the primary one.
+    expect(invitation).toHaveClass('btn', 'mt-4');
+    expect(invitation).not.toHaveClass('btn-primary');
     expect(screen.queryByRole('search')).toBeNull();
     expect(screen.queryByText(/of 0/)).toBeNull();
     view.unmount();

@@ -57,6 +57,10 @@ Import components from `web/src/lib/ui/<Name>.svelte`.
   of sight; the next one opens where it was left. Its look is `lib/notices/win98.css`, a small part of
   [98.css](https://github.com/jdan/98.css), the same in every theme.
 
+## The main button of a list page
+
+**Add a prompt** (Prompts) and **New schedule** (Schedules) are the primary link of the top bar, after the title and the active-run pill and before Settings. The address alone decides it (`pageAction` in `web/src/shell/navigation.ts`), so it is there with the first paint and never moves when the page's data arrives. Runs and Activity have none, Add a prompt has it open already, and the buttons of a Settings section (**Add model**, **Add source**, **Add hook**) stay in their section. **Run now** stays on the Prompts page, at the right of the tabs.
+
 ## Formatters
 
 Import from `web/src/lib/format`.

@@ -235,9 +235,14 @@ test('the prepare runner leaves the settings only after the last port is saved',
 
 test('the Sources add flow tabs into a later group and keeps a device file in the Inbox', () => {
   const sources = script('e2e-sources.cjs');
-  // The service refuses a change without a JSON body, and an empty chain has a second Add a prompt.
+  // The service refuses a change without a JSON body, and an empty chain has a second Add a prompt: the one
+  // that is pressed is the link of the top bar, not a name that the page may repeat.
   assert.doesNotMatch(sources, /'DELETE'\)/);
-  assert.doesNotMatch(sources, /name: 'Add a prompt'[^)]*\}\)\s*\.click/);
+  assert.doesNotMatch(sources, /getByRole\('button', \{name: 'Add a prompt'/);
+  assert.match(
+    sources,
+    /\.locator\('header'\)\s*\.first\(\)\s*\.getByRole\('link', \{name: 'Add a prompt', exact: true\}\)/,
+  );
   assert.match(sources, /keyboard\.press\('Tab'\)/);
   assert.match(sources, /activeElement/);
   assert.match(sources, /kept-device\.md/);
