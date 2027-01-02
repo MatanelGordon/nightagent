@@ -63,10 +63,12 @@ describe('events', () => {
     const { queryByRole } = mount(allMoons, { onlogo: null });
     expect(queryByRole('button', { name: 'NightAgent' })).toBeNull();
   });
-  it('makes the home inert while a page covers it', async () => {
-    const { root, rerender } = mount();
+  it('makes the home inert while a page covers it, and leaves the h1 to the page', async () => {
+    const { root, rerender } = mount(allMoons, { onlogo: null });
     expect(root.hasAttribute('inert')).toBe(false);
+    expect(root.querySelectorAll('h1')).toHaveLength(1);
     await rerender({ covered: true });
+    expect(root.querySelector('h1')).toBeNull();
     expect(root.hasAttribute('inert')).toBe(true);
   });
   it('focusMoon focuses the button, and stoneOf gives a colour', () => {

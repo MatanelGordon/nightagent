@@ -9,9 +9,11 @@ import MoonApp from './MoonApp.svelte';
 import StubHome from './HomeHarness.svelte';
 import StubPage from './PageHarness.svelte';
 import { log, stub } from './harness';
+import { saveOptions } from './options';
 
 const readStatus = vi.hoisted(() => vi.fn());
-vi.mock('../lib/page-reads', async (original) => ({ ...await original<object>(), readStatus }));
+const readRuns = vi.hoisted(() => vi.fn());
+vi.mock('../lib/page-reads', async (original) => ({ ...await original<object>(), readStatus, readRuns }));
 
 const page = async () => ({ default: StubPage as unknown as ComponentType });
 const loaders = Object.fromEntries(
@@ -44,8 +46,12 @@ async function openRuns() {
 let count = 0;
 beforeEach(async () => {
   window.scrollTo = vi.fn() as never;
+  // Reduced motion: pages fade for 180 ms. MoonApp.join.test.ts has the transmission.
+  saveOptions({ still: true });
   Object.assign(stub, { dirty: false, go: null, asked: 0 });
   log.length = 0;
+  const finished = '2026-12-21T22:45:00Z';
+  readRuns.mockReset().mockResolvedValue({ items: [{ id: 'r1', started: finished, finished, steps: [{ name: 'review.md', started: finished, finished, report: 'ready', events: [] }] }], next_cursor: null });
   readStatus.mockReset().mockResolvedValue({ healthy: true, runs: [], timezone: 'UTC' });
   Object.values(loaders).forEach((load) => vi.isMockFunction(load) && load.mockClear());
   window.location.hash = `#start-${count++}`;
@@ -68,7 +74,7 @@ describe('in from the home', () => {
     await fireEvent.click(moon('runs'));
     await waitFor(() => expect(phase()).toBe('opening'));
     await onPage();
-    expect(layer()).toHaveAttribute('role', 'dialog');
+    expect(layer()).toHaveAttribute('role', 'region');
     expect(layer()).not.toHaveAttribute('aria-modal');
     expect(layer()).toHaveAccessibleName('Runs');
     expect(layer()!.style.getPropertyValue('--stone')).toBe('stone-runs');
@@ -94,9 +100,11 @@ describe('in from the home', () => {
   it('opens Settings from the gear, with a way home', async () => {
     show();
     await fireEvent.click(screen.getByRole('button', { name: 'Gear' }));
+    await fireEvent.click(await screen.findByRole('link', { name: 'All settings' }));
     await onPage();
     expect(named()).toBe('Settings');
     expect(window.location.hash).toBe('#settings');
+    expect(window.history.state).toMatchObject({ nightagentMoon: true });
     await press(window);
     await atHome();
     expect(log).toContain('focus null');
@@ -283,7 +291,8 @@ describe('addresses', () => {
     await waitFor(() => expect(reports).toHaveAttribute('aria-selected', 'true'));
     expect(window.location.hash).toBe('#reports');
     expect(query().get('tab')).toBe('reports');
-    expect(screen.getByTestId('stub-page')).toBeInTheDocument();
+    expect(await screen.findByText('review.md')).toBeInTheDocument();
+    expect(screen.queryByTestId('stub-page')).toBeNull();
     expect(document.title).toBe('Reports · NightAgent');
   });
 
@@ -302,6 +311,12 @@ describe('what the pages need', () => {
     show('/?ui=moon#schedules');
     expect(await screen.findByText('This page could not load')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Reload the page' })).toBeInTheDocument();
+  });
+
+  it('says that the service is offline, in words', async () => {
+    readStatus.mockRejectedValue(new Error('gone'));
+    show('/?ui=moon#schedules');
+    expect(await screen.findByText('Service offline')).toHaveAttribute('role', 'status');
   });
 
   it('warns of a Data folder at risk', async () => {

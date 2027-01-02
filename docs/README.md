@@ -33,6 +33,7 @@ The prebuilt NightAgent runs independently of Go, RPMs, Node, and Python package
 - [Prompt sources](SOURCES.md): shared folders and [S3 storage](SOURCES-S3.md) with waiting prompts
 - [Operations and troubleshooting](OPERATIONS.md)
 - [UI foundations](UI.md): the words, visual tokens, shared controls and value formatters
+- [Moon mode](MOON.md): the second interface, how to switch it on, its addresses, keys, looks, fallbacks and sizes
 - [Logs](LOGS.md): the Activity page, SQL and the chat, where NightAgent's own log is and how to read it, and [every event](EVENTS.md) in it
 - [Migrate an installed 0.1.1](MIGRATION.md), written for an AI model
 - [HTTP API](API.md)

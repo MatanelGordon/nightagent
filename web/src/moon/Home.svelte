@@ -1,13 +1,14 @@
 <script lang="ts">
   // The Moon home: little moons as real buttons, the orbit scene behind them (only in the orbit view), or the plain list.
   import { onDestroy, onMount, tick } from 'svelte';
+  import { anyLayer } from '../lib/ui/modal';
   import type { LookID, MoonFacts, MoonPage, MoonPageID, MoonWord, Stage } from './contracts';
   import { moonOptions, saveOptions } from './options';
   import { iconSvg } from './scene/icons';
   import { listen } from './scene/input';
   import { levelOf, stoneOf as paint } from './scene/palette';
   import { readTuning } from './scene/tuning';
-  import { posterOf, renderMode, sceneSeam, unavailable } from './support';
+  import { posterOf, renderMode, sceneSeam, testHook, unavailable } from './support';
   import './home.css';
 
   export let pages: MoonPage[];
@@ -23,6 +24,9 @@
   let reason: string | null = null;
   let root: HTMLElement | undefined;
   let canvas: HTMLCanvasElement | undefined;
+  let gear: HTMLButtonElement | undefined;
+  let sky = 0; // one canvas for each stage: a canvas whose context was given back cannot be used again
+  let hidden = document.hidden;
   let stage: Stage | null = null;
   let front: MoonPageID | null = null;
   let hot: MoonPageID | null = null;
@@ -34,19 +38,21 @@
   $: level = levelOf($moonOptions.colour[look], look);
   $: poster = posterOf(look);
   $: stones = Object.fromEntries(pages.map((page) => [page.id, paint(page.stone, level)])) as Record<MoonPageID, string>;
-  $: if (mounted) stage?.pause(covered);
+  $: if (mounted) stage?.pause(covered || hidden);
   $: if (mounted) void stage?.setLook(look).catch(() => undefined);
   $: if (mounted) stage?.tune(readTuning(location.search, $moonOptions));
   $: rebuildKey = `${$moonOptions.plain}|${$moonOptions.still}|${pages.map((page) => page.id).join()}`;
   $: if (mounted) void build(rebuildKey);
 
   const systemStill = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
+  let systemReduced = systemStill?.matches ?? false;
   const still = () => $moonOptions.still ?? systemStill?.matches ?? false;
+  $: motionless = $moonOptions.still ?? systemReduced;
 
   export function depart(id: MoonPageID | null, seconds?: number): void { stage?.depart(id, seconds); }
   export function arrive(seconds?: number): void { stage?.arrive(seconds); }
   export function release(): void { stage?.release(); }
-  export function focusMoon(id: MoonPageID | null): void { if (id) buttons[id]?.focus({ preventScroll: true }); }
+  export function focusMoon(id: MoonPageID | null): void { ((id && buttons[id]) || gear)?.focus({ preventScroll: true }); }
   export function stoneOf(id: MoonPageID): string { return stones[id] ?? paint('ice', level); }
 
   const plain = (why: string | null) => { view = 'plain'; reason = why; };
@@ -55,12 +61,14 @@
     const turn = ++building;
     const old = stage;
     stage = null;
+    testHook({ stage });
     front = hot = null;
     await old?.dispose();
     if (turn !== building || !root) return;
     const mode = renderMode(location.search, $moonOptions);
     if (reason && mode.mode === 'orbit') return plain(reason);
     if (mode.mode === 'plain') return plain(mode.reason);
+    sky += 1;
     view = 'loading';
     await tick();
     try {
@@ -78,7 +86,8 @@
       });
       if (turn !== building) return void next.dispose();
       stage = next;
-      if (covered) stage.pause(true);
+      testHook({ stage });
+      if (covered || hidden) stage.pause(true);
       if (look !== $moonOptions.look) void stage.setLook($moonOptions.look).catch(() => undefined);
       view = 'orbit';
     } catch (error) {
@@ -133,7 +142,7 @@
     return Boolean(element?.isContentEditable || element?.closest?.('input, textarea, select, [contenteditable=""], [contenteditable="true"]'));
   }
   function keys(event: KeyboardEvent): void {
-    if (event.ctrlKey || event.metaKey || event.altKey || covered || typing(event.target) || document.querySelector('dialog[open]')) return;
+    if (event.ctrlKey || event.metaKey || event.altKey || covered || typing(event.target) || anyLayer()) return;
     if (event.key === '1' || event.key === '2' || event.key === '3') return saveOptions({ look: Number(event.key) as LookID });
     const all = pages.map((page) => buttons[page.id]).filter((button): button is HTMLButtonElement => Boolean(button));
     const at = all.indexOf(document.activeElement as HTMLButtonElement);
@@ -152,7 +161,7 @@
   }
 
   let unlisten = () => undefined as void;
-  const changed = () => { if ($moonOptions.still === null) void build(`motion${building}`); };
+  const changed = () => { systemReduced = systemStill?.matches ?? false; if ($moonOptions.still === null) void build(`motion${building}`); };
   onMount(() => {
     mounted = true;
     unlisten = listen(root as HTMLElement, { stage: () => stage, active: () => view === 'orbit' && !covered, nudges: () => $moonOptions.nudge && !still() });
@@ -166,26 +175,29 @@
     systemStill?.removeEventListener?.('change', changed);
     const last = stage;
     stage = null;
+    testHook({ stage });
     void last?.dispose();
   });
 </script>
 
 <svelte:window on:keydown={keys} />
+<svelte:document on:visibilitychange={() => { hidden = document.hidden; }} />
 
 <!-- svelte-ignore a11y-no-static-element-interactions a11y-click-events-have-key-events -->
 <div
-  class="moon-home" data-view={view} data-look={look} data-motion={still() ? 'still' : 'on'} data-hot={hot ? '' : undefined}
+  class="moon-home" data-view={view} data-look={look} data-motion={motionless ? 'still' : 'on'} data-hot={hot ? '' : undefined}
   data-stones={level === 'off' ? undefined : ''} {...(covered ? { inert: true } : {})} bind:this={root}
   on:click={click} on:pointermove={move} on:pointerleave={() => stage?.point(null)} on:pointerdown={down} on:pointerup={up} on:pointercancel={up}
   on:focusin={focusIn} on:focusout={() => stage?.focus(null)}
 >
   <div class="moon-poster" aria-hidden="true" style={poster ? `--picture:url(${poster})` : undefined}></div>
-  {#if view !== 'plain'}<canvas class="moon-sky" aria-hidden="true" bind:this={canvas}></canvas>{/if}
+  {#if view !== 'plain'}{#key sky}<canvas class="moon-sky" aria-hidden="true" bind:this={canvas}></canvas>{/key}{/if}
   <header class="moon-top">
     {#if onlogo}
       <button type="button" class="moon-logo" data-still on:click|stopPropagation={onlogo}>NightAgent</button>
     {:else}
-      <h1 class="moon-logo">NightAgent</h1>
+      <!-- A page that covers the home has the one h1 of the document. -->
+      <svelte:element this={covered ? 'p' : 'h1'} class="moon-logo">NightAgent</svelte:element>
     {/if}
   </header>
   <nav aria-label="Pages" class="moon-words">
@@ -196,14 +208,14 @@
           <button type="button" class="word" class:front={front === page.id} class:hot={hot === page.id} data-moon={page.id} bind:this={buttons[page.id]}>
             <span class="word-moon" style={poster ? `--picture:url(${poster})` : undefined}>{@html iconSvg(page.icon)}</span>
             <span class="word-name">{page.label}{#if fact?.mark}<i class="mark mark-{fact.mark}" aria-hidden="true"></i><span class="sr-only"> ({marks[fact.mark]})</span>{/if}</span>
-            {#if fact?.hint}<span class="word-hint">{fact.hint}</span>{/if}
+            <span class="word-hint">{fact?.hint ?? ''}</span>
           </button>
         </li>
       {/each}
     </ul>
   </nav>
-  {#if reason}<p class="moon-help" role="status">{reason}</p>{/if}
-  <button type="button" class="moon-gear" data-still on:click|stopPropagation={ongear}>
+  {#if reason || facts.online === false}<p class="moon-help" role="status">{[facts.online === false ? 'Service offline.' : '', reason].filter(Boolean).join(' ')}</p>{/if}
+  <button type="button" class="moon-gear" data-still bind:this={gear} on:click|stopPropagation={ongear}>
     <svg class="i" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><circle cx="12" cy="12" r="3.2" /><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7" /></svg>
     <span class="sr-only">Settings</span>
   </button>

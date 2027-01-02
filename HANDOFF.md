@@ -132,6 +132,7 @@ Also:
 **Look:** a night theme.
 - Dark navy ground (`#0E1022`), panels `#161936`, borders `#272B50`, text `#ECEDF6`, muted `#A3A7C7`.
 - One warm amber accent (`#F2B84B`) like lamplight, indigo (`#8B8FFF`) as secondary, green (`#4FD18B`) for healthy states.
+- These colours are the first design. The built-in palette now is in `web/src/tokens.css`, and `themes/dusk.css` keeps the earlier look.
 - Fonts: **Inter** for body, **Space Grotesk** for headings, **JetBrains Mono** for paths and code. All self-hosted woff2 files under the OFL license; include the license files.
 - A crescent-moon logo mark drawn as inline SVG.
 - Calm, generous spacing, rounded 10–12px corners, no gradient washes, no emoji.

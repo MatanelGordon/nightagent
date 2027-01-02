@@ -34,7 +34,7 @@
   }
 </script>
 
-<div bind:this={layer} class="moon-page" class:moving={phase === 'opening' || phase === 'closing'} role="dialog" aria-labelledby="moon-page-title" tabindex="-1" data-moon-page={place.page} style:--stone={stone || null} style:--banner={`${banner}px`}>
+<div bind:this={layer} class="moon-page" class:moving={phase === 'opening' || phase === 'closing'} role="region" aria-labelledby="moon-page-title" tabindex="-1" data-moon-page={place.page} style:--stone={stone || null} style:--banner={`${banner}px`}>
   <header class="moon-page-head">
     <IconButton label="Back to the moon" icon="back" onclick={onhome} />
     <p id="moon-page-title" class="moon-page-title" tabindex="-1" bind:this={title}>
