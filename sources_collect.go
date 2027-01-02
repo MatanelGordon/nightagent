@@ -93,7 +93,7 @@ func (e *engine) collectStart(by string, releaseLock, kept bool) (*collectedStar
 	if err != nil {
 		return nil, err
 	}
-	took, texts := committedPrompts(e.runs), committedTexts(e.runs)
+	took, texts, saved := committedPrompts(e.runs), committedTexts(e.runs), committedTimes(e.runs)
 	holds := sourceQueueHolds(e.queue)
 	result := &collectedStart{token: token, remote: remote, items: make([]*sourceCollection, len(selected))}
 	e.startToken = token
@@ -112,10 +112,11 @@ func (e *engine) collectStart(by string, releaseLock, kept bool) (*collectedStar
 	for i, src := range selected {
 		start := sourceStart{
 			Token: token, Instance: instance, Committed: map[string]bool{}, Took: map[string]map[string]bool{},
-			Texts: texts[canonicalWaitingSource(src.Config().ID)], Trigger: by,
+			Texts: texts[canonicalWaitingSource(src.Config().ID)], Saved: map[string]time.Time{}, Trigger: by,
 		}
 		for runToken, names := range took[canonicalWaitingSource(src.Config().ID)] {
 			start.Committed[runToken], start.Took[runToken] = true, names
+			start.Saved[runToken] = saved[runToken]
 		}
 		group.Add(1)
 		go func(index int, item source) {
@@ -233,6 +234,18 @@ func committedTexts(runs []*run) map[string]map[string]map[string][]string {
 		}
 	}
 	return texts
+}
+
+// committedTimes are the starts of the runs by token, the latest one where more
+// than one run has the token.
+func committedTimes(runs []*run) map[string]time.Time {
+	times := map[string]time.Time{}
+	for _, r := range runs {
+		if r.Token != "" && r.Started.After(times[r.Token]) {
+			times[r.Token] = r.Started
+		}
+	}
+	return times
 }
 
 // collectWithin is collectSource for a source that may never answer. What such
