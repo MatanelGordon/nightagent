@@ -3,6 +3,7 @@
   // angrier and it calms down by itself. openSheep() in open.ts mounts this and owns the history entry.
   import { onMount } from 'svelte';
   import Dialog from '../lib/ui/Dialog.svelte';
+  import { probeWebgl } from '../lib/webgl';
   import Switch from '../lib/ui/Switch.svelte';
   import SheepFlat from './SheepFlat.svelte';
   import { flock, period, sheepAt } from './jump';
@@ -18,7 +19,7 @@
   const hasSound = Object.keys(sounds).length > 0;
 
   const reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const wanted = !reduced && Boolean(scenes['./scene.ts']) && webgl2(window.location.search);
+  const wanted = !reduced && Boolean(scenes['./scene.ts']) && 'WebGL2RenderingContext' in window && probeWebgl(window.location.search) === 'fast';
   let view: 'scene' | 'flat' = wanted ? 'scene' : 'flat';
 
   let moods: Mood[] = Array.from({ length: flock }, () => calm);
@@ -31,17 +32,6 @@
 
   $: levels = moods.map((mood) => mood.level);
   $: places = reduced ? null : levels.map((level, index) => sheepAt(turns[index] * period(level), index, level));
-
-  // WebGL 2 that is not slow software drawing; `?nowebgl` forces the flat view and `?force` accepts software drawing.
-  function webgl2(search: string): boolean {
-    const asked = new URLSearchParams(search);
-    if (asked.has('nowebgl') || !('WebGL2RenderingContext' in window)) return false;
-    try {
-      const context = document.createElement('canvas').getContext('webgl2', { failIfMajorPerformanceCaveat: !asked.has('force') });
-      context?.getExtension('WEBGL_lose_context')?.loseContext();
-      return Boolean(context);
-    } catch { return false; }
-  }
 
   function poke(index: number) {
     const next = anger(moods[index], Date.now());

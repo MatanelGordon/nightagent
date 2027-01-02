@@ -90,4 +90,28 @@ describe('the sheep page with its scene', () => {
     expect(flat()).not.toBeNull();
     expect(create).not.toHaveBeenCalled();
   });
+
+  describe('with a software renderer', () => {
+    const software = () => vi.mocked(HTMLCanvasElement.prototype.getContext).mockReturnValue({
+      getExtension: (name: string) => (name === 'WEBGL_debug_renderer_info' ? { UNMASKED_RENDERER_WEBGL: 1 } : null),
+      getParameter: () => 'Google SwiftShader'
+    } as never);
+
+    it('draws the flat view without ?force', async () => {
+      software();
+      render(SheepPage, { onclose: () => undefined });
+      await settled();
+      expect(flat()).not.toBeNull();
+      expect(document.querySelector('canvas')).toBeNull();
+      expect(create).not.toHaveBeenCalled();
+    });
+
+    it('draws the scene with ?force', async () => {
+      window.history.replaceState(null, '', '/?force');
+      software();
+      await withScene();
+      expect(document.querySelector('canvas')).not.toBeNull();
+      expect(flat()).toBeNull();
+    });
+  });
 });
