@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -107,5 +108,31 @@ func TestSFTPHideAtTheSignIn(t *testing.T) {
 	var failure *sftpConnectError
 	if !errors.Is(err, errSFTPNoHostKey) || !errors.As(err, &failure) || failure.step != sftpStepHostKey || !strings.HasSuffix(err.Error(), ": "+sftpHiddenText) {
 		t.Errorf("a server that disconnects with the password in its text: %v", err)
+	}
+}
+
+// TestSFTPHideFindsAPasswordQuotedMoreThanOnce: a server may quote its text
+// before the SFTP library quotes it again. A password of backslashes alone is
+// found as it is and hides no other text.
+func TestSFTPHideFindsAPasswordQuotedMoreThanOnce(t *testing.T) {
+	password := `S1 "q\u/ö+?~`
+	text := "no entry for " + password
+	for depth := range 4 {
+		if err := sftpHide(errors.New(text), password); err.Error() != sftpHiddenText {
+			t.Errorf("quoted %d times: the text is not left out", depth)
+		}
+		text = strconv.Quote(text)
+	}
+	for _, test := range []struct {
+		text, password string
+		hides          bool
+	}{
+		{`C:\\share is gone`, `\\`, true},
+		{"no such file", `\\`, false},
+		{"no such file", `S1-other\`, false},
+	} {
+		if got := sftpHide(errors.New(test.text), test.password).Error() == sftpHiddenText; got != test.hides {
+			t.Errorf("%q with the password %q: hidden %v, want %v", test.text, test.password, got, test.hides)
+		}
 	}
 }

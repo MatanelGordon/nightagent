@@ -39,24 +39,34 @@ func sftpHide(err error, password string) error {
 }
 
 // sftpHolds says whether a text holds the password as it is or in one of the
-// usual encodings, without regard to letter case. The SFTP library quotes the
-// texts of a server, so the quoted form is a usual one. A server can still
-// send the password in a form that is not looked for here, such as reversed,
-// cut in two or encoded together with other text.
+// usual encodings, without regard to letter case and backslashes. The SFTP
+// library quotes the texts of a server, which may hold a quoted password
+// already, so the backslashes of any number of quotings are left out. A server
+// can still send the password in a form that is not looked for here, such as
+// reversed, cut in two or encoded together with other text.
 func sftpHolds(text, password string) bool {
-	text = sftpFold(text)
+	folded := sftpFold(text)
 	quoted := strconv.Quote(password)
 	for _, form := range []string{
 		password, quoted[1 : len(quoted)-1], url.QueryEscape(password), url.PathEscape(password),
 		hex.EncodeToString([]byte(password)),
 		base64.RawStdEncoding.EncodeToString([]byte(password)), base64.RawURLEncoding.EncodeToString([]byte(password)),
 	} {
-		if strings.Contains(text, sftpFold(form)) {
+		look := sftpFold(form)
+		if look == "" { // backslashes alone: every text holds an empty one
+			if strings.Contains(text, form) {
+				return true
+			}
+			continue
+		}
+		if strings.Contains(folded, look) {
 			return true
 		}
 	}
 	return false
 }
 
-// sftpFold makes texts that differ only in letter case the same.
-func sftpFold(text string) string { return strings.ToLower(strings.ToUpper(text)) }
+// sftpFold makes texts that differ only in letter case or quoting the same.
+func sftpFold(text string) string {
+	return strings.ToLower(strings.ToUpper(strings.ReplaceAll(text, `\`, "")))
+}
