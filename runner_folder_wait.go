@@ -149,8 +149,8 @@ func (e *engine) noteFolderWait(ctx context.Context, j job, in attemptInput, wai
 		delete(e.folderWaits, j)
 	}
 	c := words(p)
-	c.state, c.save = "running", func() error { return e.persist(r) }
-	if !transition(r, p, c, now) {
+	save := func() error { return e.persist(r) }
+	if !transition(r, p, change{event: c.event, state: "running", note: c.note, message: c.message, fields: c.fields, save: save}, now) {
 		in.cancel(errStateNotSaved)
 		return errStateNotSaved
 	}
