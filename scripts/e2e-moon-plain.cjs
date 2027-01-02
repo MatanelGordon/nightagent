@@ -143,9 +143,12 @@ async function checkKeyboard({check}, service, page) {
         await moon(page, id).focus();
         await page.keyboard.press('Enter');
         await opens(page, id);
-        assert.ok(
-          (await layer(page, id).locator('main h1, main [data-route]').count()) > 0,
-          `${id} shows no page`,
+        await step(
+          `the page of ${id}`,
+          layer(page, id)
+            .locator('main h1, main [data-route]')
+            .first()
+            .waitFor({state: 'attached'}),
         );
         await page.keyboard.press('Escape');
         await homeAgain(page, id);
@@ -365,19 +368,16 @@ async function checkSettings({check}, service, page) {
     async () => {
       await home(service, page);
       await role(page, 'button', 'Settings').click();
-      const panel = page.locator('[data-gear]');
-      if (await panel.count()) await page.getByRole('link', {name: 'All settings'}).click();
+      await page.locator('[data-gear]').getByRole('link', {name: 'All settings'}).click();
       await layer(page, 'settings').waitFor();
       const appearance = role(layer(page, 'settings'), 'tab', 'Appearance');
       await appearance.click();
       const group = role(layer(page, 'settings'), 'radiogroup', 'Theme');
-      await group.waitFor();
-      const radios = group.getByRole('radio');
-      const count = await radios.count();
-      let chosen = -1;
-      for (let at = 0; at < count; at += 1) if (!(await radios.nth(at).isChecked())) chosen = at;
-      assert.ok(chosen >= 0, 'no theme to choose');
-      await radios.nth(chosen).check({force: true});
+      // The group is there at once with the built-in theme. The others come with a request of their own.
+      const others = group.locator('input[type=radio]:not(:checked)');
+      await until('a theme to choose', async () => (await others.count()) > 0, limit(10000));
+      const theme = await others.last().getAttribute('value');
+      await group.locator(`input[type=radio][value="${theme}"]`).check({force: true});
       const bar = role(page, 'region', 'Unsaved changes');
       await bar.waitFor();
       const box = await bar.boundingBox();
@@ -429,7 +429,7 @@ async function checkInterface({check}, service, page) {
       await home(service, page);
       await role(page, 'button', 'Settings').click();
       const panel = page.locator('[data-gear]');
-      assert.ok(await panel.count(), 'the gear opens no panel');
+      await step('the panel of the gear', panel.waitFor());
       await panel.locator('[data-interface-switch]').getByText('Classic', {exact: true}).click();
       await page.locator('nav').first().waitFor();
       await until(
