@@ -119,7 +119,7 @@ A step in a managed project fails with `project.unavailable` and the reason `rep
 
 If it cannot be put back: move the files you need elsewhere, remove the project, and add that folder as an existing folder.
 
-### What does not work yet
+### What managed folders do not have yet
 
 - NightAgent cannot make projects where prompts run on another machine through `nightagent-ssh`, as in the Docker image. **A new empty folder** is then not offered, and the API answers 422.
 - A managed project is not cloned, is not temporary and has no trash.
