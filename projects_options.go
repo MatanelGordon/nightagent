@@ -92,7 +92,8 @@ var (
 // projectContext is the full path of the context folder of p, with its links
 // followed, or "" and why there is none to give. A project without a context
 // has no problem. It waits no longer than twice folderCheckTime, because a dead
-// share never answers.
+// share never answers. Steps that ask for one folder at the same moment share
+// that time, so that a dead share holds one look and not one for each attempt.
 func projectContext(ctx context.Context, s *settings, p project) (string, *projectProblem) {
 	if p.Context == "" {
 		return "", nil

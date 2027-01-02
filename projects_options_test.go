@@ -304,39 +304,61 @@ func TestProjectDefaultsOfTheAttempt(t *testing.T) {
 // An attempt that cannot open its step log never sees the project, so the
 // defaults of the launch say how often it is tried.
 func TestProjectDefaultsWithoutLog(t *testing.T) {
-	p := newPlaceRun(t, promptWith("project: shop", "Work"), nil)
-	must(t, os.MkdirAll(filepath.Join(p.s.folder("results"), p.j.run, ".state", p.j.step+".log"), 0700))
-	p.in.defaults.MaxRetries = retriesOf(5)
-	o, end := p.e.attempt(t.Context(), p.j, p.s, p.in)
-	if o.err == nil || o.started {
-		t.Fatalf("the attempt: started %t, %v", o.started, o.err)
-	}
-	if got := end.defaults.MaxRetries; got == nil || *got != 5 {
-		t.Errorf("the attempt ended with the retries %v, want 5", got)
+	n := startRetryingNight(t, projectDefaults{MaxRetries: retriesOf(2)})
+	log := filepath.Join(n.s.folder("results"), n.id, ".state", retryingStep+".log")
+	must(t, os.Remove(log))
+	must(t, os.Mkdir(log, 0700))
+	n.again(t, n.shop)
+	again := about(n.got, "step.retrying", retryingStep)
+	if len(again) != 2 || !is(again[1], "phase", "prepare") || !is(again[1], "max_retries", 2) {
+		t.Errorf("step.retrying: %+v", again)
 	}
 }
 
-// A change of the defaults counts from the next attempt of a step.
-func TestProjectDefaultsNextAttempt(t *testing.T) {
+const retryingStep = "1a-work.md"
+
+// retryingNight is a run whose only step, in the project shop, always fails and
+// waits for its next attempt. Settings have no retries.
+type retryingNight struct {
+	s    *settings
+	e    *engine
+	id   string
+	shop project
+	got  *capturedEvents
+}
+
+func startRetryingNight(t *testing.T, defaults projectDefaults) *retryingNight {
+	t.Helper()
 	got := captureEvents(t)
 	s := placeSettings(t, toldConfig(t, func(c config) {
 		c["budget"]["max_retries"], c["budget"]["backoff"] = 0, "1h"
 	}))
 	shop := shopAt(projectFolderIn(t, s, "shop"))
-	shop.Defaults = projectDefaults{Model: "first", MaxRetries: retriesOf(1)}
+	shop.Defaults = defaults
 	storedProjects(t, s, shop)
-	const name = "1a-work.md"
-	e, id := startNight(t, s, map[string]string{name: promptWith("project: shop", "[FAIL] Work")})
-	finish(t, e, id, stepIn(name, "retrying"))
-	shop.Defaults = projectDefaults{Model: "second", MaxRetries: retriesOf(2)}
-	locked(e, id, func(r *run) {
-		e.projects.Projects = []project{shop}
+	e, id := startNight(t, s, map[string]string{retryingStep: promptWith("project: shop", "[FAIL] Work")})
+	finish(t, e, id, stepIn(retryingStep, "retrying"))
+	return &retryingNight{s, e, id, shop, got}
+}
+
+// again lets the step fail once more, with the project as it is now.
+func (n *retryingNight) again(t *testing.T, now project) {
+	t.Helper()
+	locked(n.e, n.id, func(r *run) {
+		n.e.projects.Projects = []project{now}
 		r.Steps[0].Next = time.Now()
 	})
-	e.notify()
-	// With the first defaults the second failure would be the last one.
-	finish(t, e, id, func(r *run) bool { return r.Steps[0].Attempts == 2 && r.Steps[0].Status == "retrying" })
-	started, again := about(got, "step.started", name), about(got, "step.retrying", name)
+	n.e.notify()
+	finish(t, n.e, n.id, func(r *run) bool { return r.Steps[0].Attempts == 2 && r.Steps[0].Status == "retrying" })
+}
+
+// A change of the defaults counts from the next attempt of a step.
+func TestProjectDefaultsNextAttempt(t *testing.T) {
+	n := startRetryingNight(t, projectDefaults{Model: "first", MaxRetries: retriesOf(1)})
+	changed := n.shop
+	changed.Defaults = projectDefaults{Model: "second", MaxRetries: retriesOf(2)}
+	n.again(t, changed) // with the first defaults this failure would be the last one
+	started, again := about(n.got, "step.started", retryingStep), about(n.got, "step.retrying", retryingStep)
 	if len(started) != 2 || !is(started[0], "model", "first") || !is(started[1], "model", "second") {
 		t.Errorf("step.started: %+v", started)
 	}
