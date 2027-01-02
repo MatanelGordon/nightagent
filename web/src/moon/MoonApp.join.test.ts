@@ -238,6 +238,27 @@ describe('the sheep behind the logo', () => {
     expect(window.history.length).toBe(length);
   });
 
+  it.each([['Escape', escape], ['the browser Back', goBack]])('closed with %s, leave the step back home to a page that replaced its address', async (_, leave) => {
+    saveOptions({ still: true });
+    show();
+    await fireEvent.click(moon('runs'));
+    await inPhase('page');
+    window.history.replaceState(window.history.state, '', '#prompts/waiting');
+    const logo = within(document.querySelector<HTMLElement>('[data-moon-page]')!).getByRole('button', { name: 'NightAgent' });
+    await fireEvent.click(logo, { detail: 1 });
+    await fireEvent.click(logo, { detail: 2 });
+    await waitFor(() => expect(sheep()).not.toBeNull());
+    await leave();
+    await waitFor(() => expect(window.history.state?.nightagentSheep).toBeFalsy());
+    await settled();
+    const back = vi.spyOn(window.history, 'back');
+    await fireEvent.click(screen.getByRole('button', { name: 'Back to the moon' }));
+    expect(back).toHaveBeenCalledOnce();
+    back.mockRestore();
+    await inPhase('home');
+    expect(window.location.hash).toBe('');
+  });
+
   it('do not swallow the way home after Back and Forward over a page', async () => {
     saveOptions({ still: true });
     show();

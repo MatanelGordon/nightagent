@@ -320,7 +320,21 @@
   // ---- the sheep page ----
   // The home stops drawing while the sheep cover the window, so two scenes never run at once.
   let asleep = false;
-  const openSheep = () => showSheep((on) => { asleep = on; });
+  function openSheep() {
+    const mark = window.history.state?.nightagentMoon;
+    const counted = mark?.length === window.history.length;
+    // Their entry makes the history one longer and stays ahead after they close, so the mark of the page below is
+    // written again with the new length. Otherwise fromHome would not know a page that has replaced its address.
+    function remark() {
+      const state = window.history.state;
+      if (state?.nightagentSheep) window.addEventListener('popstate', remark, { once: true }); // the step back is still coming
+      else if (state?.nightagentMoon?.hash === mark.hash) window.history.replaceState({ ...state, nightagentMoon: { ...mark, length: window.history.length } }, '');
+    }
+    return showSheep((on) => {
+      asleep = on;
+      if (!on && counted) remark();
+    });
+  }
 
   // ---- names ----
   function nameOf(route: Route, moon: string): string {
