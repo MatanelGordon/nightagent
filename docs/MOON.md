@@ -86,7 +86,7 @@ On the home:
 Inside a page:
 
 - Focus moves into the page, then to its title. When you leave, it returns to the moon you came from.
-- **Esc**, the button in the title bar and the browser's Back all lead home the same way. Esc does nothing while a menu, a list box, an open details, the code editor or a search field with text has the focus, because those use the key themselves.
+- **Esc**, the button in the title bar, a click on the NightAgent logo at the left of the title bar and the browser's Back all lead home the same way. Esc does nothing while a menu, a list box, an open details, the code editor or a search field with text has the focus, because those use the key themselves.
 - If the page has unsaved work, leaving asks first, as in the classic interface. Going back to an empty address now asks too (see the changelog).
 - The buttons of the Moon home and of the title bar are at least 44 px high. The controls inside a page are 44 px high below 800 px wide; on a wider screen they have the sizes of the classic interface, also on a touch tablet.
 - Nothing scrolls sideways down to 390 px wide.

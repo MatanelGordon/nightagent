@@ -14,6 +14,7 @@
   border-bottom: 1px solid var(--color-line);
 }
 .moon-page-head > .btn-icon { flex: none; width: 44px; height: 44px; }
+.moon-page-logo { display: inline-flex; flex: none; align-items: center; gap: 8px; min-width: 44px; min-height: 44px; padding: 0 2px; justify-content: center; background: none; border: 0; color: inherit; cursor: pointer; }
 .moon-page-title { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; margin: 0; font-size: 16px; font-weight: 600; white-space: nowrap; }
 .moon-page-title:focus { outline: none; }
 .moon-page-title > .link { display: inline-flex; flex: none; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; }

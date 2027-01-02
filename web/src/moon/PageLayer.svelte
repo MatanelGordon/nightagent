@@ -2,6 +2,7 @@
   // The layer a page of the app stands in. It is not a <dialog> and not aria-modal: messages, dropped files and the
   // sticky parts of the pages expect the page to be the document (plan 2.3). The inert home behind it is the trap.
   import { navigateHash } from '../lib/router';
+  import Icon from '../lib/ui/Icon.svelte';
   import IconButton from '../lib/ui/IconButton.svelte';
   import Tabs from '../lib/ui/Tabs.svelte';
   import { hashOfPlace } from './address';
@@ -36,6 +37,10 @@
 
 <div bind:this={layer} class="moon-page" class:moving={phase === 'opening' || phase === 'closing'} role="region" aria-labelledby="moon-page-title" tabindex="-1" data-moon-page={place.page} style:--stone={stone || null} style:--banner={`${banner}px`}>
   <header class="moon-page-head">
+    <button type="button" class="moon-page-logo" aria-label="NightAgent" title="NightAgent" on:click={() => onhome()}>
+      <span class="grid size-8 place-items-center rounded-[max(0px,calc(var(--radius-panel)-1px))] border border-accent/35 bg-accent/15 text-fg"><Icon name="moon-mark" size="size-5" /></span>
+      <span class="hidden font-display text-base font-bold tracking-tight desk:inline" aria-hidden="true">NightAgent</span>
+    </button>
     <IconButton label="Back to the moon" icon="back" onclick={onhome} />
     <p id="moon-page-title" class="moon-page-title" tabindex="-1" bind:this={title}>
       {#if current !== label && top}<a class="link" href={top}>{label}</a> <span class="moon-page-slash" aria-hidden="true">/</span> {/if}<span class="moon-page-current">{current}</span>
