@@ -38,6 +38,7 @@ type sftpPool struct {
 	healthErr  error
 	done       chan struct{}
 	calls      int
+	arrivals   uint64 // arrival numbers given to the calls, so that the line keeps their order
 	drained    chan struct{}
 	healthDone chan struct{} // nil until the first call started the health goroutine
 }
@@ -103,8 +104,12 @@ func (p *sftpPool) do(ctx context.Context, class sftpConnClass, first bool, fn f
 	call, stop := context.WithTimeout(base, p.callTimeout)
 	defer stop()
 	afterYield := false // the health connection gave way to the last dial of this call
+	order := new(uint64) // the arrival number of the call, kept across a refused dial
+	if first {
+		order = nil // the timed health run goes ahead of every call
+	}
 	for attempt := 0; ; attempt++ {
-		lease, err := p.acquire(call, c, cancel, first || attempt > 0)
+		lease, err := p.acquire(call, c, cancel, order, attempt > 0)
 		if err != nil {
 			return err
 		}
