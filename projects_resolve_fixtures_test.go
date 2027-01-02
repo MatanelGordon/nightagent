@@ -87,7 +87,9 @@ func newPlaceRun(t *testing.T, raw string, extra func(config)) *placeRun {
 func (p *placeRun) prompt(t *testing.T, raw string) {
 	t.Helper()
 	_, options, _ := parseMarkdown([]byte(raw))
+	p.e.mu.Lock() // the loop of a working engine reads the runs
 	r, err := p.e.createRun(time.Now(), []prompt{{Name: "1a-work.md", Chain: "a", Raw: []byte(raw), Options: options}}, nil, nil, "manual")
+	p.e.mu.Unlock()
 	must(t, err)
 	p.in, p.j = attemptInput{options: options, at: time.Now(), cancel: func(error) {}}, job{r.ID, r.Steps[0].Name}
 }
