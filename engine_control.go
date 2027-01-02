@@ -65,10 +65,14 @@ func (e *engine) copyNow(runID, stepName string, now time.Time) (*publishState, 
 	copy := *p.Publish
 	return &copy, nil
 }
+
+// resetStep makes a step ready to run again. Its folder of its own stays pinned,
+// by OutputID and Told, so that a Retry finds the files of before.
 func resetStep(p *step, now time.Time) {
 	p.Session = ""
 	p.Harness = ""
 	p.OutputDir = ""
+	p.OutputFiles = nil
 	p.Attempts = 0
 	p.Waits = 0
 	p.Failures = 0

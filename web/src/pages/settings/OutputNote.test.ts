@@ -422,3 +422,51 @@ describe('OutputNote after another answer', () => {
     await waitFor(() => expect(body.scrollTop).toBe(0));
   });
 });
+
+describe('OutputNote with a folder of its own', () => {
+  const example = 'k7m2x4q5w3hn6tbd';
+  const help = 'The last part is an example. Each prompt gets its own generated name.';
+
+  it('shows the example name after the folder in the preview and says it is an example', async () => {
+    service();
+    mount({ perStep: true });
+    expect(await screen.findByText(help)).toBeVisible();
+    expect(screen.getByTestId('note-preview').textContent).toBe(`Put new files in /srv/out/${example}. Keep /srv/out/${example} tidy.`);
+  });
+
+  it('puts one slash between the folder and the name, also for a folder that ends with a slash', async () => {
+    service({ output_dir: '/srv/out/' });
+    mount({ perStep: true, folder: '/srv/out/', savedFolder: '/srv/out/' });
+    await screen.findByText(help);
+    expect(screen.getByTestId('note-preview').textContent).toContain(`/srv/out/${example}.`);
+    expect(screen.getByTestId('note-preview').textContent).not.toContain('//');
+  });
+
+  it('shows the same in the preview of the editor', async () => {
+    service();
+    mount({ perStep: true });
+    await open();
+    expect(screen.getByTestId('editor-preview').textContent).toBe(`Put new files in /srv/out/${example}. Keep /srv/out/${example} tidy.`);
+    expect(screen.getAllByText(help)).toHaveLength(2);
+  });
+
+  it('follows a folder that is not saved yet', async () => {
+    service();
+    mount({ perStep: true, folder: '/new/out' });
+    await screen.findByText(help);
+    expect(screen.getByTestId('note-preview').textContent).toBe(`Put new files in /new/out/${example}. Keep /new/out/${example} tidy.`);
+  });
+
+  it('changes nothing without a folder, and without the switch', async () => {
+    service();
+    const { unmount } = mount({ perStep: true, folder: '', savedFolder: '' });
+    await screen.findByText('The folder takes the place of {output_dir}.');
+    expect(screen.queryByText(help)).toBeNull();
+    expect(screen.getByTestId('note-preview')).toHaveTextContent(text);
+    unmount();
+    mount({ perStep: false });
+    await screen.findByText('A prompt without a project and without a working folder of its own starts with this note:');
+    expect(screen.queryByText(help)).toBeNull();
+    expect(screen.getByTestId('note-preview').textContent).toBe('Put new files in /srv/out. Keep /srv/out tidy.');
+  });
+});

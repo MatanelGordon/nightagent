@@ -63,6 +63,7 @@ type prompt struct {
 	ContextPath string         `json:"-"`
 	WorkFolder  string         `json:"-"` // where the harness starts, set when the step runs
 	Project     promptProject  `json:"-"` // what the harness is told of its project, set when the step runs
+	Output      promptOutput   `json:"-"` // what the attempt found out about the folder for new files (output_own.go)
 	HasFiles    bool           `json:"has_files,omitempty"`
 	// RequiresSuccess is what its front matter says, or its entry of the chain.
 	RequiresSuccess bool `json:"requires_success,omitempty"`

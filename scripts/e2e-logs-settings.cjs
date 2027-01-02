@@ -170,7 +170,12 @@ async function outputNote(t, width) {
   const builtin = await note(t);
   assert.equal(builtin.output_dir, out);
   assert.equal(builtin.is_default, true);
-  assert.equal((await preview.innerText()).trim(), builtin.text.split('{output_dir}').join(out).trim());
+  const told = place => builtin.text.split('{output_dir}').join(place).trim();
+  assert.equal((await preview.innerText()).trim(), told(out + '/k7m2x4q5w3hn6tbd'));
+  await field('harness.output_per_step').uncheck();
+  assert.equal((await preview.innerText()).trim(), told(out));
+  await save();
+  assert.equal((await values(t)).harness.output_per_step, false);
 
   const editor = page.getByRole('dialog', {name:'Output note'});
   const box = editor.getByRole('textbox', {name:'Output note'});
@@ -213,6 +218,7 @@ async function outputNote(t, width) {
   await t.sideways(page);
 
   await folder.fill('');
+  await field('harness.output_per_step').check();
   await save();
   await page.getByText('No output folder is set, so no note is sent. Only a prompt that names its own output_dir gets it.', {exact:true}).waitFor();
   assert.equal((await values(t)).harness.output_dir, '');

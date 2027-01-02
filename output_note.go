@@ -56,6 +56,8 @@ type outputFolder struct {
 	inside bool
 	// own says that the front matter of the prompt decides, also for none.
 	own bool
+	// step says that dir is the folder of this step alone (output_own.go).
+	step bool
 }
 
 // named says that the prompt names the folder itself.
@@ -63,7 +65,8 @@ func (f outputFolder) named() bool { return f.own && f.dir != "" }
 
 // promptFolder is the one place that decides where new files of a prompt go:
 // none beside a project, else the output_dir of its front matter, else none for
-// a prompt with a workdir, else harness.output_dir. An empty output_dir means none.
+// a prompt with a workdir, else the folder of the step alone when the attempt has
+// one, else harness.output_dir. An empty output_dir means none.
 func promptFolder(s *settings, p prompt) outputFolder {
 	if p.Options.hasProject() {
 		return outputFolder{own: true}
@@ -76,6 +79,8 @@ func promptFolder(s *settings, p prompt) outputFolder {
 		return outputFolder{dir: filepath.Clean(dir), own: true}
 	case p.Options.Workdir != "":
 		return outputFolder{}
+	case p.Output.step != nil:
+		return outputFolder{dir: p.Output.step.Dir, inside: p.Output.step.Inside, step: true}
 	}
 	return outputFolder{dir: outputDir(s), inside: outputDirInside(s)}
 }
@@ -207,7 +212,7 @@ func withOutputDir(s *settings, p prompt) prompt {
 
 // placeholderFolder is what {output_dir} in the text of a prompt becomes, or "":
 // the output_dir of the prompt, else the folder it works in when it chose that
-// by a project or a workdir, else harness.output_dir. Behind nightagent-ssh the
+// by a project or a workdir, else that of promptFolder. Behind nightagent-ssh the
 // agent does not work in that folder. A name that could be read as another
 // placeholder is left out too, because commandArgs fills those after this one.
 func placeholderFolder(s *settings, p prompt) string {
@@ -385,60 +390,4 @@ func danglingLink(path string) string {
 // ignores case Share/Inbox is share/inbox.
 func containsFold(parent, path string) bool {
 	return contains(strings.ToLower(parent), strings.ToLower(path))
-}
-
-// toldOutput is the output folder that a session was told, by the note or in
-// place of {output_dir}. Dir is "" when a prompt with {output_dir} had none.
-type toldOutput struct {
-	Dir string `json:"dir"`
-	// Inside says that the setting was a relative path, so that the folder has
-	// to stay inside the folder of the configuration file.
-	Inside bool `json:"inside,omitempty"`
-}
-
-// newToldOutput is what a new session of a prompt is told, or nil for nothing.
-func newToldOutput(s *settings, p prompt) *toldOutput {
-	folder := promptFolder(s, p)
-	if folder.dir == "" && (p.Options.hasProject() || p.Options.Workdir != "" || !strings.Contains(p.Body, "{output_dir}")) {
-		return nil
-	}
-	return &toldOutput{Dir: folder.dir, Inside: folder.inside}
-}
-
-// toldOutputDir is what the saved session of the step was told. A step of an
-// earlier release has only the folder of the note: when that is the folder of
-// the setting, the setting says whether it has to stay inside.
-func (p *step) toldOutputDir(s *settings) *toldOutput {
-	if p.Told == nil && p.OutputDir != "" {
-		return &toldOutput{Dir: p.OutputDir, Inside: p.OutputDir == outputDir(s) && outputDirInside(s)}
-	}
-	return p.Told
-}
-
-// recordOutputDir keeps on the step the folder its new session was told, for
-// the check of a session that goes on, and for the report when the note named
-// it. A state that cannot be saved is an error: the harness is not started.
-func (e *engine) recordOutputDir(s *settings, j job, input prompt, in attemptInput) error {
-	dir := promptFolder(s, input).dir
-	if strings.Contains(input.Body, "{output_dir}") {
-		dir = ""
-	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	r := e.getRun(j.run)
-	if r == nil || r.getStep(j.step) == nil {
-		return nil
-	}
-	p, told := r.getStep(j.step), newToldOutput(s, input)
-	beforeDir, beforeTold := p.OutputDir, p.Told
-	if beforeDir == dir && (beforeTold == told || beforeTold != nil && told != nil && *beforeTold == *told) {
-		return nil
-	}
-	p.OutputDir, p.Told = dir, told
-	if err := e.persist(r); err != nil {
-		p.OutputDir, p.Told = beforeDir, beforeTold
-		in.cancel(errStateNotSaved)
-		return fmt.Errorf("save the output folder of the step: %w", err)
-	}
-	return nil
 }

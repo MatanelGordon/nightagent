@@ -243,3 +243,50 @@ describe('step page while it loads', () => {
     expect(within(waiting).getByRole('heading', { level: 2, name: 'Loading step…' })).toBeVisible();
   });
 });
+
+describe('StepPage line about new files', () => {
+  const line = 'New files: 3 in /tmp/k7m2x4q5w3hn6tbd. The system may clean this folder.';
+  async function showAnswer(more: Partial<HistoryStep>, answer: () => Response) {
+    window.location.hash = '#step/r/1a-work.md';
+    const run = { id: 'r', started: step.started, finished: step.finished, steps: [{ ...step, ...more }] };
+    render(StepPage, { fetcher: async (input: RequestInfo | URL) => String(input).includes('/results/') ? answer() : Response.json({ runs: [run] }), poll: false, connect: () => (async function* () {})() });
+    return screen.findByRole('tabpanel', { name: 'Answer' });
+  }
+
+  it('shows the line under the tabs and above the answer, as it is', async () => {
+    const panel = await showAnswer({ output_line: line }, () => new Response('The answer.'));
+    expect(await within(panel).findByText('The answer.')).toBeVisible();
+    const text = within(panel).getByText(line);
+    expect(text).toBeVisible();
+    expect(text.compareDocumentPosition(within(panel).getByText('The answer.')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(text.className).toContain('text-xs');
+    expect(text.className).toContain('text-muted');
+    expect(text.className).toContain('[overflow-wrap:anywhere]');
+  });
+
+  it('shows it as text and never as HTML', async () => {
+    const html = 'New files: 1 in /tmp/<b>x</b><img src=x onerror=alert(1)>';
+    const panel = await showAnswer({ output_line: html }, () => new Response('Done.'));
+    expect(await within(panel).findByText(html)).toBeVisible();
+    expect(panel.querySelector('b, img')).toBeNull();
+  });
+
+  it('shows it when there is no answer', async () => {
+    const panel = await showAnswer({ output_line: line }, () => new Response('', { status: 200 }));
+    expect(await within(panel).findByText('No final answer was stored.')).toBeVisible();
+    expect(within(panel).getByText(line)).toBeVisible();
+  });
+
+  it('shows it when the answer cannot be loaded', async () => {
+    const panel = await showAnswer({ output_line: line }, () => new Response('Broken', { status: 500 }));
+    expect(await within(panel).findByRole('alert')).toHaveTextContent('Broken');
+    expect(within(panel).getByText(line)).toBeVisible();
+  });
+
+  it('shows nothing without it', async () => {
+    const panel = await showAnswer({}, () => new Response('The answer.'));
+    await within(panel).findByText('The answer.');
+    expect(panel.querySelector('[data-testid="output-line"]')).toBeNull();
+    expect(panel).not.toHaveTextContent('New files');
+  });
+});

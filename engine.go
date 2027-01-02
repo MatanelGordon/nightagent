@@ -46,8 +46,12 @@ type step struct {
 	Options     overrides `json:"options"`
 	// Digest pins the archived prompt of a recurring run or of a rerun.
 	Digest string `json:"digest,omitempty"`
-	// Told is the output folder that the saved session was told.
-	Told *toldOutput `json:"told_output,omitempty"`
+	// Told is the output folder that the saved session was told. With OutputID it
+	// is the folder of this step alone, for every session of it (output_own.go).
+	Told     *toldOutput `json:"told_output,omitempty"`
+	OutputID string      `json:"output_id,omitempty"`
+	// OutputFiles says how many files that folder had after the last attempt.
+	OutputFiles *outputFiles `json:"output_files,omitempty"`
 	// Output says that the step log was cut at its limit or removed by age.
 	Output *outputState `json:"output,omitempty"`
 	// Source is the source ID the prompt came from; "" for folders.inbox,
@@ -85,6 +89,9 @@ type step struct {
 	Project *stepProject `json:"project,omitempty"`
 	// ProjectChoice is the project chosen beside the text (projects_choice.go).
 	ProjectChoice *projectChoice `json:"project_choice,omitempty"`
+	// optionsOfText says that Options are as the text of the prompt gives them.
+	// run.json lacks two of them, so a step that was read from it does not say it.
+	optionsOfText bool
 }
 
 // rerunOf names the step of an earlier run whose archived prompt a step runs

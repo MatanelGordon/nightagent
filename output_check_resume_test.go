@@ -136,7 +136,7 @@ func TestOutputDirResumed(t *testing.T) {
 	})
 	t.Run("told by the prompt itself", func(t *testing.T) {
 		r := resumableOutput(t, "Write to {output_dir}/a.txt", overrides{})
-		if r.told != "" {
+		if r.told != outputDir(r.s) { // for the line in the answer and the report
 			t.Fatalf("the step keeps the folder %q", r.told)
 		}
 		other, off := r.with(t, "other"), r.with(t, "")
@@ -199,6 +199,7 @@ func TestOutputDirResumedStep(t *testing.T) {
 	got := captureEvents(t)
 	s := quietSettings(t, func(c config) {
 		c["harness"]["output_dir"] = "out"
+		c["harness"]["output_per_step"] = false
 		c["budget"]["retry_minutes"] = 60.0
 	})
 	e, id := startNight(t, s, map[string]string{"1a-work.md": "[BUDGET:1] Work"})

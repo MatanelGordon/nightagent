@@ -70,6 +70,7 @@ p,li,dd,a{overflow-wrap:anywhere}
 .ordered li{display:grid;grid-template-columns:32px minmax(0,1fr);gap:0;padding:8px 0;color:var(--fg);font-size:14px;line-height:1.7;counter-increment:item}
 .ordered li::before{content:counter(item,decimal-leading-zero);color:var(--muted);font-family:ui-monospace,"SFMono-Regular",Menlo,monospace;font-size:12px}
 .notes{white-space:pre-wrap;color:var(--muted);font-size:14px;line-height:1.7}
+.answer-block>.notes:not(:first-child){margin-top:12px}
 .links{display:grid;gap:8px}
 .link-row{display:flex;min-width:0;align-items:center;justify-content:space-between;gap:16px;padding:10px 0;border-bottom:1px solid rgba(43,48,85,.7);color:var(--info);font-size:12px}
 .link-row:last-child{border-bottom:0}.link-row::after{content:"↗";flex:none;color:var(--faint)}
@@ -105,7 +106,7 @@ p,li,dd,a{overflow-wrap:anywhere}
 <main class="document">
   <section class="section" aria-labelledby="answer">
     <h2 class="section-title mono" id="answer">Answer</h2>
-    <div class="section-content answer-block">{{if .AnswerPreview}}<pre class="answer answer-preview">{{.AnswerPreview}}…</pre><details><summary>Show all</summary><pre class="answer">{{.Answer}}</pre></details>{{else if .Answer}}<pre class="answer">{{.Answer}}</pre>{{else}}<p class="notes">No answer was stored.</p>{{end}}</div>
+    <div class="section-content answer-block">{{if .AnswerPreview}}<pre class="answer answer-preview">{{.AnswerPreview}}…</pre><details><summary>Show all</summary><pre class="answer">{{.Answer}}</pre></details>{{else if .Answer}}<pre class="answer">{{.Answer}}</pre>{{else}}<p class="notes">No answer was stored.</p>{{end}}{{if .OutputLine}}<p class="notes">{{.OutputLine}}</p>{{end}}</div>
   </section>
   <section class="section" aria-labelledby="what-happened">
     <h2 class="section-title mono" id="what-happened">Summary</h2>
@@ -148,7 +149,7 @@ p,li,dd,a{overflow-wrap:anywhere}
   <section class="section" aria-labelledby="source">
     <h2 class="section-title mono" id="source">Source</h2>
     <div class="section-content">
-      <dl class="details"><dt>Prompt</dt><dd><strong class="mono">{{.Step.Name}}</strong></dd><dt>Status</dt><dd>{{label .Step.Status}}</dd><dt>Started</dt><dd class="mono">{{.Step.Started.Format "02 Jan · 15:04"}} {{zone .Step.Started}}</dd><dt>Finished</dt><dd class="mono">{{.Step.Finished.Format "02 Jan · 15:04"}} {{zone .Step.Finished}}</dd>{{if .Step.Branch}}<dt>Legacy branch</dt><dd class="mono">{{.Step.Branch}}</dd>{{end}}{{if .Step.Harness}}<dt>Harness</dt><dd class="mono">{{.Step.Harness}}</dd>{{end}}{{if .Step.OutputDir}}<dt>New files</dt><dd class="mono">{{.Step.OutputDir}}</dd>{{end}}{{if .Step.Session}}<dt>Session</dt><dd class="mono">{{.Step.Session}}</dd>{{end}}</dl>
+      <dl class="details"><dt>Prompt</dt><dd><strong class="mono">{{.Step.Name}}</strong></dd><dt>Status</dt><dd>{{label .Step.Status}}</dd><dt>Started</dt><dd class="mono">{{.Step.Started.Format "02 Jan · 15:04"}} {{zone .Step.Started}}</dd><dt>Finished</dt><dd class="mono">{{.Step.Finished.Format "02 Jan · 15:04"}} {{zone .Step.Finished}}</dd>{{if .Step.Branch}}<dt>Legacy branch</dt><dd class="mono">{{.Step.Branch}}</dd>{{end}}{{if .Step.Harness}}<dt>Harness</dt><dd class="mono">{{.Step.Harness}}</dd>{{end}}{{if .Step.Session}}<dt>Session</dt><dd class="mono">{{.Step.Session}}</dd>{{end}}</dl>
       <p class="source-note">A local model wrote this report from the step output and log. Check anything you act on against the source.</p>
       <div class="actions"><a class="button" href="{{.Detail}}">Step details</a><a class="button" href="{{.Raw}}">Answer</a>{{if .Patch}}<a class="button" href="{{.Patch}}">Working diff</a>{{end}}<a class="button" href="{{.Rerun}}">Rerun this step</a></div>
     </div>

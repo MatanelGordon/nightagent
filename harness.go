@@ -202,10 +202,12 @@ func harnessFolderArgs(s *settings, p prompt) []string {
 		}
 		add(path)
 	}
-	// projectContext looked at this one. Another look has no limit of time, and
-	// the folder can be on a share.
-	if p.Project.Context != "" {
-		add(p.Project.Context)
+	// The attempt looked at these. Another look has no limit of time, and the
+	// folder can be on a share.
+	for _, path := range []string{p.Project.Context, p.Output.pass} {
+		if path != "" {
+			add(path)
+		}
 	}
 	return result
 }

@@ -26,15 +26,17 @@ type folderStep struct {
 	Project string `json:"project"` // the name of its own project
 }
 
-// stepView is a step of a run with what it waits for.
+// stepView is a step of a run with what it waits for, and the line about its new
+// files (output_line.go). Neither is saved.
 type stepView struct {
 	*step
 	stepWait
+	OutputLine string `json:"output_line,omitempty"`
 }
 
-// waitView is a run in which steps wait for something that stepWait says. Its
-// Steps stand in place of those of the run.
-type waitView struct {
+// runWithViews is a run in which a step has more to say than run.json. Its Steps
+// stand in place of those of the run.
+type runWithViews struct {
 	*run
 	Steps []stepView `json:"steps"`
 }
@@ -42,12 +44,13 @@ type waitView struct {
 // viewOfRun is r for the API. The caller holds e.mu and encodes it under that lock.
 func (e *engine) viewOfRun(r *run) any {
 	waits := e.waitWords(r)
-	if len(waits) == 0 {
-		return r
-	}
-	view := waitView{run: r, Steps: make([]stepView, 0, len(r.Steps))}
+	view, more := runWithViews{run: r, Steps: make([]stepView, 0, len(r.Steps))}, len(waits) > 0
 	for _, p := range r.Steps {
-		view.Steps = append(view.Steps, stepView{p, waits[p.Name]})
+		line := p.outputLine()
+		view.Steps, more = append(view.Steps, stepView{p, waits[p.Name], line}), more || line != ""
+	}
+	if !more {
+		return r
 	}
 	return view
 }

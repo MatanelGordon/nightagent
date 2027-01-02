@@ -136,7 +136,7 @@
   const unsaved = () => pendingOf(changed, draft);
   $: shownKeys = plainKeysFor(draft, section).filter((key) => key === hoursKeys[0] || !hoursFormKeys.includes(key));
   // The folder for prompts without a project has a part of its own, with the note that names it.
-  const projectless = (key: string) => key === 'harness.output_dir';
+  const projectless = (key: string) => key === 'harness.output_dir' || key === 'harness.output_per_step';
   $: fieldGroups = [
     { advanced: false, projectless: false, keys: shownKeys.filter((key) => !isAdvanced(key) && !projectless(key)) },
     { advanced: false, projectless: true, keys: shownKeys.filter(projectless) },
@@ -473,7 +473,7 @@
                 {#if fieldError?.key === key}<p id={`setting-${key.replace('.', '-')}-error`} class="mt-1 break-words text-xs text-bad" role="alert">{fieldError.text}</p>{/if}
                 {#if data.environment[key]}<p class="help mt-1">Set by <span class="font-mono">{data.environment[key]}</span></p>{/if}{/if}
               </div>
-            {/each}</div>{#if group.projectless}<OutputNote folder={String(valueIn(draft, 'harness.output_dir') ?? '')} savedFolder={String(valueIn(saved, 'harness.output_dir') ?? '')} revision={noteRevision} busy={saving} />{/if}</svelte:element>{/if}{/each}
+            {/each}</div>{#if group.projectless}<OutputNote folder={String(valueIn(draft, 'harness.output_dir') ?? '')} savedFolder={String(valueIn(saved, 'harness.output_dir') ?? '')} perStep={valueIn(draft, 'harness.output_per_step') === true} revision={noteRevision} busy={saving} />{/if}</svelte:element>{/if}{/each}
             {#if section === 'harness'}<div class="mt-6 flex flex-wrap items-center gap-3"><button type="button" class="btn" on:click={() => testConnection('harness')}>Test harness</button>{#if testMessage}<p role="status">{testMessage}</p>{/if}</div>{/if}
             </div>
           {/if}

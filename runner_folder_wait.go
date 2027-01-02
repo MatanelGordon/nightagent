@@ -95,13 +95,13 @@ func (e *engine) waitForFolder(ctx context.Context, s *settings, j job, in attem
 		look: func(ctx context.Context) (refusal, err error) {
 			once, done := context.WithTimeout(ctx, folderCheckTime)
 			defer done()
-			return lookAtOutputDir(once, s, place.dir, place.refusal)
+			return lookAtOutputDir(once, s, place.top(), place.refusal)
 		},
 		stands: func() runStanding { return e.runStands(j.run) }}
 	refusal, err := wait.run(ctx)
 	switch {
 	case errors.Is(err, errFolderWaitOver):
-		return fmt.Errorf("%s, because its output folder (%s) did not answer for %s: check that the disk or the network share is there", place.stopped(), place.named(), spelledTime(folderWaitLimit))
+		return fmt.Errorf("%s, because its output folder (%s) did not answer for %s: check that the disk or the network share is there%s", place.stopped(), place.named(), spelledTime(folderWaitLimit), place.wayOut())
 	case err != nil:
 		return err
 	case refusal != nil:

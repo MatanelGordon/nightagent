@@ -299,6 +299,7 @@ var (
 			field("resuming", "Whether the attempt continues the saved session"),
 			field("note?", "Why a new session was needed"),
 			field("project?", "The ID of the project that the prompt names, if it names one"),
+			field("output_dir?", "The folder for new files that the attempt begins with. It is missing when there is none, and when the start cannot know it: after a restart of NightAgent, for a new session of a step without a folder of its own"),
 			sourceOfStep,
 		}})
 	stepDone = define(eventDef{Name: "step.done", Level: "info",

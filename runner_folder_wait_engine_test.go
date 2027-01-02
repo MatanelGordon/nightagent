@@ -50,10 +50,18 @@ func startSilentNight(t *testing.T, limit time.Duration, more map[string]string)
 // the folder that stops answering: harness.output_dir when it is "".
 func startSilentNightOf(t *testing.T, limit time.Duration, first string, more map[string]string, silent string) *silentNight {
 	t.Helper()
+	return startSilentNightWith(t, limit, first, more, silent, false)
+}
+
+// startSilentNightWith is startSilentNightOf, where own gives each step a folder
+// of its own. The shared folder stops answering then, and that one with it.
+func startSilentNightWith(t *testing.T, limit time.Duration, first string, more map[string]string, silent string, own bool) *silentNight {
+	t.Helper()
 	shortFolderWait(t, 20*time.Millisecond, limit)
 	got := captureEvents(t)
 	s := quietSettings(t, func(c config) {
 		c["harness"]["output_dir"] = "out"
+		c["harness"]["output_per_step"] = own
 		c["budget"]["retry_minutes"] = 60.0
 		c["chains"]["max_parallel_chains"] = 1
 	})
@@ -405,4 +413,21 @@ func TestFolderWaitNotSaved(t *testing.T) {
 			}
 		})
 	})
+}
+
+// A step with a folder of its own waits for the folder that it lies in.
+func TestFolderWaitOwn(t *testing.T) {
+	n := startSilentNightWith(t, time.Minute, "[BUDGET:1] Work", nil, "", true).waits(t)
+	own := ""
+	locked(n.e, n.id, func(r *run) { own = r.getStep(waitingStep).OutputDir })
+	n.answers()
+	r := finish(t, n.e, n.id, ended)
+	p := r.getStep(waitingStep)
+	if p.Status != "done" || p.Attempts != 2 || p.Session != n.session || p.OutputDir != own || own != filepath.Join(outputDir(n.s), p.OutputID) || p.OutputID == "" {
+		t.Errorf("the step is %s after %d attempts, session %q, folder %q, ID %q", p.Status, p.Attempts, p.Session, p.OutputDir, p.OutputID)
+	}
+	n.records(t, "step.started step.folder_waiting step.folder_answered step.done")
+	if waiting := oneAbout(t, n.got, "step.folder_waiting", waitingStep); !is(waiting, "dir", own) {
+		t.Errorf("the record %+v, want the folder %s", waiting, own)
+	}
 }

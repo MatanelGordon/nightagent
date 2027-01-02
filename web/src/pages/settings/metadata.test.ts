@@ -47,3 +47,14 @@ describe('settings metadata', () => {
     expect(plainKeysFor({ folders: { projects: 'projects' }, projects: { warn_days: 2 } }, 'folders')).toEqual(['projects.warn_days']);
   });
 });
+
+describe('the switch for a folder of its own', () => {
+  it('is shown in Harness right after the output folder and not under Advanced', () => {
+    expect(labelFor('harness.output_per_step')).toBe('A folder for each prompt');
+    expect(helpFor('harness.output_per_step')).toBe('Each prompt gets its own new folder in the output folder, with a generated name.');
+    expect(sectionFor('harness', 'output_per_step')).toBe('harness');
+    expect(isAdvanced('harness.output_per_step')).toBe(false);
+    const keys = keysFor({ harness: { output_dir: '', output_per_step: true } }, 'harness');
+    expect(keys.indexOf('harness.output_per_step')).toBe(keys.indexOf('harness.output_dir') + 1);
+  });
+});

@@ -300,6 +300,7 @@ What to do: Reports and answers are not affected. Check the share.
 | `resuming` | Whether the attempt continues the saved session. |
 | `note` (optional) | Why a new session was needed. |
 | `project` (optional) | The ID of the project that the prompt names, if it names one. |
+| `output_dir` (optional) | The folder for new files that the attempt begins with. It is missing when there is none, and when the start cannot know it: after a restart of NightAgent, for a new session of a step without a folder of its own. |
 | `source` (optional) | The source the prompt came from. Left out for NightAgent's own inbox. |
 
 ### `step.done`
