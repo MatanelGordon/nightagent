@@ -71,7 +71,9 @@ func TestChainClosingThenRetryCanceled(t *testing.T) {
 						}
 					})
 					when := whenOf(t, e, saturday(s, "07:32:10"))["c.md"]
-					if issue, _ := when["issue"].(string); when["code"] != "blocked" || when["reason"] != "parent_skipped" || !strings.Contains(issue, "first was canceled") {
+					// A Rerun queued b again and the run skipped it, so b is the step that holds c.
+					cause := map[string]string{"retry": "first was canceled", "rerun": "b was skipped"}[action]
+					if issue, _ := when["issue"].(string); when["code"] != "blocked" || when["reason"] != "parent_skipped" || !strings.Contains(issue, cause) {
 						t.Fatalf("after first was canceled, when = %v", when)
 					}
 					chainTick(e, next(s))
