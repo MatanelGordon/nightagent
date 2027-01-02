@@ -6,6 +6,8 @@ import (
 	"testing"
 )
 
+var _ = registerEventLines("step.answer_not_saved warn file source?")
+
 // canceledChain is a run of a.md and b.md (b.md runs after a.md, by default)
 // with c.md in the chain behind a.md. a.md is at work and then canceled, and a
 // folder with a file in it stands where its answer goes.

@@ -40,7 +40,6 @@ step.failed error cause phase? git? exit_code? attempts waits duration_s answer_
 step.skipped info chain because reason? requires_success? source?
 step.not_started warn chain stop_at source?
 step.canceled info was source?
-step.answer_not_saved warn file source?
 step.requeued info action leftover? source?
 step.interrupted warn attempt source?
 step.session_lost warn harness source?
