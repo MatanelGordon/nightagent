@@ -1,5 +1,5 @@
 // The parts of Moon mode together: the real home in its plain view, a fake transmission and a stub page.
-import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import type { ComponentType } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RouteID } from '../lib/router';
@@ -219,8 +219,9 @@ describe('the sheep behind the logo', () => {
     await fireEvent.click(moon('runs'));
     await inPhase('page');
     const address = window.location.href;
-    const { openSheep } = await import('../sheep/open');
-    await openSheep();
+    const logo = within(document.querySelector<HTMLElement>('[data-moon-page]')!).getByRole('button', { name: 'NightAgent' });
+    await fireEvent.click(logo, { detail: 1 });
+    await fireEvent.click(logo, { detail: 2 });
     await waitFor(() => expect(sheep()).not.toBeNull());
     await leave();
     await waitFor(() => expect(sheep()).toBeNull());
@@ -228,6 +229,13 @@ describe('the sheep behind the logo', () => {
     expect(phase()).toBe('page');
     expect(window.location.href).toBe(address);
     expect(window.history.state?.nightagentSheep).toBeFalsy();
+    await waitFor(() => expect(logo).toHaveFocus());
+    // The logo still leads home, without another entry in the history.
+    const length = window.history.length;
+    await fireEvent.click(logo, { detail: 1 });
+    await inPhase('home');
+    expect(window.location.hash).toBe('');
+    expect(window.history.length).toBe(length);
   });
 
   it('leave the way to a page and back as it was', async () => {

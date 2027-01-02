@@ -346,7 +346,7 @@
     <svelte:component this={homeView} bind:this={home} pages={moons} {facts} covered={phase === 'page'} {asleep} onopen={(id) => open(moons.find((moon) => moon.id === id)?.hash ?? '')} onwarm={warm} ongear={() => { gearOpen = true; }} onlogo={goHome} onsheep={openSheep} />
   </div>
   {#if seen}
-    <PageLayer bind:this={layer} place={seen} {label} {current} {stone} {phase} banner={riskHeight} onhome={goHome}>
+    <PageLayer bind:this={layer} place={seen} {label} {current} {stone} {phase} banner={riskHeight} onhome={goHome} onsheep={openSheep}>
       <svelte:fragment slot="risk">
         <div bind:offsetHeight={riskHeight}>
         {#if facts.online === false}<p role="status" class="border-b border-bad/40 bg-bad/10 px-4 py-2 text-sm text-bad">Service offline</p>{/if}

@@ -183,36 +183,42 @@ async function checkLogoAndKeys({check}, service, page) {
     assert.equal((await state(page)).sheep, false);
   });
 
-  await check('a long press with the mouse opens the page, keeps the address and presses nothing', async () => {
-    await classic(page, service);
-    const box = await logoOf(page).boundingBox();
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    await page.mouse.down();
-    await pause(800);
-    await page.mouse.up();
-    await title(page).waitFor();
-    await sheepButtons(page).nth(4).waitFor();
-    assert.equal((await state(page)).hash, '#settings', 'the address changed');
-    (await names(page)).forEach((name, index) =>
-      assert.equal(name, `Sheep ${index + 1}, ${MOODS[0]}`, 'the release pressed a sheep'),
-    );
-    await back(page).click();
-    await closed(page);
-  });
+  await check(
+    'a long press with the mouse opens the page, keeps the address and presses nothing',
+    async () => {
+      await classic(page, service);
+      const box = await logoOf(page).boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      await pause(800);
+      await page.mouse.up();
+      await title(page).waitFor();
+      await sheepButtons(page).nth(4).waitFor();
+      assert.equal((await state(page)).hash, '#settings', 'the address changed');
+      (await names(page)).forEach((name, index) =>
+        assert.equal(name, `Sheep ${index + 1}, ${MOODS[0]}`, 'the release pressed a sheep'),
+      );
+      await back(page).click();
+      await closed(page);
+    },
+  );
 
-  await check('Enter on the logo goes to the main page, and Shift+Enter opens the page', async () => {
-    await classic(page, service);
-    await logoOf(page).focus();
-    await page.keyboard.press('Enter');
-    await page.waitForFunction(() => location.hash === '#prompts');
-    assert.equal(await title(page).count(), 0, 'Enter opened the page');
-    await logoOf(page).focus();
-    await page.keyboard.press('Shift+Enter');
-    await title(page).waitFor();
-    assert.equal((await state(page)).hash, '#prompts', 'the address changed');
-    await back(page).click();
-    await closed(page);
-  });
+  await check(
+    'Enter on the logo goes to the main page, and Shift+Enter opens the page',
+    async () => {
+      await classic(page, service);
+      await logoOf(page).focus();
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(() => location.hash === '#prompts');
+      assert.equal(await title(page).count(), 0, 'Enter opened the page');
+      await logoOf(page).focus();
+      await page.keyboard.press('Shift+Enter');
+      await title(page).waitFor();
+      assert.equal((await state(page)).hash, '#prompts', 'the address changed');
+      await back(page).click();
+      await closed(page);
+    },
+  );
 
   await check('a ctrl-click on the logo does not open the page', async () => {
     await classic(page, service);
@@ -451,14 +457,41 @@ async function checkMoon({check}, service, page) {
 }
 
 async function checkMoonClick({check}, service, page) {
-  await check('Moon mode: a plain click on the logo of the home stays there and shows no sheep', async () => {
-    await visit(page, service.app, 'ui=moon');
-    await moonLogo(page).click();
-    await pause(700);
-    assert.equal(await title(page).count(), 0, 'the page opened');
-    assert.equal(await page.locator('.moon-home').count(), 1, 'the home is gone');
-    assert.equal((await state(page)).hash, '');
-  });
+  await check(
+    'Moon mode: a plain click on the logo of the home stays there and shows no sheep',
+    async () => {
+      await visit(page, service.app, 'ui=moon');
+      await moonLogo(page).click();
+      await pause(700);
+      assert.equal(await title(page).count(), 0, 'the page opened');
+      assert.equal(await page.locator('.moon-home').count(), 1, 'the home is gone');
+      assert.equal((await state(page)).hash, '');
+    },
+  );
+}
+
+async function checkMoonPage({check}, service, page) {
+  await check(
+    'Moon mode: on a page a double-click on the logo opens the sheep over it, Esc leaves the page there, and a click goes home',
+    async () => {
+      await visit(page, service.app, 'ui=moon');
+      await page.locator('[data-moon="schedules"]').click();
+      const layer = page.locator('.moon-page[data-moon-page="schedules"]:not(.moving)');
+      await layer.waitFor();
+      const logo = layer.getByRole('button', {name: 'NightAgent', exact: true});
+      await open(page, logo);
+      assert.equal((await state(page)).hash, '#schedules', 'the address changed');
+      await page.keyboard.press('Escape');
+      await closed(page);
+      await pause(500);
+      assert.equal(await layer.count(), 1, 'Esc closed the page too');
+      assert.equal(await onLogo(page, 'NightAgent'), true, 'the focus is not on the logo');
+      await logo.click();
+      await page.locator('.moon-page').waitFor({state: 'detached'});
+      assert.equal((await state(page)).hash, '');
+      assert.equal(await title(page).count(), 0, 'the click opened the sheep');
+    },
+  );
 }
 
 async function checkPhone({check}, service, browser) {
@@ -475,7 +508,9 @@ async function checkPhone({check}, service, browser) {
         await visit(page, service.app, 'ui=moon');
         await page.evaluate(() => {
           window.__menus = [];
-          window.addEventListener('contextmenu', (event) => window.__menus.push(event.defaultPrevented));
+          window.addEventListener('contextmenu', (event) =>
+            window.__menus.push(event.defaultPrevented),
+          );
         });
         const box = await moonLogo(page).boundingBox();
         const point = {x: box.x + box.width / 2, y: box.y + box.height / 2};
@@ -588,6 +623,7 @@ async function exercise(browsers, service, {check, summary}) {
     await checkSound({check}, service, barePage);
     await checkMoon({check}, service, barePage);
     await checkMoonClick({check}, service, barePage);
+    await checkMoonPage({check}, service, barePage);
     await checkPhone({check}, service, browsers.off);
 
     console.log('\nSoftware WebGL');
