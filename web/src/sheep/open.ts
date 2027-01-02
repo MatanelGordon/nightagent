@@ -1,0 +1,28 @@
+// The one way in to the sheep page: the logo calls this through a dynamic import, so nothing of the sheep is in the first load.
+// The page is an overlay with a history entry of its own (not a route: routes are fetched ahead), so Back closes it.
+import { mount, unmount } from 'svelte';
+import SheepPage from './SheepPage.svelte';
+
+let shown = false;
+
+export async function openSheep(): Promise<void> {
+  if (shown) return;
+  shown = true;
+  const host = document.createElement('div');
+  document.body.append(host);
+  window.history.pushState({ ...window.history.state, nightagentSheep: true }, '', window.location.href);
+
+  const app = mount(SheepPage, { target: host, props: { onclose: () => close(true) } });
+  // Back (or Forward) out of the entry closes the page; the entry is already gone then.
+  const popped = () => { if (!window.history.state?.nightagentSheep) close(false); };
+  window.addEventListener('popstate', popped);
+
+  function close(takeBack: boolean) {
+    if (!shown) return;
+    shown = false;
+    window.removeEventListener('popstate', popped);
+    void unmount(app);
+    host.remove();
+    if (takeBack && window.history.state?.nightagentSheep) window.history.back();
+  }
+}
