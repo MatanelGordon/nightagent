@@ -178,7 +178,7 @@ func filesArg() map[string]any {
 
 var planTool = &mcpTool{
 	name: "night_plan", title: "Plan a change", writes: true, needs: []string{"action"},
-	about: `Prepare one change and say what it does. night_confirm does it. add: put a prompt in the chain, from name + content (Markdown, with files), source + file, or run + step of a past prompt; after = entries it waits for; it also runs after one of them failed, unless requires_success is true. remove: entry. start: run what can run of the chain now, also outside the working hours. rerun: start a NEW run of past prompts (run, and step unless all); old answers stay. pause, resume: run. cancel: run + step. An added prompt starts by itself in the working hours.`,
+	about: `Prepare one change and say what it would do. Changes nothing; night_confirm does it. add: put a prompt in the chain, from name + content (Markdown, with files), source + file, or run + step of a past prompt; after = entries it waits for; it also runs after one of them failed, unless requires_success is true. remove: entry. start: run what can run of the chain now, also outside the working hours. rerun: start a NEW run of past prompts (run, and step unless all); old answers stay. pause, resume: run. cancel: run + step. An added prompt starts by itself in the working hours.`,
 	args: map[string]any{
 		"action":  choiceArg("", planActions...),
 		"name":    textArg("File name for the prompt, such as fix-login.md"),
