@@ -57,7 +57,7 @@
           <dt>Run</dt><dd><a class="font-mono link" href={`#run/${encodeURIComponent(detail.run)}`}>{detail.run}</a></dd>
           <dt>Trigger</dt><dd>{triggerOf(detail)}{#if triggerDetail(detail)}{' · '}{triggerDetail(detail)}{/if}</dd>
           {#if sources.length || detail.source}<dt>From</dt><dd>{sourceLabel(storedSource(detail.source), sources)}</dd>{/if}
-          {#if detail.project}<dt>Project</dt><dd>{#if detail.project.name}<a class="link max-tab:-my-2.5 max-tab:inline-flex max-tab:min-h-11 max-tab:items-center" href={projectHash(detail.project.id)}>{detail.project.name}</a>{:else}<span class="font-mono">{detail.project.id}</span>{/if}{#if detail.project.problem}<span class="block text-xs text-muted">Could not be used: {detail.project.problem}</span>{/if}</dd>{/if}
+          {#if detail.project}<dt>Project</dt><dd>{#if detail.project.name}<a class="link max-tab:py-3.5" href={projectHash(detail.project.id)}>{detail.project.name}</a>{:else}<span class="font-mono">{detail.project.id}</span>{/if}{#if detail.project.problem}<span class="block text-xs text-muted">Could not be used: {detail.project.problem}</span>{/if}</dd>{/if}
           <dt>Attempts</dt><dd>{detail.attempts}</dd>
           <dt>Original</dt><dd>{bytes(detail.bytes)} · <span class="font-mono">{detail.digest.slice(0, 12)}</span></dd>
         </dl>

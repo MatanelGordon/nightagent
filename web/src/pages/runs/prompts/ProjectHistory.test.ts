@@ -36,7 +36,7 @@ describe('By prompt with projects', () => {
     const dialog = await screen.findByRole('dialog', { name: kept[0].step });
     const link = await within(dialog).findByRole('link', { name: 'Web shop' });
     expect(link).toHaveAttribute('href', '#project/shop');
-    expect(link.className).toMatch(/max-tab:min-h-11/);
+    expect(link.className).toMatch(/max-tab:py-3\.5/);
     expect(within(dialog).getByText('Project').tagName).toBe('DT');
   });
 
