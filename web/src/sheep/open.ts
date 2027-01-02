@@ -10,7 +10,7 @@ export async function openSheep(onclosed?: () => void): Promise<void> {
   shown = true;
   const host = document.createElement('div');
   document.body.append(host);
-  window.history.pushState({ ...window.history.state, nightagentSheep: true }, '', window.location.href);
+  window.history.pushState({ ...window.history.state, nightagentSheep: true, nightagentSheepAt: window.location.href }, '', window.location.href);
 
   const app = mount(SheepPage, { target: host, props: { onclose: () => close(true) } });
   // Any step in the history leaves the entry and closes the page. The entry below may carry the mark too (a reload, or

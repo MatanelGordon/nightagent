@@ -30,7 +30,7 @@ describe('the sheep page', () => {
     render(Rail, { route: parseHash('#prompts'), online: true });
     await opened();
     expect(window.location.hash).toBe('#prompts');
-    expect(window.history.state).toMatchObject({ nightagentSheep: true, nightagentEntry: 1 });
+    expect(window.history.state).toMatchObject({ nightagentSheep: true, nightagentSheepAt: window.location.href, nightagentEntry: 1 });
   });
 
   it('tells the opener when the page closes', async () => {
@@ -132,13 +132,20 @@ describe('the sheep page', () => {
   });
 
   it('draws the flat view here, without a sound switch, and stops its timers on close', async () => {
+    const frames = new Map<number, FrameRequestCallback>();
+    let id = 0;
+    vi.stubGlobal('requestAnimationFrame', (call: FrameRequestCallback) => { frames.set(++id, call); return id; });
+    vi.stubGlobal('cancelAnimationFrame', (frame: number) => { frames.delete(frame); });
     const intervals = vi.spyOn(window, 'clearInterval');
     render(Rail, { route: parseHash('#prompts'), online: true });
     await opened();
     expect(screen.getByRole('img', { name: /Sheep jumping a fence/ })).toBeInTheDocument();
     expect(screen.queryByRole('switch')).toBeNull();
+    expect(frames.size).toBe(1);
+    intervals.mockClear();
     await userEvent.click(screen.getByRole('button', { name: 'Back to work' }));
     expect(intervals).toHaveBeenCalled();
+    expect(frames.size).toBe(0);
   });
 
   it('stands the sheep still in a row when motion is reduced', async () => {
