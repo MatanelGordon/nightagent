@@ -10,6 +10,7 @@ import { parseHash } from '../../lib/router';
 import { runAgainHash } from '../run/presentation';
 import { keepEditedText } from '../runs/edited-text';
 import { goBack, visit } from '../../lib/ui/test-history';
+import { pressAddPrompt } from './test-bar';
 import { posts as sent } from '../../lib/uilog/test-posts';
 import PromptsPage from './PromptsPage.svelte';
 import promptsPageSource from './PromptsPage.svelte?raw';
@@ -217,10 +218,14 @@ describe('PromptsPage', () => {
 
     expect(await screen.findByText(/^Queued prompts start Wed 23 Dec 22:30 UTC\./)).toBeVisible();
     expect(screen.getByText(/Run now starts every prompt of the queue and 1 prompt that runs by its name\./)).toBeVisible();
-    // Run now stands beside Add a prompt: on a phone both on one line under the tabs, each 44 px high.
+    // Run now stands alone: Add a prompt is in the top bar. On a phone it is on the line of the tabs, 44 px high.
     const actions = document.querySelector<HTMLElement>('[data-page-actions]')!;
-    expect(within(actions).getAllByRole('button').map((button) => button.textContent?.trim())).toEqual(['Run now', 'Add a prompt']);
-    expect(actions).toHaveClass('max-tab:w-full', 'max-tab:[&>button]:min-h-11', 'max-tab:[&>button]:flex-1');
+    expect(within(actions).getAllByRole('button').map((button) => button.textContent?.trim())).toEqual(['Run now']);
+    expect(screen.queryByRole('button', { name: 'Add a prompt' })).toBeNull();
+    expect(actions).toHaveClass('max-tab:[&>button]:min-h-11');
+    expect(actions).not.toHaveClass('max-tab:w-full');
+    expect(actions).not.toHaveClass('max-tab:[&>button]:flex-1');
+    expect(actions.parentElement).toHaveClass('max-tab:min-h-11');
     const reads = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith('/api/status')).length;
     const before = reads();
     await user.click(screen.getByRole('button', { name: 'Run now' }));
@@ -323,9 +328,9 @@ describe('PromptsPage', () => {
     const user = userEvent.setup();
     render(PromptsPage, { props: { poll: false } });
     await details('2a follow-up.md');
-    await user.click(screen.getByRole('button', { name: 'Add a prompt' }));
+    await pressAddPrompt(user);
+    const add = (await screen.findByRole('heading', { name: 'Add a prompt' })).closest('section');
     expect(location.hash).toBe('#prompts/add');
-    const add = screen.getByRole('heading', { name: 'Add a prompt' }).closest('section');
     if (!add) throw new Error('The Add a prompt section was not found.');
     await user.click(within(add).getByRole('button', { name: 'Drafts' }));
     const option = await within(add).findByRole('option', { name: /merge\.md/ });
@@ -562,12 +567,12 @@ describe('PromptsPage', () => {
     const { container } = render(PromptsPage, { props: { poll: false } });
     await screen.findByRole('heading', { name: 'Queue' });
     const page = container.querySelector<HTMLElement>('[data-route="prompts"]')!;
-    const inside = screen.getByRole('button', { name: 'Add a prompt' });
+    const inside = screen.getByRole('tab', { name: /^Queue/ });
     const overlay = () => container.querySelector('[data-drop-overlay]');
     const files = { dataTransfer: { types: ['Files'], files: [] } };
     expect(overlay()).toBeNull();
     expect(container.querySelector('input[type="file"]')).toBeNull();
-    expect(screen.getAllByRole('button', { name: 'Add a prompt' })).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Add a prompt' })).toBeNull();
 
     // A text selection that is dragged is no file.
     await fireEvent.dragEnter(page, { dataTransfer: { types: ['text/plain'], files: [] } });
@@ -647,6 +652,53 @@ describe('PromptsPage', () => {
     const chosenPrompt = () => within(heading.closest('section')!).getByRole('group', { name: 'Chosen prompt' });
     await waitFor(() => expect(chosenPrompt()).toHaveTextContent('merge.md'));
     expect(chosenPrompt()).not.toHaveTextContent('a.md');
+  });
+
+  it('does not bring back a dropped file when Add a prompt is pressed in the top bar after leaving it', async () => {
+    const user = userEvent.setup();
+    await visit('#runs', '#prompts');
+    const { container } = render(PromptsPage, { props: { poll: false } });
+    await screen.findByRole('heading', { name: 'Queue' });
+    const page = container.querySelector<HTMLElement>('[data-route="prompts"]')!;
+    const file = new File(['# Dropped'], 'dropped.md', { type: 'text/markdown' });
+    const reads = vi.spyOn(file, 'text');
+    const dataTransfer = { types: ['Files'], files: [file] };
+    await fireEvent.drop(page, { dataTransfer });
+    const heading = await screen.findByRole('heading', { name: 'Add a prompt' });
+    await waitFor(() => expect(within(heading.closest('section')!).getByRole('group', { name: 'Chosen prompt' })).toHaveTextContent('dropped.md'));
+    expect(reads).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole('tab', { name: /^Queue/ }));
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Discard and leave' }));
+    await screen.findByRole('heading', { name: 'Queue' });
+    await waitFor(() => expect(location.hash).toBe('#prompts'));
+
+    await pressAddPrompt(user);
+    const again = await screen.findByRole('heading', { name: 'Add a prompt' });
+    expect(location.hash).toBe('#prompts/add');
+    // The form reads a file that it is given at once and draws it later, so the calls are counted.
+    expect(reads).toHaveBeenCalledTimes(1);
+    expect(within(again.closest('section')!).queryByRole('group', { name: 'Chosen prompt' })).toBeNull();
+    expect(screen.queryByText('dropped.md')).toBeNull();
+  });
+
+  it('asks before the top bar leaves a dirty draft for Add a prompt, and goes there after Discard and leave', async () => {
+    const user = userEvent.setup();
+    await visit('#runs', '#prompts/waiting');
+    render(PromptsPage, { props: { poll: false } });
+    await user.click(await screen.findByRole('button', { name: 'Edit merge.md' }));
+    await user.type(await screen.findByLabelText('Prompt text'), ' and more');
+
+    await pressAddPrompt(user);
+    const question = await screen.findByRole('alertdialog', { name: 'Discard unsaved prompt changes?' });
+    await user.click(within(question).getByRole('button', { name: 'Keep editing' }));
+    expect(screen.getByLabelText('Prompt text')).toHaveValue('# Merge both answers and more');
+    expect(location.hash).toBe('#prompts/waiting/default/merge.md');
+
+    await pressAddPrompt(user);
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Discard and leave' }));
+    await waitFor(() => expect(location.hash).toBe('#prompts/add'));
+    expect(await screen.findByRole('heading', { name: 'Add a prompt' })).toBeVisible();
   });
 
   it('carries a file dropped on the page into the Add flow', async () => {
@@ -763,8 +815,8 @@ describe('PromptsPage', () => {
 
   it('guards tab, add, and phone-back buttons while a waiting prompt is dirty', async () => {
     const user = userEvent.setup();
-    location.hash = '#prompts/waiting';
-    render(PromptsPage, { props: { params: { tab: 'waiting' }, poll: false } });
+    await visit('#runs', '#prompts/waiting');
+    render(PromptsPage, { props: { poll: false } });
     await user.click(await screen.findByRole('button', { name: 'Edit merge.md' }));
     await user.type(await screen.findByLabelText('Prompt text'), ' and more');
 
@@ -773,15 +825,15 @@ describe('PromptsPage', () => {
     expect(screen.getByLabelText('Prompt text')).toHaveValue('# Merge both answers and more');
     await user.click(screen.getByRole('button', { name: 'Keep editing' }));
 
-    await user.click(screen.getByRole('button', { name: 'Add a prompt' }));
-    expect(screen.getByRole('alertdialog', { name: 'Discard unsaved prompt changes?' })).toBeVisible();
+    await pressAddPrompt(user);
+    expect(await screen.findByRole('alertdialog', { name: 'Discard unsaved prompt changes?' })).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Keep editing' }));
 
     await user.click(screen.getByRole('button', { name: 'Back to drafts' }));
     expect(screen.getByRole('alertdialog', { name: 'Discard unsaved prompt changes?' })).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Discard and leave' }));
     expect(screen.queryByLabelText('Prompt text')).not.toBeInTheDocument();
-    expect(location.hash).toBe('#prompts/waiting');
+    await waitFor(() => expect(location.hash).toBe('#prompts/waiting'));
   });
 
   it('guards a browser-history hash change while a waiting prompt is dirty', async () => {

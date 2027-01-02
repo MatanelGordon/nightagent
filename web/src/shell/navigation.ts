@@ -1,3 +1,4 @@
+import type { Route } from '../lib/router';
 import { words } from '../lib/words';
 
 export const primaryNavigation = [
@@ -11,3 +12,13 @@ export const primaryNavigation = [
 export const moreNavigation = [
   { section: 'settings', label: words.settings, href: '#settings', icon: 'settings' }
 ] as const;
+
+export type PageAction = { label: string; href: string };
+
+// The main button of a list page, named by the address alone: it is there with the first paint, and it does not
+// move when the page's data arrives. Add a prompt has the page to itself, so it has none there.
+export function pageAction(route: Route): PageAction | null {
+  if (route.id === 'prompts' && route.params.tab !== 'add') return { label: 'Add a prompt', href: '#prompts/add' };
+  if (route.id === 'schedules') return { label: 'New schedule', href: '#schedules/new' };
+  return null;
+}

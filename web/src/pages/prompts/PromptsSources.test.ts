@@ -4,8 +4,10 @@ import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { instant } from '../../lib/format';
 import { dismiss, notices } from '../../lib/notices';
+import { visit } from '../../lib/ui/test-history';
 import PromptsPage from './PromptsPage.svelte';
 import { confirmTiming } from './add/test-fixtures';
+import { pressAddPrompt } from './test-bar';
 import '../../lib/flow/FlowCanvas.svelte';
 
 type Reply = { body: unknown; status?: number };
@@ -507,10 +509,11 @@ describe('Adding from any source', () => {
 
   it('keeps a dropped file waiting in the share, whichever source is shown', async () => {
     const user = userEvent.setup();
-    show({ tab: 'waiting', source: 'lab' });
+    await visit('#prompts/waiting/lab');
+    show();
     await screen.findByRole('button', { name: 'Edit 1a-lab.md' });
-    await user.click(screen.getByRole('button', { name: 'Add a prompt' }));
-    await user.click(screen.getByRole('button', { name: 'Upload' }));
+    await pressAddPrompt(user);
+    await user.click(await screen.findByRole('button', { name: 'Upload' }));
     await user.upload(await screen.findByLabelText('Choose a Markdown file'), new File(['# Dropped'], 'dropped.md', { type: 'text/markdown' }));
     expect(screen.getByText(/Nothing runs it until you choose when\./)).toBeVisible();
     await confirmTiming(user, 'Save draft');

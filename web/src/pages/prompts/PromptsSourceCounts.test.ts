@@ -1,7 +1,9 @@
 import { render, screen, waitFor } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { visit } from '../../lib/ui/test-history';
 import PromptsPage from './PromptsPage.svelte';
+import { pressAddPrompt } from './test-bar';
 import '../../lib/flow/FlowCanvas.svelte';
 
 // The service lists a source only when it is asked to, and answers the count of its last list with GET /api/sources.
@@ -158,9 +160,10 @@ describe('The count of waiting files', () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     let answer!: (value: Response) => void;
     refuse = (id) => id === 'bucket' ? new Promise((resolve) => { answer = resolve; }) : undefined;
-    show({ tab: 'waiting', source: 'bucket' });
+    await visit('#prompts/waiting/bucket');
+    show();
     await screen.findByText(/Reading bucket…/);
-    await user.click(screen.getByRole('button', { name: 'Add a prompt' }));
+    await pressAddPrompt(user);
     await user.click(await screen.findByRole('button', { name: 'Drafts' }));
     expect(lists('bucket')).toBe(1);
     answer(Response.json({ source: 'bucket', by_name: false, items: [] }));

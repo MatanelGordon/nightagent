@@ -286,7 +286,7 @@ describe('ChainTab', () => {
     expect(status).toHaveTextContent('Run now starts 4 prompts that run by their names.');
     await view.rerender({ runNow: false });
     expect(status).not.toHaveTextContent('Run now');
-    // The button itself is on the page, beside Add a prompt.
+    // The button itself is on the page, at the right of the tabs.
     expect(screen.queryByRole('button', { name: 'Run now' })).toBeNull();
   });
 

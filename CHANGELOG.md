@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The main button of a list page is in the top bar, beside the page's name: **Add a prompt** on Prompts and **New schedule** on Schedules. It is there before the page's data is, stays in view while the page scrolls, and keeps its words on a phone, where **Run now** stands on the line of the tabs. Before, the button stood inside the page and the bar held only the name that the navigation shows too.
 - A step that you canceled stays canceled when its answer cannot be saved, for example on a full share. Before, it turned failed, and a step behind it that needs no success ran on. Activity now shows `step.answer_not_saved` (warn) for it, with the name of the answer file.
 - The panel of the Queue is at least 280 px high on a desktop, so one step no longer stands in a narrow strip; it grows with its content, and on a phone the cards stand one under the other as before. In a list, a card shows whole where its step stands or what it waits for, and up to two lines of the prompt or the answer, in place of one line cut short; the cards of the Flow view keep their size.
 - **Add a prompt** names its three sources **New prompt**, **Upload** and **Drafts**; before, "Write" stood above the editor's own tab **Write**, and "Drafts/Shares" named one list with two words.
