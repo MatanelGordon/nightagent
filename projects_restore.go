@@ -243,6 +243,9 @@ func (e *engine) restoreNow(ctx context.Context, id, tag string) (project, error
 	}
 	begun, err := e.beginRestore(ctx, p, tag)
 	if err != nil {
+		if _, unsaved := e.projectsNow(); unsaved != nil { // the save failed, and its fault has the words for the user
+			err = unsaved
+		}
 		return p, err
 	}
 	trashStep("restoring")

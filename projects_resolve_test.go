@@ -27,6 +27,11 @@ func stateOf(state string) func(*testing.T, *settings, *project) {
 	return func(_ *testing.T, _ *settings, p *project) { p.State = state }
 }
 
+// testTrash is a trash as NightAgent writes it. The state trashing needs one.
+func testTrash(id string) *projectTrash {
+	return &projectTrash{Name: id + "-0123456789abcdef", Why: trashUser}
+}
+
 func pathOf(path func(t *testing.T, s *settings, folder string) string) func(*testing.T, *settings, *project) {
 	return func(t *testing.T, s *settings, p *project) { p.Path = path(t, s, p.Path) }
 }
@@ -40,7 +45,7 @@ func wrapperIn(key string, more ...string) func(*testing.T, config) {
 var unusableProjects = map[string]unusable{
 	"unknown":        {why: "unknown", says: "there is no project with this ID", change: func(_ *testing.T, _ *settings, p *project) { p.ID = "other" }},
 	"removed":        {why: "removed", says: "it was removed", change: stateOf("removed")},
-	"trashing":       {why: "trashed", says: "it is in the trash", change: stateOf("trashing")},
+	"trashing":       {why: "trashed", says: "it is in the trash", change: func(_ *testing.T, _ *settings, p *project) { p.State, p.Trash = projectTrashing, testTrash(p.ID) }},
 	"trashed":        {why: "trashed", says: "it is in the trash", change: stateOf("trashed")},
 	"deleting":       {why: "trashed", says: "it is in the trash", change: stateOf("deleting")},
 	"creating":       {why: "not_ready", says: "it is not ready", change: stateOf("creating")},
