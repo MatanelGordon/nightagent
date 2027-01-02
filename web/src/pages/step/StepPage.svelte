@@ -274,7 +274,7 @@
     {#if removedReason}<p class="mt-3 text-xs text-warn" role="status">{removedReason}</p>{/if}
 
     {#if confirmAction}
-      <Dialog title={confirmAction === 'cancel' ? 'Cancel step' : 'Rerun chain'} cancel="Go back" confirm={confirmAction === 'cancel' ? 'Cancel step' : 'Rerun chain'} danger busy={!!busy} error={confirmError} onclose={() => { confirmAction = ''; confirmError = ''; }} onconfirm={() => act(confirmAction as 'cancel' | 'rerun')}><p class="mt-2 text-muted">{confirmAction === 'cancel' ? 'Cancel this active step? Its log and completed work are kept.' : `Rerun this step and every following step in its chain? Existing results for those steps are replaced. ${inPlaceTiming}.`}</p></Dialog>
+      <Dialog title={confirmAction === 'cancel' ? 'Cancel step' : 'Rerun chain'} cancel="Go back" confirm={confirmAction === 'cancel' ? 'Cancel step' : 'Rerun chain'} danger busy={!!busy} error={confirmError} onclose={() => { confirmAction = ''; confirmError = ''; }} onconfirm={() => act(confirmAction as 'cancel' | 'rerun')}><p class="mt-2 text-muted">{confirmAction === 'cancel' ? 'Cancel this active step? Its log and completed work are kept.' : `Rerun this step and every following step in its chain? Their results are replaced. A following step that cannot run again, because another step it waits for was canceled, was skipped or failed, keeps its result. ${inPlaceTiming}.`}</p></Dialog>
     {/if}
 
     <div class="mt-4 grid min-w-0 gap-8 desk:grid-cols-[minmax(0,1fr)_300px] desk:gap-10">

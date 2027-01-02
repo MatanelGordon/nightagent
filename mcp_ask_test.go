@@ -287,6 +287,65 @@ func TestAskIsHiddenWithoutAModel(t *testing.T) {
 	}
 }
 
+// night_ask can plan an add with requires_success. The schema holds it as a
+// string like every field that does not apply, and the plan gets a boolean,
+// or nothing for "" and for an action that does not take it.
+func TestAskRequiresSuccess(t *testing.T) {
+	for _, test := range []struct {
+		value, change string
+		want          any // in the arguments of the plan; nil when there is none
+	}{
+		{"true", "add", true},
+		{"false", "add", false},
+		{"", "add", nil},
+		{"true", "start", nil},
+		{"true", "remove", nil},
+		{"maybe", "add", nil},
+	} {
+		t.Run(test.change+" "+test.value, func(t *testing.T) {
+			given := askStep{Action: "plan", Change: test.change, RequiresSuccess: askFlag(test.value)}.given(planKinds[test.change])
+			if got, has := given["requires_success"]; has != (test.want != nil) || has && got != test.want {
+				t.Errorf("given %v, want requires_success %v", given, test.want)
+			}
+		})
+	}
+	// The model sees its own reply again, as the string it gave.
+	for value, want := range map[string]any{"true": "true", "false": "false", "": nil} {
+		if got := (askStep{Action: "plan", Change: "add", RequiresSuccess: askFlag(value)}).brief()["requires_success"]; got != want {
+			t.Errorf("the brief of %q has requires_success %v, want %v", value, got, want)
+		}
+	}
+	// Without a schema a model may write a JSON boolean, as night_plan takes it.
+	for value, want := range map[string]string{`true`: "true", `false`: "false", `null`: "", `""`: "", `"true"`: "true"} {
+		next, problem := askStepOf(`{"action":"answer","text":"Yes.","requires_success":` + value + `}`)
+		if got := string(next.RequiresSuccess); problem != "" || got != want {
+			t.Errorf("a reply with requires_success %s: %q, problem %q, want %q", value, got, problem, want)
+		}
+	}
+	if _, problem := askStepOf(`{"action":"answer","text":"Yes.","requires_success":[1]}`); problem == "" {
+		t.Error("a list passes as requires_success")
+	}
+	schema := askSchema(true)["json_schema"].(map[string]any)["schema"].(map[string]any)["properties"].(map[string]any)
+	if got := fmt.Sprint(schema["requires_success"]); got != "map[enum:[ true false] type:string]" {
+		t.Errorf("schema of requires_success: %s", got)
+	}
+	system := askSystem(true)
+	if !strings.Contains(system, "name, after, requires_success, text") || !strings.Contains(system, `requires_success "true"`) {
+		t.Errorf("the words of the model lack requires_success: %s", system)
+	}
+	e, _, write, _ := askEngine(t, map[string]any{"action": "plan", "change": "add", "name": "chosen", "source": "default", "requires_success": "true", "text": "Queues it alone."})
+	plan, failed := asked(t, e, write, map[string]any{"request": "Queue this, only after success", "content": "# New\n"})
+	if failed {
+		t.Fatalf("plan: %v", plan)
+	}
+	confirmed(t, e, write, plan)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if len(e.queue.Entries) != 1 || !e.queue.Entries[0].RequiresSuccess {
+		t.Errorf("queue: %+v", e.queue.Entries)
+	}
+}
+
 func TestAskSchemaFitsItsStep(t *testing.T) {
 	schema := askSchema(true)["json_schema"].(map[string]any)["schema"].(map[string]any)
 	fields := map[string]any{}

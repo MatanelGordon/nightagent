@@ -79,7 +79,7 @@ func (e *engine) planAdd(ctx context.Context, args planArgs) (*plannedChange, er
 		for _, id := range planned.After {
 			after = append(after, labels[id])
 		}
-		text += ", after " + strings.Join(after, " and ") + "." + besideText(preview.queue, planned)
+		text += ", after " + strings.Join(after, " and ") + "." + besideText(preview.queue, planned) + afterFailureText(planned)
 	}
 	change := &plannedChange{bytes: size, steps: []string{text}}
 	view, _ := e.queueEntryViewOf(preview.s, preview.queue, planned.ID)
@@ -103,6 +103,22 @@ func (e *engine) planAdd(ctx context.Context, args planArgs) (*plannedChange, er
 		return map[string]any{"entry": entry.ID, "label": queueLabels(done.queue)[entry.ID], "name": entry.Name}, nil
 	}
 	return change, nil
+}
+
+// afterFailureText says whether an entry that waits for others runs after one of
+// them failed. The flag can come from the helper model of night_ask, so the plan
+// has to show it.
+func afterFailureText(entry queueEntry) string {
+	one := len(entry.After) == 1
+	switch {
+	case entry.RequiresSuccess && one:
+		return " It runs only if the prompt it waits for succeeds."
+	case entry.RequiresSuccess:
+		return " It runs only if all the prompts it waits for succeed."
+	case one:
+		return " It also runs if the prompt it waits for fails."
+	}
+	return " It also runs if a prompt it waits for fails."
 }
 
 // besideText names the prompts of q that wait for the same one as entry, and so
@@ -294,14 +310,21 @@ func (e *engine) planRemove(args planArgs) (*plannedChange, error) {
 	entry, _ := queueFind(q, ids[0])
 	labels := queueLabels(q)
 	change := &plannedChange{steps: []string{fmt.Sprintf("Remove %s %q from the chain. Its text and files in the chain are deleted.", labels[entry.ID], entry.Name)}}
-	for _, after := range queueWithout(q, entry.ID).Entries {
+	// The removal uses stepsBefore, so the plan does too.
+	e.mu.Lock()
+	left := queueWithoutSteps(q, e.stepsBefore, entry.ID)
+	e.mu.Unlock()
+	for _, after := range left.Entries {
 		before, _ := queueFind(q, after.ID)
-		if slices.Equal(before.After, after.After) {
+		if slices.Equal(before.After, after.After) && slices.Equal(before.AfterSteps, after.AfterSteps) {
 			continue
 		}
 		var parents []string
 		for _, id := range after.After {
 			parents = append(parents, labels[id])
+		}
+		for _, ref := range after.AfterSteps {
+			parents = append(parents, fmt.Sprintf("step %s of run %s", ref.Step, ref.Run))
 		}
 		waits := "for nothing"
 		if len(parents) > 0 {
