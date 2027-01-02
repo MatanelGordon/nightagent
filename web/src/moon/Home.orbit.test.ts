@@ -120,6 +120,31 @@ describe('the stage of the home', () => {
     expect(stages).toHaveLength(1);
   });
 
+  it('keeps the slow 3D view with ?force, which accepts software graphics', async () => {
+    history.replaceState(null, '', '/?force');
+    const { root } = await mount();
+    last().options.onslow('This device draws the 3D moon too slowly.');
+    await new Promise((done) => setTimeout(done, 20));
+    expect(root.dataset.view).toBe('orbit');
+    expect(last().stage.dispose).not.toHaveBeenCalled();
+    expect((window as unknown as { nightagentMoon: { stage: unknown } }).nightagentMoon.stage).toBe(last().stage);
+  });
+
+  it('keeps its stage while a page opens and closes: the address changes, the stage only rests', async () => {
+    history.replaceState(null, '', '/?ui=moon&force');
+    const { rerender } = await mount();
+    const { stage } = last();
+    history.replaceState(null, '', '/?ui=moon&force&page=logs&tab=live#logs');
+    await rerender({ covered: true, pages: [...allMoons], facts: moonFacts(null) });
+    await waitFor(() => expect(stage.pause).toHaveBeenLastCalledWith(true));
+    history.replaceState(null, '', '/?ui=moon&force');
+    await rerender({ covered: false, pages: [...allMoons] });
+    await waitFor(() => expect(stage.pause).toHaveBeenLastCalledWith(false));
+    expect(stages).toHaveLength(1);
+    expect(stage.dispose).not.toHaveBeenCalled();
+    expect((window as unknown as { nightagentMoon: { stage: unknown } }).nightagentMoon.stage).toBe(stage);
+  });
+
   it('tries once more after a lost context, and the second loss within a minute gives the plain view', async () => {
     const { root, findByText } = await mount();
     const reason = 'The graphics card stopped the 3D view.';
