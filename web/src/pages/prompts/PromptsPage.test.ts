@@ -135,6 +135,38 @@ describe('PromptsPage', () => {
     expect(reads()).toBe(first + 2);
   });
 
+  it('reads the drafts again once when a run appears that was not there, so no prompt is counted in both tabs', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const normal = mockAPI();
+    let started = false;
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/api/status')) return json({ next: opening, timezone: 'UTC', start: { ok: true }, hours: { open: false, opens: opening }, runs: started ? [
+        { id: '2026-12-24_1000', started: '2026-12-24T10:00:00Z', finished: '', paused: false, steps: [] }
+      ] : [] });
+      const answer = await normal(input, init);
+      if (!url.endsWith('/api/queue') || (init?.method ?? 'GET') !== 'GET') return answer;
+      const queue = await answer.json();
+      return json({ ...queue, entries: queue.entries.map((entry: object) => ({ ...entry, when: { code: 'next' } })) });
+    });
+    render(PromptsPage, { props: { poll: true } });
+    await screen.findByRole('heading', { name: 'Queue' });
+    const reads = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes('/api/queue/waiting')).length;
+    // The first load is no start: it reads the drafts once, as it always did.
+    await waitFor(() => expect(reads()).toBe(1));
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(reads()).toBe(1);
+
+    started = true;
+    await vi.advanceTimersByTimeAsync(1500);
+    await screen.findByRole('link', { name: '2026-12-24_1000' });
+    await waitFor(() => expect(reads()).toBe(2));
+    // The same run on the next looks is nothing new.
+    await vi.advanceTimersByTimeAsync(1500);
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(reads()).toBe(2);
+  });
+
   it('counts an unfinished step in the Queue even after it leaves the queue entries', async () => {
     const normal = mockAPI();
     vi.mocked(fetch).mockImplementation(async (input, init) => {
@@ -260,7 +292,7 @@ describe('PromptsPage', () => {
     expect(await screen.findByRole('heading', { name: 'Add a prompt' })).toBeVisible();
     expect(screen.queryByText('Reading the Inbox…')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Prompt text')).toBeEnabled();
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Drafts/Shares' }));
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Drafts' }));
     finishWaiting(json(waiting));
     expect(await screen.findByRole('option', { name: /merge\.md/ })).toBeVisible();
   });
@@ -277,7 +309,7 @@ describe('PromptsPage', () => {
     render(PromptsPage, { props: { params: { tab: 'add' }, poll: false } });
 
     expect(await screen.findByLabelText('Prompt text')).toBeEnabled();
-    await user.click(screen.getByRole('button', { name: 'Drafts/Shares' }));
+    await user.click(screen.getByRole('button', { name: 'Drafts' }));
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Drafts could not be read. Try again.');
     await user.click(within(alert).getByRole('button', { name: 'Try again' }));
@@ -293,7 +325,7 @@ describe('PromptsPage', () => {
     expect(location.hash).toBe('#prompts/add');
     const add = screen.getByRole('heading', { name: 'Add a prompt' }).closest('section');
     if (!add) throw new Error('The Add a prompt section was not found.');
-    await user.click(within(add).getByRole('button', { name: 'Drafts/Shares' }));
+    await user.click(within(add).getByRole('button', { name: 'Drafts' }));
     const option = await within(add).findByRole('option', { name: /merge\.md/ });
     await user.click(option);
     await waitFor(() => expect(within(add).getByRole('group', { name: 'Chosen prompt' })).toHaveTextContent('merge.md'));
@@ -645,7 +677,7 @@ describe('PromptsPage', () => {
     await user.click(screen.getAllByRole('button', { name: 'Run after 2a follow-up.md' }).at(-1)!);
     const heads = () => canvas.querySelectorAll('marker').length;
     const before = heads();
-    await user.click(screen.getByRole('button', { name: 'Drafts/Shares' }));
+    await user.click(screen.getByRole('button', { name: 'Drafts' }));
     await user.click(await screen.findByRole('option', { name: /merge\.md/ }));
     await waitFor(() => expect(addPrompt()).toBeEnabled());
     // Every arrow has a head, and a dependency arrow has one of its own. The chain has no joins yet.

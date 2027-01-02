@@ -319,7 +319,10 @@ async function main() {
     await page.getByRole('heading', {name: 'Add a prompt'}).waitFor();
     await page.getByRole('button', {name: 'Upload'}).waitFor();
     assert.equal(await page.getByRole('group', {name: 'Team share'}).count(), 0);
-    await page.getByRole('button', {name: 'Drafts/Shares'}).click();
+    await page
+      .getByRole('group', {name: 'Prompt source'})
+      .getByRole('button', {name: 'Drafts', exact: true})
+      .click();
     await page.getByRole('heading', {name: 'Drafts'}).waitFor();
     await page.getByRole('option', {name: /inbox-note\.md/}).waitFor();
     await shot('add-device', page.getByRole('button', {name: 'Upload'}));
@@ -343,7 +346,10 @@ async function main() {
     await rm(path.join(inbox, 'kept-device.md'));
 
     await openAdd();
-    await page.getByRole('button', {name: 'Drafts/Shares'}).click();
+    await page
+      .getByRole('group', {name: 'Prompt source'})
+      .getByRole('button', {name: 'Drafts', exact: true})
+      .click();
     const teamGroup = page.getByRole('group', {name: 'Team share'});
     const teamOption = teamGroup.getByRole('option', {name: /team-search\.md/});
     await teamOption.waitFor();

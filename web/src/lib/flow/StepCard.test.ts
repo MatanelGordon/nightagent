@@ -38,8 +38,8 @@ function renderings(node: ChainNode) {
 }
 
 const card = (inside: HTMLElement) => inside.querySelector<HTMLElement>('[data-step-card]')!;
-// The Flow node is the small one: the size of the name and the link over the whole card are all that differ.
-const markup = (inside: HTMLElement) => card(inside).innerHTML.replace(/<!--.*?-->/g, '').replace(/ aria-label="[^"]*"/g, '').replace(/ (text-xs|after:absolute after:inset-0) link/, ' link');
+// The Flow node is the small one: the size of the name, the link over the whole card and the cut of its lines are all that differ.
+const markup = (inside: HTMLElement) => card(inside).innerHTML.replace(/<!--.*?-->/g, '').replace(/ aria-label="[^"]*"/g, '').replace(/ (text-xs|after:absolute after:inset-0) link/, ' link').replace(/ line-clamp-2 break-words/g, ' truncate').replace(/text-faint break-words/g, 'text-faint truncate');
 
 describe('the step card', () => {
   afterEach(cleanup);
@@ -82,6 +82,23 @@ describe('the step card', () => {
     for (const [name, inside] of Object.entries(renderings(joined))) {
       expect(card(inside).querySelector('[data-step-waits]'), name).toHaveTextContent(sentence);
     }
+  });
+
+  it('shows its words whole in a list card and cut in the fixed Flow node', () => {
+    const long: ChainNode = { ...joined, summary: 'A first line of the answer that is long enough to need two lines in a list card' };
+    const { flow, list, phone } = renderings(long);
+    for (const [name, inside] of Object.entries({ list, phone })) {
+      const waits = card(inside).querySelector('[data-step-waits]')!;
+      expect(waits.className, name).not.toMatch(/\btruncate\b/);
+      expect(waits.className, name).toMatch(/\bbreak-words\b/);
+      const line = within(card(inside)).getByText(long.summary!);
+      expect(line.className, name).toMatch(/\bline-clamp-2\b/);
+      expect(line.className, name).not.toMatch(/\btruncate\b/);
+    }
+    expect(card(flow).querySelector('[data-step-waits]')!.className).toMatch(/\btruncate\b/);
+    const cut = within(card(flow)).getByText(long.summary!);
+    expect(cut.className).toMatch(/\btruncate\b/);
+    expect(cut.className).not.toMatch(/line-clamp/);
   });
 
   it('says why a chain stopped above the Flow canvas and in both lists', () => {

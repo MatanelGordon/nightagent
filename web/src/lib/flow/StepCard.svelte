@@ -48,9 +48,9 @@
     {#if !node.standing}<Status live="off" state={node.state} />{/if}
   </div>
   {#if node.standing}<Status live="off" state={node.state} label={node.standing} help={node.standing === laneWait.text ? laneWait.help : ''} class="mt-1 max-w-full self-start" />{/if}
-  {#if !node.standing || (preview && !tight)}<p class={`truncate text-xs ${node.standing ? 'mt-0.5 leading-4' : 'mt-1'} ${node.state === 'waiting' ? 'font-mono text-warn' : 'text-faint'}`}>{preview || '—'}</p>{/if}
+  {#if !node.standing || (preview && !tight)}<p class={`text-xs ${dense ? 'truncate' : 'line-clamp-2 break-words'} ${node.standing ? 'mt-0.5 leading-4' : 'mt-1'} ${node.state === 'waiting' ? 'font-mono text-warn' : 'text-faint'}`}>{preview || '—'}</p>{/if}
   {#if node.reportState && !tight}<p class="truncate text-xs text-muted">{node.reportState}</p>{/if}
-  {#if !node.standing && waits && !tight}<p class="truncate text-xs text-faint" data-step-waits>{waits}</p>{/if}
+  {#if !node.standing && waits && !tight}<p class={`text-xs text-faint ${dense ? 'truncate' : 'break-words'}`} data-step-waits>{waits}</p>{/if}
   <!-- A list card has room for the setting; the Flow node has not, and there the arrow into it says the same. -->
   {#if !dense && node.canToggle}
     <div data-step-requires class="relative z-10 mt-1 flex items-center gap-2">
