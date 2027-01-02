@@ -11,7 +11,7 @@ Every record in NightAgent's log files names one of the events below. [LOGS.md](
 - Names of fields end in their unit: `_ms`, `_s`, `_at` (a time in UTC), `_bytes`. Others are counts, names or words.
 - `debug` events are written only when `logs.level` is `debug`. `service.*` events are written at every level.
 
-106 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Activity page](#the-chat-of-the-activity-page) · [Schedules](#schedules) · [MCP and hooks](#mcp-and-hooks) · [The log itself](#the-log-itself) · [source](#source) · [ui](#ui) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
+107 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Activity page](#the-chat-of-the-activity-page) · [Schedules](#schedules) · [MCP and hooks](#mcp-and-hooks) · [The log itself](#the-log-itself) · [source](#source) · [ui](#ui) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
 
 ## Service and web server
 
@@ -117,6 +117,17 @@ What to do: On a new installation, save the settings once. Otherwise check that 
 | Field | Meaning |
 |---|---|
 | `path` | Where the settings file should be. |
+| `err` | The full error text, at most 2,000 characters. |
+
+### `settings.output_dir_unchecked`
+
+**warn**. NightAgent started, but harness.output_dir could not be checked: a symbolic link cannot be followed, or the disk did not answer. Prompts that are told this folder fail until it is repaired.
+
+What to do: Mount the disk or repair the link that the error names, or change the output folder in Settings › Harness. No restart is needed.
+
+| Field | Meaning |
+|---|---|
+| `path` | The output folder. |
 | `err` | The full error text, at most 2,000 characters. |
 
 ### `settings.assist_asked`

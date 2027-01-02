@@ -71,6 +71,7 @@ func serve(ctx context.Context, s *settings, listen func(network, address string
 func (e *engine) started(address, message string) {
 	events.emit(serviceStarted, where{}, message, fields{"version": version, "mode": e.mode, "address": address, "previous_stop": e.previous.Stop, "runs": len(e.runs)})
 	e.noteMissingSettings()
+	e.noteUncheckedOutputDir()
 	e.noteModelURLCredential()
 	noteRemoved(where{}, e.s.removed)
 }
@@ -86,6 +87,14 @@ func (e *engine) noteModelURLCredential() {
 func (e *engine) noteMissingSettings() {
 	if err := e.s.missing; err != nil {
 		events.emit(settingsFileMissing, where{}, "There is no settings file at "+e.s.file+", so the defaults are used", fields{"path": e.s.file, "err": err})
+	}
+}
+
+// noteUncheckedOutputDir warns when harness.output_dir could not be checked. Its
+// disk may come later, so the start goes on.
+func (e *engine) noteUncheckedOutputDir() {
+	if problem := e.s.outputProblem; problem != nil {
+		events.emit(settingsOutputDirUnchecked, where{}, "NightAgent started, but prompts that are told its output folder fail until it is repaired: "+problem.Error(), fields{"path": outputDir(e.s), "err": problem})
 	}
 }
 

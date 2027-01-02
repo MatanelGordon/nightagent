@@ -1,0 +1,230 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+)
+
+// The looks at harness.output_dir: when the settings are loaded or saved, when
+// the Settings page asks, and before each session. The rules are in
+// output_note.go. Every look is bounded, because a network share that died can
+// block a file operation for good.
+
+// outputUnchecked is a problem of harness.output_dir that a repair of the disk
+// ends without a change of the settings: a link that cannot be followed, or a
+// file system that does not answer. It warns at the start and stops no start;
+// a prompt that is told the folder fails until it is repaired.
+type outputUnchecked struct{ text string }
+
+func (p *outputUnchecked) Error() string { return p.text }
+
+// outputCheckPause is the wait between two questions to a folder that did not
+// answer. Tests shorten it.
+var outputCheckPause = 100 * time.Millisecond
+
+// lookAtOutputDir looks at dir once by the rules, no longer than ctx: problem
+// is what the look found, and err that there was no answer. The look can go on
+// after that, so it reads a copy of s and writes only a variable of its own.
+func lookAtOutputDir(ctx context.Context, s *settings, dir string, rules func(*settings) error) (problem, err error) {
+	own := &settings{file: s.file, values: cloneConfig(s.values)}
+	var found error
+	if err := folderChecks.answer(ctx, outputCheckKey(s, dir), func() error { found = rules(own); return nil }); err != nil {
+		return nil, err
+	}
+	return found, nil
+}
+
+// outputCheckKey names the look at dir in folderChecks. The folders that dir is
+// compared with are part of it: a look that hangs on one of them must not
+// refuse the save that names another.
+func outputCheckKey(s *settings, dir string) string {
+	parts := []string{"output " + dir}
+	for _, name := range outputRuleSettings() {
+		section, key, _ := strings.Cut(name, ".")
+		value, _ := s.values[section][key].(string)
+		parts = append(parts, value)
+	}
+	return strings.Join(parts, "\n")
+}
+
+// outputRuleSettings are the settings that decide whether harness.output_dir is
+// allowed.
+func outputRuleSettings() []string {
+	names := append([]string{"harness.output_dir"}, templateSettings...)
+	for _, key := range checkedFolders {
+		names = append(names, "folders."+key)
+	}
+	return names
+}
+
+// loadedOutputDir is the check of (*settings).validate. problem is what a
+// repair of the disk ends, and err what can never be right. It looks once: a
+// save holds the lock of the engine.
+func loadedOutputDir(s *settings) (problem, err error) {
+	value, _ := s.values["harness"]["output_dir"].(string)
+	if value == "" {
+		return nil, nil
+	}
+	if err := outputDirValue(value); err != nil {
+		return nil, err
+	}
+	found := boundedOutputDir(context.Background(), s, validateOutputDir)
+	var unchecked *outputUnchecked
+	if errors.As(found, &unchecked) {
+		return found, nil
+	}
+	return nil, found
+}
+
+// outputDirNow is what is wrong with harness.output_dir at this moment.
+func outputDirNow(ctx context.Context, s *settings) error {
+	if outputDir(s) == "" {
+		return nil
+	}
+	return boundedOutputDir(ctx, s, func(own *settings) error { return outputPlace{dir: outputDir(own)}.refusal(own) })
+}
+
+// boundedOutputDir is one look at harness.output_dir of at most
+// folderCheckTime. No answer is a problem too.
+func boundedOutputDir(ctx context.Context, s *settings, rules func(*settings) error) error {
+	ctx, cancel := context.WithTimeout(ctx, folderCheckTime)
+	defer cancel()
+	found, err := lookAtOutputDir(ctx, s, outputDir(s), rules)
+	if err != nil { // also when too many looks at folders wait already
+		return &outputUnchecked{fmt.Sprintf("harness.output_dir did not answer within %s: check that the disk or the network share is there", folderCheckTime)}
+	}
+	return found
+}
+
+// outputSaveRefusal refuses settings that bring a problem of the output folder:
+// they name another folder than before for it, or for what it is compared with.
+// A problem that was there already refuses no save, or a service that started
+// with it could save nothing.
+func outputSaveRefusal(before, after *settings) error {
+	changed := func(name string) bool {
+		section, key, _ := strings.Cut(name, ".")
+		return before.values[section][key] != after.values[section][key]
+	}
+	if after.outputProblem == nil || !slices.ContainsFunc(outputRuleSettings(), changed) {
+		return nil
+	}
+	return after.outputProblem
+}
+
+// settingsWarning is one problem of the saved settings that the Settings page
+// shows at the setting.
+type settingsWarning struct {
+	Setting string `json:"setting"`
+	Text    string `json:"text"`
+}
+
+func outputWarnings(problem error) []settingsWarning {
+	if problem == nil {
+		return []settingsWarning{}
+	}
+	return []settingsWarning{{Setting: "harness.output_dir", Text: problem.Error()}}
+}
+
+// outputPlace is the output folder of one attempt: dir, or "" for none.
+type outputPlace struct {
+	dir string
+	// resumed says that a session goes on with the folder.
+	resumed bool
+	// earlier says that the session was told dir by another harness.output_dir
+	// than the one of now.
+	earlier bool
+}
+
+// attemptOutputPlace is the folder that an attempt may be writing new files to.
+// A new session is told the folder of the setting. A session that goes on has
+// the folder it was told, whatever the setting says now. A prompt that names
+// {output_dir} itself has no folder on its step, so the setting stands for it.
+func attemptOutputPlace(s *settings, p prompt, session, told string) outputPlace {
+	switch {
+	case session == "":
+		return outputPlace{dir: promptOutputDir(s, p)}
+	case told != "":
+		return outputPlace{dir: told, resumed: true, earlier: told != outputDir(s)}
+	case strings.Contains(p.Body, "{output_dir}"):
+		return outputPlace{dir: promptOutputDir(s, p), resumed: true}
+	}
+	return outputPlace{resumed: true}
+}
+
+// refusal is why new files may not go to the folder. It says where the folder
+// leads when that is not its path: the owner sees that it is a link.
+func (p outputPlace) refusal(s *settings) error {
+	rules := validateOutputDir
+	if p.earlier {
+		rules = func(s *settings) error { return outputFolderRules(s, p.dir, false) }
+	}
+	err := rules(s)
+	if err == nil {
+		return nil
+	}
+	leads := ""
+	if real := resolvedPath(p.dir); real != p.dir {
+		leads = ", which now leads to " + real
+	}
+	switch {
+	case p.earlier:
+		return fmt.Errorf("%w (the session was told %s%s)", err, p.dir, leads)
+	case leads != "":
+		return fmt.Errorf("%w (harness.output_dir is %s%s)", err, p.dir, leads)
+	}
+	return err
+}
+
+// checkedOutputDir checks the folder of an attempt against the file system as it
+// is now: a link made or pointed elsewhere after the settings were loaded is
+// seen here. It reads the disk, so it runs outside the lock of the engine. A
+// folder that does not answer within folderCheckTime is asked again for as long
+// once more, because a disk that sleeps needs a moment; an answer is final.
+func checkedOutputDir(ctx context.Context, s *settings, place outputPlace) error {
+	if place.dir == "" {
+		return nil
+	}
+	refusal, err := patientOutputLook(ctx, s, place)
+	stopped, named := "the prompt was not started", "harness.output_dir"
+	if place.resumed {
+		stopped = "the session was not continued"
+	}
+	if place.earlier {
+		named = place.dir + ", from an earlier harness.output_dir"
+	}
+	switch {
+	case ctx.Err() != nil: // canceled, or NightAgent stops
+		return ctx.Err()
+	case err != nil:
+		return fmt.Errorf("%s, because its output folder (%s) did not answer within %s, nor within %[3]s more: check that the disk or the network share is there", stopped, named, folderCheckTime)
+	case refusal != nil:
+		return fmt.Errorf("%s, because its output folder is no longer allowed: %w", stopped, refusal)
+	}
+	return nil
+}
+
+// patientOutputLook asks for the folder until there is an answer, twice
+// folderCheckTime has passed or ctx ends. One look waits for folderCheckTime.
+// While an overdue one still runs, folderChecks refuses the next at once, so
+// the pause keeps the questions apart.
+func patientOutputLook(ctx context.Context, s *settings, place outputPlace) (refusal, err error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*folderCheckTime)
+	defer cancel()
+	for {
+		once, done := context.WithTimeout(ctx, folderCheckTime)
+		refusal, err = lookAtOutputDir(once, s, place.dir, place.refusal)
+		done()
+		if err == nil {
+			return refusal, nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil, err
+		case <-time.After(outputCheckPause):
+		}
+	}
+}

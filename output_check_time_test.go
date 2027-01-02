@@ -5,23 +5,45 @@ import (
 	"errors"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
 
 // blockedOutputCheck holds the look at the output folder of s until the test
-// ends, as a share that does not answer does, and sets the time for one look.
-func blockedOutputCheck(t *testing.T, s *settings, limit time.Duration) {
+// ends or answers it, as a share that does not answer does, and sets the time
+// for one look.
+func blockedOutputCheck(t *testing.T, s *settings, limit time.Duration) (answers func()) {
 	t.Helper()
-	before := folderCheckTime
-	folderCheckTime = limit
+	before, pause := folderCheckTime, outputCheckPause
+	folderCheckTime, outputCheckPause = limit, 5*time.Millisecond
 	release, blocked := make(chan struct{}), make(chan struct{})
-	t.Cleanup(func() { close(release); folderCheckTime = before })
+	answers = sync.OnceFunc(func() { close(release) })
+	t.Cleanup(func() { answers(); folderCheckTime, outputCheckPause = before, pause })
 	go func() {
-		_ = folderChecks.answer(context.Background(), outputCheckKey(s), func() error { close(blocked); <-release; return nil })
+		_ = folderChecks.answer(context.Background(), outputCheckKey(s, outputDir(s)), func() error { close(blocked); <-release; return nil })
 	}()
 	<-blocked
+	return answers
 }
+
+// waitForLook waits until the look at the output folder of s is as ready says,
+// or gives up: a test that waits in the background fails by what comes after.
+func waitForLook(s *settings, ready func(*folderOp) bool) bool {
+	key := outputCheckKey(s, outputDir(s))
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) {
+		folderChecks.mu.Lock()
+		op := folderChecks.ops[key]
+		ok := op != nil && ready(op)
+		folderChecks.mu.Unlock()
+		if ok || time.Now().After(deadline) {
+			return ok
+		}
+	}
+}
+
+// overdue is a look that somebody gave up on: the second round has begun.
+func overdue(op *folderOp) bool { return op.late }
 
 // inTime fails the test when do is not back long before a blocked look would be.
 func inTime(t *testing.T, do func() outcome) outcome {
@@ -38,8 +60,8 @@ func inTime(t *testing.T, do func() outcome) outcome {
 }
 
 // The check of an attempt asks the file system, and a network share that died
-// blocks such a call for good. The attempt waits no longer than one look at a
-// folder may take, and not at all once it is canceled.
+// blocks such a call for good. The attempt waits for one look at a folder and as
+// long again, and not at all once it is canceled.
 func TestOutputDirCheckInTime(t *testing.T) {
 	attempt := func(ctx context.Context, e *engine, s *settings, j job, in attemptInput) outcome {
 		in.at, in.cancel = time.Now(), func(error) {}
@@ -49,14 +71,53 @@ func TestOutputDirCheckInTime(t *testing.T) {
 	t.Run("a folder that does not answer", func(t *testing.T) {
 		s, e, j := outputCheckRun(t, "Work")
 		blockedOutputCheck(t, s, 50*time.Millisecond)
+		began := time.Now()
 		o := inTime(t, func() outcome { return attempt(context.Background(), e, s, j, attemptInput{}) })
-		refusedAttempt(t, s, j, o, "did not answer within 50ms")
+		if waited := time.Since(began); waited < 100*time.Millisecond {
+			t.Errorf("the attempt gave up after %s, before both rounds were over", waited)
+		}
+		refusedAttempt(t, s, j, o, "did not answer within 50ms, nor within 50ms more")
+	})
+	t.Run("a look that is overdue already is asked again too", func(t *testing.T) {
+		s, e, j := outputCheckRun(t, "Work")
+		answers := blockedOutputCheck(t, s, 500*time.Millisecond)
+		short, cancel := context.WithTimeout(context.Background(), time.Millisecond)
+		defer cancel()
+		if _, err := lookAtOutputDir(short, s, outputDir(s), validateOutputDir); err == nil {
+			t.Fatal("the held look answered")
+		}
+		time.AfterFunc(50*time.Millisecond, answers)
+		harnessGiven(t, inTime(t, func() outcome { return attempt(context.Background(), e, s, j, attemptInput{}) }))
+	})
+	t.Run("an answer in the second round", func(t *testing.T) {
+		s, e, j := outputCheckRun(t, "Work")
+		answers := blockedOutputCheck(t, s, 500*time.Millisecond)
+		go func() { waitForLook(s, overdue); answers() }()
+		harnessGiven(t, inTime(t, func() outcome { return attempt(context.Background(), e, s, j, attemptInput{}) }))
+	})
+	t.Run("a refusal in the second round", func(t *testing.T) {
+		s, e, j := outputCheckRun(t, "Work")
+		linkOrSkip(t, folderPath(s, "inbox"), filepath.Join(filepath.Dir(s.file), "out"))
+		answers := blockedOutputCheck(t, s, 500*time.Millisecond)
+		go func() { waitForLook(s, overdue); answers() }()
+		refusedAttempt(t, s, j, inTime(t, func() outcome { return attempt(context.Background(), e, s, j, attemptInput{}) }), "folders.share")
+	})
+	t.Run("canceled in the second round", func(t *testing.T) {
+		s, e, j := outputCheckRun(t, "Work")
+		blockedOutputCheck(t, s, 500*time.Millisecond)
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		go func() { waitForLook(s, overdue); cancel() }()
+		o := inTime(t, func() outcome { return attempt(ctx, e, s, j, attemptInput{}) })
+		if !errors.Is(o.err, context.Canceled) || o.final || o.session != "" {
+			t.Fatalf("the canceled attempt: session %q, final %t, %v", o.session, o.final, o.err)
+		}
 	})
 	t.Run("the fresh session after a lost one", func(t *testing.T) {
 		s, e, j := outputCheckRun(t, "Work")
 		blockedOutputCheck(t, s, 50*time.Millisecond)
 		o := inTime(t, func() outcome { return attempt(context.Background(), e, s, j, attemptInput{session: "gone"}) })
-		refusedAttempt(t, s, j, o, "did not answer within 50ms")
+		refusedAttempt(t, s, j, o, "did not answer within 50ms, nor within 50ms more")
 	})
 	t.Run("a canceled attempt does not wait", func(t *testing.T) {
 		s, e, j := outputCheckRun(t, "Work")
@@ -114,7 +175,7 @@ func TestOutputDirNoAnswerStep(t *testing.T) {
 	if refused.Status != "failed" || refused.Attempts != 1 || refused.Session != "" || refused.OutputDir != "" {
 		t.Fatalf("the step: status %s, %d attempts, session %q, output folder %q", refused.Status, refused.Attempts, refused.Session, refused.OutputDir)
 	}
-	if note := refused.Events[len(refused.Events)-1].Note; !strings.Contains(note, "harness.output_dir") || !strings.Contains(note, "did not answer within 50ms") {
+	if note := refused.Events[len(refused.Events)-1].Note; !strings.Contains(note, "harness.output_dir") || !strings.Contains(note, "did not answer within 50ms, nor within 50ms more") {
 		t.Fatalf("the reason does not name the setting and the wait: %q", note)
 	}
 }

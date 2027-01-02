@@ -110,7 +110,7 @@ func TestOutputDirCheckedAtAttempt(t *testing.T) {
 			t.Fatalf("a prompt with a workdir was given %q", got)
 		}
 	})
-	t.Run("a session that goes on is not told the folder, so not checked", func(t *testing.T) {
+	t.Run("a session that goes on and was told no folder is not checked", func(t *testing.T) {
 		s, e, j := outputCheckRun(t, "Work")
 		first := attempt(e, s, j, attemptInput{})
 		harnessGiven(t, first)

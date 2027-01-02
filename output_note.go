@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -76,11 +75,20 @@ func newSessionPreamble(s *settings, j job, input prompt, in attemptInput) (stri
 
 // validateOutputDir refuses a harness.output_dir that could change where files
 // go or put new files where NightAgent reads prompts and keeps its own files.
+// It reads the disk and can block there; output_check.go has the bounded looks.
 func validateOutputDir(s *settings) error {
 	value, _ := s.values["harness"]["output_dir"].(string)
 	if value == "" {
 		return nil
 	}
+	if err := outputDirValue(value); err != nil {
+		return err
+	}
+	return outputFolderRules(s, outputDir(s), !filepath.IsAbs(value))
+}
+
+// outputDirValue has the rules for the text of the setting, which need no disk.
+func outputDirValue(value string) error {
 	if len(value) > outputDirBytes {
 		return fmt.Errorf("harness.output_dir is longer than %d bytes", outputDirBytes)
 	}
@@ -92,12 +100,26 @@ func validateOutputDir(s *settings) error {
 			return errors.New("harness.output_dir must not contain \"..\"")
 		}
 	}
-	if link := danglingLink(outputDir(s)); link != "" {
-		return fmt.Errorf("harness.output_dir must not be or pass through a symbolic link whose target does not exist (%s): it could later point into a folder of NightAgent", link)
+	return nil
+}
+
+// outputFolderRules has the rules for a folder that new files go to, which need
+// not be the one of the setting. inside asks for a place in the folder of the
+// configuration file. A link that cannot be followed is returned, as an
+// outputUnchecked, only when no rule refuses the folder by what is known.
+func outputFolderRules(s *settings, folder string, inside bool) error {
+	var unchecked error
+	note := func(problem error) {
+		if unchecked == nil {
+			unchecked = problem
+		}
 	}
-	dir := resolvedPath(outputDir(s))
+	if link := danglingLink(folder); link != "" {
+		note(&outputUnchecked{fmt.Sprintf("harness.output_dir must not be or pass through a symbolic link whose target does not exist (%s): it could later point into a folder of NightAgent", link)})
+	}
+	dir := resolvedPath(folder)
 	home := resolvedPath(filepath.Dir(s.file))
-	if !filepath.IsAbs(value) && !containsFold(home, dir) {
+	if inside && !containsFold(home, dir) {
 		return errors.New("harness.output_dir must stay inside the folder of the configuration file, or be an absolute path")
 	}
 	if strings.EqualFold(home, dir) {
@@ -108,11 +130,11 @@ func validateOutputDir(s *settings) error {
 		if folder == "" {
 			continue
 		}
-		if link := danglingLink(folder); link != "" {
-			return unfollowedFolder("folders."+key, link)
-		}
 		if containsFold(resolvedPath(folder), dir) {
 			return fmt.Errorf("harness.output_dir must not be folders.%s or a folder inside it: NightAgent reads and writes there itself", key)
+		}
+		if link := danglingLink(folder); link != "" {
+			note(unfollowedFolder("folders."+key, link))
 		}
 	}
 	for _, name := range templateSettings {
@@ -121,61 +143,22 @@ func validateOutputDir(s *settings) error {
 		if file == "" {
 			continue
 		}
-		if link := danglingLink(filepath.Dir(s.path(file))); link != "" {
-			return unfollowedFolder(name, link)
-		}
 		// A template beside the configuration file does not close the whole folder.
 		if folder := resolvedPath(filepath.Dir(s.path(file))); !strings.EqualFold(folder, home) && containsFold(folder, dir) {
 			return fmt.Errorf("harness.output_dir must not be the folder of %s or a folder inside it: NightAgent keeps its templates there", name)
 		}
+		if link := danglingLink(filepath.Dir(s.path(file))); link != "" {
+			note(unfollowedFolder(name, link))
+		}
 	}
-	return nil
+	return unchecked
 }
 
-// checkedOutputDir repeats validateOutputDir for a prompt that is about to be
-// told its output folder, against the file system as it is now: a link made or
-// pointed elsewhere after the settings were loaded is seen here. A prompt
-// without an output folder is not checked. It reads the disk, so it runs
-// outside the lock of the engine, and waits no longer than folderCheckTime and
-// ctx: a network share that died can block such a call for good. The look can
-// go on after that, so it reads only s, which is not written once it is loaded.
-func checkedOutputDir(ctx context.Context, s *settings, p prompt) error {
-	if promptOutputDir(s, p) == "" {
-		return nil
-	}
-	limited, cancel := context.WithTimeout(ctx, folderCheckTime)
-	defer cancel()
-	var refusal error
-	err := folderChecks.answer(limited, outputCheckKey(s), func() error { refusal = outputDirRefusal(s); return nil })
-	switch {
-	case ctx.Err() != nil: // canceled, or NightAgent stops
-		return ctx.Err()
-	case err != nil: // also when too many looks at folders wait already
-		return fmt.Errorf("the prompt was not started, because its output folder (harness.output_dir) did not answer within %s: check that the disk or the network share is there", folderCheckTime)
-	case refusal != nil:
-		return fmt.Errorf("the prompt was not started, because its output folder is no longer allowed: %w", refusal)
-	}
-	return nil
-}
-
-// outputDirRefusal is validateOutputDir, and says where the folder leads now
-// when that is not the path of the setting: the owner sees that it is a link.
-func outputDirRefusal(s *settings) error {
-	err := validateOutputDir(s)
-	if dir, real := outputDir(s), resolvedPath(outputDir(s)); err != nil && real != dir {
-		return fmt.Errorf("%w (harness.output_dir is %s, which now leads to %s)", err, dir, real)
-	}
-	return err
-}
-
-// outputCheckKey names the look at the output folder of s in folderChecks.
-func outputCheckKey(s *settings) string { return "output " + outputDir(s) }
-
-// unfollowedFolder refuses the output folder while a folder it must stay out
-// of is behind a link that cannot be followed: nothing says where that folder
-// will be once the target is made, so it could become the output folder.
+// unfollowedFolder is the problem of an output folder while a folder it must
+// stay out of is behind a link that cannot be followed: nothing says where that
+// folder will be once the target is made, so it could become the output folder.
 func unfollowedFolder(setting, link string) error {
-	return fmt.Errorf("harness.output_dir cannot be checked against %s, which is or passes through a symbolic link whose target does not exist (%s): repair the link or change %s first", setting, link, setting)
+	return &outputUnchecked{fmt.Sprintf("harness.output_dir cannot be checked against %s, which is or passes through a symbolic link whose target does not exist (%s): repair the link or change %s first", setting, link, setting)}
 }
 
 // templateSettings are the settings that name a template file.

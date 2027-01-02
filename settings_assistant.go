@@ -516,6 +516,9 @@ func (e *engine) assistCheck(s, pending *settings, answer assistAnswer) ([]assis
 			continue
 		}
 		next, err := effectiveWith(pending.file, trial, pending.contextSet, pending.storedSources, pending.storedModels)
+		if err == nil {
+			err = outputSaveRefusal(after, next)
+		}
 		if err != nil {
 			reject("invalid", assistProblem(err))
 			continue

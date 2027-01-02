@@ -286,6 +286,10 @@ func (e *engine) api(w http.ResponseWriter, r *http.Request, parts []string) {
 		themesAPI(w, r, s)
 		return
 	}
+	if len(parts) == 1 && parts[0] == "settings" && r.Method == "GET" { // It looks at a folder that may not answer.
+		e.readSettings(w, r)
+		return
+	}
 	if len(parts) == 1 && parts[0] == "settings" && r.Method == "PUT" {
 		done, ok := e.settleFolders(w, r)
 		defer done()
@@ -348,9 +352,6 @@ func (e *engine) api(w http.ResponseWriter, r *http.Request, parts []string) {
 			return
 		}
 		respond(w, run)
-		return
-	case key == "settings" && r.Method == "GET":
-		respondSettings(w, e.settingsView())
 		return
 	case key == "settings" && r.Method == "PUT":
 		e.saveSettings(w, r, s)

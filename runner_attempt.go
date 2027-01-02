@@ -74,7 +74,7 @@ func (e *engine) launch(r *run, p *step, now time.Time) {
 			lanes[ref.Step] = earlier.getStep(ref.Step).Chain
 		}
 	}
-	in := attemptInput{session: session, branch: stepBranch(e.s, r, p), digest: p.Digest, source: p.Source, options: p.Options, files: p.Files, parents: parents, failed: e.failedParents(parents), lanes: lanes, at: now, cancel: stop}
+	in := attemptInput{session: session, branch: stepBranch(e.s, r, p), digest: p.Digest, source: p.Source, options: p.Options, files: p.Files, parents: parents, failed: e.failedParents(parents), lanes: lanes, at: now, cancel: stop, told: p.OutputDir}
 	s := e.s
 	e.tasks.Add(1)
 	go func() {
@@ -97,6 +97,8 @@ type attemptInput struct {
 	cancel                          context.CancelCauseFunc
 	// failed are those of parents that failed (parent_note.go).
 	failed []parentEnd
+	// told is the output folder that the saved session was told, or "".
+	told string
 }
 
 var makeJoinNote = joinNote
@@ -124,12 +126,13 @@ func (e *engine) attempt(ctx context.Context, j job, s *settings, in attemptInpu
 		defer func() { _ = removeAttemptFiles(input.FilesPath) }()
 	}
 	input.ContextPath = availableContext(s)
+	// No retry: a person has to look at a refused folder first. The step keeps
+	// its session and its folder then. An attempt that was canceled meanwhile
+	// ends as any canceled one.
+	if err := checkedOutputDir(ctx, s, attemptOutputPlace(s, input, in.session, in.told)); err != nil {
+		return outcome{err: err, final: ctx.Err() == nil}, end
+	}
 	if in.session == "" {
-		// No retry: a person has to look at a refused folder first. An
-		// attempt that was canceled meanwhile ends as any canceled one.
-		if err := checkedOutputDir(ctx, s, input); err != nil {
-			return outcome{err: err, final: ctx.Err() == nil}, end
-		}
 		if input.Preamble, err = newSessionPreamble(s, j, input, in); err != nil {
 			return outcome{err: err}, end
 		}
@@ -264,7 +267,7 @@ func (e *engine) runHarness(ctx context.Context, s *settings, j job, input promp
 		events.emit(stepSessionLost, where{Run: j.run, Step: j.step}, outputName(j.step, "")+" lost its saved session and starts over", withSource(fields{"harness": harnessName(s), "err": attemptError(o)}, in.source))
 		save("")
 		// The fresh session of a join must be given its parents' answers too.
-		if err := checkedOutputDir(ctx, s, input); err != nil {
+		if err := checkedOutputDir(ctx, s, attemptOutputPlace(s, input, "", "")); err != nil {
 			return outcome{err: err, final: ctx.Err() == nil}
 		}
 		var err error
