@@ -282,6 +282,21 @@ describe('an SFTP source that may write', () => {
     await press('Test connection');
     await waitFor(() => expect(server.bodies('POST', 'sources/test').at(-1)).toEqual(expect.objectContaining({ read_only: false, snapshot: 'move' })));
   });
+
+  it('shows the choice when read only is switched off, also while run by name is off', async () => {
+    server.state.items = [share, { ...depot, fields: { ...depot.fields, auth: 'key', key_file: '/home/night/key', password: '' } }];
+    const sheet = await edit('Depot');
+    expect(within(sheet).getByRole('switch', { name: 'Run by name' })).not.toBeChecked();
+    expect(screen.queryByRole('radio', { name: /^Remove it from the source/ })).toBeNull();
+    await user.click(within(sheet).getByRole('switch', { name: 'Read only' }));
+    expect(screen.getByRole('radio', { name: /^Remove it from the source/ })).toBeChecked();
+    await user.click(screen.getByRole('radio', { name: /^Keep it there/ }));
+    expect(screen.getByRole('radio', { name: /^Keep it there/ })).toBeChecked();
+    await press('Test connection');
+    await waitFor(() => expect(server.bodies('POST', 'sources/test').at(-1)).toEqual(expect.objectContaining({ read_only: false, snapshot: 'keep' })));
+    await user.click(within(sheet).getByRole('switch', { name: 'Read only' }));
+    expect(screen.queryByRole('radio', { name: /^Keep it there/ })).toBeNull();
+  });
 });
 
 describe('what happens to a file taken by name', () => {

@@ -84,6 +84,8 @@
   $: needsTest = !builtin && (isNew || connectionKey(draft) !== connectionKey(baseline));
   // A source without a value of its own does what Settings › Folders & history says; the inbox carries that value.
   // Only move takes a file away: copy leaves it there, as keep does.
+  // Switching Read only off can change what a start does with a taken file, so that choice is shown then, also without By name.
+  $: choosesSnapshot = draft.kind === 'sftp' && baseline.read_only && !draft.read_only;
   $: inheritedSnapshot = list.items.find((item) => item.builtin)?.snapshot || 'move';
   $: canSave = dirty && !saving && !reloading && (!needsTest || !!result?.ok && !!result.test_id);
   $: footer = needsTest ? result?.ok ? 'Test passed' : result ? 'The test must pass before you can save' : 'Test the connection to save' : dirty ? 'Unsaved changes' : 'No changes';
@@ -303,7 +305,7 @@
 
       <section class="mt-7 border-t border-line pt-5" aria-labelledby="source-use-title"><h3 id="source-use-title" class="subheading">How it is used</h3><div class="mt-3 space-y-4">
         <div class="flex items-center justify-between gap-3"><div><p>Run its files by their names at each start</p><p class="help">Off: a file waits until you add it to the queue. On: every start takes all files named like 1a-plan.md.</p></div><Switch label="Run by name" checked={draft.schedule_by_name} disabled={!!locks.schedule_by_name} title={locks.schedule_by_name && `Set by ${locks.schedule_by_name}`} onchange={(on) => change({ ...draft, schedule_by_name: on })} /></div>
-        {#if draft.schedule_by_name}<fieldset disabled={draft.read_only || !!locks.snapshot}><legend class="label">After a start takes a file by name</legend>
+        {#if draft.schedule_by_name || choosesSnapshot}<fieldset disabled={draft.read_only || !!locks.snapshot}><legend class="label">After a start takes a file by name</legend>
           <label class="choice mt-2"><input type="radio" name="source-snapshot" checked={draft.snapshot === 'move'} on:change={() => change({ ...draft, snapshot: 'move' })}><span>Remove it from the source <span class="block text-xs text-muted">It runs once.</span></span></label>
           <label class="choice mt-2"><input type="radio" name="source-snapshot" checked={draft.snapshot === 'keep' || draft.snapshot === 'copy'} on:change={() => change({ ...draft, snapshot: 'keep' })}><span>Keep it there <span class="block text-xs text-muted">It runs again each time the working hours open.</span></span></label>
           {#if !baseline.snapshot || !draft.snapshot}<label class="choice mt-2"><input type="radio" name="source-snapshot" checked={!draft.snapshot} on:change={() => change({ ...draft, snapshot: '' })}><span>As set in Settings › Folders & history <span class="block text-xs text-muted">{inheritedSnapshot === 'move' ? 'Now it is removed there and runs once.' : 'Now it stays there and runs again each time the working hours open.'}</span></span></label>{/if}
