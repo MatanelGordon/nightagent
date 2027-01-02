@@ -228,3 +228,26 @@ func TestLogChatWithoutItsFile(t *testing.T) {
 		t.Errorf("the built-in prompt differs from the one of the file: %v", err)
 	}
 }
+
+// A note file that cannot be used is a warning of doctor, not a failure: the
+// built-in text is used. A missing file is fine.
+func TestDoctorOutputNote(t *testing.T) {
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	s := templateTestSettings(t, nil)
+	run := func() (string, error) {
+		var err error
+		output := captureOutput(t, func() { err = doctor(context.Background(), s) })
+		return output, err
+	}
+	if output, _ := run(); !strings.Contains(output, "OK harness.output_note\n") {
+		t.Errorf("a missing file:\n%s", output)
+	}
+	must(t, os.MkdirAll(s.path("templates/output.txt"), 0750))
+	output, err := run()
+	if want := "WARN harness.output_note: " + s.path("templates/output.txt") + " cannot be used: it is not a regular file. The built-in text is used.\n"; !strings.Contains(output, want) {
+		t.Errorf("a folder in place of the file:\n%s", output)
+	}
+	if err != nil && strings.Contains(err.Error(), "output_note") {
+		t.Errorf("doctor fails for it: %v", err)
+	}
+}

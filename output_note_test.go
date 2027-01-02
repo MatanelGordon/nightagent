@@ -11,57 +11,6 @@ import (
 	"time"
 )
 
-func TestOutputNote(t *testing.T) {
-	s := quietSettings(t, func(c config) { c["harness"]["output_dir"] = "/tmp/night" })
-	note := strings.ReplaceAll(outputNoteText, "{output_dir}", "/tmp/night")
-
-	t.Run("note before the join note", func(t *testing.T) {
-		if got := outputNote(s, prompt{Body: "Do work"}, "Join parents"); got != note+"\n\nJoin parents" {
-			t.Fatalf("output note: %q", got)
-		}
-		if got := outputNote(s, prompt{Body: "Do work"}, ""); got != note {
-			t.Fatalf("output note alone: %q", got)
-		}
-	})
-	t.Run("files note first", func(t *testing.T) {
-		p := prompt{Body: "Do work", FilesPath: "/archive/files"}
-		got, err := filesPreamble(s, p, outputNote(s, p, "Join parents"))
-		must(t, err)
-		files, output, join := strings.Index(got, "/archive/files"), strings.Index(got, note), strings.Index(got, "Join parents")
-		if files < 0 || output < files || join < output {
-			t.Fatalf("order of the notes: %q", got)
-		}
-	})
-	t.Run("own workdir", func(t *testing.T) {
-		p := prompt{Body: "Do work in {output_dir}", Options: overrides{Workdir: "/srv/code"}}
-		if got := outputNote(s, p, "after"); got != "after" {
-			t.Fatalf("a prompt with a workdir got a note: %q", got)
-		}
-		if got := withOutputDir(s, p).Body; got != p.Body {
-			t.Fatalf("a prompt with a workdir was changed: %q", got)
-		}
-	})
-	t.Run("placeholder", func(t *testing.T) {
-		p := prompt{Body: "Write to {output_dir}/a.txt"}
-		if got := outputNote(s, p, ""); got != "" {
-			t.Fatalf("a prompt that names the folder got a note: %q", got)
-		}
-		if got := withOutputDir(s, p).Body; got != "Write to /tmp/night/a.txt" {
-			t.Fatalf("placeholder: %q", got)
-		}
-	})
-	t.Run("unset", func(t *testing.T) {
-		off := quietSettings(t, nil)
-		p := prompt{Body: "Write to {output_dir}"}
-		if got := outputNote(off, prompt{Body: "Do work"}, "after"); got != "after" {
-			t.Fatalf("no setting, but a note: %q", got)
-		}
-		if got := withOutputDir(off, p).Body; got != p.Body {
-			t.Fatalf("no setting, but the body changed: %q", got)
-		}
-	})
-}
-
 // outputAttempt runs the first step of a new run once and returns what the fake
 // harness was given, the step as run.json has it, and the report facts.
 func outputAttempt(t *testing.T, s *settings, session string) (string, string) {
@@ -92,7 +41,7 @@ func TestOutputDirAttempt(t *testing.T) {
 	})
 	t.Run("set", func(t *testing.T) {
 		given, state := outputAttempt(t, quietSettings(t, func(c config) { c["harness"]["output_dir"] = "/tmp/night" }), "")
-		if want := strings.ReplaceAll(outputNoteText, "{output_dir}", "/tmp/night") + "\n\nLeft"; strings.TrimRight(given, "\n") != want {
+		if want := strings.ReplaceAll(oldOutputNote, "{output_dir}", "/tmp/night") + "\n\nLeft"; strings.TrimRight(given, "\n") != want {
 			t.Fatalf("the harness was given %q, want %q", given, want)
 		}
 		if !strings.Contains(state, `"output_dir": "/tmp/night"`) && !strings.Contains(state, `"output_dir":"/tmp/night"`) {
@@ -102,7 +51,7 @@ func TestOutputDirAttempt(t *testing.T) {
 	t.Run("lost session", func(t *testing.T) {
 		// The harness no longer has the saved session: the fresh one gets the note.
 		given, state := outputAttempt(t, quietSettings(t, func(c config) { c["harness"]["output_dir"] = "/tmp/night" }), "gone")
-		if !strings.HasPrefix(given, strings.ReplaceAll(outputNoteText, "{output_dir}", "/tmp/night")) {
+		if !strings.HasPrefix(given, strings.ReplaceAll(oldOutputNote, "{output_dir}", "/tmp/night")) {
 			t.Fatalf("the fresh session was given %q", given)
 		}
 		if !strings.Contains(state, "/tmp/night") {

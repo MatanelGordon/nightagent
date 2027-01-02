@@ -86,6 +86,8 @@ The image's default configuration already runs every prompt through `nightagent-
 
 The [templates](CONFIG.md#template-files) stay in the image, in `/opt/nightagent/templates`, so a new image brings new ones. In a new `config` volume `/config/templates` is a link to that folder, so the storage of the volume must allow symbolic links. A volume from an earlier image has no link and needs none, because the same texts are built into NightAgent. To change a template, put your own file in the volume, such as `/config/my-assistant.txt`, and name it in Settings.
 
+The note that names the output folder is the exception. `harness.output_note` is `/config/output-note.txt`, so you can change it there: an edit in `/config/templates` could not be saved, because that is a link into the image. Until the file exists, the built-in text is used. An older `/config/nightagent.yaml` does not have the line. Add `output_note: /config/output-note.txt` under `harness:` by hand if you want it.
+
 `docker compose exec nightagent nightagent -config /config/nightagent.yaml doctor` checks the setup. It passes without Git: NightAgent runs no Git, and the prompts run on the remote machine.
 
 ## Change where the files are

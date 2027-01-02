@@ -294,6 +294,10 @@ func doctor(ctx context.Context, s *settings) error {
 		if s.str(section, key) == "" { // An empty note is no note.
 			continue
 		}
+		if name == "harness.output_note" { // a file that cannot be used is no failure: the built-in text stands in
+			doctorOutputNote(s)
+			continue
+		}
 		_, _, err := s.readTemplate(section, key)
 		check(name, err)
 	}
@@ -305,6 +309,15 @@ func doctor(ctx context.Context, s *settings) error {
 		fmt.Println("No model is assigned to Report generation. Reports will remain queued.")
 	}
 	return errors.Join(failures...)
+}
+
+// doctorOutputNote says whether the file of the output note can be used.
+func doctorOutputNote(s *settings) {
+	if _, file, problem := outputNoteText(s); problem != nil {
+		fmt.Printf("WARN harness.output_note: %s cannot be used: %v. The built-in text is used.\n", file, problem)
+	} else {
+		fmt.Println("OK harness.output_note")
+	}
 }
 
 // writable creates and removes a file in dir.

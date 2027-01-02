@@ -200,6 +200,7 @@ var allowedOutput = map[string]string{
 	"main.go validateCommand":               "validate",
 	"main.go warnOutputDir":                 "the warning about the output folder of doctor and validate",
 	"main.go doctor":                        "doctor",
+	"main.go doctorOutputNote":              "the line of doctor about the output note",
 	"diagnostics.go diagnostics":            "diagnostics",
 	"claudesetup.go runClaudeSetup":         "claude-setup",
 	"claudeimport.go runClaudeImport":       "claude-import",

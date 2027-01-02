@@ -92,7 +92,7 @@ func TestOutputDirCheckedAtAttempt(t *testing.T) {
 	t.Run("a healthy folder gets the note", func(t *testing.T) {
 		s, e, j := outputCheckRun(t, "Work")
 		must(t, os.MkdirAll(outputDir(s), 0o755))
-		want := strings.ReplaceAll(outputNoteText, "{output_dir}", outputDir(s)) + "\n\nWork"
+		want := strings.ReplaceAll(oldOutputNote, "{output_dir}", outputDir(s)) + "\n\nWork"
 		if got := harnessGiven(t, attempt(e, s, j, attemptInput{})); got != want {
 			t.Fatalf("the harness was given %q, want %q", got, want)
 		}
