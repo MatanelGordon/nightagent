@@ -209,7 +209,11 @@ func TestProjectsAPIRefusals(t *testing.T) {
 		os.Symlink(shop, filepath.Join(dir, "alias")) == nil &&
 		os.Symlink(s.folder("inbox"), filepath.Join(dir, "in")) == nil
 	closed := filepath.Join(dir, "closed")
-	must(t, os.Mkdir(closed, 0))
+	inner := filepath.Join(closed, "inner")
+	must(t, os.MkdirAll(inner, 0700))
+	must(t, os.Chmod(closed, 0))
+	closedLinks := os.Symlink(closed, filepath.Join(dir, "to-closed")) == nil &&
+		os.Symlink(inner, filepath.Join(dir, "to-inner")) == nil
 	t.Cleanup(func() { _ = os.Chmod(closed, 0700) })
 	with := func(key string, value any) string {
 		return projectBodyWith("a", "A", free, map[string]any{key: value})
@@ -262,7 +266,11 @@ func TestProjectsAPIRefusals(t *testing.T) {
 		{name: "the folder of the projects", body: projectBody("a", "A", filepath.Dir(projectsPath(s))), status: 422, code: "invalid_project", field: "path", says: own},
 		{name: "a missing folder", body: projectBody("a", "A", filepath.Join(dir, "none")), status: 422, code: "invalid_project", field: "path"},
 		{name: "a file", body: projectBody("a", "A", filepath.Join(dir, "file.txt")), status: 422, code: "invalid_project", field: "path"},
-		{name: "no access", body: projectBody("a", "A", closed), status: 403, code: "denied", field: "path", skip: os.Geteuid() == 0},
+		{name: "no access", body: projectBody("a", "A", closed), status: 403, code: "denied", field: "path", says: "may not open this folder", skip: os.Geteuid() == 0},
+		{name: "a folder below a closed folder", body: projectBody("a", "A", inner), status: 403, code: "denied", field: "path", says: "may not open this folder", skip: os.Geteuid() == 0},
+		{name: "a link to a closed folder", body: projectBody("a", "A", filepath.Join(dir, "to-closed")), status: 403, code: "denied", field: "path", says: "may not open this folder", skip: os.Geteuid() == 0 || !closedLinks},
+		{name: "a link to a folder below a closed folder", body: projectBody("a", "A", filepath.Join(dir, "to-inner")), status: 403, code: "denied", field: "path", says: "may not open this folder", skip: os.Geteuid() == 0 || !closedLinks},
+		{name: "a closed folder that is only tried", body: projectBodyWith("a", "A", closed, map[string]any{"dry_run": true}), status: 403, code: "denied", field: "path", says: "may not open this folder", skip: os.Geteuid() == 0},
 		{name: "the same ID", body: projectBody("shop", "A", free), status: 409, code: "id_exists", field: "id"},
 		{name: "the same folder", body: projectBody("a", "A", shop+"/"), status: 409, code: "folder_taken", field: "path"},
 		{name: "the same folder through a link", body: projectBody("a", "A", filepath.Join(dir, "alias")), status: 409, code: "folder_taken", field: "path", skip: !links},

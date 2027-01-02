@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -220,6 +221,11 @@ func projectFolder(s, pending *settings, sent string) (string, string, error) {
 		return refuse("The system finds this path too long.")
 	}
 	if link := danglingLink(folder); link != "" {
+		// A link whose target is below a closed folder cannot be followed
+		// either, but the access is missing and the link is not broken.
+		if _, err := os.Stat(link); errors.Is(err, fs.ErrPermission) {
+			return "", "", deniedFolder().at("path")
+		}
 		return refuse(link + " is a link to nothing. Correct or remove the link first.")
 	}
 	real := resolvedFolder(folder)
@@ -245,7 +251,7 @@ func projectFolder(s, pending *settings, sent string) (string, string, error) {
 	case folderNotFolder:
 		return refuse("This is a file, not a folder.")
 	case folderDenied:
-		return "", "", newScheduleError(http.StatusForbidden, "denied", "NightAgent runs as "+serviceAccount()+" and may not open this folder.").at("path")
+		return "", "", deniedFolder().at("path")
 	}
 	return real, found.state, nil
 }

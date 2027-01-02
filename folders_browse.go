@@ -219,9 +219,14 @@ func browseError(err error) error {
 	case errors.Is(err, syscall.ENOTDIR):
 		return newScheduleError(http.StatusConflict, "not_folder", "This is a file, not a folder.")
 	case errors.Is(err, fs.ErrPermission):
-		return newScheduleError(http.StatusForbidden, "denied", "NightAgent runs as "+serviceAccount()+" and may not open this folder.")
+		return deniedFolder()
 	}
 	return err
+}
+
+// deniedFolder is the 403 for a folder that the service account may not open.
+func deniedFolder() *scheduleError {
+	return newScheduleError(http.StatusForbidden, "denied", "NightAgent runs as "+serviceAccount()+" and may not open this folder.")
 }
 
 // createFolder makes a folder, and those above it that are missing, inside one

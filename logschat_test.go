@@ -226,11 +226,7 @@ func TestLogChatCall(t *testing.T) {
 		if !strings.Contains(prompt, "QUESTION\n"+chatTestWhy+"\n") || !strings.Contains(prompt, "\nEVENTS\n") {
 			t.Errorf("%s: the prompt lacks the question or the events:\n%s", kind, prompt)
 		}
-		for _, d := range append(append([]*eventDef{}, eventList...), sessionEvents...) {
-			if !d.Retired && !strings.Contains(prompt, d.Name) {
-				t.Errorf("%s: the event %s is not in the prompt", kind, d.Name)
-			}
-		}
+		chatTestCheckEvents(t, kind, prompt)
 		switch kind {
 		case "action":
 			wantChatSchema(t, body["response_format"])
