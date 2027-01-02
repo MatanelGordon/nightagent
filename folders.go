@@ -23,12 +23,21 @@ import (
 // wrong with it. The page, a save and doctor use the same check.
 
 // checkedFolders are the folders of the section folders, the Data folder first.
-var checkedFolders = []string{"share", "inbox", "scheduled", "context", "results", "responses", "logs", "archive"}
+var checkedFolders = []string{"share", "inbox", "scheduled", "context", "results", "responses", "logs", "archive", "projects"}
+
+// usedFolders are the checkedFolders without a projects folder that nobody chose.
+func usedFolders(s *settings) []string {
+	if projectsFolderChosen(s) {
+		return checkedFolders
+	}
+	return slices.DeleteFunc(slices.Clone(checkedFolders), func(key string) bool { return key == "projects" })
+}
 
 // folderNames are the names on the Settings page.
 var folderNames = map[string]string{
 	"share": "Data folder", "inbox": "Inbox", "scheduled": "Schedules", "context": "Shared context",
 	"results": "Results", "responses": "Reports", "logs": "NightAgent’s logs", "archive": "History",
+	"projects": "Projects folder",
 }
 
 const (
@@ -115,6 +124,7 @@ type folderFacts struct {
 	device    uint64
 	took      time.Duration
 	creatable bool // missing, and its nearest folder can be written to
+	marked    bool // it has the mark of a projects folder
 }
 
 // lookAtFolder looks at a path without changing anything there.
@@ -164,6 +174,8 @@ func (f *folderFacts) read(path string, info fs.FileInfo) string {
 	if err != nil && !errors.Is(err, io.EOF) {
 		return folderDenied
 	}
+	mark, err := os.Lstat(filepath.Join(path, projectsMark))
+	f.marked = err == nil && mark.Mode().IsRegular()
 	f.entries, f.more = min(len(names), folderCheckNames), len(names) > folderCheckNames
 	if syscall.Access(path, mayWrite) != nil {
 		return folderReadOnly
@@ -263,10 +275,16 @@ func checkFolders(ctx context.Context, s, before, running *settings) foldersView
 					report.State, report.CanCreate = folderOffVolume, false
 				}
 				report.Issues = append(pathIssues(key, found, report, view), overlapIssues(s, key, facts)...)
+				if key == "projects" { // A save does not make it. The first project in it does.
+					report.CanCreate = false
+				}
 				if used := folderPath(running, "archive"); key == "archive" && path != used && facts[used].real != found.real && contains(facts[used].real, found.real) {
 					report.Issues = append(report.Issues, folderIssue{"error", fmt.Sprintf("It is inside the History folder in use, %s, and NightAgent copies that one here. Choose a folder outside it.", used)})
 				}
 			}
+		}
+		if key == "projects" && !projectsFolderUsed(s, facts) {
+			report.Issues = []folderIssue{}
 		}
 		view.Folders = append(view.Folders, report)
 	}
@@ -275,12 +293,22 @@ func checkFolders(ctx context.Context, s, before, running *settings) foldersView
 		if from == to {
 			continue
 		}
+		follows := before.str("folders", key) == s.str("folders", key)
+		if key == "projects" && follows && facts[from].state == folderMissing {
+			continue
+		}
 		view.Changes = append(view.Changes, folderChange{
-			Key: key, From: from, To: to, Follows: before.str("folders", key) == s.str("folders", key), Creates: view.Folders[i].CanCreate,
+			Key: key, From: from, To: to, Follows: follows, Creates: view.Folders[i].CanCreate,
 			Stays: facts[from].entries, MoreEntries: facts[from].more,
 		})
 	}
 	return view
+}
+
+// projectsFolderUsed says whether the projects folder counts as a folder of
+// NightAgent: somebody chose it, or NightAgent has put its mark there.
+func projectsFolderUsed(s *settings, facts map[string]folderFacts) bool {
+	return projectsFolderChosen(s) || facts[folderPath(s, "projects")].marked
 }
 
 // mustWrite are the folders that no run works without.
@@ -327,7 +355,9 @@ func pathIssues(key string, found folderFacts, report folderReport, view folders
 }
 
 // mustBeApart says whether NightAgent uses key only while it is neither inside
-// other nor around it. See checkScheduledFolder and checkedContextFolder.
+// other nor around it. See checkScheduledFolder, checkedContextFolder and
+// checkedProjectsFolder. overlapIssues asks about the projects folder only when
+// it is in use.
 func mustBeApart(s *settings, key, other string) bool {
 	runs := slices.Contains(shareFolders, other)
 	switch key {
@@ -335,25 +365,39 @@ func mustBeApart(s *settings, key, other string) bool {
 		return runs && s.flag("recurring", "enabled")
 	case "context":
 		return (runs || other == "scheduled") && (s.contextSet || s.env["folders.context"] != "")
+	case "projects":
+		return true
 	}
 	return false
 }
 
 // overlapIssues says which other folders are the same as this one, inside it
-// or around it. Only the Data folder may hold others.
+// or around it. Only the Data folder may hold others. A projects folder that is
+// not in use overlaps nothing.
 func overlapIssues(s *settings, key string, facts map[string]folderFacts) []folderIssue {
 	var issues []folderIssue
-	own := facts[folderPath(s, key)]
+	own, data := facts[folderPath(s, key)], facts[folderPath(s, "share")]
+	others := checkedFolders[1:]
+	if !projectsFolderUsed(s, facts) {
+		others = slices.DeleteFunc(slices.Clone(others), func(other string) bool { return other == "projects" })
+	}
 	if key == "share" {
-		for _, other := range checkedFolders[1:] {
-			if path := folderPath(s, other); filepath.IsAbs(s.str("folders", other)) && facts[path].real == own.real {
+		for _, other := range others {
+			path := folderPath(s, other)
+			switch real := facts[path].real; {
+			case filepath.IsAbs(s.str("folders", other)) && real == own.real:
 				issues = append(issues, folderIssue{"error", folderNames[other] + " uses this folder itself. Choose a folder that is around it, or another one."})
+			case other == "projects" && real != own.real && contains(real, own.real):
+				issues = append(issues, folderIssue{"error", fmt.Sprintf("It is inside the projects folder, %s. Keep them apart.", path)})
 			}
 		}
 		return issues
 	}
-	if own.real == facts[folderPath(s, "share")].real {
+	if own.real == data.real {
 		return append(issues, folderIssue{"error", "This is the Data folder itself. Choose a folder of its own for " + folderNames[key] + "."})
+	}
+	if key == "projects" && contains(own.real, data.real) {
+		issues = append(issues, folderIssue{"error", fmt.Sprintf("The Data folder, %s, is inside it. Keep them apart.", data.path)})
 	}
 	level := func(other string) string {
 		if mustBeApart(s, key, other) || mustBeApart(s, other, key) {
@@ -361,18 +405,25 @@ func overlapIssues(s *settings, key string, facts map[string]folderFacts) []fold
 		}
 		return "warning"
 	}
-	for _, other := range checkedFolders[1:] {
+	for _, other := range others {
 		path := folderPath(s, other)
 		if other == key || path == "" {
 			continue
 		}
+		place, holds := "folder of "+folderNames[other], contains
+		if other == "projects" {
+			place = "projects folder"
+		}
+		if key == "projects" || other == "projects" { // As checkedProjectsFolder compares them.
+			holds = containsFold
+		}
 		switch real := facts[path].real; {
 		case real == own.real:
 			issues = append(issues, folderIssue{"error", fmt.Sprintf("%s uses this folder too. Each needs its own.", folderNames[other])})
-		case contains(real, own.real):
-			issues = append(issues, folderIssue{level(other), fmt.Sprintf("It is inside the folder of %s, %s. Keep them apart.", folderNames[other], path)})
-		case contains(own.real, real):
-			issues = append(issues, folderIssue{level(other), fmt.Sprintf("The folder of %s, %s, is inside it. Keep them apart.", folderNames[other], path)})
+		case holds(real, own.real):
+			issues = append(issues, folderIssue{level(other), fmt.Sprintf("It is inside the %s, %s. Keep them apart.", place, path)})
+		case holds(own.real, real):
+			issues = append(issues, folderIssue{level(other), fmt.Sprintf("The %s, %s, is inside it. Keep them apart.", place, path)})
 		}
 	}
 	return issues

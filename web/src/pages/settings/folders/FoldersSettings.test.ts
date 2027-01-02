@@ -58,10 +58,14 @@ describe('Settings › Folders & history', () => {
     expect(row('inbox')).toHaveTextContent('Drop prompt files here.');
     expect(row('responses')).toHaveTextContent('The report pages of the steps.');
     for (const key of ['share', 'inbox', 'scheduled', 'context', 'results', 'responses', 'logs', 'archive']) expect(row(key)).toHaveTextContent('Ready');
+    expect(row('projects')).toHaveTextContent(`${data}/projects`);
+    expect(row('projects')).toHaveTextContent('Not made yet');
+    expect(row('projects')).toHaveTextContent('No effect until NightAgent can make project folders.');
+    expect(within(row('projects')).queryByRole('button', { name: /^Create/ })).toBeNull();
     expect(await screen.findByText('Now: 42 prompts from 12 runs, 1.3 MB.')).toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: 'History' })).toBeNull();
     expect(screen.queryByRole('region', { name: 'What Save does' })).toBeNull();
-    expect(document.querySelectorAll('[data-key]')).toHaveLength(13);
+    expect(document.querySelectorAll('[data-key]')).toHaveLength(14);
   });
 
   it('checks a new name, says what Save does and saves only that key', async () => {
@@ -308,6 +312,18 @@ describe('Settings › Folders & history', () => {
     expect(region).toHaveTextContent('stop NightAgent, copy the folder, then start it again');
     await fireEvent.input(input, { target: { value: data } });
     expect(screen.queryByRole('region', { name: 'Unsaved changes' })).toBeNull();
+  });
+
+  it('sends a new projects folder as folders.projects and saves only that key', async () => {
+    const { calls } = service();
+    await openFolders();
+    await fireEvent.click(within(row('projects')).getByRole('button', { name: 'Change Projects folder' }));
+    await fireEvent.input(within(row('projects')).getByLabelText('Folder name'), { target: { value: 'work' } });
+    expect(await plan()).toHaveTextContent(`${data}/work`);
+    expect(calls.filter((call) => call.path === 'folders/check').at(-1)?.body).toEqual({ folders: { projects: 'work' } });
+    await fireEvent.click(save());
+    await screen.findByText('Settings saved.');
+    expect(calls.find((call) => call.method === 'PUT')?.body).toEqual({ folders: { projects: 'work' } });
   });
 
   it.each([['copy', 'copy'], ['keep', 'keep'], ['move', 'keep']])('keeps a stored %s when the inbox choice goes back and forth', async (stored, wanted) => {

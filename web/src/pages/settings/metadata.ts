@@ -30,8 +30,10 @@ const labels: Record<string, string> = {
   'report.url': 'Server URL', 'report.model': 'Model', 'report.token': 'Token', 'report.context_window': 'Context window', 'report.reasoning_effort': 'Reasoning effort', 'report.reserved_output': 'Reserved output', 'report.request_timeout': 'Request timeout', 'report.retry_interval': 'Retry a failed report after', 'report.parallel': 'Reports at the same time', 'report.chars_per_token': 'Characters per token', 'report.map_template': 'Part summary', 'report.reduce_template': 'Shorter summaries', 'report.final_template': 'Final summary', 'report.html_template': 'Report page',
   'logs.level': 'Level', 'logs.file_mb': 'Start a new file at', 'logs.keep_days': 'Keep log files for', 'logs.total_mb': 'All log files up to', 'logs.step_keep_days': 'Keep step output for', 'logs.step_max_mb': 'Output kept per attempt', 'logs.chat_context': 'Tokens per call', 'logs.chat_rounds': 'Lookups per question', 'logs.chat_template': 'Instructions',
   'recurring.enabled': 'Run schedules', 'recurring.scripts_enabled': 'Allow script schedules', 'recurring.scan_interval': 'Look for changes every',
-  'folders.share': 'Data folder', 'folders.inbox': 'Inbox', 'folders.scheduled': 'Schedules', 'folders.results': 'Results', 'folders.responses': 'Reports', 'folders.archive': 'History folder', 'folders.context': 'Shared context', 'folders.logs': 'NightAgent’s logs', 'folders.snapshot': 'When a run starts', 'folders.run_id_format': 'Run names', 'folders.schedule_by_name': 'Run new inbox files by their names',
+  'folders.share': 'Data folder', 'folders.inbox': 'Inbox', 'folders.scheduled': 'Schedules', 'folders.results': 'Results', 'folders.responses': 'Reports', 'folders.archive': 'History folder', 'folders.context': 'Shared context', 'folders.logs': 'NightAgent’s logs', 'folders.projects': 'Projects folder', 'folders.snapshot': 'When a run starts', 'folders.run_id_format': 'Run names', 'folders.schedule_by_name': 'Run new inbox files by their names',
   'files.max_mb': 'Files of one prompt up to', 'files.max_count': 'Files per prompt',
+  'projects.temporary_days': 'Temporary project lives for', 'projects.warn_days': 'Warn before the end', 'projects.trash_days': 'Keep in the trash for',
+  'projects.min_free_gb': 'Least free space', 'projects.clone_timeout': 'Longest clone',
   'history.keep_days': 'Keep prompt copies for', 'harness.join_note': 'Join note',
   'assistant.prompt': 'Instructions', 'assistant.template': 'Shipped instructions file', 'ui.theme': 'Theme',
   'mcp.enabled': 'Let AI sessions connect', 'mcp.read_token_sha256': 'Read token', 'mcp.write_token_sha256': 'Read and change token', 'mcp.assistant': 'Helper model', 'mcp.hooks': 'Hooks', 'mcp.hook_commands': 'Hooks may run commands',
@@ -54,6 +56,12 @@ const help: Record<string, string> = {
   'folders.schedule_by_name': "On: every start runs the inbox's files, ordered by their names, as before. Off: files only wait until you add them to the queue on the Prompts page or through the API.",
   'files.max_mb': 'The most MiB that the files attached to one prompt may have together, from 1 to 1024.',
   'files.max_count': 'The most files that may be attached to one prompt, from 1 to 10000.',
+  'projects.temporary_days': 'How many days a temporary project lives without activity, from 1 to 365. No effect until NightAgent has temporary projects.',
+  'projects.warn_days': 'How many days before the end the warning starts, from 1 to 30. No effect until NightAgent has temporary projects.',
+  'projects.trash_days': 'How many days a removed project stays in the trash before its files are deleted, from 1 to 90. No effect until NightAgent has temporary projects.',
+  'projects.min_free_gb': 'The least free space in GB that the disk of the Projects folder must keep, from 0 to 10000. 0 switches the rule off. No effect until NightAgent can make project folders.',
+  'projects.clone_timeout': 'The longest a clone may take, such as 10m, from 1m to 2h. No effect until NightAgent can clone.',
+  'folders.projects': 'Where NightAgent will make the folders of new projects. Used after a restart. No effect until NightAgent can make project folders.',
   'history.keep_days': 'Days after a run ends that its prompts are kept, byte for byte, so Runs can run them again. 0 keeps them forever. Answers, reports and run pages stay.',
   'harness.join_note': 'The text put before a join step\'s prompt, with {count} and {answers}. An empty path adds no note.',
   'assistant.prompt': 'What the assistant is told before every request. Leave empty to use the shipped text. Keep the JSON response format so the assistant can read the answer.',
@@ -131,7 +139,8 @@ const units: Record<string, string> = {
   'budget.retry_minutes': 'minutes', 'budget.max_retries': 'times', 'chains.max_parallel_chains': 'prompts',
   'logs.file_mb': 'MB', 'logs.total_mb': 'MB', 'logs.step_max_mb': 'MB', 'logs.keep_days': 'days', 'logs.step_keep_days': 'days',
   'logs.chat_context': 'tokens', 'logs.chat_rounds': 'lookups', 'files.max_mb': 'MiB', 'files.max_count': 'files',
-  'report.parallel': 'reports', 'history.keep_days': 'days'
+  'report.parallel': 'reports', 'history.keep_days': 'days',
+  'projects.temporary_days': 'days', 'projects.warn_days': 'days', 'projects.trash_days': 'days', 'projects.min_free_gb': 'GB'
 };
 export function unitFor(key: string) {
   return units[key] ?? '';
@@ -151,7 +160,7 @@ export function sectionFor(section: string, key: string): SectionID {
   if (section === 'chains') return key === 'pattern' ? 'folders' : 'harness';
   if (section === 'folders' && key === 'schedule_by_name') return 'schedule';
   if (section === 'claude') return 'harness';
-  if (section === 'files' || section === 'history') return 'folders';
+  if (section === 'files' || section === 'history' || section === 'projects') return 'folders';
   if (section === 'report') return 'models';
   if (section === 'ui') return 'appearance';
   return section as SectionID;
@@ -169,13 +178,13 @@ const order: Partial<Record<SectionID, string[]>> = {
   models: ['report.parallel', 'report.retry_interval', 'report.map_template', 'report.reduce_template', 'report.final_template', 'report.html_template'],
   logs: ['logs.level', 'logs.file_mb', 'logs.keep_days', 'logs.total_mb', 'logs.step_max_mb', 'logs.step_keep_days', 'logs.chat_context', 'logs.chat_rounds', 'logs.chat_template'],
   recurring: ['recurring.enabled', 'recurring.scripts_enabled', 'recurring.scan_interval'],
-  folders: ['chains.pattern', 'folders.run_id_format', 'files.max_mb', 'files.max_count'],
+  folders: ['chains.pattern', 'folders.run_id_format', 'files.max_mb', 'files.max_count', 'projects.temporary_days', 'projects.warn_days', 'projects.trash_days', 'projects.min_free_gb', 'projects.clone_timeout'],
   assistant: ['assistant.prompt', 'assistant.template'],
   server: ['server.bind', 'server.port', 'server.username', 'server.password', 'server.base_path']
 };
 
 // The settings that the folder rows and the history block of Folders & history show in their own way.
-const folderRowKeys = new Set(['share', 'inbox', 'scheduled', 'context', 'results', 'responses', 'logs', 'archive', 'snapshot'].map((key) => `folders.${key}`).concat('history.keep_days'));
+const folderRowKeys = new Set(['share', 'inbox', 'scheduled', 'context', 'results', 'responses', 'logs', 'archive', 'projects', 'snapshot'].map((key) => `folders.${key}`).concat('history.keep_days'));
 export function plainKeysFor(values: SettingsValues, section: SectionID) {
   return keysFor(values, section).filter((key) => !folderRowKeys.has(key));
 }

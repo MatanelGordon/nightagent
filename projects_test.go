@@ -66,6 +66,34 @@ func TestProjectsStoreRoundTrip(t *testing.T) {
 	}
 }
 
+// The id of the projects folder is a key of its own. Without one the file has
+// the bytes that it had before the key was known.
+func TestProjectsStoreRootID(t *testing.T) {
+	s := quietSettings(t, nil)
+	for id, want := range map[string]string{
+		"":         "{\n  \"version\": 1,\n  \"projects\": []\n}",
+		testRootID: "{\n  \"version\": 1,\n  \"managed_root_id\": \"" + testRootID + "\",\n  \"projects\": []\n}",
+	} {
+		must(t, writeProjects(s, projectsDisk{Version: projectsVersion, RootID: id, Projects: []project{}}))
+		if got := projectsFile(t, s); got != want {
+			t.Errorf("the file with the id %q is %s, want %s", id, got, want)
+		}
+		if disk, err := readProjects(s); err != nil || disk.RootID != id {
+			t.Errorf("read the id %q, %v, want %q", disk.RootID, err, id)
+		}
+	}
+	for _, bad := range []string{`""`, `"` + testRootID[1:] + `"`, `"` + testRootID + `0"`, `"` + strings.ToUpper(testRootID) + `"`, `"` + testRootID + `\n"`, `7`} {
+		content := `{"version":1,"managed_root_id":` + bad + `,"projects":[]}`
+		write(t, projectsPath(s), content)
+		if disk, err := readProjects(s); err == nil || disk.RootID != "" {
+			t.Errorf("the id %s was read: %+v", bad, disk)
+		}
+		if got := projectsFile(t, s); got != content {
+			t.Errorf("the file changed to %s", got)
+		}
+	}
+}
+
 // The first shape of the file, which no release had, is read as it is: the
 // folder is the path as written, and the other fields are the defaults.
 func TestProjectsStoreReadsM6File(t *testing.T) {

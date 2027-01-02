@@ -31,7 +31,7 @@ func sftpKeyFileField(id, keyFile string, s *settings) error {
 		return nil
 	}
 	resolved := resolvedPath(keyFile)
-	for _, key := range checkedFolders {
+	for _, key := range usedFolders(s) {
 		if folder := folderPath(s, key); folder != "" && containsFold(resolvedPath(folder), resolved) {
 			return fmt.Errorf("%s must not be in folders.%s: NightAgent reads and writes there itself", field, key)
 		}

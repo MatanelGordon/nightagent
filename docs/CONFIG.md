@@ -440,6 +440,7 @@ A release before this one refuses a settings file with `schedule.windows`. See [
 | `folders.responses` | Reports | `responses` | The morning reports. |
 | `folders.logs` | NightAgent’s logs | `logs` | The [log](LOGS.md) of the service. |
 | `folders.archive` | History | `archive` | [The copies of the prompts that ran](#history). New installations name it `history`. |
+| `folders.projects` | Projects folder | `projects` | Where NightAgent will make the folders of new projects. See [The projects folder](#the-projects-folder). |
 
 The value of every folder but the Data folder is a name inside the Data folder, such as `inbox`, or a full path, such as `/mnt/notes/inbox`, which is used as it is. **Browse** picks a folder and can make a new one. It shows folders only, and only in the Data folder, the configuration folder, the home of the service account and top folders such as `/mnt`, `/srv` and `/home`; other full paths can be typed. A change of a folder needs a restart, except `folders.context`.
 
@@ -450,6 +451,28 @@ NightAgent leaves the files of a changed folder in the old one, and Settings say
 The copy needs two things. The results folder stays the same, because its file `.history-folder` names the earlier history folders. And this release has started once with the old `folders.archive`, which writes that file: after an upgrade, start NightAgent before you change the folder. To move the results folder, or the Data folder with everything in it, stop NightAgent, copy the folder, and start it again.
 
 In a container, a folder outside the volumes is refused, because it is lost with the container. See [Docker](DOCKER.md#change-where-the-files-are). NightAgent knows from the image, or from the marks of Docker, Podman and Kubernetes, that it is in a container. `NIGHTAGENT_CONTAINER=no` turns this off, for a system container that is run like a machine.
+
+### The projects folder
+
+`folders.projects` is where NightAgent will make the folders of new projects and clone into. In this release nothing makes, moves or deletes a project folder yet, so the setting and the five below have no effect yet. They are there so that the rules of the folder are fixed before the first project is made.
+
+- It is a name inside the Data folder, or a full path. A change needs a restart.
+- It must be apart from every other folder of NightAgent, in both directions and with links resolved. It may be inside the Data folder, as the default is, but it cannot be the Data folder or hold it. It cannot be or hold the configuration folder, or overlap a folder that holds keys of NightAgent. It is compared only when you set it (a value other than `projects`, or `NIGHTAGENT_FOLDERS_PROJECTS`) or when it is in use, so a settings file from an earlier release that has an inbox or another folder at `<share>/projects` still loads.
+- NightAgent does not make it at the start or on a save. The first project that NightAgent makes will make it and write the hidden file `.nightagent-projects` in it, with a random id that `.projects/projects.json` also keeps as `managed_root_id`.
+- A folder that exists, has something in it and has no mark is refused. A folder that holds only a mark is taken over, because NightAgent may have stopped between writing the mark and saving the list. A folder with a mark and other files that the list does not know is refused.
+- When the mark is missing or is another one, for example because a disk is not mounted, NightAgent makes and deletes nothing there.
+- To move the folder, stop NightAgent, move it together with the hidden file `.nightagent-projects`, change the setting and start again.
+- The default is in the Data folder, so everyone who can read the share can read the code of the projects in it. Point it at a full path elsewhere if that matters.
+
+| Setting | Default | Allowed | Effect |
+| --- | --- | --- | --- |
+| `projects.temporary_days` | `7` | 1 to 365 | The days a temporary project lives without activity. No effect until NightAgent has temporary projects. |
+| `projects.warn_days` | `2` | 1 to 30 | How many days before the end the warning starts. No effect until NightAgent has temporary projects. |
+| `projects.trash_days` | `3` | 1 to 90 | The days a removed project stays in the trash. No effect until NightAgent has temporary projects. |
+| `projects.min_free_gb` | `5` | 0 to 10000 | The least free space, in GB, on the disk of `folders.projects`. `0` switches the rule off. No effect until NightAgent can make project folders. |
+| `projects.clone_timeout` | `10m` | `1m` to `2h` | The longest a clone may take. No effect until NightAgent can clone. |
+
+These apply without a restart. The variables are `NIGHTAGENT_FOLDERS_PROJECTS`, `NIGHTAGENT_PROJECTS_TEMPORARY_DAYS`, `NIGHTAGENT_PROJECTS_WARN_DAYS`, `NIGHTAGENT_PROJECTS_TRASH_DAYS`, `NIGHTAGENT_PROJECTS_MIN_FREE_GB` and `NIGHTAGENT_PROJECTS_CLONE_TIMEOUT`. Releases before this one refuse the section `projects` and the key `folders.projects`; see [Operations](OPERATIONS.md#go-back-to-an-earlier-release).
 
 `folders.snapshot` says what happens to a prompt when a run takes it by its name. `move`, the default, takes it out of the inbox, so it runs once and only History keeps it. `keep` leaves it there too, so the next night runs it again; `copy` is another name for `keep`.
 
@@ -555,7 +578,7 @@ These settings were removed: `chains.repo`, `chains.base_branch`, `chains.git_co
 
 A project is a named folder of this machine, such as **Shop site** for `/srv/shop`. **Settings › Projects** lists them with the state of each folder, and adds and removes them.
 
-Projects are not settings. They are saved in `.projects/projects.json` in the results folder (`folders.results`), and `nightagent.yaml` has no key for them. Change one with the [API](API.md#projects) (`PUT /api/projects/{id}`); Settings does not change one yet. Do not edit the file by hand while NightAgent runs. More in [Projects](PROJECTS.md).
+Projects are not settings. They are saved in `.projects/projects.json` in the results folder (`folders.results`), and `nightagent.yaml` has no key for the list. Only the folder where NightAgent will make projects, `folders.projects`, and the [limits of `projects`](#the-projects-folder) are settings. Change a project with the [API](API.md#projects) (`PUT /api/projects/{id}`); Settings does not change one yet. Do not edit the file by hand while NightAgent runs. More in [Projects](PROJECTS.md).
 
 - The folder must exist. Adding, changing or removing a project never creates, changes or deletes a folder or a file in it (only the folder picker of Settings can make a new, empty folder, when you ask it to): removing a project keeps its entry, with the state `removed`, and leaves the folder alone. An ID of a removed project is never used again, because old runs name it. The folder of a removed project can be a project again. `?state=removed` on the list shows the removed ones.
 - A project chooses a folder and is not a sandbox: a prompt that works in it can still reach whatever the service account can. So any folder of the machine can be a project, a hidden one too. The path is stored with its links resolved.

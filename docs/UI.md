@@ -122,6 +122,12 @@ One step can have several next steps. They start together when it ends, as far a
 - **After creating.** The sheet closes, the list is read again, and a note says "<name> was added." followed by the warnings of the service. If that read fails, the project of the answer is shown. The sheet stands beside the list and the empty state, not inside them, so reading the list again never drops what was typed.
 - **Remove.** The dialog "Remove <name> from NightAgent?" first reads `GET /api/projects/{id}` and shows the name and folder it finds, with the tag of that answer. **Remove** stays disabled until it is read; a read error has **Try again**. It sends `DELETE` with `If-Match` set to the tag. The folder is never touched: the note says "<name> was removed. Its folder is still there." If the tag is old (412), the list is read again and the note says "<name> was changed somewhere else, so it was not removed. The list is up to date now."; a project that is gone already ends with "<name> was already removed." When the list cannot be read after either, the note says what became of the removal and has **Read again**, which keeps the page as it is until the list is there. Another error stays in the dialog as "Not removed: <message>". **Keep the project** has the focus first; nothing closes the dialog while it removes. When the row is gone the focus goes to **New project**.
 
+## The projects folder in Folders & history
+
+**Settings › Folders & history** has the row **Projects folder**, after **Reports**, like the other folders. It says where NightAgent will make the folders of new projects, who will write there, and that it has no effect yet. A folder that is not made yet is the normal state before the first project that NightAgent makes, so the row shows a faint dot and "Not made yet", not a warning; a conflict with another folder still shows in red. Save never makes it.
+
+Five fields follow the settings of files, in the same section: **Temporary project lives for** and **Warn before the end** and **Keep in the trash for** (days), **Least free space** (GB, 0 switches it off) and **Longest clone** (text such as `10m`). Each says "No effect until NightAgent …" in its help. The words are in `web/src/pages/settings/metadata.ts`.
+
 ## The form of an SFTP source
 
 **Settings › Sources › Add source › SFTP** shows only what the chosen sign-in needs.

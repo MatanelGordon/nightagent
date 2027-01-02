@@ -62,6 +62,9 @@ func (s *settings) folderSourceApart(config sourceConfig, others []sourceConfig,
 	if s.str("folders", "context") != "" {
 		keys = append(keys, "context")
 	}
+	if projectsFolderChosen(s) {
+		keys = append(keys, "projects")
+	}
 	for _, item := range own {
 		for _, key := range keys {
 			if overlap(item.path, s.folder(key)) {
