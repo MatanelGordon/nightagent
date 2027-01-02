@@ -86,6 +86,30 @@ func TestProjectsMayMoveUnreadableSchedules(t *testing.T) {
 	}
 }
 
+// Another folder in the place of the opened one, as an empty one where a share was,
+// closes the gate at the next scan.
+func TestProjectsMayMoveSwappedSchedules(t *testing.T) {
+	m := servedSchedules(t, quietSettings(t, nil))
+	m.add("nightly", farInterval, "Work")
+	m.scan(time.Now())
+	open := func() bool {
+		m.e.mu.Lock()
+		defer m.e.mu.Unlock()
+		return m.e.projectsMayMove()
+	}
+	if !open() {
+		t.Fatal("the gate is closed when all is well")
+	}
+	must(t, os.Rename(m.root, m.root+"-away"))
+	must(t, os.Mkdir(m.root, 0750))
+	if !open() {
+		t.Error("the gate knows more than the last scan")
+	}
+	if m.scan(time.Now()); open() {
+		t.Error("the gate is open with another folder of the schedules")
+	}
+}
+
 // run-now has a loop with an hourly block, but it knows no schedules.
 func TestProjectsMayMoveRunNow(t *testing.T) {
 	s := quietSettings(t, nil)

@@ -334,6 +334,17 @@ func (e *engine) keepKnownPrompts(uses *projectUses, found map[string]definition
 	}
 }
 
+// addAllUsers adds all that uses a project, and what cannot be known for sure. found
+// is from readProjectTexts. The caller holds the files of the schedules, which are
+// held, and e.mu.
+func (e *engine) addAllUsers(uses *projectUses, found map[string]foundText, held heldSchedules) {
+	e.addRuns(uses, found)
+	e.addQueue(uses, found)
+	e.keepKnownPrompts(uses, held.found)
+	uses.addSchedules(held.found)
+	uses.doubt(held.unknown)
+}
+
 // saveUnused saves next, unless something uses the project of the gate. If that
 // cannot be known for sure, the project counts as in use. The look and the save are
 // one step under e.mu, so that no user is added between them. The locks are taken
@@ -348,12 +359,10 @@ func (e *engine) saveUnused(s *settings, gate projectGate, next projectsDisk) (r
 	projectTextsRead()
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.addRuns(uses, found)
-	if !gate.path {
-		e.addQueue(uses, found)
-		e.keepKnownPrompts(uses, held.found)
-		uses.addSchedules(held.found)
-		uses.doubt(held.unknown)
+	if gate.path {
+		e.addRuns(uses, found)
+	} else {
+		e.addAllUsers(uses, found, held)
 	}
 	if use := uses.of(gate.id); use.used() {
 		return projectInUse(use, gate.path), nil

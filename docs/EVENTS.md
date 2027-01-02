@@ -11,7 +11,7 @@ Every record in NightAgent's log files names one of the events below. [LOGS.md](
 - Names of fields end in their unit: `_ms`, `_s`, `_at` (a time in UTC), `_bytes`. Others are counts, names or words.
 - `debug` events are written only when `logs.level` is `debug`. `service.*` events are written at every level.
 
-122 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [Projects](#projects) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Activity page](#the-chat-of-the-activity-page) · [Schedules](#schedules) · [MCP and hooks](#mcp-and-hooks) · [The log itself](#the-log-itself) · [source](#source) · [ui](#ui) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
+123 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [Projects](#projects) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Activity page](#the-chat-of-the-activity-page) · [Schedules](#schedules) · [MCP and hooks](#mcp-and-hooks) · [The log itself](#the-log-itself) · [source](#source) · [ui](#ui) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
 
 ## Service and web server
 
@@ -863,7 +863,7 @@ What to do: Read err and correct the projects folder. Then press Try again, or r
 
 ### `project.measure_failed`
 
-**warn**. The files of a temporary project could not be measured, so no new warning begins and the last size stays. It is written once for each try, which comes once a day.
+**warn**. The files of a temporary project could not be measured, so no new warning begins and the last size stays. It is written once for each try, which comes once a day. When the time of the project is over the service looks each hour, and project.held has the reason.
 
 What to do: Read why. time: check that the disk answers, or move files out of the project. replaced: bring back the folder that NightAgent made. unreadable: read err and correct the permissions or the disk.
 
@@ -872,6 +872,16 @@ What to do: Read why. time: check that the disk answers, or move files out of th
 | `project` | The ID of the project. |
 | `why` | time (it took more than 60 seconds, or an earlier look at the folder still hangs), replaced (the folder is gone, or is not the one that NightAgent made for the project) or unreadable (anything else, see err). |
 | `err` | The full error text, at most 2,000 characters. |
+
+### `project.held`
+
+**info**. The time of a temporary project is over, a whole warning has passed, and something keeps the project. The service looks once an hour. It writes one event for each reason when it finds it, and another one when the reason went away and came back, or when the time of the project is over anew. This release moves and deletes nothing, also without a reason.
+
+| Field | Meaning |
+|---|---|
+| `project` | The ID of the project. |
+| `why` | mark (the projects folder cannot be used, or its mark is not the one of the list), replaced (the folder is gone, is not the one that NightAgent made for the project, or is not in the projects folder of the settings), unreadable (something in the folder, or the list of mounted disks, could not be read), time (the look at the folder took more than 60 seconds, or an earlier one still hangs), mounted (another disk or folder is mounted in the folder), git (there is a git repository in it, which NightAgent does not check yet), in_use (an unfinished run, a prompt of the chain or a schedule uses it, also a schedule that is off), unknown (NightAgent cannot know whether something uses it) or busy (a download, a push or a clone works in it). |
+| `problem` (optional) | What could not be read or was not as it must be: for mark, replaced, unreadable, time and unknown. |
 
 ### `project.unavailable`
 

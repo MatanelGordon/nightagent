@@ -217,7 +217,7 @@ A temporary project has a number of days, from 1 to 365. Only a project whose fo
 
 **This release only warns.** It moves and deletes nothing, also when the days are over.
 
-**How the days count.** They begin again with each activity: the project was made or changed, a step in it started or ended, or a file, folder or link in `work/` or `context/` changed. A rename and a deletion count too, because they change the time of the folder. NightAgent takes the latest of these times and adds the days: that is the end of the project.
+**How the days count.** They begin again with each activity: the project was made or changed, a step in it started or ended, or a file, folder or link in `work/`, in `context/` or beside them changed. A rename and a deletion count too, because they change the time of the folder. NightAgent takes the latest of these times and adds the days: that is the end of the project.
 
 **Once an hour** the service looks at its temporary projects, and for the first time as soon as the queue and the schedules have loaded. `nightagent run-now` does not look at them. The files are measured once a day, so a change of a file can take a day to show. A measurement follows no link and changes nothing. It may take 60 seconds for each project. Before a warning begins the files are measured once more, so that a change since the last measurement counts.
 
@@ -233,13 +233,33 @@ A temporary project has a number of days, from 1 to 365. Only a project whose fo
 **What holds a project.** The project then says why, and what to do:
 
 - **A time more than a day ahead**, of a file or of the project itself. It proves nothing, so the days are not counted and there is no warning. Correct the clock of the machine, or the time of the file. When the clock was wrong during a change or a run, then also save a change of the project, or run a prompt in it, so that it gets the right time. A time up to a day ahead counts as now.
-- **A measurement that failed.** The last size that is known stays, and no new warning begins. A warning that stands goes on. NightAgent tries again a day later. Each try that failed has the event `project.measure_failed` with the reason:
+- **A measurement that failed.** The last size that is known stays, and no new warning begins. A warning that stands goes on. NightAgent tries again a day later, or an hour later when [the time is over](#when-the-time-is-over). The event `project.measure_failed` comes at most once a day and has the reason:
   - `time`: it took more than 60 seconds, or an earlier look at the folder still hangs. Check that the disk answers, or move files that the project does not need out of it.
   - `replaced`: the folder is gone, or it is not the one that NightAgent made. Bring the right folder back, as for [a step that says `replaced`](#when-a-step-says-replaced).
   - `unreadable`: anything else, such as a folder that NightAgent may not open. The event has the error.
 - **No look for more than two days.** The service does not look at its projects while the queue or the schedules could not be loaded. No new warning begins. Look in the [service log](OPERATIONS.md) for the error, correct it, and restart NightAgent.
 
-When you choose that the project stays, its warning and its size are forgotten.
+### When the time is over
+
+The time of a project is over when its days have ended and a whole warning has passed. This release then still moves and deletes nothing. From then on, once an hour, the service looks for everything that would keep the folder where it is. The look changes nothing in the projects folder. It measures the files too, so an activity that it finds ends the warning.
+
+Each reason is a sentence in `status.held`, which the page of the project shows, and has one event `project.held`. The event comes again when the reason went away and came back, and for each reason when the time of the project is over anew, for example after an activity. It has the cause that was found first: when a reason stays and only its cause changes, there is no new event. After you correct something, the next look can take an hour. When nothing keeps the project, nothing happens either.
+
+| `why` in `project.held` | What keeps the project                                                                                                                                                                                  | What you can do                                                                                                                           |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `mark`                  | The projects folder cannot be used, a folder that it must be separate from (such as that of a source) does not answer, or its hidden file `.nightagent-projects` is missing or is that of another list. | Check that the disk is mounted and that `folders.projects` names the right folder. If you moved the folder, move the hidden file with it. |
+| `replaced`              | The folder is gone, is not the one that NightAgent made, or is not in the projects folder of the settings.                                                                                              | Bring the right folder back, as for [a step that says `replaced`](#when-a-step-says-replaced).                                            |
+| `unreadable`            | Something in the folder, or the list of mounted disks, could not be read.                                                                                                                               | Read `problem` in the event, and correct the permissions or the disk.                                                                     |
+| `time`                  | The look took more than 60 seconds, or an earlier one still hangs.                                                                                                                                      | Check that the disk answers, or move files that the project does not need out of it.                                                      |
+| `mounted`               | Another disk or folder is mounted in the folder.                                                                                                                                                        | Unmount it.                                                                                                                               |
+| `git`                   | There is a git repository in the folder, at any depth.                                                                                                                                                  | Nothing for now, see below.                                                                                                               |
+| `in_use`                | An unfinished run, a prompt in the Queue or a schedule uses the project, also a schedule that is off.                                                                                                   | Wait until the run ends. Choose another project for the prompts and schedules.                                                            |
+| `unknown`               | NightAgent cannot know whether something uses the project, for example because a schedule cannot be read.                                                                                               | Read `problem` in the event and correct it.                                                                                               |
+| `busy`                  | A download, a push or a clone works in the folder. No release has one yet.                                                                                                                              | Wait until it has ended.                                                                                                                  |
+
+**A project with a git repository always stays for now.** NightAgent cannot check yet whether all work in it was pushed. If you do not need the project any more, save what you need, remove the project and delete the folder yourself.
+
+When you choose that the project stays, its warning, its size and these reasons are forgotten.
 
 ## Trash
 

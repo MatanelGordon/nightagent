@@ -78,6 +78,9 @@ type projectClock struct {
 	Files      int64           `json:"files"`
 	Newest     *time.Time      `json:"newest,omitempty"`  // the newest time of a file or folder
 	Warning    *projectWarning `json:"warning,omitempty"` // nil outside a warning
+	// Held are the words of projects_held.go that held the project when a sweep last
+	// looked. It is empty until the time of the project is over.
+	Held []string `json:"held,omitempty"`
 }
 
 type projectWarning struct {

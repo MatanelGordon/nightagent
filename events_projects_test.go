@@ -14,13 +14,14 @@ var _ = registerEventLines(
 	"project.removed info project name files_kept",
 	"project.expiring info project expires_at trash_at bytes files",
 	"project.measure_failed warn project why",
+	"project.held info project why problem?",
 	"project.unavailable warn project why path?",
 	"project.save_failed error file action",
 	"project.state_failed error file",
 )
 
 func init() {
-	for _, name := range []string{"project.created", "project.create_failed", "project.changed", "project.removed", "project.expiring", "project.measure_failed", "project.unavailable", "project.save_failed", "project.state_failed"} {
+	for _, name := range []string{"project.created", "project.create_failed", "project.changed", "project.removed", "project.expiring", "project.measure_failed", "project.held", "project.unavailable", "project.save_failed", "project.state_failed"} {
 		newerThanNight[name] = true
 	}
 }
@@ -57,6 +58,12 @@ var _ = addEventCases(
 		c := newClockTest(t, 7, nil)
 		c.measures(false)
 		c.sweep(0)
+	}},
+	eventCase{event: "project.held", cause: func(t *testing.T, got *capturedEvents) {
+		c := newClockTest(t, 7, nil)
+		c.folder("shop", "work", ".git")
+		datedBox(t, c.box(), clockStart)
+		c.over()
 	}},
 	eventCase{event: "project.unavailable", cause: func(t *testing.T, got *capturedEvents) {
 		s := quietSettings(t, nil)
