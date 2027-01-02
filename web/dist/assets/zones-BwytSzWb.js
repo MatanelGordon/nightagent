@@ -1,0 +1,1 @@
+function e(){let e=Intl.supportedValuesOf?.(`timeZone`)??[];return[...new Set([`UTC`,Intl.DateTimeFormat().resolvedOptions().timeZone,...e])].filter(Boolean).sort()}export{e as t};
