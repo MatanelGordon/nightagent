@@ -100,6 +100,8 @@ func TestSFTPClaimCopiedPromptRunsOnce(t *testing.T) {
 		if files := server.files(t, "/prompts"); len(files) != 1 || !strings.Contains(files[0], "/claims/") {
 			t.Fatalf("the server has %q, want the original in its claim", files)
 		}
+		claim, _, _ := strings.Cut(server.files(t, "/prompts")[0], "=")
+		server.showTime(claim, time.Now().Add(-time.Hour))
 		if ran := begin(); len(ran) != 0 {
 			t.Fatalf("the next run has %q", ran)
 		}
@@ -127,8 +129,9 @@ func TestSFTPClaimCopiedPromptRunsOnce(t *testing.T) {
 	})
 }
 
-// An original from just now can still be open in an upload. It is not deleted at
-// the end of its start, which is no failure, and the next start compares it.
+// An original from just now can still be open in an upload. Without the time to
+// look at it again it is not deleted at the end of its start, which is no
+// failure, and a later start compares it.
 func TestSFTPClaimCopiedPromptFromJustNowWaitsClaimed(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second) // never the quiet time
 	defer cancel()
@@ -154,6 +157,8 @@ func TestSFTPClaimCopiedPromptFromJustNowWaitsClaimed(t *testing.T) {
 			server.wantFiles(t, claim+"=the text")
 			if test.late != "" {
 				server.upload(t, claim, test.late)
+			} else {
+				server.showTime(claim, time.Now().Add(-time.Hour))
 			}
 			_, err = server.source(t, nil).Begin(ctx, sftpClaimRan("next", "one", "night", "1a-x.md=the text", "2a-old.md=old"))
 			must(t, err)

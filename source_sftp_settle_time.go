@@ -3,15 +3,47 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"path"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
 // errSFTPUnsettled is a claim of an earlier start that Begin had no time for.
 var errSFTPUnsettled = errors.New("the time of the start was not enough to end this claim of an earlier start, so it stays claimed and the next start goes on with it")
+
+// errSFTPNoClock is a claimed file whose text ran, and whose age is not known.
+var errSFTPNoClock = errors.New("the time of the server is not known, so the file stays claimed and the next start looks at it again")
+
+// beginClock gives the time of the server, which is that of the claim folder of
+// the new start, made just now as Claim does it. It is asked for once, and only
+// when a file needs it. Claim uses the folder, and a later Begin drops one that
+// stayed empty. An empty folder from before would show an older time, so that
+// one goes first.
+func (s *sftpSource) beginClock(conn *sftpConn, names []string) func() (time.Time, error) {
+	return sync.OnceValues(func() (time.Time, error) {
+		full, err := sftpBelow(s.folder, names...)
+		if err != nil {
+			return time.Time{}, err
+		}
+		sftpDropFolder(conn, full)
+		if _, err = sftpMakeFolders(conn, s.folder, names...); err == nil {
+			conn.allow(sftpAnswerBytes)
+			info, lookErr := conn.Lstat(full)
+			if lookErr == nil {
+				return info.ModTime(), nil
+			}
+			err = conn.problem(lookErr)
+		}
+		if conn.Dead() || conn.ctx.Err() != nil {
+			return time.Time{}, err
+		}
+		return time.Time{}, fmt.Errorf("%w: %w", errSFTPNoClock, err)
+	})
+}
 
 // sftpKeptAtBegin says what of the files that stay claimed is for the report. An
 // error ends Begin.
@@ -22,6 +54,8 @@ func sftpKeptAtBegin(conn *sftpConn, left []sourceLeft) (kept []sourceLeft, err 
 			// Somebody writes to it right now. It stays held, and the next start
 			// compares it again.
 			kept = append(kept, item)
+		case errors.Is(item.Err, errSFTPNoClock):
+			kept = append(kept, item) // Its text ran, so nothing waits in it.
 		case item.Why != "not_removed" || conn.Dead() || conn.ctx.Err() != nil:
 			// One that did not run, or has a new text, must not wait unseen.
 			return kept, item.Err

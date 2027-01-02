@@ -13,6 +13,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Two rules hold for every path through this file:
@@ -58,8 +59,9 @@ func (s *sftpSource) settleInstance(conn *sftpConn, start sourceStart, instance 
 		file          os.FileInfo
 	}
 	var large []largeClaim
+	clock := s.beginClock(conn, sftpClaimFolder(instance, start.Token, s.config.ID))
 	fateOf := func(token, folder, name string) sftpClaimFate {
-		return sftpTextFate(conn, folder, name, func(digest string) (same, known bool) { return start.ranText(token, name, digest) })
+		return sftpTextFate(conn, folder, name, func(digest string) (same, known bool) { return start.ranText(token, name, digest) }, clock)
 	}
 	for _, info := range infos {
 		token, source, ok := sftpClaimOf(info)
@@ -118,7 +120,13 @@ const sftpSettleSmall = 64 << 10
 // neither does a connection that is lost in the read, or the end of the time. Such
 // a file stays claimed, and the next start compares it. In replaced, the rest of an
 // upload would arrive where nothing ever runs it.
-func sftpTextFate(conn *sftpConn, folder, name string, ran func(digest string) (same, known bool)) sftpClaimFate {
+//
+// A file from just now stays claimed too when its text ran: an upload can still
+// have it open, and what it writes after the delete would be lost. clock gives
+// the time of the server. A file whose time is later than that, or that has none,
+// does not count as one from just now: nothing would ever make it old, and its
+// text ran, so it is deleted.
+func sftpTextFate(conn *sftpConn, folder, name string, ran func(digest string) (same, known bool), clock func() (time.Time, error)) sftpClaimFate {
 	conn.allow(sftpAnswerBytes)
 	_, current, err := sftpRead(conn, folder, name, sftpMaxPromptBytes)
 	if errors.Is(err, errPromptGone) {
@@ -133,6 +141,13 @@ func sftpTextFate(conn *sftpConn, folder, name string, ran func(digest string) (
 	same, known := ran(current.Digest)
 	switch {
 	case same:
+		now, err := clock()
+		if err != nil {
+			return sftpClaimFate{end: sftpClaimStays, err: sftpHide(err, conn.secret)}
+		}
+		if current.Changed.Unix() > 0 && !current.Changed.After(now.Add(time.Second)) && !sftpIsQuiet(current, now) {
+			return sftpClaimFate{end: sftpClaimStays}
+		}
 		return sftpClaimFate{end: sftpClaimDone, version: current.Version}
 	case known:
 		return sftpClaimFate{end: sftpClaimBack}
@@ -356,14 +371,18 @@ func (s *sftpSource) Finish(ctx context.Context, lease sourceLease, committed bo
 	if state.claimed {
 		left = s.finishClaims(ctx, lease, state, committed, taken)
 	}
-	// One of these may be claimed after all, and then that is what counts.
-	for _, more := range [][]sourceLeft{state.left, s.unsettled(state)} {
+	// One of these may be claimed after all, and then that is what counts. What
+	// Begin set aside is another file of that name, which hides no prompt that was
+	// left in the folder.
+	add := func(more, known []sourceLeft) {
 		for _, item := range more {
-			if !slices.ContainsFunc(append(left, state.aside...), func(known sourceLeft) bool { return known.Name == item.Name }) {
+			if !slices.ContainsFunc(known, func(known sourceLeft) bool { return known.Name == item.Name }) {
 				left = append(left, item)
 			}
 		}
 	}
+	add(state.left, left)
+	add(s.unsettled(state), slices.Concat(left, state.aside))
 	left = append(left, state.aside...)
 	for i := range left {
 		left[i].Name = sftpNamed(left[i].Name, s.target.Password)
@@ -394,9 +413,9 @@ func (s *sftpSource) finishClaims(ctx context.Context, lease sourceLease, state 
 		}
 		took := func(name string) bool { _, ok := ran[name]; return ok }
 		_, left, err = s.settleFolder(conn, lease.Start.Token, folder, took, func(file os.FileInfo) sftpClaimFate {
-			if state.young[file.Name()] {
-				// The original of a copy in the chain, from just now: an upload may still
-				// have it open. The next Begin compares it with the text that ran.
+			if _, young := state.young[file.Name()]; young {
+				// The original of a copy in the chain, which was not seen quiet: an upload
+				// may still have it open. The next Begin compares it with the text that ran.
 				return sftpClaimFate{end: sftpClaimStays}
 			}
 			entry := ran[file.Name()]

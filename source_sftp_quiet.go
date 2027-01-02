@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"slices"
 	"time"
 )
 
@@ -33,8 +34,8 @@ var errSFTPBeingWritten = errors.New("it was written to just now")
 // seconds of SFTP (sftpIsQuiet). A time in the future, or none at all, says nothing about the
 // age, so such a prompt is watched too.
 //
-// The original of a copy in the chain never waits: its text runs in any case, so
-// the start must take it away. Finish sees to one that is young.
+// The original of a copy in the chain is claimed without the wait: its text runs
+// in any case, so the start must take it away. lookAgain sees to one that is young.
 //
 // young are the names of the prompts that make the others wait.
 func sftpQuietSplit(entries []sourceEntry, now time.Time, chainOf func(sourceEntry) string) (quiet, watch []sourceEntry, young []string) {
@@ -123,13 +124,53 @@ func (s *sftpSource) stillQuiet(conn *sftpConn, state *sftpLease, entries []sour
 	return quiet, gone, left, written, nil
 }
 
+// lookAgain reads the claimed originals from just now once more, after the quiet
+// time. One that is as it was at the first read is quiet, so Finish deletes it
+// like every other prompt that ran. One with another text did not run from its
+// copy: it goes back to the folder, and back has it. Everything else stays taken
+// and young: the copies run whatever comes here, so a failure only leaves the
+// originals claimed, and the next Begin compares them.
+func (s *sftpSource) lookAgain(conn *sftpConn, token string, state *sftpLease, folder string, entries []sourceEntry) (back []sourceEntry) {
+	for _, entry := range entries {
+		_, current, err := sftpRead(conn, folder, entry.Name, sftpMaxPromptBytes)
+		switch {
+		case conn.Dead() || conn.ctx.Err() != nil:
+			return back
+		case err != nil || state.digests[entry.Name] == "":
+			continue
+		case current.Digest == state.digests[entry.Name]:
+			if current.Version == state.young[entry.Name] {
+				delete(state.young, entry.Name)
+			}
+			continue
+		}
+		if _, err = s.giveBack(conn, token, folder, entry.Name); err != nil {
+			continue
+		}
+		delete(state.young, entry.Name)
+		state.sent[entry.Name] = false
+		back = append(back, entry)
+	}
+	return back
+}
+
+// sftpTookNothing says whether a claim that lost these entries leaves the start
+// nothing. The first steps of a chain that lost a later one do not run either.
+func sftpTookNothing(entries, lost []sourceEntry, chainOf func(sourceEntry) string) bool {
+	lostChains := map[string]bool{}
+	for _, entry := range lost {
+		lostChains[chainOf(entry)] = true
+	}
+	return !slices.ContainsFunc(entries, func(entry sourceEntry) bool { return !lostChains[chainOf(entry)] })
+}
+
 // leavePrompts ends a claim that leaves prompts in the folder, because those in
-// written are too young. lost are all that it did not take, with left among them.
+// written are too young or have another text than was read. lost are all that it did not take, with left among them.
 // When it took others, the report of Finish names what is left. When it took
 // nothing, that is an error: a start that only finds nothing counts as the one of
 // the working hours, and the prompts would wait for the next opening. After an
 // error the chain tries again soon.
-func (s *sftpSource) leavePrompts(state *sftpLease, all int, lost, left []sourceEntry, written []string) ([]sourceEntry, error) {
+func (s *sftpSource) leavePrompts(state *sftpLease, entries, lost, left []sourceEntry, written []string, chainOf func(sourceEntry) string) ([]sourceEntry, error) {
 	if len(left) == 0 {
 		return lost, nil
 	}
@@ -138,7 +179,7 @@ func (s *sftpSource) leavePrompts(state *sftpLease, all int, lost, left []source
 		names = fmt.Sprintf("%s (and %d more)", names, more)
 	}
 	err := fmt.Errorf("%s: %w and may still be uploaded, so it stays in its source with its chain, and the next start takes it", names, errSFTPBeingWritten)
-	if len(lost) == all {
+	if sftpTookNothing(entries, lost, chainOf) {
 		return lost, err
 	}
 	state.leave(left, err)

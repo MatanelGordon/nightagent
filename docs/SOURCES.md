@@ -323,7 +323,12 @@ runs in that start, the chain tries again after 5 minutes.
 
 The original of a prompt that you **added to the chain** does not wait: its copy
 runs, so the start always takes the original away. When the original is from just
-now, it stays claimed until the next start, which compares it again.
+now, the start looks at it again after the same 10 seconds and removes it at its
+end when nothing changed. If it changed meanwhile, or the time is not enough, it
+stays claimed for a later start; another complete text goes back to the folder.
+
+A prompt that gets another text between the moment a start reads it and the claim
+is treated like one that is still being uploaded.
 
 **What the server must do.** OpenSSH offers a rename that is one step,
 `posix-rename@openssh.com`, and a claim uses it. How safe a claim is depends on
@@ -371,7 +376,8 @@ those in `claims/<its instance>/`:
 - the claim of another source ID of the same instance is left alone, and held;
 - a prompt whose name is in the run of that start is read again, and its text is
   compared with the text that the run has. The same text ran, and the file is
-  deleted. Another text never ran, such as the rest of a late upload or a newer
+  deleted; when somebody wrote to it in the last 10 seconds, it stays claimed and
+  a later start deletes it. Another text never ran, such as the rest of a late upload or a newer
   version of a prompt that the run has from the chain: it is given back and can
   run;
 - when that cannot be compared, the file is moved to
@@ -382,7 +388,9 @@ those in `claims/<its instance>/`:
   meanwhile, the **new one wins**, and the old one is moved to
   `.nightagent/replaced/<token>/` (or `<token>-2` and so on, when that has the
   name already). It never runs by itself and NightAgent never deletes it; look at
-  it and remove it by hand.
+  it and remove it by hand. When the time of a start was not enough to end an
+  earlier claim, a new prompt of that name can run first, and the older text can
+  then come back and run **after the newer one**.
 
 When a run starts, the log names each file that this start moved to `replaced`
 (`prompt.kept` with `why` `set_aside`; its `err` has the folder). Only a start
