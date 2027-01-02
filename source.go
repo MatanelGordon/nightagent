@@ -266,7 +266,8 @@ func (e *engine) reopenSources(s *settings) error {
 
 // settleCopies marks the unfinished copies (and those that gave up) to removed
 // sources as skipped, and makes those due that wait after a failure for a source
-// whose connection changed. A copy that gave up starts a fresh row of tries. It does so in all runs or in none. It writes the runs itself, because
+// whose connection changed. Every copy of a changed connection, also one that
+// gave up, starts a fresh row of tries. It does so in all runs or in none. It writes the runs itself, because
 // persist stops the engine at the first error, and an undone change is no reason
 // for that.
 func (e *engine) settleCopies(removed, changedConnections map[string]bool) error {
@@ -292,8 +293,9 @@ func (e *engine) settleCopies(removed, changedConnections map[string]bool) error
 				// A new connection may work: a fresh row of tries, as after Copy now. The last error stays.
 				step.Publish.State, step.Publish.Next = "queued", time.Time{}
 				step.Publish.Tries, step.Publish.First = 0, time.Time{}
-			case changedConnections[step.Source] && state == "queued" && !step.Publish.Next.IsZero():
+			case changedConnections[step.Source] && state == "queued" && (!step.Publish.Next.IsZero() || step.Publish.Tries != 0 || !step.Publish.First.IsZero()):
 				step.Publish.Next = time.Time{}
+				step.Publish.Tries, step.Publish.First = 0, time.Time{}
 			default:
 				continue
 			}
@@ -470,7 +472,7 @@ func (e *engine) sourceStatusLocked(config sourceConfig) map[string]any {
 	default:
 		health = "ok"
 	}
-	status := map[string]any{"health": health, "publishing": state.Publishing, "copies_waiting": 0}
+	status := map[string]any{"health": health, "publishing": state.Publishing, "copies_waiting": 0, "copies_failed": 0}
 	if !state.LastReadAt.IsZero() {
 		status["last_read_at"] = state.LastReadAt
 		status["last_read_ms"] = state.LastReadMS
@@ -486,15 +488,23 @@ func (e *engine) sourceStatusLocked(config sourceConfig) map[string]any {
 		status["publish_error"] = state.PublishError
 		status["publish_error_at"] = state.PublishAt
 	}
-	waitingCopies := 0
+	waitingCopies, failedCopies := 0, 0
 	for _, r := range e.runs {
 		for _, step := range r.Steps {
-			if step.Source == config.ID && step.Publish != nil && step.Publish.State == "queued" {
+			if step.Source != config.ID || step.Publish == nil {
+				continue
+			}
+			switch step.Publish.State {
+			case "queued":
 				waitingCopies++
+			case "failed":
+				// Copies that gave up stay counted: removing the source drops them.
+				failedCopies++
 			}
 		}
 	}
 	status["copies_waiting"] = waitingCopies
+	status["copies_failed"] = failedCopies
 	if waiting, listedAt, ok := sourceWaitingCacheStatus(e, config.ID); ok {
 		status["waiting"] = waiting
 		status["listed_at"] = listedAt
@@ -520,8 +530,8 @@ type sourceStartResult struct {
 
 // publishState is the copy of one step's answers. State is queued (due at
 // Next), publishing, done, skipped (it will never run) or failed (NightAgent
-// gave up after too many failures; only Copy now or a changed connection of the
-// source tries again). First is the time of the first failure in the current row
+// gave up after too many failures; only Copy now, a changed connection of the
+// source or a restart tries again). First is the time of the first failure in the current row
 // of failures: a copy saved before it existed has none until its next failure.
 type publishState struct {
 	State string    `json:"state"`

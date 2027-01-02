@@ -57,16 +57,18 @@ export function copyView(step: HistoryStep, sources: Source[] | null, now = Date
 
 // copyNotes says above the steps which answers are not at their source yet, one sentence for each source.
 export function copyNotes(steps: HistoryStep[], sources: Source[] | null): string[] {
-  const counts = new Map<string, { label: string; kind: 'failed' | 'stopped' | 'held'; count: number }>();
+  const counts = new Map<string, { label: string; kind: 'failed' | 'stopped' | 'held'; count: number; off: boolean }>();
   for (const step of steps) {
-    const { kind } = copyView(step, sources);
+    const { kind, canCopy } = copyView(step, sources);
     if (kind !== 'failed' && kind !== 'stopped' && kind !== 'held') continue;
     const key = `${kind}/${stepSource(step)}`;
-    counts.set(key, { label: stepSourceLabel(step, sources), kind, count: (counts.get(key)?.count ?? 0) + 1 });
+    counts.set(key, { label: stepSourceLabel(step, sources), kind, count: (counts.get(key)?.count ?? 0) + 1, off: kind === 'stopped' && !canCopy });
   }
-  return [...counts.values()].map(({ label, kind, count }) => {
+  return [...counts.values()].map(({ label, kind, count, off }) => {
     const answers = plural(count, 'answer');
     const them = count === 1 ? 'it' : 'them';
+    // Copy now is refused while the source is off, and a switch-on does not try a copy that gave up.
+    if (kind === 'stopped' && off) return `${answers} could not be copied to ${label}, and NightAgent stopped trying. You can read ${them} here; switch ${label} on first, then use Copy now.`;
     if (kind === 'stopped') return `${answers} could not be copied to ${label}, and NightAgent stopped trying. You can read ${them} here; use Copy now to try again when ${label} works.`;
     return kind === 'failed'
       ? `${answers} could not be copied to ${label} yet. You can read ${them} here; NightAgent keeps trying.`

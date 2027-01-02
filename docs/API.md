@@ -90,7 +90,8 @@ Encode each filename or run ID separately in URL paths. API errors return JSON w
     "waiting": 3,
     "listed_at": "2026-12-23T16:00:00Z",
     "publishing": 0,
-    "copies_waiting": 1
+    "copies_waiting": 1,
+    "copies_failed": 0
   }
 }
 ```
@@ -104,7 +105,7 @@ Encode each filename or run ID separately in URL paths. API errors return JSON w
 | `last_error_at`, `last_error` | The last failed read, in a plain sentence. |
 | `last_start` | What the last start took from this source: `at`, `trigger`, `taken`, `held`, `held_by` (who holds them), and `skipped` or `error`. |
 | `waiting`, `listed_at` | The number of waiting prompts, and when they were listed. |
-| `publishing`, `copies_waiting` | Steps whose answers are being copied now, and steps whose copy waits. |
+| `publishing`, `copies_waiting`, `copies_failed` | Steps whose answers are being copied now, steps whose copy waits, and steps whose copy gave up (`failed`). Removing the source skips all of them for good, so wait for 0 in both counts first. |
 | `publish_error`, `publish_error_at` | The last failed copy. |
 
 Send the same object without `builtin`, `environment` or `status` to create or replace a source. The fields specific to its kind stay inside `fields`. Every create, replace, delete and reorder requires the current quoted `etag` in `If-Match`: a missing header answers 428 `precondition_required`, and an old one answers 412 `revision_changed`. The `etag` also changes when NightAgent restarts. A successful mutation returns the new `etag` and an `ETag` header. Source changes apply without restarting NightAgent and are recorded as `settings.changed`.
@@ -195,11 +196,11 @@ A step's `publish` is `{state,next,tries,error,at,first_failed}`:
 | --- | --- |
 | `queued` | Waits until `next`. `tries` counts the failed attempts, and `error` is the last one. While the source is off, the copy stays `queued` and is held. |
 | `publishing` | The copy is under way. |
-| `failed` | NightAgent gave up after 100 failed tries or 7 days after the first failure (`first_failed`, when the row began): `next` is empty, and `tries` and `error` keep the last state. Nothing is tried until **Copy now**, or a change to the source's connection. |
+| `failed` | NightAgent gave up after 100 failed tries or 4 days of trying: `next` is empty, and `tries` and `error` keep the last state. `first_failed` is the first failure of the row, moved on by the time in which nothing was tried (source off, service stopped). Nothing is tried until **Copy now**, a change to the source's connection, or a restart, which gives it one more try (one more failure ends it again). |
 | `done` | The answers are in the source. |
 | `skipped` | There will be no copy, for example because the source was removed. |
 
-`POST /api/runs/{run}/{prompt}/copy` sets `next` to now, keeps `tries`, and answers 202 with `{publish}`. On a `failed` copy it makes a new row instead: `queued`, due now, `tries` 0 and no `first_failed`, with the last `error` kept until the next end. Sending it twice makes one copy. It answers 404 `not_found` for an unknown run or step, 500 when the change cannot be saved, and 409 otherwise: `source_gone` (removed), `source_off`, `copy_running` or `copy_not_pending` (nothing is waiting or failed).
+A change to the connection starts a fresh row (`tries` 0, no `first_failed`) for every waiting copy and every failed one. `POST /api/runs/{run}/{prompt}/copy` sets `next` to now, keeps `tries`, and answers 202 with `{publish}`. On a `failed` copy it makes a new row instead: `queued`, due now, `tries` 0 and no `first_failed`, with the last `error` kept until the next end. Sending it twice makes one copy. It answers 404 `not_found` for an unknown run or step, 500 when the change cannot be saved, and 409 otherwise: `source_gone` (removed), `source_off`, `copy_running` or `copy_not_pending` (nothing is waiting or failed).
 
 ### Prompts of a source
 

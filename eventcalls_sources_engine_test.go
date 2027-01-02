@@ -10,7 +10,7 @@ var _ = registerEventLines(
 	"source.collected info source taken held duration_ms",
 	"source.skipped warn source reason file? duration_ms",
 	"source.publish_failed warn folds source retry_at tries duration_ms",
-	"source.publish_gave_up error folds source tries first_failed_at duration_ms",
+	"source.gave_up error folds source tries first_failed_at duration_ms",
 	"source.published debug source files duration_ms",
 )
 
@@ -18,7 +18,7 @@ func init() {
 	newerThanNight["source.collected"] = true
 	newerThanNight["source.skipped"] = true
 	newerThanNight["source.publish_failed"] = true
-	newerThanNight["source.publish_gave_up"] = true
+	newerThanNight["source.gave_up"] = true
 	newerThanNight["source.published"] = true
 }
 
@@ -46,7 +46,7 @@ var _ = addEventCases(
 		dispatchPublishTest(e, time.Now())
 		waitPublishState(t, e, r.ID, p.Name, "queued")
 	}},
-	eventCase{event: "source.publish_gave_up", cause: func(t *testing.T, got *capturedEvents) {
+	eventCase{event: "source.gave_up", cause: func(t *testing.T, got *capturedEvents) {
 		e, src, r, p := publishTestRun(t, "gave-up-publish")
 		src.publishErr = errors.New("publish failed")
 		rowOfFailures(t, e, r, p, maxPublishTries-1, time.Now())

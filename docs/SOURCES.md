@@ -638,15 +638,18 @@ delays in minutes, capped at one hour. `source.publish_failed` records a retry;
 `source.published` is available at debug log level. A restart safely makes an
 interrupted copy wait again.
 
-A copy gives up after 100 failed tries or 7 days after the first of them,
-whichever comes first. It is then `failed`, shows `Copy failed · stopped after N
-tries` with the last error, and `source.publish_gave_up` (error) is written.
-Only a try that failed counts, so a source that is off, or a stop of the
-service, never uses up the time.
+A copy gives up after 100 failed tries or 4 days of trying, whichever comes
+first. It is then `failed`, shows `Copy failed · stopped after N tries` with the
+last error, and `source.gave_up` (error) is written. The check is made only
+right after a try that failed. Time in which nothing is tried (the source is off
+or the service is stopped) does not count, and a try cut short by a stop counts
+nothing. A restart gives a copy that gave up one more try, which is the way to
+use a password that was put right in the environment; one more failure ends it
+again.
 
 **Copy now** on a step tries a waiting copy at once instead of at its next
 turn. Pressing it twice still makes one copy. On a copy that gave up it starts
-a new row of tries, and so does a change to the source's connection.
+a new row of tries, and so does a change to the source's connection, for every copy of the source, also one that still waits. While the source is off, switch it on first: **Copy now** is refused until then.
 Removing the source skips it.
 
 A read-only folder or S3 source keeps its prompts untouched, but still
@@ -674,8 +677,9 @@ are in the chain, you choose:
   its answer is copied to the new source.
 - **Drop them:** they leave the chain. The waiting originals stay in the source.
 
-Copies that were still waiting are skipped for good. To let them finish, wait
-until no copies are waiting before you remove the source.
+Copies that were still waiting, and copies that gave up, are skipped for good.
+To let them finish, wait until `copies_waiting` and `copies_failed` are 0 (or
+use **Copy now** on the failed ones) before you remove the source.
 
 ## Keep your sources when the VM is rebuilt
 
@@ -861,7 +865,7 @@ guess which one is right.
 - Check `source.skipped` when one source contributes no prompts to a start.
 - Check `prompt.kept` when a taken prompt remains in its source.
 - Check `source.publish_failed` for output permissions, capacity or network
-  failures. For an SFTP source also read the write checks of **Test connection**. Retrying is automatic for 100 tries or 7 days, and **Copy now** retries at once. After that `source.publish_gave_up` says that NightAgent stopped: use **Copy now** when the source works again.
+  failures. For an SFTP source also read the write checks of **Test connection**. Retrying is automatic for 100 tries or 4 days of trying, and **Copy now** retries at once. After that `source.gave_up` says that NightAgent stopped: switch the source on if it is off, then use **Copy now** when it works again.
 - Use lifecycle rules at the destination to expire published copies.
   NightAgent never removes a complete published run on its own.
 - Before you go back to a release without sources, see
