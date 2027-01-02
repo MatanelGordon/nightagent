@@ -156,7 +156,7 @@ func toolValue(value any) string {
 		if err != nil {
 			return `{"error":{"code":"internal_error","message":"The result could not be written."}}`
 		}
-		if text = hiddenJSON(decoded); len(text) > mcpResultChars { // Half of a JSON text is none.
+		if text = hiddenJSON(decoded, events.scrubber()); len(text) > mcpResultChars { // Half of a JSON text is none.
 			return `{"error":{"code":"too_large","message":"The result is too large to show at once.","next":"Look at one step with night_look what=step, or use a smaller limit."}}`
 		}
 	}

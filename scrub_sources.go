@@ -18,6 +18,8 @@ func settingSecrets(s *settings) []string {
 			values = append(values, secret)
 		}
 	}
+	// Also when the built-in model has no URL and is in no list.
+	values = append(values, extraHeaderSecrets(s.values["report"]["extra_headers"].(map[string]string), false)...)
 	for _, config := range s.sourceList() {
 		kind, ok := sourceKindNamed(config.Kind)
 		if !ok {
@@ -40,6 +42,9 @@ func settingSecrets(s *settings) []string {
 			if len(decoded) >= minSettingSecret {
 				values = append(values, decoded)
 			}
+		}
+		if model.ID != defaultModelID {
+			values = append(values, extraHeaderSecrets(model.ExtraHeaders, false)...)
 		}
 		if model.ID != defaultModelID && len(model.Token) >= minSettingSecret {
 			values = append(values, model.Token)

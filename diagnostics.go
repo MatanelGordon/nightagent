@@ -3,11 +3,13 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"syscall"
 	"time"
 )
@@ -94,6 +96,7 @@ func diagnosticModels(s *settings) []map[string]any {
 			"reserved_output": model.ReservedOutput, "reasoning_effort": model.ReasoningEffort,
 			"temperature": model.Temperature, "request_timeout": model.RequestTimeout.String(),
 			"chars_per_token": model.CharsPerToken,
+			"extra_headers":   slices.Sorted(maps.Keys(model.ExtraHeaders)), "extra_body": extraBodyKeys(model.ExtraBody), // names, no values
 		})
 	}
 	return result

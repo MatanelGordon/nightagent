@@ -57,6 +57,8 @@ var modelKinds = []modelKind{{
 		{Key: "temperature", Label: "Temperature", Help: "From 0 to 2.", Type: "decimal", Default: 0.2},
 		{Key: "request_timeout", Label: "Request timeout", Help: "How long one call may take.", Type: "duration", Default: "2m"},
 		{Key: "chars_per_token", Label: "Characters per token", Help: "Used to estimate prompt size before sending.", Type: "decimal", Default: 3.0},
+		{Key: "extra_headers", Label: "Extra headers", Help: "Sent with every request to this model, such as a key or a tenant for a gateway.", Type: "headers", Default: map[string]string{}, Secret: true},
+		{Key: "extra_body", Label: "Extra body (JSON)", Help: `A JSON object merged into every chat request, such as {"top_k": 20}.`, Type: "json", Default: ""},
 	},
 }}
 
@@ -77,6 +79,8 @@ type modelConfig struct {
 	Temperature                   float64
 	RequestTimeout                time.Duration
 	CharsPerToken                 float64
+	ExtraHeaders                  map[string]string // secret values
+	ExtraBody                     string            // the text of a JSON object, or ""
 	Uses                          []string
 	Builtin, usesSet              bool
 }
@@ -117,6 +121,7 @@ func modelFromReport(s *settings) modelConfig {
 		ContextWindow: s.integer("report", "context_window"), ReservedOutput: s.integer("report", "reserved_output"),
 		ReasoningEffort: s.str("report", "reasoning_effort"), Temperature: s.decimal("report", "temperature"),
 		RequestTimeout: s.duration("report", "request_timeout"), CharsPerToken: s.decimal("report", "chars_per_token"),
+		ExtraHeaders: s.values["report"]["extra_headers"].(map[string]string), ExtraBody: s.str("report", "extra_body"),
 	}
 }
 
@@ -293,6 +298,8 @@ func setModelFields(model *modelConfig, raw map[string]any, kind modelKind) erro
 	model.Temperature = values["temperature"].(float64)
 	model.RequestTimeout = values["request_timeout"].(time.Duration)
 	model.CharsPerToken = values["chars_per_token"].(float64)
+	model.ExtraHeaders = values["extra_headers"].(map[string]string)
+	model.ExtraBody = values["extra_body"].(string)
 	return nil
 }
 
@@ -328,6 +335,10 @@ func modelFieldValue(field modelField, value any) (any, error) {
 			return nil, errors.New("must be a duration")
 		}
 		return time.ParseDuration(text)
+	case "headers":
+		return readExtraHeaders(value)
+	case "json":
+		return readExtraBody(value)
 	}
 	return nil, fmt.Errorf("has unsupported field type %q", field.Type)
 }
@@ -388,7 +399,7 @@ func (s *settings) applyModelEnvironment(models []modelConfig) error {
 	}
 	targets := map[string]target{}
 	for i, model := range models {
-		keys := []string{"name", "uses", "url", "model", "token", "context_window", "reserved_output", "reasoning_effort", "temperature", "request_timeout", "chars_per_token"}
+		keys := []string{"name", "uses", "url", "model", "token", "context_window", "reserved_output", "reasoning_effort", "temperature", "request_timeout", "chars_per_token", "extra_headers", "extra_body"}
 		for _, key := range keys {
 			name := modelEnvironmentName(model.ID, key)
 			if earlier, exists := targets[name]; exists {
@@ -435,6 +446,16 @@ func (s *settings) applyModelEnvironment(models []modelConfig) error {
 			model.RequestTimeout, err = time.ParseDuration(raw)
 		case "chars_per_token":
 			model.CharsPerToken, err = strconv.ParseFloat(raw, 64)
+		case "extra_headers", "extra_body":
+			var value any
+			if value, err = modelExtraFromEnvironment(target.key, raw); err != nil {
+				break
+			}
+			if headers, ok := value.(map[string]string); ok {
+				model.ExtraHeaders = headers
+			} else {
+				model.ExtraBody = value.(string)
+			}
 		}
 		if err != nil {
 			return fmt.Errorf("models.%s.%s (%s): %w", model.ID, target.key, name, err)
@@ -476,4 +497,6 @@ func (s *settings) setReportModel(model modelConfig) {
 	s.values["report"]["temperature"] = model.Temperature
 	s.values["report"]["request_timeout"] = model.RequestTimeout.String()
 	s.values["report"]["chars_per_token"] = model.CharsPerToken
+	s.values["report"]["extra_headers"] = model.ExtraHeaders
+	s.values["report"]["extra_body"] = model.ExtraBody
 }

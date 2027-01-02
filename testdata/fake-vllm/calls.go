@@ -13,6 +13,7 @@ type record struct {
 	MaxTokens int             `json:"max_tokens"`
 	HasSchema bool            `json:"has_schema"`
 	Stream    bool            `json:"stream"`
+	Headers   http.Header     `json:"headers"`
 	Body      json.RawMessage `json:"body"`
 }
 
@@ -28,9 +29,17 @@ type callLog struct {
 func (l *callLog) add(c call) int {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.records = append(l.records, record{Kind: c.kind, Tokens: c.tokens, MaxTokens: c.request.MaxTokens, HasSchema: c.hasSchema, Stream: c.request.Stream, Body: c.body})
+	l.records = append(l.records, record{Kind: c.kind, Tokens: c.tokens, MaxTokens: c.request.MaxTokens, HasSchema: c.hasSchema, Stream: c.request.Stream, Headers: c.headers, Body: c.body})
 	l.total++
 	return l.total
+}
+
+// addTokenize keeps a request to /tokenize in a log of its own, so that the
+// numbers of the chat calls stay.
+func (l *callLog) addTokenize(headers http.Header, body json.RawMessage) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.records = append(l.records, record{Kind: "tokenize", Headers: headers, Body: body})
 }
 
 func (l *callLog) list() []record {

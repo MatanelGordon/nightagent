@@ -154,6 +154,8 @@ func (e *engine) deleteModel(w http.ResponseWriter, req *http.Request, id string
 		stored["report"]["url"] = ""
 		stored["report"]["model"] = ""
 		stored["report"]["token"] = ""
+		stored["report"]["extra_headers"] = map[string]string{}
+		stored["report"]["extra_body"] = ""
 	}
 	next, err := effectiveWith(pending.file, stored, pending.contextSet, pending.storedSources, items)
 	if err != nil {
@@ -184,7 +186,7 @@ func (e *engine) deleteModel(w http.ResponseWriter, req *http.Request, id string
 
 func modelDeleteLock(s *settings, id string) string {
 	if id == defaultModelID {
-		for _, key := range []string{"url", "model", "token"} {
+		for _, key := range []string{"url", "model", "token", "extra_headers", "extra_body"} {
 			if variable := s.modelEnv[id+"."+key]; variable != "" {
 				return variable
 			}
@@ -336,9 +338,13 @@ func modelInputMap(input modelAPIInput, existing map[string]any, s *settings) (m
 		}
 		retainedURL := false
 		fieldSent := false
-		if encoded, ok := input.Fields[field.Key]; ok {
+		if encoded, ok := input.Fields[field.Key]; ok && (field.Type != "headers" || s.modelEnv[input.ID+"."+field.Key] == "") {
 			fieldSent = true
-			value, err = decodeModelField(field, encoded)
+			if field.Type == "headers" {
+				value, err = sentExtraHeaders(encoded, savedValue)
+			} else {
+				value, err = decodeModelField(field, encoded)
+			}
 			if err != nil {
 				return nil, nil, nil, invalidRequest(fmt.Sprintf("models.%s.%s: %v", input.ID, field.Key, err))
 			}
@@ -379,10 +385,29 @@ func decodeModelField(field modelField, encoded json.RawMessage) (any, error) {
 	case "decimal":
 		var value float64
 		return value, json.Unmarshal(encoded, &value)
+	case "json":
+		var value any
+		if err := json.Unmarshal(encoded, &value); err != nil {
+			return nil, err
+		}
+		if _, ok := value.(string); !ok {
+			return nil, errBodyText
+		}
+		return readExtraBody(value)
 	default:
 		var value string
 		return value, json.Unmarshal(encoded, &value)
 	}
+}
+
+// sentExtraHeaders are the headers of a request, with the values of saved for
+// its masks.
+func sentExtraHeaders(raw []byte, saved any) (map[string]string, error) {
+	known, err := readExtraHeaders(saved)
+	if err != nil {
+		return nil, err
+	}
+	return restoreExtraHeaders(raw, known)
 }
 
 func moveModelUses(s *settings, items []map[string]any, id string, uses []string) ([]map[string]any, []modelMove, error) {
@@ -451,6 +476,8 @@ func modelSettingChanges(before, after *settings) []map[string]any {
 		}
 		if secrets[key] {
 			from, to = hiddenValue(from), hiddenValue(to)
+		} else if strings.HasSuffix(key, ".extra_body") {
+			from, to = extraBodyNames(from), extraBodyNames(to)
 		}
 		changes = append(changes, map[string]any{"key": key, "from": from, "to": to})
 	}
@@ -473,7 +500,9 @@ func modelSettingValues(s *settings) (map[string]any, map[string]bool) {
 		values[prefix+"temperature"] = model.Temperature
 		values[prefix+"request_timeout"] = model.RequestTimeout.String()
 		values[prefix+"chars_per_token"] = model.CharsPerToken
-		secrets[prefix+"token"] = true
+		values[prefix+"extra_headers"] = model.ExtraHeaders
+		values[prefix+"extra_body"] = model.ExtraBody
+		secrets[prefix+"token"], secrets[prefix+"extra_headers"] = true, true
 	}
 	return values, secrets
 }

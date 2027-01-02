@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"net/http"
 	"strings"
 )
 
@@ -44,6 +45,7 @@ type chatRequest struct {
 type call struct {
 	id        string
 	request   chatRequest
+	headers   http.Header
 	body      json.RawMessage // the request as it came
 	text      string          // the user message
 	question  string          // the part of text that words are looked for in
