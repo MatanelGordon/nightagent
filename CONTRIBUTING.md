@@ -65,7 +65,9 @@ When a change fixes old problems, lower the baseline with `LINT_BASELINE=update 
 
 These checks run on every pull request, whatever its base branch: **Unit tests**, **Race tests**, **Changed tests**, **Browser tests** with its shards, and one **Lint** job per tool, including **Lint (secrets)**. **Unit tests** also fails when the first visit of the UI downloads more than the limit of `make ui-check`.
 
-A new base branch starts no checks: the results from the old base stay on the pull request. This also happens when a base branch is merged and deleted, and GitHub moves its pull requests to `main`. So close and reopen the pull request after such a change, or push to it.
+In a pull request into another branch than `main` the first two are named **Unit tests (stacked)** and **Race tests (stacked)**, so they do not count as the required checks of `main`.
+
+A new base branch starts no checks: the results from the old base stay on the pull request. This also happens when a base branch is merged and deleted, and GitHub moves its pull requests to the base of the merged one. So close and reopen the pull request after such a change, or push to it. Running the jobs again is not enough: that tests the old base once more.
 
 ### Make lint required
 

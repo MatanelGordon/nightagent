@@ -18,7 +18,9 @@ concurrency:
 
 jobs:
   unit-tests:
-    name: Unit tests
+    # main requires this name. A result for another base branch gets another name, so it
+    # does not count when the pull request moves to main.
+    name: ${{ github.base_ref && github.base_ref != 'main' && 'Unit tests (stacked)' || 'Unit tests' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
@@ -54,7 +56,8 @@ jobs:
       - run: make test
 
   race-tests:
-    name: Race tests
+    # Named as above, for the same reason.
+    name: ${{ github.base_ref && github.base_ref != 'main' && 'Race tests (stacked)' || 'Race tests' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
