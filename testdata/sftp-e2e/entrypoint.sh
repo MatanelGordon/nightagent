@@ -4,9 +4,9 @@
 set -eu
 # The driver copies the files as root-owned ones with loose modes, and from
 # Windows they may have CRLF line ends, which sshd would not accept in a key.
-tr -d '\r' < /seed/ssh_host_ed25519_key > /etc/ssh/ssh_host_ed25519_key
-tr -d '\r' < /seed/ssh_host_ed25519_key.pub > /etc/ssh/ssh_host_ed25519_key.pub
-tr -d '\r' < /seed/authorized_keys > /home/night/.ssh/authorized_keys
+tr -d '\r' </seed/ssh_host_ed25519_key >/etc/ssh/ssh_host_ed25519_key
+tr -d '\r' </seed/ssh_host_ed25519_key.pub >/etc/ssh/ssh_host_ed25519_key.pub
+tr -d '\r' </seed/authorized_keys >/home/night/.ssh/authorized_keys
 chmod 600 /etc/ssh/ssh_host_ed25519_key /home/night/.ssh/authorized_keys
 chmod 644 /etc/ssh/ssh_host_ed25519_key.pub
 chown night:night /home/night/.ssh/authorized_keys
