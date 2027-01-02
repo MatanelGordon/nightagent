@@ -208,14 +208,14 @@ If it cannot be put back: move the files you need elsewhere, remove the project,
 ### What managed folders do not have yet
 
 - NightAgent cannot make projects where prompts run on another machine through `nightagent-ssh`, as in the Docker image. **A new empty folder** is then not offered, and the API answers 422.
-- A managed project is not cloned and has no trash.
+- A managed project is not cloned.
 - The projects folder is not checked for free space yet: `projects.min_free_gb` will refuse only clones.
 
 ## Temporary projects
 
 A temporary project has a number of days, from 1 to 365. Only a project whose folder NightAgent made can be temporary. Choose it in **New project** or **Edit**, or send `temporary` with [the API](API.md#projects).
 
-**This release only warns.** It moves and deletes nothing, also when the days are over.
+After the days are over and a whole warning has passed, the folder moves to [the trash](#the-trash). **NightAgent deletes nothing yet.**
 
 **How the days count.** They begin again with each activity: the project was made or changed, a step in it started or ended, or a file, folder or link in `work/`, in `context/` or beside them changed. A rename and a deletion count too, because they change the time of the folder. NightAgent takes the latest of these times and adds the days: that is the end of the project.
 
@@ -223,7 +223,7 @@ A temporary project has a number of days, from 1 to 365. Only a project whose fo
 
 **The warning** begins `projects.warn_days` (2) before the end, and Activity shows `project.expiring` once for it. An activity ends it. With as many days as `projects.warn_days`, or fewer, the project is in its warning from the start, and each activity begins a new one. So give a project that is used often more days than that.
 
-**A whole warning always comes first.** A project that NightAgent can move to the trash in a later release will go at the end of its days, but never before `projects.warn_days` have passed since the warning began. Only time in which you could see the warning counts: when NightAgent did not look for more than two hours, for example because it was off, the earliest end moves by that time. After a longer stop, and in some other cases, the warning begins again, with a new event:
+**A whole warning always comes first.** A project goes to the trash at the end of its days, but never before `projects.warn_days` have passed since the warning began. Only time in which you could see the warning counts: when NightAgent did not look for more than two hours, for example because it was off, the earliest end moves by that time. After a longer stop, and in some other cases, the warning begins again, with a new event:
 
 - there was an activity since it began, and the project is still close to its end;
 - `projects.warn_days` was made shorter;
@@ -241,9 +241,9 @@ A temporary project has a number of days, from 1 to 365. Only a project whose fo
 
 ### When the time is over
 
-The time of a project is over when its days have ended and a whole warning has passed. This release then still moves and deletes nothing. From then on, once an hour, the service looks for everything that would keep the folder where it is. The look changes nothing in the projects folder. It measures the files too, so an activity that it finds ends the warning.
+The time of a project is over when its days have ended and a whole warning has passed. From then on, once an hour, the service looks for everything that would keep the folder where it is, and when nothing does, [moves it to the trash](#the-trash). The look changes nothing in the projects folder. It measures the files too, so an activity that it finds ends the warning.
 
-Each reason is a sentence in `status.held`, which the page of the project shows, and has one event `project.held`. The event comes again when the reason went away and came back, and for each reason when the time of the project is over anew, for example after an activity. It has the cause that was found first: when a reason stays and only its cause changes, there is no new event. After you correct something, the next look can take an hour. When nothing keeps the project, nothing happens either.
+Each reason is a sentence in `status.held`, which the page of the project shows, and has one event `project.held`. The event comes again when the reason went away and came back, and for each reason when the time of the project is over anew, for example after an activity. It has the cause that was found first: when a reason stays and only its cause changes, there is no new event. After you correct something, the next look can take an hour. When nothing keeps the project, it moves to the trash.
 
 | `why` in `project.held` | What keeps the project                                                                                                                                                                                  | What you can do                                                                                                                           |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
@@ -256,14 +256,40 @@ Each reason is a sentence in `status.held`, which the page of the project shows,
 | `in_use`                | An unfinished run, a prompt in the Queue or a schedule uses the project, also a schedule that is off.                                                                                                   | Wait until the run ends. Choose another project for the prompts and schedules.                                                            |
 | `unknown`               | NightAgent cannot know whether something uses the project, for example because a schedule cannot be read.                                                                                               | Read `problem` in the event and correct it.                                                                                               |
 | `busy`                  | A download, a push or a clone works in the folder. No release has one yet.                                                                                                                              | Wait until it has ended.                                                                                                                  |
+| `changed`               | The folder was moved to the trash and then looked different there, so it went back. Something wrote in it while it moved, or something was swapped in.                                                  | Look at what works in the folder. The next look tries the move again, unless a file is newer now: then the days start again.              |
+| `not_moved`             | The move could not begin or did not happen, for example because `.trash` cannot be made.                                                                                                                | Check the permissions of the projects folder. The next look tries again.                                                                  |
+| `name_taken`            | The folder could not go back after a look that differed, because something has its old name. It stays in the trash and waits for your decision.                                                         | See [Needs your decision](#the-trash): the folder stays in the trash.                                                                     |
 
 **A project with a git repository always stays for now.** NightAgent cannot check yet whether all work in it was pushed. If you do not need the project any more, save what you need, remove the project and delete the folder yourself.
 
 When you choose that the project stays, its warning, its size and these reasons are forgotten.
 
-## Trash
+## The trash
 
-Not in this release.
+A temporary project goes to the trash when its time is over, a whole warning has passed and the look of [the last section](#when-the-time-is-over) finds nothing that keeps it. The folder `<projects folder>/<id>` moves, whole, to `<projects folder>/.trash/<id>-<random>`, and the project is `trashed`. **NightAgent deletes nothing yet.** A folder in the trash stays there until a later release deletes it after `projects.trash_days`. `delete_at` in the status of the project is the earliest time for that.
+
+**What is checked.** Before the move everything of [the reasons above](#when-the-time-is-over) is checked, and again at the last moment, just before the list is saved. After the move the folder is looked at again, in its new place. When anything differs from the look before, for example a file that changed while it moved, the folder goes back at once and the project says `changed`. `.trash` is never removed by NightAgent.
+
+**Needs your decision.** When the folder must go back and something has its old name, it stays in the trash and is never deleted by itself. The project says `name_taken` with both paths. To decide, move away what has the old name and restore the project, or remove the project from the list and do with the folder what you like.
+
+**Keep.** For an active temporary project, Keep makes it a project that stays: the end is gone and the days do not count any more. A project without an end answers at once and nothing changes.
+
+**Restore.** A trashed project comes back to its old place, with its old name, and is active. The days start again, from now. A restore never goes onto something: when the old name is taken, or the folder in the trash is not the one NightAgent moved, it answers 409 and nothing moves.
+
+**Move it yourself.** `DELETE` with `{"files":"trash"}` moves a project of NightAgent's making to the trash at once, with the same checks and with the same `project.trashed` event. It is then `trashed` and not `removed`. A trashed project can be removed from the list; its folder stays in `.trash`.
+
+**After a crash.** The list is saved as `trashing` before the folder moves, and only after a successful sync of the folders it is saved as `trashed`. The first hourly look after the next start, which waits until the queue and the schedules have loaded, sees where the folder is and ends the move, or takes it back. A restore that was cut short is ended the same way. Nothing begins before the gate of `projectsMayMove` is open, so `nightagent run-now` never moves a folder.
+
+**Prompts that name a trashed project** are refused, as for a removed one. A prompt with a `workdir` that is a full path into the folder and does not name the project is not seen as a user of the project: the program that works there goes on in the moved folder. Nothing is lost, and the folder is compared again before anything is ever deleted.
+
+**A schedule edited by hand** is read again when the move begins, so a schedule that now names the project keeps it where it is.
+
+**The page has no Trash tab and no Keep button yet.** Keep, Restore and the list of the trash are API only for now: `GET /api/projects?state=trashed`. To restore:
+
+```sh
+tag=$(curl -s -o /dev/null -D - "$URL/api/projects/scratch" | tr -d '\r' | awk -F': ' 'tolower($1)=="etag"{print $2}')
+curl -X POST "$URL/api/projects/scratch/restore" -H "If-Match: $tag" -H 'Content-Type: application/json' -d '{}'
+```
 
 ## Git
 

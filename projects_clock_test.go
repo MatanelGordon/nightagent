@@ -164,8 +164,7 @@ func TestProjectLifecycle(t *testing.T) {
 			{at: 5 * day, begun: 1, warned: true, ends: 7 * day, trash: 7 * day},
 			{at: 5*day + time.Hour, begun: 1, warned: true, trash: 7 * day},
 			{at: 6 * day, on: true, begun: 1, warned: true},
-			{at: 7 * day, on: true, begun: 1, warned: true},
-			{at: 8 * day, on: true, begun: 1, warned: true, ends: 7 * day, trash: 7 * day},
+			{at: 7*day - time.Hour, on: true, begun: 1, warned: true, ends: 7 * day, trash: 7 * day},
 		}},
 		"a run ends the warning": {steps: []clockStep{
 			{at: 5 * day, begun: 1, warned: true},
@@ -247,18 +246,20 @@ func TestProjectLifecycle(t *testing.T) {
 		}},
 		"a warning without its start": {steps: []clockStep{
 			{at: 5 * day, begun: 1, warned: true, trash: 7 * day},
-			{at: 8 * day, on: true, before: func(c *clockTest) {
+			{at: 7*day - time.Hour, on: true, begun: 1, warned: true},
+			{at: 7 * day, before: func(c *clockTest) {
 				c.warning(func(w *projectWarning) { w.At = time.Time{} })
 				if status := c.status(); *status.Warned || status.TrashAt.Before(c.now) {
 					c.Errorf("a warning without its start counts: warned %t, trash_at %s", *status.Warned, status.TrashAt)
 				}
-			}, begun: 2, warned: true, ends: 7 * day, trash: 10 * day},
+			}, begun: 2, warned: true, ends: 7 * day, trash: 9 * day},
 		}},
 		"a warning with a start that no sweep wrote": {steps: []clockStep{
 			{at: 5 * day, begun: 1, warned: true, trash: 7 * day},
-			{at: 8 * day, on: true, before: func(c *clockTest) {
+			{at: 7*day - time.Hour, on: true, begun: 1, warned: true},
+			{at: 7 * day, before: func(c *clockTest) {
 				c.warning(func(w *projectWarning) { w.At = time.Unix(0, 0).UTC() })
-			}, begun: 2, warned: true, ends: 7 * day, trash: 10 * day},
+			}, begun: 2, warned: true, ends: 7 * day, trash: 9 * day},
 		}},
 		// Nothing in the entry says when anything was, as in one that was cut by hand.
 		"a warning without any time": {steps: []clockStep{
@@ -395,8 +396,7 @@ func TestProjectLifecycle(t *testing.T) {
 		"not measured during a warning": {steps: []clockStep{
 			{at: 5 * day, begun: 1, warned: true},
 			{at: 6 * day, on: true, before: broken, begun: 1, warned: true, trash: 7 * day, held: "could not read"},
-			{at: 7 * day, on: true, begun: 1, warned: true, held: "could not read"},
-			{at: 8 * day, on: true, before: works, begun: 1, warned: true, trash: 7 * day},
+			{at: 7 * day, on: true, begun: 1, warned: true, held: "could not read"}, // TestProjectLifecycleTrash goes on
 		}},
 		"not measured, and a run during a warning": {steps: []clockStep{
 			{at: 5 * day, begun: 1, warned: true},
@@ -500,7 +500,7 @@ func TestProjectLifecycleNoSweep(t *testing.T) {
 	want(8*day, "2035-03-06 12:00 UTC")
 }
 
-// The event names the project and its times, and says that nothing goes yet.
+// The event names the project and its times, and says what comes after them.
 func TestProjectLifecycleEvent(t *testing.T) {
 	c := newClockTest(t, 7, nil)
 	c.sweep(5 * day)
@@ -509,7 +509,7 @@ func TestProjectLifecycleEvent(t *testing.T) {
 		!is(begun[0], "trash_at", clockStart.Add(7*day)) || !is(begun[0], "bytes", int64(3)) || !is(begun[0], "files", int64(1)) {
 		t.Fatalf("project.expiring: %+v", begun)
 	}
-	for _, part := range []string{"Shop", "2035-03-08", "only warns"} {
+	for _, part := range []string{"Shop", "2035-03-08", "goes to the trash", "restored"} {
 		if !strings.Contains(begun[0].Message, part) {
 			t.Errorf("the message %q has no %q", begun[0].Message, part)
 		}

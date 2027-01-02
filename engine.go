@@ -155,9 +155,13 @@ type engine struct {
 	// projectSaves lets one request or attempt at a time change projects.json. It
 	// is taken before mu, which is not held while a folder of a project is looked
 	// at, nor while the file is written. Only a change that needs the project to be
-	// unused writes it under mu (saveUnused). The order of the locks is
-	// projectSaves, then recurring.files, then mu.
+	// unused (saveUnused), or that moves its folder (saveEntry), writes it under mu.
+	// The order of the locks is projectMoves, projectSaves, recurring.files, mu.
 	projectSaves sync.Mutex
+	// projectMoves lets one move of a project folder to or from the trash run at a
+	// time, from its begin to its end (projects_trash.go). It is taken before
+	// projectSaves, and held while the disk is looked at.
+	projectMoves sync.Mutex
 	// projects is projects.json as it was read and saved, and projectsFault is
 	// why it cannot be used until a restart; both under mu.
 	projects      projectsDisk

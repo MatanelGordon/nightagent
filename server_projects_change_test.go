@@ -211,7 +211,10 @@ func TestProjectsAPIChangeNotThereStaleNotReady(t *testing.T) {
 	for _, state := range []string{"creating", "failed", "trashing", "trashed", "deleting"} {
 		disk, err := readProjects(s)
 		must(t, err)
-		disk.Projects[0].State = state
+		disk.Projects[0].State, disk.Projects[0].Trash = state, nil
+		if state == "trashing" {
+			disk.Projects[0].Trash = testTrash("shop")
+		}
 		b, _ := json.Marshal(disk)
 		projectsFileOf(t, s, string(b))
 		e = restarted(t, e, s)

@@ -18,8 +18,8 @@ import (
 
 // A temporary project ends after its days without activity. An hourly sweep
 // measures its box and begins a warning before the end. When the time is over it asks
-// what holds the project (projects_held.go). This release only warns: nothing here
-// moves, deletes or writes anything in a folder of a project.
+// what holds the project (projects_held.go), and moves its folder to the trash when
+// nothing does (projects_trash.go). Nothing is deleted.
 // Every doubt leads to no warning, never to an earlier end.
 
 const (
@@ -446,12 +446,13 @@ func (e *engine) sweepAllowed() (allowed bool, warnDays int) {
 	return e.projectsMayMove(), warnDaysOf(e.s)
 }
 
-// sweepProjects looks at each temporary project by itself. now is when the sweep
-// began: a slow disk makes it later for the next project. The caller does not
-// hold e.mu.
+// sweepProjects ends the moves that were cut short, and then looks at each temporary
+// project by itself. now is when the sweep began: a slow disk makes it later for the
+// next project. The caller does not hold e.mu.
 func (e *engine) sweepProjects(now time.Time) {
 	began := time.Now()
 	clock := func() time.Time { return now.Add(sweepTook(began)) }
+	e.endMoves(clock)
 	disk, err := e.projectsNow()
 	if err != nil {
 		return // the log has it, and nothing changes until a restart
@@ -466,13 +467,14 @@ func (e *engine) sweepProjects(now time.Time) {
 	}
 }
 
-// sweepProject measures a project when that is asked, and then judges the entry as
-// it is by then, so that an edit or a run during the walk counts. When its time is
-// over it looks for all that holds the project, and that walk is a measurement too: an
-// activity that it finds ends the warning. When such a walk fails, it is a failed try
-// only when one was asked. A warning begins only on a measurement of this sweep:
-// without one it measures and judges again. That second time a try is always noted,
-// so there is no third one.
+// sweepProject measures a project when that is asked, and then judges the entry as it
+// is by then, so that an edit or a run during the walk counts. When its time is over
+// it looks for all that holds the project, and that walk is a measurement too: an
+// activity that it finds ends the warning. When nothing holds the project, its folder
+// goes to the trash, and what held it before is forgotten only then. When such a walk
+// fails, it is a failed try only when one was asked. A warning begins only on a
+// measurement of this sweep: without one it measures and judges again. That second
+// time a try is always noted, so there is no third one.
 func (e *engine) sweepProject(p project, clock func() time.Time, measure bool) {
 	var (
 		check         projectCheck
@@ -481,6 +483,7 @@ func (e *engine) sweepProject(p project, clock func() time.Time, measure bool) {
 		at            time.Time
 		days          int
 		begins, saved bool
+		goes          bool
 	)
 	_, warnDays := e.sweepAllowed()
 	ended := p.ended(clock(), warnDays)
@@ -503,8 +506,10 @@ func (e *engine) sweepProject(p project, clock func() time.Time, measure bool) {
 		}
 		swept.Clock, begins = swept.judged(at, days)
 		if ended && swept.ended(at, days) {
-			news = check.notIn(swept.Clock.Held)
-			swept.Clock = swept.Clock.heldBy(check.words())
+			if goes = len(check.holds) == 0; !goes {
+				news = check.notIn(swept.Clock.Held)
+				swept.Clock = swept.Clock.heldBy(check.words())
+			}
 		}
 		if begins && !measure || reflect.DeepEqual(swept.Clock, disk.Projects[i].Clock) {
 			return disk, errNotSaved
@@ -526,6 +531,9 @@ func (e *engine) sweepProject(p project, clock func() time.Time, measure bool) {
 	}
 	for _, hold := range news {
 		emitProjectHeld(swept, hold)
+	}
+	if goes {
+		e.trashSwept(swept, check, clock)
 	}
 }
 

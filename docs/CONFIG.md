@@ -499,8 +499,8 @@ In a container, a folder outside the volumes is refused, because it is lost with
 | Setting | Default | Allowed | Effect |
 | --- | --- | --- | --- |
 | `projects.temporary_days` | `7` | 1 to 365 | The days without activity that are suggested for a new [temporary project](PROJECTS.md#temporary-projects). Each project has its own days, so a change counts for new projects only. |
-| `projects.warn_days` | `2` | 1 to 30 | How many days before the end of a temporary project its warning begins. A warning also lasts at least this long. Made shorter, a warning that stands begins again. |
-| `projects.trash_days` | `3` | 1 to 90 | The days a project stays in the trash. No effect yet: this release has no trash and deletes nothing. |
+| `projects.warn_days` | `2` | 1 to 30 | How many days before the end of a temporary project its warning begins. A warning also lasts at least this long, and after the end and a whole warning the folder moves to the trash. Made shorter, a warning that stands begins again. |
+| `projects.trash_days` | `3` | 1 to 90 | The days a project stays in the trash. `delete_at` of the project is the earliest time for a deletion. NightAgent deletes nothing yet: a later release deletes the folder after these days. See [The trash](PROJECTS.md#the-trash). |
 | `projects.min_free_gb` | `5` | 0 to 10000 | The least free space, in GB, on the disk of `folders.projects`. `0` switches the rule off. No effect yet: only a clone will be refused when the disk is low. |
 | `projects.clone_timeout` | `10m` | `1m` to `2h` | The longest a clone may take. No effect until NightAgent can clone. |
 

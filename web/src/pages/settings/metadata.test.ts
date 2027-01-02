@@ -26,8 +26,8 @@ describe('settings metadata', () => {
     expect(helpFor(key)).toMatch(/No effect (until NightAgent|yet)/);
   });
 
-  it('says that there is no trash yet and nothing is deleted', () => {
-    expect(helpFor('projects.trash_days')).toContain('No effect yet: this release has no trash and deletes nothing.');
+  it('says that nothing in the trash is deleted yet', () => {
+    expect(helpFor('projects.trash_days')).toContain('No effect yet: NightAgent deletes nothing in the trash.');
     expect(helpFor('projects.trash_days')).not.toContain('until NightAgent has temporary projects');
   });
 
