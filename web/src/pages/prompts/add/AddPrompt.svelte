@@ -197,7 +197,7 @@
   function interceptNavigation(event: MouseEvent) {
     if (!isDirty() || event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const anchor = (event.target as Element | null)?.closest<HTMLAnchorElement>('a[href^="#"]');
-    if (!anchor || anchor.hidden || anchor.hash === window.location.hash) return;
+    if (!anchor || anchor.hasAttribute('data-overlay') || anchor.hidden || anchor.hash === window.location.hash) return;
     event.preventDefault();
     event.stopPropagation();
     requestLeave(() => { window.location.hash = anchor.hash; });

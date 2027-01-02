@@ -385,7 +385,7 @@
     if (!unsaved().length || event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const anchor = (event.target as Element | null)?.closest<HTMLAnchorElement>('a[href^="#"]');
     // Between Settings sections the page stays, and so do the changes.
-    if (!anchor || parseHash(anchor.hash).id === 'settings') return;
+    if (!anchor || anchor.hasAttribute('data-overlay') || parseHash(anchor.hash).id === 'settings') return;
     event.preventDefault();
     event.stopPropagation();
     pendingLeave = () => { window.location.hash = anchor.hash; };

@@ -229,7 +229,7 @@
   function navigate(event: MouseEvent) {
     if (!dirty) return;
     const target = (event.target as Element | null)?.closest<HTMLElement>('a[href^="#"], button[role="tab"]');
-    if (!target || sheet?.contains(target)) return;
+    if (!target || target.hasAttribute('data-overlay') || sheet?.contains(target)) return;
     event.preventDefault(); event.stopPropagation();
     askToLeave(() => target.click());
   }
