@@ -207,7 +207,7 @@ func directPrompts(candidates []queueCandidate, entries []queueEntry, staged map
 		if entry.Files != nil {
 			parsed.Files, parsed.FilesDir = entry.Files, filepath.Join(staged[entry.ID], "files")
 		}
-		items = append(items, parsed)
+		items = append(items, parsed.withProject(entry.Project))
 	}
 	return items
 }

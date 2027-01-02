@@ -161,7 +161,7 @@ func (e *engine) promptOfStep(r *run, i int, now time.Time) (entry queueEntry, f
 		return entry, "", err
 	}
 	entry = queueEntry{ID: newQueueRevision(), Title: promptTitle(raw), Digest: digest(raw), Bytes: int64(len(raw)), Added: now.UTC(), From: "run",
-		Source: p.Source, File: p.File, RerunOf: p.RerunOf, Files: manifest, Detached: p.Detached, WentOn: &stepRef{r.ID, p.Name}, RequiresSuccess: p.requiresSuccess()}
+		Source: p.Source, File: p.File, RerunOf: p.RerunOf, Files: manifest, Detached: p.Detached, WentOn: &stepRef{r.ID, p.Name}, RequiresSuccess: p.requiresSuccess(), Project: p.ProjectChoice}
 	if number := stepNumber(r, i); number > 1 {
 		entry.Number = number
 	}

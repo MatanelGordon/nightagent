@@ -10,6 +10,7 @@ import (
 	"mime"
 	"net/http"
 	"strings"
+	"sync"
 	"unicode/utf8"
 )
 
@@ -37,6 +38,8 @@ type queuePostInput struct {
 	RequireRun   bool                    `json:"require_run"`
 	// RequiresSuccess is nil when the request leaves it to the prompt.
 	RequiresSuccess *bool `json:"requires_success"`
+	// Project is the choice for each of the prompts (projects_choice.go).
+	Project *projectChoice `json:"project"`
 }
 type queueCandidate struct {
 	name, from, source, file, chain, field string
@@ -48,6 +51,8 @@ type queueCandidate struct {
 	files                                  source
 	uploadFiles                            string      // the folder with the files of an upload, or ""
 	waiting                                fs.FileInfo // the waiting file as it was read
+	project                                *projectChoice
+	options                                overrides // of the text, with project applied; set by withOptions
 }
 type queueBuild struct {
 	next    *queueState
@@ -293,6 +298,7 @@ func (e *engine) prepareHistoryCandidate(name string, ref queueHistoryInput) ([]
 	}
 	candidate.historyFiles, candidate.detached = stepCopy.Files != nil, stepCopy.Detached
 	candidate.requires = boolRef(stepCopy.requiresSuccess())
+	candidate.project = stepCopy.ProjectChoice.after(kept, raw)
 	return []queueCandidate{candidate}, validateQueuePrompt(candidate)
 }
 func (e *engine) prepareHistoryCandidates(ref queueHistoryStepsInput) ([]queueCandidate, error) {
@@ -326,7 +332,7 @@ func (e *engine) prepareHistoryCandidates(ref queueHistoryStepsInput) ([]queueCa
 		copy := *st
 		candidate := queueCandidate{name: copy.sourceFile(), from: "history", source: copy.Source, file: copy.sourceFile(), chain: copy.Chain, field: "history_steps.steps", rerun: &rerunOf{Run: ref.Run, Step: name}}
 		candidate.historyFiles, candidate.detached = copy.Files != nil, copy.Detached
-		candidate.requires = boolRef(copy.requiresSuccess())
+		candidate.requires, candidate.project = boolRef(copy.requiresSuccess()), copy.ProjectChoice
 		for i, current := range r.Steps {
 			if current.Name == name {
 				candidate.parents = selectedParents(r, parents, i, selected)
@@ -463,13 +469,18 @@ func (e *engine) queuePut(w http.ResponseWriter, r *http.Request, id string) (an
 		Name       *string    `json:"name"`
 		AfterSteps *[]stepRef `json:"after_steps"`
 		// RequiresSuccess is the switch of the Queue (queue_requires.go).
-		RequiresSuccess *bool `json:"requires_success"`
+		RequiresSuccess *bool          `json:"requires_success"`
+		Project         *projectChoice `json:"project"`
 	}
 	if err := readScheduleBody(w, r, &input); err != nil {
 		return nil, 0, err
 	}
-	if countTrue(input.Content != nil || input.Name != nil, input.AfterSteps != nil, input.RequiresSuccess != nil) != 1 {
-		return nil, 0, invalidRequest("Send content, name, or both, or after_steps by itself, or requires_success by itself.")
+	if countTrue(input.Content != nil || input.Name != nil || input.Project != nil, input.AfterSteps != nil, input.RequiresSuccess != nil) != 1 {
+		return nil, 0, invalidRequest("Send content, name and project in any combination, or after_steps by itself, or requires_success by itself.")
+	}
+	chosen, err := input.Project.asked()
+	if err != nil {
+		return nil, 0, err
 	}
 	tag, err := queueOptionalTag(r)
 	if err != nil {
@@ -481,7 +492,8 @@ func (e *engine) queuePut(w http.ResponseWriter, r *http.Request, id string) (an
 	if input.RequiresSuccess != nil {
 		return e.queueRequire(w, id, tag, *input.RequiresSuccess)
 	}
-	defer e.queueStagingBegin()()
+	end := sync.OnceFunc(e.queueStagingBegin())
+	defer end()
 	for {
 		e.mu.Lock()
 		if e.queueFault != nil {
@@ -516,8 +528,15 @@ func (e *engine) queuePut(w http.ResponseWriter, r *http.Request, id string) (an
 		if input.Name != nil {
 			name = *input.Name
 		}
-		candidate := queueCandidate{name: name, raw: raw, field: "content"}
-		if err = validateQueuePrompt(candidate); err != nil {
+		candidate := queueCandidate{name: name, raw: raw, field: "content", project: entry.Project}
+		if input.Project != nil {
+			candidate.project = chosen
+		}
+		err = validateQueuePrompt(candidate)
+		if err == nil && (input.Content != nil || input.Project != nil) { // a prompt whose project is gone can get a new name
+			candidate, err = candidate.withOptions()
+		}
+		if err != nil {
 			return nil, 0, err
 		}
 		staged, stageErr := queueStageExisting(s, raw, entry)
@@ -553,12 +572,13 @@ func (e *engine) queuePut(w http.ResponseWriter, r *http.Request, id string) (an
 			}
 			next.Entries[i].Name, next.Entries[i].Title = name, promptTitle(raw)
 			next.Entries[i].Digest, next.Entries[i].Bytes = digest(raw), int64(len(raw))
+			next.Entries[i].Project = candidate.project
 			if stated := statedRequires(raw); input.Content != nil && stated != nil {
 				next.Entries[i].RequiresSuccess = *stated
 			}
 		}
 		next.Revision = newQueueRevision()
-		if err = queueCheck(next); err == nil {
+		if err = e.projectsListed(candidate); err == nil {
 			err = e.queueReplace(next, id, staged)
 		}
 		q := cloneQueue(e.queue)
@@ -567,9 +587,10 @@ func (e *engine) queuePut(w http.ResponseWriter, r *http.Request, id string) (an
 		if err != nil {
 			return nil, 0, err
 		}
+		end() // no start waits for the look at the folder
 		view, _ := e.queueEntryViewOf(s, q, id)
 		queueSetTag(w, q)
-		return view, 0, nil
+		return queueChangedView{view, e.projectWarnings(r.Context(), s, candidate.options)}, 0, nil
 	}
 }
 func (e *engine) queueDelete(w http.ResponseWriter, r *http.Request, id string) (any, int, error) {

@@ -1,0 +1,176 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+
+	"go.yaml.in/yaml/v4"
+)
+
+// The project of a queued prompt can be chosen beside its text. The copied text
+// stays as it is, because its digest says which file of a source it is.
+
+const (
+	projectUsePrompt = "prompt" // the front matter decides; only in a request
+	projectUseNone   = "none"
+	projectUseID     = "project"
+)
+
+// projectChoice is the project chosen for a prompt. Without one (nil) the front
+// matter decides. A choice is never changed in place, so copies share it.
+type projectChoice struct {
+	Use string `json:"use"`
+	ID  string `json:"id,omitempty"`
+}
+
+var errProjectChoice = errors.New(`project must be {"use":"prompt"}, {"use":"none"} or {"use":"project","id":"web-shop"} with the ID of a project`)
+
+// check refuses what cannot be stored.
+func (c *projectChoice) check() error {
+	switch {
+	case c == nil || *c == projectChoice{Use: projectUseNone}:
+		return nil
+	case c.Use == projectUseID && sourceIDPattern.MatchString(c.ID) && !reservedProjectID(c.ID):
+		return nil
+	}
+	return errProjectChoice
+}
+
+// asked is the choice that a request with c makes, or nil for the front matter.
+func (c *projectChoice) asked() (*projectChoice, error) {
+	if c != nil && *c == (projectChoice{Use: projectUsePrompt}) {
+		return nil, nil
+	}
+	if err := c.check(); err != nil {
+		issue := invalidRequest(err.Error())
+		issue.Fields = map[string]string{"project": issue.Message}
+		return nil, issue
+	}
+	return c, nil
+}
+
+// in is o with the choice in place of project of the front matter.
+func (c *projectChoice) in(o overrides) overrides {
+	switch {
+	case c == nil:
+	case c.Use == projectUseID: // the tag is for the IDs null and true
+		o.Project = yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: c.ID}
+	default:
+		o.Project = yaml.Node{}
+	}
+	return o
+}
+
+// after is the choice of a step that runs again with the text sent in place of
+// kept. A text that names another project decides itself.
+func (c *projectChoice) after(kept, sent []byte) *projectChoice {
+	if c == nil {
+		return nil
+	}
+	_, before, _ := parseMarkdown(kept)
+	_, now, _ := parseMarkdown(sent)
+	was, _ := before.projectID()
+	if id, err := now.projectID(); err != nil || id != was {
+		return nil
+	}
+	return c
+}
+
+// note adds the choice to the fields of an event.
+func (c *projectChoice) note(data fields) {
+	if c == nil {
+		return
+	}
+	data["project_use"] = c.Use
+	if c.ID != "" {
+		data["project"] = c.ID
+	}
+}
+
+// noteProjectChange adds the choice now to the fields, when it is another one
+// than before.
+func noteProjectChange(before, now *projectChoice, data fields) {
+	if before == now || before != nil && now != nil && *before == *now {
+		return
+	}
+	data["project_use"] = projectUsePrompt
+	now.note(data)
+}
+
+// withProject is the prompt with the choice applied. A workdir that is fine by
+// itself can be wrong beside the chosen project.
+func (p prompt) withProject(c *projectChoice) prompt {
+	p.ProjectChoice, p.Options = c, c.in(p.Options)
+	if c != nil && p.Issue == "" {
+		p.Issue = projectIssue(p.Options)
+	}
+	return p
+}
+
+// withOptions is the candidate with the options of its text, in which its
+// choice is applied.
+func (c queueCandidate) withOptions() (queueCandidate, error) {
+	_, options, _ := parseMarkdown(c.raw)
+	c.options = c.project.in(options)
+	if issue := projectIssue(c.options); issue != "" {
+		return c, c.projectRefused(issue)
+	}
+	return c, nil
+}
+
+// projectRefused is the answer for a prompt that cannot run because of its project.
+func (c queueCandidate) projectRefused(why string) error {
+	issue := fieldError("invalid_prompt", "project", "The prompt "+c.origin()+" cannot run: "+why)
+	return &startError{Reason: issue.Code, File: c.origin(), Err: issue}
+}
+
+// projectsListed refuses a prompt whose project nobody can work in by what the
+// list says: a person has to change that first. Anything else is a warning
+// (projectWarnings). It does not look at the disk. The caller holds e.mu.
+func (e *engine) projectsListed(candidates ...queueCandidate) error {
+	for _, c := range candidates {
+		id, _ := c.options.projectID()
+		if id == "" {
+			continue
+		}
+		_, problem := listedProject(e.s, e.projects.Projects, e.projectsFault, c.options)
+		if problem != nil && slices.Contains([]string{"unknown", "removed", "trashed", "not_ready"}, problem.why) {
+			return c.projectRefused("its project " + id + " cannot be used: " + problem.text)
+		}
+	}
+	return nil
+}
+
+// projectWarnings says which projects of prompts that were just added cannot be
+// used now, one text for each project and workdir. All looks together end after
+// twice folderCheckTime, because a dead share never answers. The caller does not
+// hold e.mu, and no start waits for it.
+func (e *engine) projectWarnings(ctx context.Context, s *settings, prompts ...overrides) []string {
+	ctx, cancel := context.WithTimeout(ctx, 2*folderCheckTime)
+	defer cancel()
+	var warnings []string
+	seen := map[[2]string]bool{}
+	for _, o := range prompts {
+		id, _ := o.projectID()
+		key := [2]string{id, o.Workdir}
+		if id == "" || seen[key] {
+			continue
+		}
+		if ctx.Err() != nil {
+			break
+		}
+		seen[key] = true
+		if _, _, problem := e.projectWorkdir(ctx, s, o); problem != nil {
+			warnings = append(warnings, "The project "+id+" cannot be used now: "+strings.TrimSuffix(problem.text, ".")+". If that is still so when the prompt starts, its step fails.")
+		}
+	}
+	return warnings
+}
+
+// queueChangedView is the answer to a PUT of an entry.
+type queueChangedView struct {
+	queueEntryView
+	Warnings []string `json:"warnings,omitempty"`
+}

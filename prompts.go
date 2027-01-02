@@ -65,6 +65,8 @@ type prompt struct {
 	HasFiles    bool           `json:"has_files,omitempty"`
 	// RequiresSuccess is what its front matter says, or its entry of the chain.
 	RequiresSuccess bool `json:"requires_success,omitempty"`
+	// ProjectChoice is applied to Options already (projects_choice.go).
+	ProjectChoice *projectChoice `json:"-"`
 }
 
 func parsePrompt(pattern *regexp.Regexp, name string, raw []byte) prompt {
