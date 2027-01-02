@@ -13,6 +13,8 @@
   export let folder = '';
   export let savedFolder = '';
   export let revision = '';
+  // busy: the settings are being saved. A refusal can move the focus or change the section, so the editor waits.
+  export let busy = false;
 
   const limit = NOTE_LIMIT.toLocaleString('en-US');
   let note: OutputNote | null = null;
@@ -105,9 +107,9 @@
   async function conflict() {
     try {
       const answer = await getNote();
-      if (answer.note.editable) { latest = answer; alert = ''; return; }
       take(answer);
-      alert = `The note was changed elsewhere and cannot be edited here now. ${answer.note.problem} What you typed is still here.`;
+      latest = answer.note.editable ? answer : null;
+      alert = latest ? '' : `The note was changed elsewhere and cannot be edited here now. ${answer.note.problem} What you typed is still here.`;
     }
     catch (reason) { alert = `The note was changed elsewhere, and the new version could not be read: ${problemOf(reason)}. What you typed is still here.`; }
   }
@@ -121,7 +123,7 @@
   async function save() {
     if (!canSave) return;
     saving = true; alert = '';
-    try { await finish(await saveNote(text, baseTag), savedFolder ? 'The note is saved. New sessions use it.' : 'The note is saved. It is used once a folder is set.'); }
+    try { await finish(await saveNote(text, baseTag), savedFolder ? 'The note is saved. New sessions use it.' : 'The note is saved. A prompt with an output folder gets it.'); }
     catch (reason) { await refused(reason, 'Not saved'); }
     finally { saving = false; }
   }
@@ -131,20 +133,24 @@
     catch (reason) { await refused(reason, 'Not reset'); }
     finally { saving = false; }
   }
+  async function focusText() {
+    await tick();
+    sheet?.querySelector<HTMLElement>('#output-note-text')?.focus();
+  }
   // The version that is saved now replaces the typed text, or only its tag is taken and the typed text stays.
   function useSaved() {
     if (!latest) return;
-    take(latest);
     baseTag = latest.etag;
     text = baseText = latest.note.text;
     latest = null;
+    void focusText();
   }
   function keepMine() {
     if (!latest) return;
-    take(latest);
     baseTag = latest.etag;
     baseText = latest.note.text;
     latest = null;
+    void focusText();
   }
 
   // While a save is under way nothing closes the drawer: its result is still to be shown.
@@ -178,12 +184,12 @@
 <section class="mt-4 min-w-0 outline-none" aria-label="Output note" tabindex="-1" bind:this={part}>
   {#if readError}<Notice class="mb-3 break-words" action="Try again" onclick={() => load(revision)}><p>The output note could not be read: {readError}</p></Notice>{/if}
   {#if note}
-    <p class="text-sm text-muted">{#if !folder}{unsavedFolder ? 'The output folder is empty, so after you save no note is sent.' : 'No output folder is set, so no note is sent.'} The prompt decides where its new files go.{:else}{unsavedFolder ? 'After you save, a prompt' : 'A prompt'} without a project and without a working folder of its own starts with this note:{/if}</p>
+    <p class="text-sm text-muted">{#if !folder}{unsavedFolder ? 'The output folder is empty, so after you save no note is sent.' : 'No output folder is set, so no note is sent.'} Only a prompt that names its own output_dir gets it.{:else}{unsavedFolder ? 'After you save, a prompt' : 'A prompt'} without a project and without a working folder of its own starts with this note:{/if}</p>
     <pre data-testid="note-preview" class="mt-2 max-h-64 overflow-y-auto whitespace-pre-wrap rounded-panel border border-line bg-ink-800 p-3 font-mono text-xs text-muted [overflow-wrap:anywhere]">{preview}</pre>
-    {#if !folder}<p class="help mt-1">This text is used once a folder is set, with the folder in place of {'{output_dir}'}.</p>{/if}
+    {#if !folder}<p class="help mt-1">The folder takes the place of {'{output_dir}'}.</p>{/if}
     <p class="help mt-2"><span>{note.is_default ? 'The built-in text' : 'Your own text'}</span>{#if note.path}{' · '}<span class="font-mono [overflow-wrap:anywhere]">{note.path}</span>{/if}</p>
     {#if note.problem}<p class="mt-1 text-xs text-warn [overflow-wrap:anywhere]">{note.problem}</p>{/if}
-    {#if note.editable}<div class="mt-3"><button type="button" class="btn" bind:this={editButton} on:click={openEditor}>Edit the note</button></div>{/if}
+    {#if note.editable}<div class="mt-3"><button type="button" class="btn" bind:this={editButton} disabled={busy} on:click={openEditor}>Edit the note</button></div>{/if}
   {:else if !readError}<p class="text-sm text-muted">Loading the note…</p>{/if}
   {#if status}<p class="mt-3 text-muted" role="status">{status}</p>{/if}
 </section>

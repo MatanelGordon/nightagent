@@ -158,7 +158,7 @@ async function outputNote(t, width) {
   const folder = field('harness.output_dir');
   await folder.waitFor();
   const preview = page.locator('[data-testid="note-preview"]');
-  await page.getByText('No output folder is set, so no note is sent. The prompt decides where its new files go.', {exact:true}).waitFor();
+  await page.getByText('No output folder is set, so no note is sent. Only a prompt that names its own output_dir gets it.', {exact:true}).waitFor();
   assert.equal((await note(t)).output_dir, '');
   await t.sideways(page);
 
@@ -192,6 +192,11 @@ async function outputNote(t, width) {
   await editor.getByRole('alert').getByText(/must contain \{output_dir\}/).waitFor();
   assert.equal(await editor.getByRole('button', {name:'Save', exact:true}).isDisabled(), true, 'Save is on without {output_dir}');
   await t.sideways(page);
+  if (width < 620) { // The section was opened from the list, so Back would return there.
+    await page.evaluate(() => window.history.back());
+    await page.getByRole('alertdialog', {name:'Discard what you typed?'}).getByRole('button', {name:'Keep editing', exact:true}).click();
+    assert.equal(await box.inputValue(), 'No folder in this text.');
+  }
   await editor.getByRole('button', {name:'Cancel', exact:true}).click();
   await page.getByRole('alertdialog', {name:'Discard what you typed?'}).getByRole('button', {name:'Discard', exact:true}).click();
   await editor.waitFor({state:'detached'});
@@ -209,7 +214,7 @@ async function outputNote(t, width) {
 
   await folder.fill('');
   await save();
-  await page.getByText('No output folder is set, so no note is sent. The prompt decides where its new files go.', {exact:true}).waitFor();
+  await page.getByText('No output folder is set, so no note is sent. Only a prompt that names its own output_dir gets it.', {exact:true}).waitFor();
   assert.equal((await values(t)).harness.output_dir, '');
   assert.equal((await note(t)).output_dir, '');
   await page.context().close();

@@ -13,7 +13,7 @@
   import Empty from '../../lib/ui/Empty.svelte';
   import Notice from '../../lib/ui/Notice.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
-  import { guardLeave } from '../../lib/ui/leave-guard';
+  import { guardLeave, pushEntry } from '../../lib/ui/leave-guard';
   import FoldersSettings from './folders/FoldersSettings.svelte';
   import type { FoldersState } from './folders/types';
   import { listText, parseList } from './list-field';
@@ -361,7 +361,7 @@
     // On a phone plain #settings is the list, so Working hours takes its long address there.
     const address = id === 'schedule' && onPhone() ? '#settings/schedule' : settingsAddress(id, modelsView);
     if (window.location.hash === address) return;
-    if (enter) { window.history.pushState(window.history.state, '', address); entered = true; }
+    if (enter) { pushEntry(address); entered = true; }
     else window.history.replaceState(window.history.state, '', address);
   }
   function showModelsView(view: ModelsView) {
@@ -473,7 +473,7 @@
                 {#if fieldError?.key === key}<p id={`setting-${key.replace('.', '-')}-error`} class="mt-1 break-words text-xs text-bad" role="alert">{fieldError.text}</p>{/if}
                 {#if data.environment[key]}<p class="help mt-1">Set by <span class="font-mono">{data.environment[key]}</span></p>{/if}{/if}
               </div>
-            {/each}</div>{#if group.projectless}<OutputNote folder={String(valueIn(draft, 'harness.output_dir') ?? '')} savedFolder={String(valueIn(saved, 'harness.output_dir') ?? '')} revision={noteRevision} />{/if}</svelte:element>{/if}{/each}
+            {/each}</div>{#if group.projectless}<OutputNote folder={String(valueIn(draft, 'harness.output_dir') ?? '')} savedFolder={String(valueIn(saved, 'harness.output_dir') ?? '')} revision={noteRevision} busy={saving} />{/if}</svelte:element>{/if}{/each}
             {#if section === 'harness'}<div class="mt-6 flex flex-wrap items-center gap-3"><button type="button" class="btn" on:click={() => testConnection('harness')}>Test harness</button>{#if testMessage}<p role="status">{testMessage}</p>{/if}</div>{/if}
             </div>
           {/if}

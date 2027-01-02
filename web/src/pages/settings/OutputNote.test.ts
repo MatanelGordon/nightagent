@@ -43,9 +43,9 @@ describe('OutputNote words and preview', () => {
   it('says that no note is sent while the folder is empty, and shows the text as it is', async () => {
     service();
     mount({ folder: '', savedFolder: '' });
-    expect(await screen.findByText('No output folder is set, so no note is sent. The prompt decides where its new files go.')).toBeVisible();
+    expect(await screen.findByText('No output folder is set, so no note is sent. Only a prompt that names its own output_dir gets it.')).toBeVisible();
     expect(screen.getByTestId('note-preview')).toHaveTextContent(text);
-    expect(screen.getByText(/used once a folder is set/)).toBeVisible();
+    expect(screen.getByText('The folder takes the place of {output_dir}.')).toBeVisible();
   });
 
   it('shows the saved folder in the text, in every place', async () => {
@@ -67,7 +67,7 @@ describe('OutputNote words and preview', () => {
   it('says so when an emptied folder is not saved yet', async () => {
     service();
     mount({ folder: '' });
-    expect(await screen.findByText('The output folder is empty, so after you save no note is sent. The prompt decides where its new files go.')).toBeVisible();
+    expect(await screen.findByText('The output folder is empty, so after you save no note is sent. Only a prompt that names its own output_dir gets it.')).toBeVisible();
   });
 
   it('puts a folder with replace patterns in as it is', async () => {
@@ -187,6 +187,7 @@ describe('OutputNote editing', () => {
     expect(await screen.findByText(/The note was changed elsewhere/)).toBeVisible();
     expect(box()).toHaveValue('Mine {output_dir}');
     await user.click(screen.getByRole('button', { name: 'Keep my text' }));
+    expect(box()).toHaveFocus();
     await user.click(save());
     expect(await screen.findByText('The note is saved. New sessions use it.')).toBeVisible();
     expect(api.calls.at(-1)).toMatchObject({ method: 'PUT', match: '"2"', body: { text: 'Mine {output_dir}' } });
@@ -202,6 +203,7 @@ describe('OutputNote editing', () => {
     await user.click(save());
     await user.click(await screen.findByRole('button', { name: 'Use the saved version' }));
     expect(box()).toHaveValue('Theirs {output_dir}');
+    expect(box()).toHaveFocus();
     expect(screen.queryByText(/The note was changed elsewhere/)).toBeNull();
     expect(save()).toBeDisabled();
   });
@@ -349,7 +351,7 @@ describe('OutputNote after another answer', () => {
     await open();
     await typeText('Mine {output_dir}');
     await userEvent.setup().click(save());
-    expect(await screen.findByText('The note is saved. It is used once a folder is set.')).toBeVisible();
+    expect(await screen.findByText('The note is saved. A prompt with an output folder gets it.')).toBeVisible();
     await rerender({ revision: 'b' });
     await waitFor(() => expect(screen.queryByText(/The note is saved/)).toBeNull());
   });
@@ -364,6 +366,47 @@ describe('OutputNote after another answer', () => {
     expect(await screen.findByText(/cannot be edited here now\. The note file is a symbolic link\. What you typed is still here\./)).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Keep my text' })).toBeNull();
     expect(box()).toHaveValue('Mine {output_dir}');
+  });
+
+  it('shows the newer note after a conflict that was left without a choice', async () => {
+    const api = service();
+    mount();
+    await open();
+    await typeText('Mine {output_dir}');
+    api.elsewhere('Theirs {output_dir}');
+    const user = userEvent.setup();
+    await user.click(save());
+    await screen.findByText(/The note was changed elsewhere/);
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await user.click(within(await screen.findByRole('alertdialog', { name: 'Discard what you typed?' })).getByRole('button', { name: 'Discard' }));
+    expect(screen.getByTestId('note-preview').textContent).toBe('Theirs /srv/out');
+    await open();
+    await typeText('Next {output_dir}');
+    await user.click(save());
+    expect(await screen.findByText('The note is saved. New sessions use it.')).toBeVisible();
+  });
+
+  it('takes the choices away when a second conflict finds a file that cannot be edited', async () => {
+    const api = service();
+    mount();
+    await open();
+    await typeText('Mine {output_dir}');
+    api.elsewhere('Theirs {output_dir}');
+    const user = userEvent.setup();
+    await user.click(save());
+    await screen.findByRole('button', { name: 'Keep my text' });
+    api.elsewhere(text, { editable: false, problem: 'It is a link.' });
+    await user.click(save());
+    expect(await screen.findByText(/cannot be edited here now/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Keep my text' })).toBeNull();
+  });
+
+  it('waits with the editor while the settings are saved', async () => {
+    service();
+    const { rerender } = mount({ busy: true });
+    expect(await edit()).toBeDisabled();
+    await rerender({ busy: false });
+    expect(await edit()).toBeEnabled();
   });
 
   it('brings the notice of a conflict into sight', async () => {
