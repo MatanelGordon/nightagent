@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { WaitingItem } from '../../../lib/queue';
-import { deviceChoice, draftProblem, immediateInput, queueInput, type PromptOrigin } from './form';
+import type { HistoryDetail } from '../../runs/prompts/api';
+import { deviceChoice, draftProblem, immediateInput, knownText, namesOutputDir, ownProject, queueInput, type PromptOrigin } from './form';
 
 const choice = (origin: PromptOrigin) => ({
   origin, run: 'old-run', steps: ['one.md', 'two.md'], edited: false, content: '# Kept',
@@ -59,5 +60,84 @@ describe('add prompt form inputs', () => {
     expect(deviceChoice('bom.md', '\uFEFF# Visible title')).toMatchObject({ title: 'Visible title' });
     expect(deviceChoice('broken.md', '---\nmodel: fast\n# Not a body')).toMatchObject({ title: '' });
     expect(deviceChoice('', '# Missing')).toBeNull();
+  });
+});
+
+describe('the project beside a prompt', () => {
+  const pick = { use: 'project', id: 'shop' } as const;
+
+  it.each<PromptOrigin>(['upload', 'write', 'waiting', 'history', 'history_steps'])('sends the choice for %s, in both forms', (origin) => {
+    const queued = queueInput({ ...choice(origin), project: pick });
+    const direct = immediateInput({ ...choice(origin), project: pick });
+    expect(queued).toMatchObject({ project: pick, new_chain: true });
+    expect(direct).toMatchObject({ project: pick });
+    expect(direct).not.toHaveProperty('new_chain');
+  });
+
+  it.each<PromptOrigin>(['upload', 'waiting', 'history', 'history_steps'])('sends nothing more without a choice for %s', (origin) => {
+    expect(queueInput(choice(origin))).not.toHaveProperty('project');
+    expect(immediateInput(choice(origin))).not.toHaveProperty('project');
+  });
+
+  it('sends a choice of the prompt or of none as it is', () => {
+    expect(queueInput({ ...choice('upload'), project: { use: 'none' } })).toMatchObject({ project: { use: 'none' } });
+    expect(queueInput({ ...choice('upload'), project: { use: 'prompt' } })).toMatchObject({ project: { use: 'prompt' } });
+  });
+
+  it('keeps the choice beside a wait', () => {
+    expect(queueInput({ ...choice('upload'), after: ['tail'], project: pick })).toEqual({ name: 'one.md', content: '# Device', after: ['tail'], project: pick });
+  });
+
+  const detail = (content: string | null, project?: string) => ({ content, ...(project ? { project: { id: project } } : {}) }) as unknown as HistoryDetail;
+  const none = { text: '', waiting: undefined, detail: undefined, edited: null };
+
+  it('reads what a written or uploaded text says', () => {
+    expect(ownProject('write', { ...none, text: '# Plain' })).toEqual({ id: '', from: 'prompt' });
+    expect(ownProject('upload', { ...none, text: '---\nproject: shop\n---\n# Go' })).toEqual({ id: 'shop', from: 'prompt' });
+    expect(ownProject('upload', { ...none, text: '---\nproject:\n---\n# Go' })).toEqual({ id: '', from: 'prompt' });
+    expect(ownProject('upload', { ...none, text: '---\nproject: {a: 1}\n---\n# Go' })).toEqual({ id: null, from: 'prompt' });
+  });
+
+  it('reads a waiting file once it is there, and does not know before', () => {
+    expect(ownProject('waiting', none)).toEqual({ id: null, from: 'prompt' });
+    expect(ownProject('waiting', { ...none, waiting: '---\nproject: shop\n---\n' })).toEqual({ id: 'shop', from: 'prompt' });
+    expect(ownProject('waiting', { ...none, waiting: '# Plain' })).toEqual({ id: '', from: 'prompt' });
+  });
+
+  it('takes the project of the step of an old run', () => {
+    expect(ownProject('history', none)).toEqual({ id: null, from: 'run' });
+    expect(ownProject('history', { ...none, detail: detail('# Plain') })).toEqual({ id: '', from: 'run' });
+    expect(ownProject('history', { ...none, detail: detail('# Plain', 'shop') })).toEqual({ id: 'shop', from: 'run' });
+    expect(ownProject('history', { ...none, detail: detail('# Plain', 'shop'), edited: '# Plain' })).toEqual({ id: 'shop', from: 'run' });
+  });
+
+  it('lets an edited text decide when it names another project than the kept text', () => {
+    const kept = detail('---\nproject: shop\n---\n# Go', 'shop');
+    expect(ownProject('history', { ...none, detail: kept, edited: '---\nproject: shop\n---\n# Go more' })).toEqual({ id: 'shop', from: 'run' });
+    expect(ownProject('history', { ...none, detail: kept, edited: '---\nproject: blog\n---\n# Go' })).toEqual({ id: 'blog', from: 'prompt' });
+    expect(ownProject('history', { ...none, detail: kept, edited: '# Go' })).toEqual({ id: '', from: 'prompt' });
+    expect(ownProject('history', { ...none, detail: detail('# Go', 'shop'), edited: '---\nproject: shop\n---\n# Go' })).toEqual({ id: 'shop', from: 'prompt' });
+  });
+
+  it('does not know the project of several steps', () => {
+    expect(ownProject('history_steps', { ...none, detail: detail('# Go', 'shop') })).toEqual({ id: null, from: 'run' });
+  });
+
+  it('knows the text it can read', () => {
+    expect(knownText('write', { ...none, text: 'w' })).toBe('w');
+    expect(knownText('waiting', { ...none, waiting: 'x' })).toBe('x');
+    expect(knownText('waiting', none)).toBeNull();
+    expect(knownText('history', { ...none, detail: detail('kept') })).toBe('kept');
+    expect(knownText('history', { ...none, detail: detail('kept'), edited: 'changed' })).toBe('changed');
+    expect(knownText('history_steps', none)).toBeNull();
+    expect(knownText('', none)).toBeNull();
+  });
+
+  it('sees an output_dir with a value, and only that', () => {
+    expect(namesOutputDir('---\noutput_dir: out\n---\n')).toBe(true);
+    expect(namesOutputDir('---\noutput_dir:\n---\n')).toBe(false);
+    expect(namesOutputDir('# Plain')).toBe(false);
+    expect(namesOutputDir('---\noutput_dir: {a: 1}\n---\n')).toBe(false);
+    expect(namesOutputDir(null)).toBe(false);
   });
 });

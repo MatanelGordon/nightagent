@@ -61,8 +61,9 @@ function awaited(state: QueueState, picked: Set<string>): Set<string> {
 }
 
 // splitHints says, for every pick that already has next steps, what one more means. It leaves out the next steps
-// that the new prompt waits for itself, because it does not run beside them.
-export function splitHints(state: QueueState, picked: Set<string>): string[] {
+// that the new prompt waits for itself, because it does not run beside them. takesTurns: the prompt works in a
+// project, where prompts can wait for each other.
+export function splitHints(state: QueueState, picked: Set<string>, takesTurns = false): string[] {
   const waited = awaited(state, picked);
   const besideStep = (step: QueueStep): string[] => {
     const names = step.followed_by ?? [];
@@ -78,7 +79,9 @@ export function splitHints(state: QueueState, picked: Set<string>): string[] {
     const has = `${name} already has ${count === 1 ? 'a next step' : 'next steps'}: ${listed(beside)}.`;
     if (run) return [`${has} This prompt starts in the next run, after run ${run}.`];
     if (picked.size > 1) return [`${has} This prompt runs beside ${count === 1 ? 'it' : 'them'}, once everything it waits for has ended.`];
-    return [`${has} ${count === 1 ? 'Both start when it ends, side by side if a lane is free.' : 'All start when it ends, side by side while lanes are free.'}`];
+    const side = count === 1 ? 'Both start when it ends, side by side if a lane is free' : 'All start when it ends, side by side while lanes are free';
+    const turns = count === 1 ? ' and they do not work in the same project' : ', but one after the other in the same project';
+    return [`${has} ${side}${takesTurns ? turns : ''}.`];
   };
   return [
     ...steps(state).filter((step) => picked.has(stepKey(step))).flatMap((step) => hint(step.step, besideStep(step), step.run)),

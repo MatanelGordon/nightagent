@@ -3,7 +3,7 @@
   // Prompts of the chain that nothing will run: why, and what can be done about it. The slot is the page's own action.
   // What fails is said right here, inside the question while it is open: a dialog covers the rest of the page.
   import { plural } from '../format';
-  import { actionErrorDetail, resolveLoadsOnDestroy } from '../notices';
+  import { actionErrorDetail, notify, resolveLoadsOnDestroy } from '../notices';
   import type { StartState } from '../runs';
   import RunNow from '../runs/RunNow.svelte';
   import type { Run } from '../timeline/run-data';
@@ -39,8 +39,10 @@
     moving = true;
     error = '';
     try {
-      try { await moveToDrafts(queue); }
-      catch (caught) { error = problem(caught); return; }
+      try {
+        const { warnings = [] } = await moveToDrafts(queue);
+        if (warnings.length) notify({ tone: 'warning', text: `The prompts were moved to drafts. ${warnings.join(' ')}`, key: 'queue-drafts' });
+      } catch (caught) { error = problem(caught); return; }
       asking = false;
       if (pageActive()) await onmoved();
     } finally { moving = false; }

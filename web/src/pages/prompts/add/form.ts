@@ -1,7 +1,10 @@
-import { answerPlace, sourceLabel, type QueueAddInput, type StepRef, type WaitingItem } from '../../../lib/queue';
+import { answerPlace, sourceLabel, type ProjectChoice, type QueueAddInput, type StepRef, type WaitingItem } from '../../../lib/queue';
+import { readKey, type KeyValue } from '../../../lib/queue/front-matter';
 import type { RunInput } from '../../../lib/runs';
 import { blockedFile } from '../../../lib/runs/hours';
 import type { Source } from '../../../lib/sources';
+import type { HistoryDetail } from '../../runs/prompts/api';
+import { ownOf, type Own } from '../project/choice';
 
 export type PromptOrigin = 'waiting' | 'write' | 'upload' | 'history' | 'history_steps' | '';
 export type StepSource = { id: string; detached: boolean };
@@ -52,10 +55,15 @@ type HistoryChoice = {
 };
 
 type OriginChoice = HistoryChoice & {
-  name: string; file: string; source: string; uploadContent: string;
+  name: string; file: string; source: string; uploadContent: string; project?: ProjectChoice;
 };
 
 function originInput(choice: OriginChoice): QueueAddInput | null {
+  const input = originBody(choice);
+  return input && choice.project ? { ...input, project: choice.project } : input;
+}
+
+function originBody(choice: OriginChoice): QueueAddInput | null {
   if (choice.origin === 'upload' || choice.origin === 'write') return { name: choice.name, content: choice.uploadContent };
   if (choice.origin === 'waiting') return {
     source: choice.source, file: choice.file, ...(choice.name === choice.file ? {} : { name: choice.name })
@@ -100,4 +108,33 @@ export function deviceChoice(name: string, content: string): DeviceChoice | null
     if (title) break;
   }
   return { name, bytes: new TextEncoder().encode(content).byteLength, title };
+}
+
+// What is known of the text of the prompt: what was written or dropped, the waiting file once it was read, and for
+// a step of an old run the text that is edited, else the kept one. null: not known.
+export type PromptTexts = { text: string; waiting: string | undefined; detail: HistoryDetail | undefined; edited: string | null };
+
+export function knownText(origin: PromptOrigin, texts: PromptTexts): string | null {
+  if (origin === 'write' || origin === 'upload') return texts.text;
+  if (origin === 'waiting') return texts.waiting ?? null;
+  if (origin === 'history') return texts.edited ?? texts.detail?.content ?? null;
+  return null;
+}
+
+export const namesOutputDir = (text: string | null): boolean => {
+  const key = text === null ? undefined : readKey(text, 'output_dir');
+  return key?.state === 'set' && key.value !== '';
+};
+
+const sameKey = (one: KeyValue, other: KeyValue) => JSON.stringify(one) === JSON.stringify(other);
+
+// ownProject is what decides where the prompt works while nothing is picked. For a step of an old run that is the
+// project it ran in, unless the edited text names another one: then the text decides, as the service does.
+export function ownProject(origin: PromptOrigin, texts: PromptTexts): Own {
+  if (origin === 'write' || origin === 'upload') return ownOf(readKey(texts.text, 'project'));
+  if (origin === 'waiting') return texts.waiting === undefined ? { id: null, from: 'prompt' } : ownOf(readKey(texts.waiting, 'project'));
+  if (origin !== 'history' || !texts.detail) return { id: null, from: 'run' };
+  const edited = texts.edited === null ? undefined : readKey(texts.edited, 'project');
+  if (edited && !sameKey(edited, readKey(texts.detail.content ?? '', 'project'))) return ownOf(edited);
+  return { id: texts.detail.project?.id ?? '', from: 'run' };
 }

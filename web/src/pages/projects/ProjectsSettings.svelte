@@ -157,7 +157,7 @@
         </svelte:fragment>
       </Table>
     {/if}
-    <p class="mt-3 text-sm text-muted">A prompt works in a project when its front matter names the ID, such as <span class="font-mono">project: shop</span>.</p>
+    <p class="mt-3 text-sm text-muted">A prompt works in a project when its front matter names the ID, such as <span class="font-mono">project: shop</span>, or when you choose the project in Add a prompt.</p>
   {/if}
 </div>
 
