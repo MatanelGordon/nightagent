@@ -245,17 +245,17 @@ The time of a project is over when its days have ended and a whole warning has p
 
 Each reason is a sentence in `status.held`, which the page of the project shows, and has one event `project.held`. The event comes again only when the reason went away and came back. After you correct something, the next look can take an hour. When nothing keeps the project, nothing happens either.
 
-| `why` in `project.held` | What keeps the project | What you can do |
-| --- | --- | --- |
-| `mark` | The projects folder cannot be used, or its hidden file `.nightagent-projects` is missing or is that of another list. | Check that the disk is mounted and that `folders.projects` names the right folder. If you moved the folder, move the hidden file with it. |
-| `replaced` | The folder is gone, is not the one that NightAgent made, or is not in the projects folder of the settings. | Bring the right folder back, as for [a step that says `replaced`](#when-a-step-says-replaced). |
-| `unreadable` | Something in the folder, or the list of mounted disks, could not be read. | Read `problem` in the event, and correct the permissions or the disk. |
-| `time` | The look took more than 60 seconds, or an earlier one still hangs. | Check that the disk answers, or move files that the project does not need out of it. |
-| `mounted` | Another disk or folder is mounted in the folder. | Unmount it. |
-| `git` | There is a git repository in the folder, at any depth. | Nothing for now, see below. |
-| `in_use` | An unfinished run, a prompt in the Queue or a schedule uses the project, also a schedule that is off. | Wait until the run ends. Choose another project for the prompts and schedules. |
-| `unknown` | NightAgent cannot know whether something uses the project, for example because a schedule cannot be read. | Read `problem` in the event and correct it. |
-| `busy` | A download, a push or a clone works in the folder. No release has one yet. | Wait until it has ended. |
+| `why` in `project.held` | What keeps the project                                                                                               | What you can do                                                                                                                           |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `mark`                  | The projects folder cannot be used, or its hidden file `.nightagent-projects` is missing or is that of another list. | Check that the disk is mounted and that `folders.projects` names the right folder. If you moved the folder, move the hidden file with it. |
+| `replaced`              | The folder is gone, is not the one that NightAgent made, or is not in the projects folder of the settings.           | Bring the right folder back, as for [a step that says `replaced`](#when-a-step-says-replaced).                                            |
+| `unreadable`            | Something in the folder, or the list of mounted disks, could not be read.                                            | Read `problem` in the event, and correct the permissions or the disk.                                                                     |
+| `time`                  | The look took more than 60 seconds, or an earlier one still hangs.                                                   | Check that the disk answers, or move files that the project does not need out of it.                                                      |
+| `mounted`               | Another disk or folder is mounted in the folder.                                                                     | Unmount it.                                                                                                                               |
+| `git`                   | There is a git repository in the folder, at any depth.                                                               | Nothing for now, see below.                                                                                                               |
+| `in_use`                | An unfinished run, a prompt in the Queue or a schedule uses the project, also a schedule that is off.                | Wait until the run ends. Choose another project for the prompts and schedules.                                                            |
+| `unknown`               | NightAgent cannot know whether something uses the project, for example because a schedule cannot be read.            | Read `problem` in the event and correct it.                                                                                               |
+| `busy`                  | A download, a push or a clone works in the folder. No release has one yet.                                           | Wait until it has ended.                                                                                                                  |
 
 **A project with a git repository always stays for now.** NightAgent cannot check yet whether all work in it was pushed. If you do not need the project any more, save what you need, remove the project and delete the folder yourself.
 
