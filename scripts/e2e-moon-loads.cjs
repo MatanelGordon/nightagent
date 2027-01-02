@@ -47,9 +47,12 @@ async function classicLoadsNothingOfMoon(service, context) {
     const text = await (await context.request.get(url)).text();
     for (const marker of MARKERS) if (marker.test(text)) bad.push(`${url}: says ${marker}`);
   }
+  // The files of the Moon load are not all Moon's: Tabs, Dialog and the like are shared with the classic pages. So
+  // the rule is the text of what was requested, and the list is only shown beside it.
   const moonFiles = listed();
-  if (moonFiles) for (const name of moonFiles) if ([...asked].some((url) => url.endsWith(name))) bad.push(`${name}: in build/ui-moon-load.txt`);
-  assert.deepEqual(bad, [], `${files.length} files were requested, ${moonFiles ? moonFiles.length : 'no'} listed for Moon mode`);
+  const shared = (moonFiles || []).filter((name) => files.some((url) => url.endsWith(name)));
+  console.log(`        ${files.length} files requested by the classic pages; of the ${moonFiles ? moonFiles.length : 0} of the Moon load, ${shared.length} are shared (${shared.join(', ')})`);
+  assert.equal(bad.length, 0, bad.join('; '));
 }
 
 // The posters that the home draws answer 200 as image/webp and may be kept for good.

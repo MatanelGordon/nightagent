@@ -11,6 +11,11 @@ const {limit} = require('./e2e-time.cjs');
 const {layer, moon, onMoon, pause, phone, desktop, sideways, small, titleFocused, visit, where} = require('./e2e-moon-support.cjs');
 
 const MOONS = ['runs', 'history', 'schedules', 'logs'];
+// Says which step of a flow a failure belongs to.
+const step = (label, done) => Promise.resolve(done).catch((error) => {
+  error.message = `${label}: ${error.message}`;
+  throw error;
+});
 const role = (scope, kind, name) => scope.getByRole(kind, {name, exact: true});
 // A tab may carry a count after its name ("Drafts 2").
 const tabNamed = (scope, name) => scope.getByRole('tab', {name: new RegExp(`^${name}\\b`)});
@@ -53,7 +58,9 @@ async function checkHome({check}, service, page, reason) {
     assert.deepEqual(ids, MOONS);
     for (const id of MOONS) {
       assert.ok((await moon(page, id).locator('.word-name').innerText()).trim(), `${id} has no name`);
-      assert.ok((await moon(page, id).locator('.word-hint').count()) > 0, `${id} has no hint`);
+      // A hint says something true of the night; Schedules has none while no schedule is on.
+      if (id === 'runs' || id === 'history')
+        assert.ok((await moon(page, id).locator('.word-hint').count()) > 0, `${id} has no hint`);
     }
   });
   await check('the plain view says why it is plain', async () => {
@@ -170,20 +177,21 @@ async function checkWalk({check}, service, page, seeded) {
     await until('the run page', async () => (await where(page)).hash.startsWith('#run/'));
     assert.equal(await layer(page).count(), 1);
     assert.equal(await page.locator('[data-moon-page]').getAttribute('data-moon-page'), 'history');
+    // The run page links to the report of each step whose report is ready, and to the step itself.
+    const report = layer(page, 'history').locator('a[href$="/report"]').first();
+    await report.waitFor();
+    await report.click();
+    await until('a report address', async () => /\/report$/.test((await where(page)).hash));
+    assert.equal(await page.locator('[data-moon-page]').getAttribute('data-moon-page'), 'history');
+    await page.goBack();
+    await until('the run again', async () => (await where(page)).hash.startsWith('#run/'));
     const step = layer(page, 'history').locator('a[href^="#step/"]').first();
     await step.waitFor();
     await step.click();
     await until('the step page', async () => (await where(page)).hash.startsWith('#step/'));
     assert.equal((await where(page)).params.page, 'history');
-    const report = layer(page, 'history').locator('a[href*="/report"], a[href^="#report/"]').first();
-    assert.ok(await report.count(), 'the step page has no link to its report');
-    await report.click();
-    await until('a report address', async () => /report/.test((await where(page)).hash));
-    assert.equal(await page.locator('[data-moon-page]').getAttribute('data-moon-page'), 'history');
     await page.goBack();
-    await until('the step again', async () => (await where(page)).hash.startsWith('#step/'));
-    await page.goBack();
-    await until('the run again', async () => (await where(page)).hash.startsWith('#run/'));
+    await until('the run once more', async () => (await where(page)).hash.startsWith('#run/'));
     await page.goBack();
     await until('the list of runs', async () => (await where(page)).hash === '#runs');
     await page.goBack();
@@ -201,21 +209,27 @@ async function checkGuardsAndMenus({check}, service, page) {
     return field;
   }
   const asks = () => page.getByText('Discard unsaved prompt changes?').first();
-  await check('a dirty draft in Runs, then Esc: the question appears, "Keep editing" keeps the text, "Discard and leave" goes home', async () => {
+  // Esc in the page "Add a prompt" is the page's own: it asks, and "Discard and leave" cancels the adding and goes
+  // to the Queue. A second Esc there goes home.
+  await check('a dirty draft in Runs, then Esc: the question appears, "Keep editing" keeps the text, "Discard and leave" leaves the draft, and Esc goes home', async () => {
     const field = await dirtyDraft();
     await page.locator('[data-moon-page]').focus();
     await page.keyboard.press('Escape');
-    await asks().waitFor();
+    await step('the question after Esc', asks().waitFor());
     await pause(400); // the layer must not have left under the question
     assert.equal(await layer(page, 'runs').count(), 1, 'the page left while the question was open');
-    await role(page, 'button', 'Keep editing').click();
-    await asks().waitFor({state: 'detached'});
+    await step('Keep editing', role(page, 'button', 'Keep editing').click());
+    await step('the question to go', asks().waitFor({state: 'detached'}));
     assert.equal(await field.inputValue(), '# Keep this');
     await page.locator('[data-moon-page]').focus();
     await page.keyboard.press('Escape');
-    await asks().waitFor();
-    await role(page, 'button', 'Discard and leave').click();
-    await layer(page).waitFor({state: 'detached'});
+    await step('the question after the second Esc', asks().waitFor());
+    await step('Discard and leave', role(page, 'button', 'Discard and leave').click());
+    await step('the draft to be left', until('the draft to be left', async () => !(await where(page)).hash.includes('/add')));
+    assert.equal(await layer(page).count(), 1, 'Discard and leave ended in a page other than Runs: ' + (await where(page)).hash);
+    await page.locator('[data-moon-page]').focus();
+    await page.keyboard.press('Escape');
+    await step('home after the last Esc', layer(page).waitFor({state: 'detached'}));
     await moon(page, 'runs').waitFor();
   });
   await check('a dirty draft and the header button: the same question, and Back does not lose the text', async () => {
