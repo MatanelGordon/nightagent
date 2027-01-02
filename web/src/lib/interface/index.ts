@@ -1,5 +1,5 @@
 // Which interface the page shows: the classic one or Moon mode. The choice lives in localStorage and is
-// written only by a switch; ?ui=moon or ?ui=classic decides for one visit and is never stored.
+// written only by a switch that happened; ?ui=moon or ?ui=classic decides for one visit and is never stored.
 // This file is in the entry chunk: keep it small and free of imports.
 
 export type Interface = 'classic' | 'moon';
@@ -29,13 +29,16 @@ export function rememberInterface(next: Interface, browser: Window = window): vo
   }
 }
 
+// The Reports tab is a page of Moon mode only; classic shows its runs instead.
+const classicHash = (hash: string): string => hash.replace(/^#\/?reports(?=$|[/?&])/, '#runs');
+
 // Classic drops ui, page and tab (Moon's own address parts) and turns #reports into #runs; Moon sets ui=moon.
 export function interfaceAddress(next: Interface, at: Pick<Location, 'pathname' | 'search' | 'hash'>): string {
   const query = new URLSearchParams(at.search);
   let hash = at.hash;
   if (next === 'classic') {
     for (const name of ['ui', 'page', 'tab']) query.delete(name);
-    hash = hash.replace(/^#reports(?=$|[/?&])/, '#runs');
+    hash = classicHash(hash);
   } else {
     query.set('ui', 'moon');
   }
@@ -43,7 +46,47 @@ export function interfaceAddress(next: Interface, at: Pick<Location, 'pathname' 
   return at.pathname + (search ? `?${search}` : '') + hash;
 }
 
+// The interface on the page. It can differ from the stored choice: ?ui= decides for one visit, another tab may
+// have switched, and a Moon mode that could not load leaves the classic one.
+let mounted: Interface = 'classic';
+export const mountedInterface = (): Interface => mounted;
+export function showInterface(next: Interface): void { mounted = next; }
+
+// Mounts the chosen interface. Moon mode is its own chunk; when it cannot load, the classic interface is still there.
+export function startInterface(classic: () => void, loadMoon: () => Promise<() => void>, browser: Window = window): Promise<void> {
+  const openClassic = () => {
+    const { pathname, search, hash } = browser.location;
+    if (classicHash(hash) !== hash) browser.history.replaceState(browser.history.state, '', pathname + search + classicHash(hash));
+    showInterface('classic');
+    classic();
+  };
+  if (chosenInterface(browser.location.search, storedInterface(browser)) !== 'moon') {
+    openClassic();
+    return Promise.resolve();
+  }
+  return loadMoon().then(
+    (openMoon) => { showInterface('moon'); openMoon(); },
+    (error: unknown) => {
+      console.error('Moon mode could not load; showing the classic interface.', error);
+      openClassic();
+    }
+  );
+}
+
+// The browser may ask about unsaved changes first, and the person may stay. So the choice is stored when the page
+// really goes. No event tells of a cancelled navigation, but the next one begins with a beforeunload of its own:
+// the second one means that the switch did not happen.
+let forget = (): void => undefined;
 export function switchInterface(next: Interface, browser: Window = window): void {
-  rememberInterface(next, browser);
+  forget();
+  let asked = 0;
+  const gone = () => { forget(); rememberInterface(next, browser); };
+  const leaving = () => { asked += 1; if (asked > 1) forget(); };
+  forget = () => {
+    browser.removeEventListener('pagehide', gone);
+    browser.removeEventListener('beforeunload', leaving);
+  };
+  browser.addEventListener('pagehide', gone);
+  browser.addEventListener('beforeunload', leaving);
   browser.location.assign(interfaceAddress(next, browser.location));
 }

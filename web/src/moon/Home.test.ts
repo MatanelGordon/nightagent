@@ -30,6 +30,19 @@ describe('the plain view', () => {
     const five = mount(allMoons);
     expect(five.container.querySelectorAll('[data-moon]')).toHaveLength(5);
   });
+  it('names the tabs of a grouped moon before its news, and always has the hint the scene measures', () => {
+    const { container, word } = mount(allMoons, { facts: { ...facts, pages: { runs: facts.pages.runs } } });
+    const hint = (id: MoonPageID) => word(id).querySelector('.word-hint')?.textContent?.trim();
+    expect(hint('runs')).toBe('Queue · Drafts 1 running, 2 ahead');
+    expect(hint('history')).toBe('Runs · Reports'); // no news
+    expect(hint('logs')).toBe(''); // no tabs, no news
+    expect(container.querySelectorAll('.word-hint')).toHaveLength(5);
+    expect(container.querySelectorAll('.word-views')).toHaveLength(2);
+  });
+  it('tells a screen reader the tabs with the button', () => {
+    const { getByRole } = mount();
+    expect(getByRole('button', { name: /^Runs.*Queue · Drafts 1 running, 2 ahead$/ })).toBeTruthy();
+  });
   it('has the root in the plain view, the icons as SVG and no canvas in the plain view', async () => {
     history.replaceState(null, '', '/?nowebgl');
     const { root, word, findByText } = mount();

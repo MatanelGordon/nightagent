@@ -13,7 +13,7 @@ The classic interface stays the default and is not changed by Moon mode: the sam
 | The gear on the Moon home | Opens a panel with the same **Interface** choice, and the looks and options of Moon mode. |
 | `?ui=moon` or `?ui=classic` in the address | Decides for this visit only. Nothing is stored. |
 
-The choice of the switch is remembered in this browser only, under the key `nightagent.interface` of its local storage.
+The choice of the switch is remembered in this browser only, under the key `nightagent.interface` of its local storage. It is stored when the page really goes, so a switch you cancel changes nothing.
 There is no setting on the server, so another browser, another profile or a private window starts in the classic interface.
 The address parameter wins over the remembered choice.
 If Moon mode cannot be loaded, the classic interface opens instead.
@@ -38,6 +38,8 @@ At present there are four moons; a fifth, Projects, appears as soon as that page
 | Projects          | Projects, only when that page exists    | `#projects`       |
 
 Each moon can carry a short line of news, for example "2 running, 3 ahead" on Runs, "2 failed steps need you" on History or "Next at 08:00" on Schedules.
+History counts the failed steps of every run, also of the one in progress; without any, it counts the other steps that the Queue lists under Needs attention.
+Runs and History also name their tabs there, for example "Queue · Drafts". In the 3D view the lines show on the moon under the pointer, on the one with the focus, and on the one in front.
 Logs and Projects have no line of their own.
 
 The pages are the real pages of the classic interface, with their own tabs, saving and messages.
@@ -45,7 +47,7 @@ Settings has no moon; reach it with **All settings** in the gear panel.
 
 **Runs** uses the tabs of the Prompts page, Queue and Drafts.
 **History** has two tabs: **Runs**, the list of runs, and **Reports**, the steps whose report is ready, each linking to its report.
-The Reports tab exists only in Moon mode; in the classic interface the address `#reports` shows Runs.
+The Reports tab exists only in Moon mode; when the classic interface opens at the address `#reports`, it shows Runs.
 
 ## Addresses
 
@@ -78,14 +80,15 @@ On the home:
 - The arrow keys, Home and End move between the moons. Enter or Space opens the one in focus.
 - The keys 1, 2 and 3 choose the look. They do nothing while you type, while a dialog is open or while a page covers the home.
 - The pointer and the wheel turn the orbit, and a drag does the same on a touch screen. A click or tap on a moon opens it. The switch **The pointer turns the orbit** in the gear panel (Advanced) turns the lean toward the pointer off.
-- Every moon is a real button with its name, its line of news and its status as text, so a screen reader hears "Runs, 2 running, 3 ahead" and not a picture. The sky itself is hidden from it.
+- Every moon is a real button with its name, its tabs, its line of news and its status as text, so a screen reader hears "Runs, Queue · Drafts, 2 running, 3 ahead" and not a picture. The sky itself is hidden from it.
 
 Inside a page:
 
 - Focus moves into the page, then to its title. When you leave, it returns to the moon you came from.
 - **Esc**, the button in the title bar and the browser's Back all lead home the same way. Esc does nothing while a menu, a list box, an open details, the code editor or a search field with text has the focus, because those use the key themselves.
 - If the page has unsaved work, leaving asks first, as in the classic interface. Going back to an empty address now asks too (see the changelog).
-- Buttons and links are at least 44 px high, and nothing scrolls sideways down to 390 px wide.
+- The buttons of the Moon home and of the title bar are at least 44 px high. The controls inside a page are 44 px high below 800 px wide; on a wider screen they have the sizes of the classic interface, also on a touch tablet.
+- Nothing scrolls sideways down to 390 px wide.
 
 ## Looks and options
 
