@@ -71,6 +71,8 @@ export type SourceStatus = {
   last_start?: SourceStart;
   publishing: number;
   copies_waiting: number;
+  // Optional: an older service does not send it. Copies that NightAgent gave up on.
+  copies_failed?: number;
   publish_error?: string;
   publish_error_at?: string;
   waiting?: number;

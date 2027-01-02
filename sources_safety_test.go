@@ -66,7 +66,7 @@ func TestSourcesReopen(t *testing.T) {
 		before := *p.Publish
 		must(t, e.reopenSources(settingsOf(sourceYAML(root, "45s", "team"))))
 		want := before
-		want.Next = time.Time{}
+		want.Next, want.Tries = time.Time{}, 0 // a changed connection starts a fresh row of tries
 		if *p.Publish != want {
 			t.Fatalf("copy after the change = %+v, want %+v", p.Publish, want)
 		}
@@ -98,7 +98,7 @@ func TestSourcesReopen(t *testing.T) {
 		e.mu.Unlock()
 		close(blocked)
 		e.tasks.Wait()
-		if p.Publish.State != "queued" || p.Publish.Tries != 1 || p.Publish.Next.After(time.Now()) {
+		if p.Publish.State != "queued" || p.Publish.Tries != 0 || p.Publish.Next.After(time.Now()) {
 			t.Fatalf("copy after the old client failed = %+v, want it due now", p.Publish)
 		}
 		dispatchPublishTest(e, time.Now().Add(time.Second))
@@ -113,6 +113,10 @@ func TestSourcesReopen(t *testing.T) {
 		root := t.TempDir()
 		must(t, e.reopenSources(settingsOf(sourceYAML(root, "30s", "team"))))
 		sources := e.currentSources()
+		// The first run to be saved holds a copy that gave up: the undo has to put it back too.
+		gaveUp := e.runs[0].Steps[0]
+		gaveUp.Publish = &publishState{State: "failed", Tries: maxPublishTries, Error: "expired key", First: time.Now().Add(-time.Hour)}
+		must(t, e.persist(e.runs[0]))
 		blocked := e.runs[1] // the second of three to be saved
 		state := filepath.Dir(e.statePath(blocked.ID))
 		must(t, os.Rename(state, state+".away"))
@@ -123,9 +127,13 @@ func TestSourcesReopen(t *testing.T) {
 		if e.currentSources() != sources {
 			t.Fatal("the sources changed although the removal failed")
 		}
-		for _, r := range e.runs {
-			if memory, disk := r.Steps[0].Publish.State, savedPublish(t, e, r).State; memory != "queued" || disk != "queued" {
-				t.Errorf("run %s: memory %s, disk %s, want queued", r.ID, memory, disk)
+		for i, r := range e.runs {
+			want := "queued"
+			if i == 0 {
+				want = "failed"
+			}
+			if memory, disk := r.Steps[0].Publish.State, savedPublish(t, e, r).State; memory != want || disk != want {
+				t.Errorf("run %s: memory %s, disk %s, want %s", r.ID, memory, disk, want)
 			}
 		}
 		if e.fault != nil {

@@ -63,7 +63,7 @@ func TestPublishGivesUpAfterTries(t *testing.T) {
 	}
 }
 
-func TestPublishGivesUpAfterSevenDays(t *testing.T) {
+func TestPublishGivesUpAfterFourDays(t *testing.T) {
 	e, src, r, p := publishTestRun(t, "days")
 	src.publishErr = errors.New("permission denied")
 	rowOfFailures(t, e, r, p, 3, time.Now().Add(-maxPublishAge+time.Hour))
@@ -247,18 +247,11 @@ func TestPublishGivesUpAndSurvivesAReload(t *testing.T) {
 	e.mu.Lock()
 	p.Publish = &publishState{State: "failed", Tries: maxPublishTries, Error: "storage is down", First: first}
 	must(t, e.persist(r))
-	e.runs = nil
-	must(t, e.recover())
-	p = e.getRun(r.ID).getStep(p.Name)
 	e.mu.Unlock()
-	got := publishOf(e, p)
-	if got.State != "failed" || got.Tries != maxPublishTries || got.Error != "storage is down" || !got.First.Equal(first) || !got.Next.IsZero() {
-		t.Fatalf("copy after a reload = %+v", got)
-	}
-	dispatchPublishTest(e, time.Now().Add(time.Hour))
-	e.tasks.Wait()
-	if len(src.published) != 0 {
-		t.Fatal("a failed copy was tried after a reload")
+	// The file keeps the state that NightAgent gave up in. A restart makes the
+	// copy due once more (TestPublishGivesUpThenARestartTriesOnceMore).
+	if saved := savedPublish(t, e, r); saved.State != "failed" || saved.Tries != maxPublishTries || !saved.First.Equal(first) {
+		t.Fatalf("saved copy = %+v", saved)
 	}
 	// A failed copy of a source that is gone is skipped on load, like a waiting one.
 	e.mu.Lock()
@@ -267,7 +260,7 @@ func TestPublishGivesUpAndSurvivesAReload(t *testing.T) {
 	must(t, e.recover())
 	skipped := *e.getRun(r.ID).getStep(p.Name).Publish
 	e.mu.Unlock()
-	if skipped.State != "skipped" || skipped.Error != errSourceGone.Error() {
+	if skipped.State != "skipped" || skipped.Error != errSourceGone.Error() || len(src.published) != 0 {
 		t.Fatalf("failed copy of a removed source after a reload = %+v", skipped)
 	}
 }
@@ -279,7 +272,7 @@ func TestPublishGivesUpEvent(t *testing.T) {
 	first := time.Now().Add(-3 * time.Hour)
 	rowOfFailures(t, e, r, p, maxPublishTries-1, first)
 	failTry(e, p)
-	gaveUp := got.named("source.publish_gave_up")
+	gaveUp := got.named("source.gave_up")
 	if len(gaveUp) != 1 || gaveUp[0].Level != "error" || len(got.named("source.publish_failed")) != 0 {
 		t.Fatalf("events: gave up %+v, failed %+v", gaveUp, got.named("source.publish_failed"))
 	}

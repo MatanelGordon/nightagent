@@ -16,14 +16,20 @@ import (
 
 const (
 	maxPublishing       = 2
-	publishTimeout      = 15 * time.Minute
 	maxPublishBackoff   = time.Hour
 	firstPublishBackoff = time.Minute
 	// A copy gives up after this many failed tries in a row, or this long after
-	// the first of them, whichever comes first.
+	// the first of them, whichever comes first. Time in which nothing is tried
+	// (source off, service stopped) does not count: dispatchPublish moves the
+	// first failure on by it. A constant failure reaches 100 tries after 3.9
+	// days when each try fails at once, and 4 days first when each one takes
+	// its time.
 	maxPublishTries = 100
-	maxPublishAge   = 7 * 24 * time.Hour
+	maxPublishAge   = 4 * 24 * time.Hour
 )
+
+// publishTimeout is the time limit of one try; a test shortens it.
+var publishTimeout = 15 * time.Minute
 
 var walkPublishedOutputs = filepath.WalkDir
 
@@ -67,6 +73,12 @@ func (e *engine) dispatchPublish(now time.Time) {
 			if state.Publishing != 0 {
 				continue
 			}
+			// The time since the try was due, in which nothing was tried (the
+			// source was off, the service stopped, or the copy waited for
+			// another), is not time of trying.
+			if !p.Publish.First.IsZero() && !p.Publish.Next.IsZero() && now.After(p.Publish.Next) {
+				p.Publish.First = p.Publish.First.Add(now.Sub(p.Publish.Next))
+			}
 			p.Publish.State = "publishing"
 			p.Publish.Next = time.Time{}
 			state.Publishing++
@@ -102,6 +114,10 @@ func (e *engine) launchPublish(src source, j job, sourceID string, publish *publ
 		publishErr := src.Publish(ctx, outputs)
 		err := errors.Join(collectErr, publishErr)
 		ended := time.Now()
+		// Taken before the wait for e.mu: only a stop cancels the context
+		// (context.Canceled), and a try that ran out of its own time limit
+		// (DeadlineExceeded) is a failure that counts, stop or not.
+		cutByStop := err != nil && errors.Is(ctx.Err(), context.Canceled)
 
 		e.mu.Lock()
 		defer e.mu.Unlock()
@@ -115,19 +131,15 @@ func (e *engine) launchPublish(src source, j job, sourceID string, publish *publ
 			return
 		}
 		p := r.getStep(j.step)
-		stopping := false
-		select {
-		case <-e.stop:
-			stopping = true
-		default:
-		}
 		gaveUp := false
-		if stopping && ctx.Err() != nil {
+		tries := 0 // the failed tries of this row that the events name
+		if cutByStop {
 			p.Publish.State = "queued"
 			p.Publish.Next = ended
 		} else if err != nil {
 			p.Publish.State = "queued"
 			p.Publish.Tries++
+			tries = p.Publish.Tries
 			p.Publish.Error = err.Error()
 			p.Publish.Next = ended.Add(publishBackoff(p.Publish.Tries))
 			if p.Publish.First.IsZero() {
@@ -140,13 +152,15 @@ func (e *engine) launchPublish(src source, j job, sourceID string, publish *publ
 					state.PublishAt = ended
 				}
 				// The failure says nothing about a connection that was changed meanwhile.
+				// The new connection starts a fresh row of tries, as in settleCopies.
 				if changed, compareErr := sourceConnectionChanged(src.Config(), current.Config()); compareErr == nil && changed {
 					p.Publish.Next = ended
+					p.Publish.Tries, p.Publish.First = 0, time.Time{}
 					changedMeanwhile = true
 				}
 			}
-			// Only right after a try that failed: a source that was off, or a
-			// service that was stopped, never uses up the time of a copy.
+			// Only right after a try that failed, and the time in which nothing
+			// was tried is not in First (dispatchPublish moved it on).
 			if !changedMeanwhile && publishGivesUp(p.Publish, ended) {
 				p.Publish.State = "failed"
 				p.Publish.Next = time.Time{}
@@ -169,12 +183,12 @@ func (e *engine) launchPublish(src source, j job, sourceID string, publish *publ
 		e.updateIndex(r)
 		duration := time.Since(started).Milliseconds()
 		if gaveUp {
-			events.emit(sourcePublishGaveUp, where{Run: j.run, Step: j.step}, fmt.Sprintf("Outputs of %s could not be copied to source %s after %s, so NightAgent stopped trying; use Copy now when the source works again", outputName(j.step, ""), sourceID, plural(p.Publish.Tries, "try", "tries")), fields{
-				"source": sourceID, "tries": p.Publish.Tries, "first_failed_at": p.Publish.First.UTC(), "duration_ms": duration, "err": err,
+			events.emit(sourcePublishGaveUp, where{Run: j.run, Step: j.step}, fmt.Sprintf("Outputs of %s could not be copied to source %s after %s, so NightAgent stopped trying; use Copy now when the source works again", outputName(j.step, ""), sourceID, plural(tries, "try", "tries")), fields{
+				"source": sourceID, "tries": tries, "first_failed_at": p.Publish.First.UTC(), "duration_ms": duration, "err": err,
 			})
-		} else if err != nil && !stopping {
+		} else if err != nil && !cutByStop {
 			events.emit(sourcePublishFailed, where{Run: j.run, Step: j.step}, fmt.Sprintf("Outputs of %s could not be copied to source %s and will be tried again", outputName(j.step, ""), sourceID), fields{
-				"source": sourceID, "retry_at": p.Publish.Next.UTC(), "tries": p.Publish.Tries, "duration_ms": duration, "err": err,
+				"source": sourceID, "retry_at": p.Publish.Next.UTC(), "tries": tries, "duration_ms": duration, "err": err,
 			})
 		} else if err == nil {
 			events.emit(sourcePublished, where{Run: j.run, Step: j.step}, fmt.Sprintf("Outputs of %s were copied to source %s", outputName(j.step, ""), sourceID), fields{

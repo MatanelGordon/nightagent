@@ -316,6 +316,12 @@ func (e *engine) recover() error {
 					p.Publish.State = "queued"
 					p.Publish.Next = time.Now()
 					publishes++
+				} else if p.Publish.State == "failed" {
+					// One more try after a restart, for a password put right in the
+					// environment. Tries and First stay, so one more failure ends it again.
+					p.Publish.State = "queued"
+					p.Publish.Next = time.Now()
+					publishes++
 				}
 			}
 			if terminal(p.Status) {

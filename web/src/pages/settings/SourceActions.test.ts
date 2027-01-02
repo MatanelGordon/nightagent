@@ -294,3 +294,25 @@ describe('removing a source', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Remove this source…' })).toHaveFocus());
   });
 });
+
+describe('copies that NightAgent stopped trying', () => {
+  const gaveUp = { ...team, status: { health: 'ok' as const, publishing: 0, copies_waiting: 0, copies_failed: 3 } };
+
+  it('are named where the source is removed, so that they are not dropped without a warning', async () => {
+    server.state.items = [share, gaveUp, lab];
+    render(SourcesSettings);
+    const dialog = await openRemoval();
+    expect(dialog).toHaveTextContent('3 answers that NightAgent stopped trying to copy will not be copied either. You can still read them in NightAgent.');
+  });
+
+  it('are named in the sheet, and the switch-off dialog does not promise that they are copied by themselves', async () => {
+    server.state.items = [share, gaveUp, lab];
+    render(SourcesSettings);
+    await user.click(await screen.findByRole('switch', { name: 'Team on' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Switch off Team?' });
+    expect(dialog).toHaveTextContent('3 answers that NightAgent stopped trying to copy are not copied by themselves: switch it on, then use Copy now on each.');
+    await user.click(within(dialog).getByRole('button', { name: 'Keep it on' }));
+    await user.click(screen.getByRole('button', { name: 'Edit Team' }));
+    expect(within(screen.getByRole('dialog', { name: 'Edit Team' })).getByRole('region', { name: 'Source status' })).toHaveTextContent('3 answers not copied, NightAgent stopped trying');
+  });
+});

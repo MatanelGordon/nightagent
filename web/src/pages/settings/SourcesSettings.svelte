@@ -113,7 +113,7 @@
     if (!begin()) return;
     const queued = await queuedNow(source);
     busy = false;
-    if (queued === null || queued.length || source.status.copies_waiting || source.status.publishing) switchingOff = { source, queued };
+    if (queued === null || queued.length || source.status.copies_waiting || source.status.copies_failed || source.status.publishing) switchingOff = { source, queued };
     else await switchOff(source);
   }
   function confirmOff() {

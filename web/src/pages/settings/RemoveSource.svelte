@@ -22,6 +22,7 @@
 
   $: place = source.kind === 's3' ? 'the bucket' : 'the folder';
   $: copies = source.status.copies_waiting;
+  $: gaveUp = source.status.copies_failed ?? 0;
 
   // Without the queue nobody knows whether prompts of this source would be left behind, so nothing is removed.
   async function readQueue() {
@@ -84,5 +85,6 @@
     </fieldset>
   {/if}
   {#if copies}<p class="mt-3 text-warn">{plural(copies, 'answer')} not copied back yet will not be copied. You can still read {copies === 1 ? 'it' : 'them'} in NightAgent.</p>{/if}
+  {#if gaveUp}<p class="mt-3 text-warn">{plural(gaveUp, 'answer')} that NightAgent stopped trying to copy will not be copied either. You can still read {gaveUp === 1 ? 'it' : 'them'} in NightAgent.</p>{/if}
   <svelte:fragment slot="actions"><button type="button" class="btn" data-autofocus disabled={busy} on:click={close}>Keep the source</button><button type="button" class="btn-danger" disabled={busy || !queue} on:click={remove}>{busy ? 'Removing…' : 'Remove source'}</button></svelte:fragment>
 </Dialog>

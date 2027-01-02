@@ -1323,7 +1323,7 @@ What to do: Check the source status and its waiting prompt, then start another r
 
 Repeats fold when `run`, `step`, `schedule`, `err` and `source` are the same.
 
-What to do: Check the source's output access and free space; NightAgent retries, and gives up after 100 failed tries or 7 days.
+What to do: Check the source's output access and free space; NightAgent retries, and gives up after 100 failed tries or 4 days of trying.
 
 | Field | Meaning |
 |---|---|
@@ -1333,13 +1333,13 @@ What to do: Check the source's output access and free space; NightAgent retries,
 | `duration_ms` | Milliseconds spent copying outputs. |
 | `err` | The full error text, at most 2,000 characters. |
 
-### `source.publish_gave_up`
+### `source.gave_up`
 
 **error**, folds. A step's outputs could not be copied to its source after too many tries or too long, and NightAgent stopped trying.
 
 Repeats fold when `run`, `step`, `schedule`, `err` and `source` are the same.
 
-What to do: Fix the source's output access, space or network, then use Copy now on the step; a changed connection of the source also tries again.
+What to do: Fix the source's output access, space or network, then switch the source on if it is off and use Copy now on the step; a changed connection of the source or a restart also tries again.
 
 | Field | Meaning |
 |---|---|

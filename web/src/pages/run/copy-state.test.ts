@@ -83,6 +83,13 @@ describe('copyView', () => {
     expect(notes[1]).not.toMatch(/keeps trying/);
   });
 
+  it('tells to switch a source on before Copy now when it is off', () => {
+    const gaveUp = { state: 'failed', tries: 100, error: 'no space left', next: zero, at: zero } as const;
+    const steps = [step('2a.md', { source: 'lab', publish: gaveUp })];
+    expect(copyNotes(steps, [share, { ...lab, enabled: false }])).toEqual(['1 answer could not be copied to Lab, and NightAgent stopped trying. You can read it here; switch Lab on first, then use Copy now.']);
+    expect(copyNotes(steps, [share, lab])[0]).toMatch(/use Copy now to try again when Lab works/);
+  });
+
   it('says what happens without a copy', () => {
     expect(copyView(step('1a.md'), [share, lab]).text).toBe('Stays in NightAgent');
     expect(view(undefined, [share, source('lab', 'Lab', { fields: { outputs: '' } })]).text).toBe('Stays in NightAgent');
