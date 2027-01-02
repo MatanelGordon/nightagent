@@ -26,7 +26,7 @@ jobs:
         with:
           go-version: '1.26.12' # the version that builds the releases
           cache: false # dependencies are vendored
-      - uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24.24.0'
           cache: npm
