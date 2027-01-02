@@ -391,7 +391,9 @@ step). A name, a size or a time never decides.
   rename fails, the file keeps its name and stays held, which is safe, and nothing
   is reported. The next start treats `<name>.ran` as the file of `<name>`: it
   decides as for any claimed file, and a give-back or a move to `replaced` uses
-  the name `<name>`. The 10 minutes are counted on the clock of the server: the
+  the name `<name>`. Only when the run is not known any more (its history is gone)
+  does the file go to `replaced` and not back, because the mark says that it ran.
+  The 10 minutes are counted on the clock of the server: the
   time of the file against the time the server shows (at the end of a start, that
   of its claim; at the next start, the time the server gave when the start began,
   counted on from there, so a start that runs long does not change it). When the
@@ -426,7 +428,7 @@ those in `claims/<its instance>/`:
   `.nightagent/replaced/<token>/`. That is so for a run from before NightAgent
   recorded the texts (`source_digest` of a step), and for a file that cannot be
   read or is too large;
-- any other prompt is given back under its name. If a new prompt has that name
+- any other prompt without the mark `.ran` is given back under its name. If a new prompt has that name
   meanwhile, the **new one wins**, and the old one is moved to
   `.nightagent/replaced/<token>/` (or `<token>-2` and so on, when that has the
   name already). It never runs by itself and NightAgent never deletes it; look at

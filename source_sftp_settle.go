@@ -163,8 +163,10 @@ type sftpClaimFate struct {
 }
 
 // settleFolder ends the claims in the folder of one start. A file whose name ran
-// ends as fate says, and every other one goes back. ran gets the name of the
-// prompt, and fate the file, which can have the mark. It goes by what is on the
+// ends as fate says, and every other one goes back, except one with the mark: that
+// is given only to a file whose text a saved run has, so it is kept in replaced
+// when no run is known. ran gets the name of the prompt, and fate the file, which
+// can have the mark. It goes by what is on the
 // server and not by what Claim remembers, so a claim whose answer was lost is
 // settled too. What fails is in left, and stays claimed until the next Begin.
 // What was moved to replaced is in aside, with its folder.
@@ -205,7 +207,11 @@ func (s *sftpSource) settleFolder(conn *sftpConn, token, folder string, ran func
 		settle(info, fate(info))
 	}
 	for _, info := range others {
-		settle(info, sftpClaimFate{end: claimBack})
+		end := claimBack
+		if file := info.Name(); sftpPromptOf(file) != file { // A text of it ran, and the history of that run is gone.
+			end = claimAside
+		}
+		settle(info, sftpClaimFate{end: end})
 	}
 	if kept == 0 {
 		sftpDropFolder(conn, folder)

@@ -6,7 +6,8 @@ import "strings"
 // for its rest: x.md becomes x.md.ran in its claim folder. Only names that end in
 // .md are claims, so such a file is none any more, for no NightAgent and no source
 // ID: no list shows it, and neither its chain nor a new prompt of its name waits.
-// Its own source still settles it at the next Begin, as the prompt x.md.
+// Its own source still settles it at the next Begin, as the prompt x.md. When no
+// run of it is known there, it is kept in replaced, because the mark says that it ran.
 //
 // The name is safe with a release that does not know the mark. Another NightAgent
 // of that kind counts only .md too. One that settles this very claim finds no run
