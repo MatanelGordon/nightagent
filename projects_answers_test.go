@@ -148,7 +148,7 @@ func TestProjectAnswers(t *testing.T) {
 		})
 		t.Run("a cut line of garbage is not counted", func(t *testing.T) {
 			s := quietSettings(t, nil)
-			answersFileOf(t, s, "shop", strings.Repeat("x", 10)+"\n"+strings.Repeat("\n", 1<<20-len(answerLine("z"))-1)+answerLine("z")+"\n")
+			answersFileOf(t, s, "shop", strings.Repeat("x", 10)+"\n"+strings.Repeat("\n", 1<<20-len(answerLine("z"))-6)+answerLine("z")+"\n")
 			wantAnswers(t, s, 10, "z", 0)
 		})
 	})

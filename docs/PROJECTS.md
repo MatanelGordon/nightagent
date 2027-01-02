@@ -212,7 +212,13 @@ The brief is `GET /api/projects/{id}/brief`: the description of the project, the
 The answers are kept in `results/.projects/answers/<id>.jsonl`, apart from the prompt copies, which go after `history.keep_days`. A line is one JSON object:
 
 ```json
-{"question":"Which database?","answer":"PostgreSQL","by":"you","run":"2027-01-02_1700","at":"2027-01-02T03:04:05Z"}
+{
+  "question": "Which database?",
+  "answer": "PostgreSQL",
+  "by": "you",
+  "run": "2027-01-02_1700",
+  "at": "2027-01-02T03:04:05Z"
+}
 ```
 
 `by` is `you` when you typed or picked the answer, `default` when the suggestion was left as it was, and `decided` for "decide for me". `run` is `""` when the prompt was only stored. A key that is not listed is ignored, because a later release may add one.

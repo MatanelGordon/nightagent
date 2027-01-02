@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -109,13 +111,13 @@ func TestProjectBriefSecrets(t *testing.T) {
 }
 
 var (
-	keptNames = []string{"client_secret_1.json", "service-account.json", "service_account.json", 
-		".env", ".ENV", ".env.local", ".envrc", "prod.env", "Prod.Env", "id_rsa", "ID_RSA", "id_rsa.pub", "id_dsa", "id_ecdsa_sk", "id_ed25519-work",
+	keptNames = []string{"client_secret_1.json", "service-account.json", "service_account.json",
+		".env", ".ENV", ".env.local", ".envrc", "prod.env", "Prod.Env", "prod.env.local", "app.env.bak", "prod.env~", "server.key~", "secrets~", "id_rsa", "ID_RSA", "id_rsa.pub", "id_dsa", "id_ecdsa_sk", "id_ed25519-work",
 		"server.pem", "server.PEM", "a.key", "a.p8", "a.p12", "a.pfx", "a.jks", "a.keystore", "a.kdbx", "a.ppk", "a.asc", "a.gpg", "a.tfvars", "a.auto.tfvars.json",
 		"terraform.tfstate", "terraform.tfstate.backup", "credentials", "credential.json", "Credentials.md", "secret", "secrets", "secrets.yaml", "password.txt",
 		"passwords.md", "passwd", "token", "tokens.json", "htpasswd", "_netrc",
 	}
-	freeNames = []string{"service.md", "client.json", 
+	freeNames = []string{"service.md", "client.json",
 		"environment.md", "env.md", "keyboard.md", "key.md", "tokenizer.md", "monkey.txt", "passwordless.md", "secretary.md", "rules.md", "README", "cart", "a.keys",
 		"design-tokens.md", "pem.md", "netrc.md", "",
 	}
@@ -163,6 +165,84 @@ func TestProjectBriefNamesNeverRead(t *testing.T) {
 	wantOut(t, body, "never-this-text", "slash", "name.md", ".git", ".hidden")
 	for _, name := range keptNames {
 		wantOut(t, body, `"`+name)
+	}
+}
+
+// A link can lead the context folder itself to what is never read in it.
+func TestProjectBriefContextLink(t *testing.T) {
+	for _, c := range []struct{ context, target, why string }{
+		{"docs", "secrets", "private"},
+		{"docs", ".git", "private"},
+		{"docs", ".hidden/deep", "private"},
+		{"docs", "notes", ""},
+		{".hidden/deep", "", ""}, // the user wrote this name
+		{"secrets", "", ""},
+		{".git", "", "private"},
+	} {
+		t.Run(c.context+" to "+c.target, func(t *testing.T) {
+			b := newBriefShop(t, func(_ *settings, p *project) { p.Context = c.context })
+			must(t, os.Remove(b.context))
+			folder := c.target
+			if folder == "" {
+				folder = c.context
+			}
+			b.put(t, folder+"/rules.md", "the-rules")
+			if c.target != "" {
+				linkOrSkip(t, c.target, b.context)
+			}
+			brief, body := b.read(t)
+			if c.why == "" {
+				wantContext(t, brief, 0, "rules.md")
+				return
+			}
+			wantNoContext(t, brief, body, c.why)
+			wantOut(t, body, "the-rules")
+		})
+	}
+}
+
+// A folder that became a pipe after the look at it is not opened, which would
+// wait for a writer.
+func TestProjectBriefFolderBecamePipe(t *testing.T) {
+	b := newBriefShop(t, nil)
+	b.put(t, "docs/a/ok.md", "fine")
+	root, err := os.OpenRoot(b.context)
+	must(t, err)
+	defer func() { _ = root.Close() }()
+	info, err := root.Lstat("a")
+	must(t, err)
+	walk := briefWalk{root: root, names: browseRead}
+	if infos, err := walk.list(t.Context(), briefPath{"a", info}); err != nil || len(infos) != 1 {
+		t.Fatalf("the folder itself: %v, %v", infos, err)
+	}
+	must(t, os.RemoveAll(filepath.Join(b.context, "a")))
+	must(t, syscall.Mkfifo(filepath.Join(b.context, "a"), 0600))
+	done := make(chan error, 1)
+	go func() { _, err := walk.list(context.Background(), briefPath{"a", info}); done <- err }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("a pipe was listed")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the opening of a pipe waits")
+	}
+}
+
+// A walk that nobody waits for any more ends in the middle of a folder.
+func TestProjectBriefWalkEnds(t *testing.T) {
+	b := newBriefShop(t, nil)
+	b.put(t, "docs/ok.md", "fine")
+	root, err := os.OpenRoot(b.context)
+	must(t, err)
+	defer func() { _ = root.Close() }()
+	top, err := root.Stat(".")
+	must(t, err)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	walk := briefWalk{root: root, names: browseRead}
+	if _, err := walk.list(ctx, briefPath{".", top}); !errors.Is(err, context.Canceled) {
+		t.Errorf("the list after the end: %v", err)
 	}
 }
 
@@ -233,7 +313,7 @@ func TestProjectBriefLinks(t *testing.T) {
 		must(t, os.RemoveAll(filepath.Join(b.context, "a")))
 		linkOrSkip(t, "secrets", filepath.Join(b.context, "a"))
 		walk := briefWalk{root: root, names: 10}
-		if _, err := walk.folder(briefPath{"a", info}); err == nil || len(walk.files) != 0 {
+		if _, err := walk.folder(t.Context(), briefPath{"a", info}); err == nil || len(walk.files) != 0 {
 			t.Errorf("a link in its place gives %+v", walk.files)
 		}
 	})

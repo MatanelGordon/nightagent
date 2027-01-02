@@ -157,6 +157,58 @@ func TestProjectBriefSwapped(t *testing.T) {
 	})
 }
 
+// A context that has its place by the folder of the project is not read when that
+// is another folder now, although it leads to a good folder there.
+func TestProjectBriefOtherFolder(t *testing.T) {
+	t.Run("a link before the request", func(t *testing.T) {
+		b := fullBrief(t, nil)
+		target := resolvedFolder(t.TempDir())
+		write(t, filepath.Join(filled(t, filepath.Join(target, "docs")), "rules.md"), "never-this-text")
+		swappedFor(t, b.folder, target)
+		brief, body := b.read(t)
+		wantNoScope(t, brief, body, "moved")
+		wantNoContext(t, brief, body, "moved")
+		wantOut(t, body, "never-this-text")
+	})
+	t.Run("a link after the check of the project", func(t *testing.T) {
+		b := fullBrief(t, nil)
+		target, before := resolvedFolder(t.TempDir()), projectLook
+		write(t, filepath.Join(filled(t, filepath.Join(target, "docs")), "rules.md"), "never-this-text")
+		t.Cleanup(func() { projectLook = before })
+		projectLook = func(s *settings, p project, workdir string) (projectPlace, *projectProblem) {
+			place, problem := before(s, p, workdir)
+			swappedFor(t, b.folder, target)
+			return place, problem
+		}
+		brief, body := b.read(t)
+		wantNoContext(t, brief, body, "moved")
+		wantOut(t, body, "never-this-text")
+	})
+	t.Run("a box that NightAgent did not make", func(t *testing.T) {
+		b := fullBrief(t, func(s *settings, p *project) {
+			p.Context = managedContext
+			write(t, filepath.Join(filled(t, filepath.Join(boxOf(t, s, p), "context")), "rules.md"), "never-this-text")
+		})
+		brief, body := b.read(t)
+		wantNoScope(t, brief, body, "replaced")
+		wantNoContext(t, brief, body, "replaced")
+		wantOut(t, body, "never-this-text")
+	})
+	t.Run("a project that NightAgent made", func(t *testing.T) {
+		s := quietSettings(t, nil)
+		b := briefShop{s: s, e: idleEngine(t, s)}
+		addEmptyProject(t, b.e, "shop")
+		p := savedProject(t, s, "shop")
+		write(t, filepath.Join(filepath.Dir(p.Path), "context", "rules.md"), "the-rules")
+		p.Context = managedContext
+		b.e.mu.Lock()
+		b.e.projects.Projects = []project{p}
+		b.e.mu.Unlock()
+		brief, _ := b.read(t)
+		wantContext(t, brief, 0, "rules.md")
+	})
+}
+
 // A folder above the checked one can become a link too, and then the path leads
 // to another folder that is no link itself.
 func TestProjectBriefSwappedAbove(t *testing.T) {

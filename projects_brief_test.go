@@ -294,6 +294,33 @@ func TestProjectBriefRecent(t *testing.T) {
 			t.Errorf("the runs are %q, want %q", got, ids[:briefSteps])
 		}
 	})
+	t.Run("the last steps of a long run", func(t *testing.T) {
+		b := newBriefShop(t, nil)
+		at := time.Date(2026, 12, 1, 5, 0, 0, 0, time.UTC)
+		old := finishedHistoryRun(t, b.e, at, "manual", inProject(b.s, "1a-old.md", "shop"))
+		var items []prompt
+		for i := range briefSteps + 5 {
+			items = append(items, inProject(b.s, fmt.Sprintf("%da-p.md", i+1), "shop"))
+		}
+		long := finishedHistoryRun(t, b.e, at.Add(9*time.Hour), "manual", items...)
+		locked(b.e, long, func(r *run) {
+			for i, st := range r.Steps {
+				if st.Finished = at.Add(time.Duration(i+1) * time.Minute); i >= briefSteps {
+					st.Status, st.Started, st.Finished = "queued", time.Time{}, time.Time{}
+				}
+			}
+			r.Steps[briefSteps].Status, r.Steps[briefSteps].Started = "running", at.Add(time.Hour)
+		})
+		brief, _ := b.read(t)
+		if first, last := brief.Recent[0], brief.Recent[briefSteps-1]; first.Status != "running" || !first.At.Equal(at.Add(time.Hour)) || last.Status != "done" || !last.At.Equal(at.Add(2*time.Minute)) {
+			t.Errorf("the first is %+v, the last %+v", first, last)
+		}
+		for _, step := range brief.Recent {
+			if step.Run == old || step.At == nil {
+				t.Errorf("%+v is not one of the newest", step)
+			}
+		}
+	})
 	t.Run("copies that are gone, and a step that waits", func(t *testing.T) {
 		b := newBriefShop(t, nil)
 		at := time.Date(2026, 12, 1, 5, 0, 0, 0, time.UTC)
@@ -310,12 +337,12 @@ func TestProjectBriefRecent(t *testing.T) {
 		if len(brief.Recent) != 3 || opens.Load() != 2 {
 			t.Fatalf("%d copies opened for %+v", opens.Load(), brief.Recent)
 		}
-		waits := brief.Recent[0]
+		waits := brief.Recent[2]
 		if waits.Run != r.ID || waits.At != nil || waits.Status != "queued" || waits.Title != "Text of 1a-wait.md" {
 			t.Errorf("the step that waits: %+v", waits)
 		}
-		if brief.Recent[1].Title != "" || brief.Recent[2].Title != "" || brief.Recent[2].Run != removed || brief.Recent[2].At == nil {
-			t.Errorf("steps without a copy: %+v", brief.Recent[1:])
+		if brief.Recent[0].Title != "" || brief.Recent[1].Title != "" || brief.Recent[1].Run != removed || brief.Recent[1].At == nil {
+			t.Errorf("steps without a copy: %+v", brief.Recent[:2])
 		}
 	})
 }

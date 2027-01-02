@@ -31,6 +31,7 @@ const (
 	briefReadmeBytes   = 4 << 10  // the README as it is sent
 	briefReadBytes     = 64 << 10 // what is read of a README or a prompt, so that a secret at the cut is whole
 	briefSteps         = 20
+	briefListStep      = 256 // the names that are read at a time, with a look at the clock between
 	briefAnswers       = 50
 	briefQuestionChars = 1000
 	briefAnswerChars   = 4000
@@ -133,12 +134,22 @@ func (e *engine) briefSteps(id string) (*settings, []briefStep) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	picks := e.pickSteps(func(_ *run, st *step) bool { return st.Project != nil && st.Project.ID == id })
+	slices.SortStableFunc(picks, func(a, b historyPick) int { return stepTime(b.st).Compare(stepTime(a.st)) })
 	steps := []briefStep{}
 	for _, p := range picks[:min(len(picks), briefSteps)] {
 		entry := historyView(e.s, p.r, p.st, time.Time{}, false)
 		steps = append(steps, briefStep{Run: entry.Run, Step: entry.Step, Status: entry.Status, At: cmp.Or(entry.Finished, entry.Started), kept: p.r.Archive == nil})
 	}
 	return e.s, steps
+}
+
+// stepTime is when a step ended, else when it began. It is zero for a step that
+// waits, which so comes after all that ran.
+func stepTime(st *step) time.Time {
+	if st.Finished.IsZero() {
+		return st.Started
+	}
+	return st.Finished
 }
 
 // titledSteps adds the titles and hides secrets. It reads files, so the caller
@@ -193,8 +204,31 @@ func briefFolders(ctx context.Context, s *settings, p project, hide hideSecrets)
 	ctx, cancel := context.WithTimeout(ctx, 2*folderCheckTime)
 	defer cancel()
 	var both sync.WaitGroup
-	both.Go(func() { scope = briefScopeOf(ctx, s, p, hide) })
-	both.Go(func() { given = briefContextOf(ctx, s, p, hide) })
+	var place projectPlace
+	var problem *projectProblem
+	checked := make(chan struct{})
+	both.Go(func() {
+		place, problem = lookedUpProject(ctx, s, p, "")
+		close(checked)
+		scope = briefScopeOf(ctx, place, problem, hide)
+	})
+	both.Go(func() {
+		if p.Context == "" || filepath.IsAbs(p.Context) {
+			given = briefContextOf(ctx, s, p, "", hide)
+			return
+		}
+		// This context has its place by the folder of the project, which can be
+		// another one by now. projectContext does not look at that.
+		<-checked
+		switch {
+		case problem != nil:
+			given = noBriefContext(problem.why)
+		case p.Context == managedContext:
+			given = briefContextOf(ctx, s, p, filepath.Dir(place.folder), hide)
+		default:
+			given = briefContextOf(ctx, s, p, place.folder, hide)
+		}
+	})
 	both.Wait()
 	return scope, given
 }
@@ -203,8 +237,7 @@ func noBriefScope(why string) briefScope { return briefScope{Entries: []string{}
 
 func noBriefContext(why string) briefContext { return briefContext{Files: []briefFile{}, Problem: why} }
 
-func briefScopeOf(ctx context.Context, s *settings, p project, hide hideSecrets) briefScope {
-	place, problem := lookedUpProject(ctx, s, p, "")
+func briefScopeOf(ctx context.Context, place projectPlace, problem *projectProblem, hide hideSecrets) briefScope {
 	if problem != nil {
 		return noBriefScope(problem.why)
 	}
@@ -215,19 +248,35 @@ func briefScopeOf(ctx context.Context, s *settings, p project, hide hideSecrets)
 	return scope
 }
 
-func briefContextOf(ctx context.Context, s *settings, p project, hide hideSecrets) briefContext {
+// briefContextOf reads the context folder, which must be in the folder home
+// unless that is "".
+func briefContextOf(ctx context.Context, s *settings, p project, home string, hide hideSecrets) briefContext {
 	folder, problem := projectContext(ctx, s, p)
 	switch {
 	case problem != nil && problem.why != "empty":
 		return noBriefContext(problem.why)
 	case folder == "":
 		return noBriefContext("")
+	case home != "" && !contains(home, folder):
+		return noBriefContext("moved")
+	case leadsToPrivate(projectContextPath(p), folder):
+		return noBriefContext("private")
 	}
 	given, why := inBriefFolder(ctx, "context", folder, func(root *os.Root) (briefContext, error) { return readBriefContext(ctx, root, hide) })
 	if why != "" {
 		return noBriefContext(why)
 	}
 	return given
+}
+
+// leadsToPrivate says that links lead from the written path to a folder that a
+// brief passes over, or into one. An agent can make such a link. A name that the
+// user wrote is a choice, but nothing reads .git.
+func leadsToPrivate(written, real string) bool {
+	chosen := strings.Split(written, "/")
+	return slices.ContainsFunc(strings.Split(real, "/"), func(name string) bool {
+		return name == ".git" || (strings.HasPrefix(name, ".") || keptSecretName(name)) && !slices.Contains(chosen, name)
+	})
 }
 
 var errBriefMoved = errors.New("this is not the file or folder that was looked at")
@@ -260,10 +309,10 @@ func inBriefFolder[T any](ctx context.Context, kind, path string, read func(*os.
 // since then is refused.
 func openBriefFolder(path string) (*os.Root, error) {
 	seen, err := os.Lstat(path)
-	if err != nil || !seen.IsDir() { // opening a pipe would wait
+	if err != nil || !seen.IsDir() {
 		return nil, errBriefMoved
 	}
-	root, err := os.OpenRoot(path)
+	root, err := os.OpenRoot(path + "/") // the slash refuses what is no folder before it is opened
 	if err != nil {
 		return nil, errBriefMoved
 	}
@@ -414,7 +463,7 @@ func readBriefContext(ctx context.Context, root *os.Root, hide hideSecrets) (bri
 		if ctx.Err() != nil {
 			return briefContext{}, ctx.Err()
 		}
-		below, err := walk.folder(folders[0])
+		below, err := walk.folder(ctx, folders[0])
 		switch {
 		case err != nil && folders[0].path == ".":
 			return briefContext{}, err
@@ -428,32 +477,22 @@ func readBriefContext(ctx context.Context, root *os.Root, hide hideSecrets) (bri
 
 // folder looks at the names in one folder and returns the folders in it. One
 // with more names than it may still look at counts as left out.
-func (w *briefWalk) folder(at briefPath) ([]briefPath, error) {
-	dir, err := w.root.OpenRoot(at.path)
+func (w *briefWalk) folder(ctx context.Context, at briefPath) ([]briefPath, error) {
+	infos, err := w.list(ctx, at)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = dir.Close() }()
-	if opened, err := dir.Stat("."); err != nil || !os.SameFile(at.info, opened) {
-		return nil, errBriefMoved
-	}
-	names, err := briefNames(dir, w.names+1)
-	if err != nil {
-		return nil, err
-	}
-	if len(names) > w.names {
-		names = names[:w.names]
+	if len(infos) > w.names {
+		infos = infos[:w.names]
 		w.leftOut++
 	}
-	w.names -= len(names)
+	w.names -= len(infos)
 	var below []briefPath
-	for _, name := range names {
-		if strings.HasPrefix(name, ".") {
-			continue
-		}
-		info, err := dir.Lstat(name)
+	for _, info := range infos {
+		name := info.Name()
 		switch {
-		case err != nil || !shownFolder(name) || keptSecretName(name):
+		case strings.HasPrefix(name, "."):
+		case !shownFolder(name) || keptSecretName(name):
 			w.leftOut++
 		case info.IsDir():
 			below = append(below, briefPath{path.Join(at.path, name), info})
@@ -464,6 +503,36 @@ func (w *briefWalk) folder(at briefPath) ([]briefPath, error) {
 		}
 	}
 	return below, nil
+}
+
+// list is what is in one folder, by name, and at most a few more than it may
+// still look at. The folder is opened as a folder or not at all, because the
+// opening of a pipe that took its place would wait.
+func (w *briefWalk) list(ctx context.Context, at briefPath) ([]fs.FileInfo, error) {
+	dir, err := w.root.OpenFile(at.path, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = dir.Close() }()
+	if opened, err := dir.Stat(); err != nil || !os.SameFile(at.info, opened) {
+		return nil, errBriefMoved
+	}
+	var infos []fs.FileInfo
+	for len(infos) <= w.names {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		some, err := dir.Readdir(briefListStep)
+		infos = append(infos, some...)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	slices.SortFunc(infos, func(a, b fs.FileInfo) int { return strings.Compare(a.Name(), b.Name()) })
+	return infos, nil
 }
 
 // read gives the files that fit, those nearest to the top first. A file is
@@ -507,15 +576,15 @@ var (
 	// secretNameWords are the whole name, or its part before the first dot.
 	secretNameWords = []string{"credential", "credentials", "secret", "secrets", "password", "passwords", "passwd", "token", "tokens", "htpasswd", "_netrc"}
 	// secretNameEndings count in the middle of a name too, as in terraform.tfstate.backup.
-	secretNameEndings = []string{"pem", "key", "p8", "p12", "pfx", "jks", "keystore", "kdbx", "ppk", "asc", "gpg", "tfvars", "tfstate"}
+	secretNameEndings = []string{"pem", "key", "p8", "p12", "pfx", "jks", "keystore", "kdbx", "ppk", "asc", "gpg", "tfvars", "tfstate", "env"}
 )
 
 // keptSecretName says that a file or folder with this name often holds secrets,
 // so that a brief never reads it or names it.
 func keptSecretName(name string) bool {
-	name = strings.ToLower(name)
+	name = strings.TrimRight(strings.ToLower(name), "~") // the copy that an editor keeps
 	parts := strings.Split(name, ".")
 	return slices.ContainsFunc(secretNameStarts, func(start string) bool { return strings.HasPrefix(name, start) }) ||
-		strings.HasSuffix(name, ".env") || slices.Contains(secretNameWords, parts[0]) ||
+		slices.Contains(secretNameWords, parts[0]) ||
 		slices.ContainsFunc(parts[1:], func(ending string) bool { return slices.Contains(secretNameEndings, ending) })
 }
