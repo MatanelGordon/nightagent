@@ -59,7 +59,8 @@ Releases before the output folder refuse `harness.output_dir` and `harness.outpu
 
 1. Let every run with such a prompt end, or cancel it. An older release cannot read the front matter of the archived prompt and would send the harness an empty prompt. For a prompt with `project:` it would also work in the wrong folder: in `harness.workdir` and not in the project.
 2. Remove both settings and their overrides `NIGHTAGENT_HARNESS_OUTPUT_DIR` and `NIGHTAGENT_HARNESS_OUTPUT_NOTE`. In Docker they are in `/config/nightagent.yaml`.
-3. Take `output_dir:` and `project:` out of the front matter of every prompt that waits in the inbox or another source, in the Queue, and in `prompt.md` of a schedule. Change the Queue in the app, because `queue.json` has a digest of each copy.
+3. Take the line with `{project_context}` out of `templates/files.txt`, or of your own files note. An older release does not know the placeholder and would put the line, unfilled, before prompts that have files or shared context.
+4. Take `output_dir:` and `project:` out of the front matter of every prompt that waits in the inbox or another source, in the Queue, and in `prompt.md` of a schedule. Change the Queue in the app, because `queue.json` has a digest of each copy.
 
 Releases before the record of a project in a step ignore `project` in `run.json`. Before you go back, in this order:
 

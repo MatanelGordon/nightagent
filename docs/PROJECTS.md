@@ -65,14 +65,49 @@ The inode is the number that the disk gives a folder, and it does not tell every
 - A step that goes on with a saved session waits for an [output folder](CONFIG.md#the-output-folder-check) that does not answer, but not yet for the folder of a project: it fails after 4 seconds, and Retry starts the prompt over.
 - Front matter that is typed on a phone is not read yet when the keyboard turns `---` into a long dash. NightAgent does not notice it, so the prompt runs without its project, like any other text. Check the first line, or switch smart punctuation off.
 - When a line `---` with a space behind it ends the front matter, NightAgent does not end it there yet, and a part of the text can be lost.
-- History and Reports do not show the project yet.
+- Reports do not show the project yet.
 - The Add a prompt dialog, the schedule editor and the queue API have no choice of a project yet. An ID that does not exist is first seen when the step runs.
-- The defaults of a project change nothing yet.
 - Nothing stops you yet from removing a project that a waiting prompt names. Its step then fails with `project.unavailable`.
 
 ## Defaults
 
-The defaults of a project (`model`, `timeout`, `max_retries` and `extra_args`) can be set with the API and on the page of the project (**Edit**), and are stored. They change nothing yet.
+The defaults of a project (`model`, `timeout`, `max_retries` and `extra_args`) can be set with the API and on the page of the project (**Edit**). They apply to every step of a prompt that names the project.
+
+| Default       | Order, the first one that has a value wins   | Empty                          |
+| ------------- | -------------------------------------------- | ------------------------------ |
+| `model`       | prompt, project, Settings                    | Settings is used               |
+| `timeout`     | prompt, project, Settings                    | Settings is used               |
+| `max_retries` | prompt, project, Settings                    | Settings is used; 0 is a value |
+| `extra_args`  | added in the order Settings, project, prompt | Nothing is added               |
+
+`max_retries` of 0 means no retry. It is a value, not an empty one, at each level. The values are read when an attempt starts, so a change counts from the next attempt, not for one that is going on. The prompt and its step are not changed: `run.json` keeps what the prompt says. A stored value that is not valid, such as a `timeout` that is not above zero or a negative `max_retries`, counts as empty.
+
+## Context folder
+
+`context` of a project names a folder of reference files for its prompts. It can be:
+
+- empty: no project context, only the shared context folder.
+- a relative path: a folder inside the project, such as `docs/agent`. A path that leaves the project, also through a link, is refused.
+- an absolute path, as written.
+
+Every step of a prompt that names the project gets `NIGHTAGENT_PROJECT`, the ID of the project, and `{project}`, its name, in the prompt, the night note, the continue prompt and the files note. When the context folder can be given, it also gets:
+
+- `NIGHTAGENT_PROJECT_CONTEXT_DIR`, the full path of the folder, with its links followed.
+- `{project_context}`, the same path, in the same texts.
+- The arguments of `harness.dir_args`, once more for this folder, after those of the shared context folder.
+- A line of the files note that names it. An installation from before this release needs that line added by hand, see [Prompt files](CONFIG.md#prompt-files).
+
+The shared context folder (`folders.context`) stays beside it. The harness reads the folder itself and not a copy, so it sees a change of a file at once. Where the folder is, and whether it can be given, is looked up at each attempt.
+
+The folder is not given when it is:
+
+- missing, or not a folder, or it cannot be opened, or it does not answer in a few seconds (a share that is gone);
+- empty, or holds only hidden files (names that start with a dot);
+- a relative path whose links lead out of the project;
+- a folder whose full path has a brace, a control character or an invisible character, because the path goes into the text of the prompt;
+- one of NightAgent's own folders, inside one or around one, also through a link. The folder of the settings file holds secrets, and the shared context folder is one of them too.
+
+The step then runs without it. The step log has the line "The context folder of the project is not given" with the reason, and Activity shows `prompt.context_unavailable`, except for an empty folder, which is no fault. Adding or changing a project does not check where the context leads. Each attempt does.
 
 ## One at a time
 
@@ -89,7 +124,9 @@ A step has the folder while it is running, while it waits to try again, while it
 
 ## History
 
-Not in this release.
+The Runs pages and the API show the project that a step recorded, by the name it had then, also after the project was removed. `GET /api/history?project=<id>` keeps only the steps that recorded that project, and `GET /api/projects/{id}/runs` lists them, also for runs whose prompt copies were removed ([the API](API.md#the-runs-of-a-project)). The Runs pages show the project as a label on Runs, on the run page and in By prompt. The details of a prompt link to the project and say why it could not be used.
+
+**Run again** uses the project that the step ran in, because the kept text names it. When the project was removed, a run that starts at once (`POST /api/runs`) still starts, and only that step fails, with the reason "it was removed". **Put back** gives the original text, with the project in its front matter.
 
 ## Managed folders
 

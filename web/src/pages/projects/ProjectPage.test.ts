@@ -44,7 +44,7 @@ describe('the page of one project', () => {
     expect(panel('Context folder')).toHaveTextContent('/srv/work/shop/docs/agent');
     const defaults = panel('Defaults for prompts here');
     for (const text of ['qwen', '45m', '2', '--a', '--b', 'Loose', 'Ask only about what cannot be undone.', 'It changes nothing in a run.']) expect(defaults).toHaveTextContent(text);
-    expect(screen.getByText(/^A prompt works in this folder when its front matter names the project:/)).toHaveTextContent('project: web-shop. The context folder and the defaults are kept and not used yet.');
+    expect(screen.getByText(/^A prompt works in this folder when its front matter names the project:/)).toHaveTextContent('project: web-shop.');
     expect(screen.queryByRole('button', { name: /Remove/ })).not.toBeInTheDocument();
   });
 

@@ -131,7 +131,7 @@ One step can have several next steps. They start together when it ends, as far a
 - **Removed.** The name, "This project was removed. Its folder was left as it is." and the link back. There is no **Edit**, and nothing is said about the folder. Any other state than `active` shows no **Edit** and the state as it is written.
 - **Head.** A link **Projects**, the name, the state of the folder (a dot and a word), the path in the mono font and **Edit**.
 - **A folder that is missing or cannot be opened.** A notice says "The folder is not there." or "NightAgent cannot open the folder." **Look again** reads the project again and keeps the page meanwhile. It says "NightAgent looked again just now." when nothing changed, and a failed read has a notice of its own with **Read again**. **Change the folder** opens the sheet with the focus on **Folder**; it is not there for a folder that NightAgent made, which cannot move.
-- **Panels.** Description (line breaks kept, or "None yet."), Folder (the ID, how it was made, "On branch <name>" only when the service names a branch, and whether prompts run one at a time), Context folder, and Defaults for prompts here (each "As in Settings" when empty, the extra flags one per line, and the decisions with their sentence and "It changes nothing in a run."). From 1100 px they stand in two columns. Under them a line says that a prompt works in this folder when its front matter names the project, with `project: <id>` in the mono font, and that the context folder and the defaults are kept and not used yet.
+- **Panels.** Description (line breaks kept, or "None yet."), Folder (the ID, how it was made, "On branch <name>" only when the service names a branch, and whether prompts run one at a time), Context folder, and Defaults for prompts here (each "As in Settings" when empty, the extra flags one per line, and the decisions with their sentence and "It changes nothing in a run."). From 1100 px they stand in two columns. Under them a line says that a prompt works in this folder when its front matter names the project, with `project: <id>` in the mono font.
 - **Not here yet.** No **Remove**, no runs and no temporary settings.
 
 ### Edit project
@@ -170,6 +170,10 @@ Five fields follow the settings of files, in the same section: **Temporary proje
 - **Read only** is on and locked for this kind.
 - **More options** holds **Read connections** (1 to 8, default 3), **Write connections** (1 to 4, default 2) and **Refresh interval** (10s to 1h, default 1m). The form refuses other values before it asks the service: "Use a whole number from 1 to 8.", "Use a time from 10s to 1h."
 - The row of an SFTP source names its folder, such as "Folder sftp://sftp.example.com/prompts", and shows its connections, such as "Connections Read 1 of 3 in use, 1 idle, limited to 2 · Write 0 of 2 in use, none open · Health OK, 1 idle", then "It connects again at HH:MM" while it waits, and the last error of each kind. Other kinds show nothing there. See [the connections of an SFTP source](SOURCES.md#the-connections-of-an-sftp-source).
+
+## The project on the Runs pages
+
+A step that ran in a project carries the recorded `project` in the answers of `/api/runs` and `/api/history`. Runs shows it as a small label (`ProjectChip.svelte`) under the run ID in **By run**, under the title in **By prompt**, and under the step name on the run page, in the table and in the cards. It shows the recorded name of the first project and `+1`, `+2` for the others, counting each project once. It is no link, because the row already is one, and a step without a project has no label. The page asks nothing about projects, so a removed project still shows its name. The details of a prompt have a row **Project** with the name as a link to the project, or the ID as plain text when the name is unknown, and "Could not be used: ..." under it when the record has a `problem`.
 
 ## The When column of Schedules
 

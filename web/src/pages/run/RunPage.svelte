@@ -26,6 +26,8 @@
   import { graphForRun } from './graph';
   import { reportState } from '../viewer/report-state';
   import RunAgain from '../runs/RunAgain.svelte';
+  import ProjectChip from '../runs/ProjectChip.svelte';
+  import { projectLabel, projectsOf } from '../runs/project-chip';
   import { scheduleOf } from '../../lib/runs/trigger';
   import { failureReason, historyRemovedReason, inPlaceTiming, runTriggerLabel, type HistoryStep } from './presentation';
 
@@ -212,16 +214,17 @@
       {#if tab === 'steps'}
         <div role="tabpanel" aria-label="Steps" tabindex="0" class="min-w-0"><p class="py-2.5 text-xs text-faint">Duration is running time. Usage-limit waits are counted separately.</p>
           {#if wide}<div class="max-w-full overflow-x-auto"><table class="tbl"><caption class="sr-only">Steps of run {run.id}. Each row opens the step.</caption><thead><tr><th scope="col">Step</th>{#if copies}<th scope="col">Source</th>{/if}<th scope="col">Status</th>{#if copies}<th scope="col">Answer back at the source</th>{/if}<th scope="col" class="text-right">Attempts</th><th scope="col" class="text-right">Usage-limit waits</th><th scope="col" class="text-right">Duration</th><th scope="col"><span class="sr-only">Report</span></th></tr></thead><tbody>
-          {#each steps as step (step.name)}<tr class="relative"><td><a href={`#step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`} class="font-mono whitespace-nowrap link after:absolute after:inset-0 ">{step.name}</a>{#if failureReason(step)}<p class="mt-1 whitespace-normal text-xs text-bad [overflow-wrap:anywhere]">{failureReason(step)}</p>{/if}</td>{#if copies}<td class="max-w-48 truncate text-muted">{stepSourceLabel(step, sources)}</td>{/if}<td class="max-w-72"><Status state={stepState(step.status)} {...laneWords(step)} /></td>{#if copies}<td class="py-1"><CopyState run={run.id} {step} {sources} {fetcher} {attempts} onchanged={copyChanged} /></td>{/if}<td class="text-right font-mono text-muted">{step.attempts}{#if maxAttempts(step) !== undefined}{` (max ${maxAttempts(step)})`}{/if}</td><td class="text-right font-mono text-muted">{step.waits || '—'}</td><td class="whitespace-nowrap text-right font-mono">{elapsed(step.started, step.finished)}</td><td class="text-right"><a href={reportHash(run.id, step.name)} class="relative z-10 text-xs link">{reportState(step)}</a></td></tr>{/each}
+          {#each steps as step (step.name)}<tr class="relative"><td><a href={`#step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`} title={projectLabel(projectsOf([step]))?.title} class="font-mono whitespace-nowrap link after:absolute after:inset-0 ">{step.name}</a>{#if step.project}<ProjectChip projects={[step.project]} />{/if}{#if failureReason(step)}<p class="mt-1 whitespace-normal text-xs text-bad [overflow-wrap:anywhere]">{failureReason(step)}</p>{/if}</td>{#if copies}<td class="max-w-48 truncate text-muted">{stepSourceLabel(step, sources)}</td>{/if}<td class="max-w-72"><Status state={stepState(step.status)} {...laneWords(step)} /></td>{#if copies}<td class="py-1"><CopyState run={run.id} {step} {sources} {fetcher} {attempts} onchanged={copyChanged} /></td>{/if}<td class="text-right font-mono text-muted">{step.attempts}{#if maxAttempts(step) !== undefined}{` (max ${maxAttempts(step)})`}{/if}</td><td class="text-right font-mono text-muted">{step.waits || '—'}</td><td class="whitespace-nowrap text-right font-mono">{elapsed(step.started, step.finished)}</td><td class="text-right"><a href={reportHash(run.id, step.name)} class="relative z-10 text-xs link">{reportState(step)}</a></td></tr>{/each}
         </tbody></table></div>
           {:else}
             <ul aria-label="Steps" class="space-y-2">
               {#each steps as step (step.name)}
                 <li class="panel relative min-w-0 space-y-2 p-3 [overflow-wrap:anywhere]">
                   <div class="flex flex-wrap items-center justify-between gap-2">
-                    <a href={`#step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`} class="min-w-0 py-3 font-mono link [overflow-wrap:anywhere] after:absolute after:inset-0">{step.name}</a>
+                    <a href={`#step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`} title={projectLabel(projectsOf([step]))?.title} class="min-w-0 py-3 font-mono link [overflow-wrap:anywhere] after:absolute after:inset-0">{step.name}</a>
                     <Status state={stepState(step.status)} {...laneWords(step)} />
                   </div>
+                  {#if step.project}<ProjectChip projects={[step.project]} />{/if}
                   {#if failureReason(step)}<p class="text-xs text-bad">{failureReason(step)}</p>{/if}
                   <dl class="flex flex-wrap gap-x-4 gap-y-1 text-xs">
                     <div class="flex gap-1"><dt class="text-faint">Attempts</dt><dd class="font-mono">{step.attempts}{#if maxAttempts(step) !== undefined}{` (max ${maxAttempts(step)})`}{/if}</dd></div>
