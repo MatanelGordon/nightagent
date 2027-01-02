@@ -1345,7 +1345,7 @@ What to do: Fix the source's output access, space or network, then switch the so
 |---|---|
 | `source` | The source ID. |
 | `tries` | Failed copy attempts. |
-| `first_failed_at` | When the first of these failures happened. |
+| `first_failed_at` | The first of these failures, moved on by the time in which nothing was tried. |
 | `duration_ms` | Milliseconds spent on the last try. |
 | `err` | The full error text, at most 2,000 characters. |
 

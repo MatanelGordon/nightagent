@@ -26,7 +26,7 @@ var (
 		Hint:    "Fix the source's output access, space or network, then switch the source on if it is off and use Copy now on the step; a changed connection of the source or a restart also tries again.",
 		Fields: []fieldDef{
 			{Name: "source", Meaning: "The source ID", Cause: true}, field("tries", "Failed copy attempts"),
-			field("first_failed_at", "When the first of these failures happened"), field("duration_ms", "Milliseconds spent on the last try"),
+			field("first_failed_at", "The first of these failures, moved on by the time in which nothing was tried"), field("duration_ms", "Milliseconds spent on the last try"),
 		}})
 	sourcePublished = define(eventDef{Name: "source.published", Level: "debug",
 		Meaning: "A step's outputs were copied to its source",

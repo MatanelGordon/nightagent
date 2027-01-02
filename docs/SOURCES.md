@@ -643,9 +643,12 @@ first. It is then `failed`, shows `Copy failed · stopped after N tries` with th
 last error, and `source.gave_up` (error) is written. The check is made only
 right after a try that failed. Time in which nothing is tried (the source is off
 or the service is stopped) does not count, and a try cut short by a stop counts
-nothing. A restart gives a copy that gave up one more try, which is the way to
-use a password that was put right in the environment; one more failure ends it
-again.
+nothing. The time of the first failure is moved on by that time (also by **Copy now**), so
+it is not the time the failure happened. A copy that was running when the
+service ended without a stop loses that time: how long it was off is not known,
+and its tries still bound it. A restart gives a copy that gave up one more try (one more try
+at each start of the service), which is the way to use a password that was put
+right in the environment; one more failure ends it again.
 
 **Copy now** on a step tries a waiting copy at once instead of at its next
 turn. Pressing it twice still makes one copy. On a copy that gave up it starts

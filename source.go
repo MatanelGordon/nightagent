@@ -296,6 +296,10 @@ func (e *engine) settleCopies(removed, changedConnections map[string]bool) error
 			case changedConnections[step.Source] && state == "queued" && (!step.Publish.Next.IsZero() || step.Publish.Tries != 0 || !step.Publish.First.IsZero()):
 				step.Publish.Next = time.Time{}
 				step.Publish.Tries, step.Publish.First = 0, time.Time{}
+			case changedConnections[step.Source] && state == "publishing" && (step.Publish.Tries != 0 || !step.Publish.First.IsZero()):
+				// The try that runs goes on (its end starts a fresh row in any case),
+				// but a stop or a crash in it must not bring the old count back.
+				step.Publish.Tries, step.Publish.First = 0, time.Time{}
 			default:
 				continue
 			}

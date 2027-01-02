@@ -313,8 +313,11 @@ func (e *engine) recover() error {
 					p.Publish.Error = errSourceGone.Error()
 					publishes++
 				} else if p.Publish.State == "publishing" {
+					// The service ended without a stop: how long it was off is not
+					// known, so the first failure is dropped. Tries still bound the row.
 					p.Publish.State = "queued"
 					p.Publish.Next = time.Now()
+					p.Publish.First = time.Time{}
 					publishes++
 				} else if p.Publish.State == "failed" {
 					// One more try after a restart, for a password put right in the
