@@ -306,6 +306,43 @@ the list fails with "the claims of other NightAgents on this server cannot be
 read completely", and nothing is started from the source until that is solved.
 This holds for a read-only source too.
 
+**Only a prompt that is quiet is taken.** SFTP cannot say whether an upload is
+still open, but an upload writes, and every write changes the time of the file.
+So a start takes a prompt at once only when nobody wrote to it for 10 seconds, by
+the clock of the server. When one is younger, the start waits 10 seconds, once for
+all of them, and looks again. So a start can take up to 10 seconds longer. If the
+prompt is unchanged, it runs; if it changed, it is still being uploaded, and it
+waits in the folder for the next start with the rest of its chain. The same
+happens when less than 15 seconds of the **Time limit** of the source are left
+(with a limit below about 20 seconds a fresh prompt always waits for a later
+start), when the prompt changes while the start reads it, and when the connection
+or the time ends in the claim after the wait. The
+prompts that were claimed before run all the same, and `prompt.kept` names those
+that stayed (`why` `being_written`). When a start could take nothing else from the
+source, it skips the source with an error that names the prompt. If nothing else
+runs in that start, the chain tries again after 5 minutes.
+
+The original of a prompt that you **added to the chain** does not wait: its copy
+runs, so the start takes the original away at once. When the original is from just
+now, the start looks at it again after the same 10 seconds and removes it at its
+end when nothing changed. If it changed meanwhile, or the time is not enough, it
+stays claimed for a later start; another complete text goes back to the folder.
+
+The copy runs in any case, so its text can run once more from the folder when the
+start cannot take the original away. That happens when the original itself
+changes, or only its time, while the start reads the folder, when a prompt
+disappears from the folder in that moment, and when the connection is lost there.
+It also happens when the claim of the source fails, for example because the server
+refuses to move one other prompt of the folder: then every original goes back, at
+each such start. And while another prompt of its name chain is held, the original
+is not taken away at all.
+Do not touch a prompt that is in the chain. A claimed file that gets another text
+of the same length together with its old time before the run ends can be deleted
+without a run.
+
+A prompt that gets another text between the moment a start reads it and the claim
+is treated like one that is still being uploaded.
+
 **What the server must do.** OpenSSH offers a rename that is one step,
 `posix-rename@openssh.com`, and a claim uses it. How safe a claim is depends on
 how the server renames:
@@ -331,7 +368,8 @@ otherwise, and **Test connection** warns that the server has no atomic rename.
 With `atomic`, a server without `posix-rename@openssh.com` is refused: claims
 and the write check fail with "claim_mode is atomic, and the server does not
 offer posix-rename@openssh.com". Use `atomic` when more than one NightAgent
-shares the folder.
+shares the folder. Each connection that claims is checked, also the one after the
+wait for a fresh prompt.
 
 **After a start.** When the runs are created, NightAgent removes the claimed
 files of the prompts that ran. A prompt that did not run is moved back under
@@ -349,14 +387,23 @@ folder.
 those in `claims/<its instance>/`:
 
 - the claim of another source ID of the same instance is left alone, and held;
-- a prompt that ran (it has a run) is deleted. If the file was written to in the
-  second of the last claim of that start or later, it may hold a text that never
-  ran, and it is moved to `.nightagent/replaced/<token>/` instead;
+- a prompt whose name is in the run of that start is read again, and its text is
+  compared with the text that the run has. The same text ran, and the file is
+  deleted; when somebody wrote to it in the last 10 seconds, it stays claimed and
+  a later start deletes it. Another text never ran, such as the rest of a late upload or a newer
+  version of a prompt that the run has from the chain: it is given back and can
+  run;
+- when that cannot be compared, the file is moved to
+  `.nightagent/replaced/<token>/`. That is so for a run from before NightAgent
+  recorded the texts (`source_digest` of a step), and for a file that cannot be
+  read or is too large;
 - any other prompt is given back under its name. If a new prompt has that name
   meanwhile, the **new one wins**, and the old one is moved to
   `.nightagent/replaced/<token>/` (or `<token>-2` and so on, when that has the
   name already). It never runs by itself and NightAgent never deletes it; look at
-  it and remove it by hand.
+  it and remove it by hand. When the time of a start was not enough to end an
+  earlier claim, a new prompt of that name can run first, and the older text can
+  then come back and run **after the newer one**.
 
 When a run starts, the log names each file that this start moved to `replaced`
 (`prompt.kept` with `why` `set_aside`; its `err` has the folder). Only a start
@@ -365,33 +412,30 @@ start fails, the file is still kept in `.nightagent/replaced` and no event
 names it, so look into `.nightagent/replaced` after a crash even when the log
 says nothing.
 
-**What this misses: an upload that was still open.** The rule compares the time
-of the claimed file with the time of its claim folder, and that does not show
-every late write. A prompt that was still being uploaded under its final name
-when NightAgent took it, and whose run was saved, is **deleted by the next start
-without having run in full** when no end of the start settled it (a crash, or
-an end that missed its 5 seconds) and one of these is true:
+A claimed file that changes while it is read, or between the comparison and its
+removal, is not removed, and neither is one of which the server sends only a part.
+It stays claimed, `prompt.kept` names it (`why` `claim_kept`), and the next start
+compares it again.
 
-- the upload wrote last after the claim of this prompt, but before a later prompt
-  of the same start was claimed;
-- another claim of that start was given back or removed after the last write,
-  because a part of the start was released or its end was only half done. That
-  moves the time of the folder on;
-- the uploader set an older time at the end, as `put -p` and `rsync -t` do.
+Settling has half of the **Time limit**, and compares small files first. When that
+is not enough, such as for a large file on a slow link, the start goes on with the
+prompts of the folder. What is not settled stays claimed, so it is held and cannot
+run, and `prompt.kept` names it. Raise `timeout` when the same file is named at
+every start.
 
-One rule avoids all three: **upload under another name that does not end in
-`.md`, or into another folder on the same file system, and rename the file to its
-final name when the upload is complete.**
+When a claim stays for one of these two reasons and the start can take nothing else
+from the source, it skips the source with an error that names the claim.
 
-**What this also misses: an older text of the same file in the chain.** A run
-counts as having a prompt by the file name, not by the text. When the chain
-holds an older text of `1a-plan.md` from this source, and a start claims a newer
-`1a-plan.md` but cannot finish the claims or give them back (the connection is
-lost), a run with the older text makes the newer file count as run. The next
-start then **deletes it although it never ran**, and no event names it. Renaming
-after the upload does not help here. Until the text itself is compared, give a
-new version of a prompt a new name while an older one waits in the chain, and
-keep your own copy.
+**What this misses: an upload that stalls.** An upload under the final name that
+writes nothing for more than 10 seconds just when a start looks is taken with the
+part of the text that is there, and that part runs. What arrives before the file
+is settled, at the end of that start or by the next one, goes back to the folder as
+a new text and is not deleted. What arrives **after the file was deleted is lost**,
+because the upload writes into a file that has no name any more. A change that
+leaves the size and the second of the time as they were can also be missed at the
+end of a start (see above). One rule avoids all of this: **upload under another name
+that does not end in `.md`, or into another folder on the same file system, and
+rename the file to its final name when the upload is complete.**
 
 **Claims of another machine are never touched.** There is no time limit and no
 clock: a clock cannot tell a slow night from a lost machine. The source lists
@@ -405,10 +449,13 @@ it does not break a chain that a writable instance holds.
 
 **The cost.** A start lists the folder and the claims, reads each prompt (about 7
 round trips) and then claims it, which reads it again after the move (about 8).
-All of this shares one **Time limit**. On a link with 50 ms round trips about 35
-prompts fit into the default of 30 seconds, so raise `timeout` for a long link or
+All of this, and the wait for a fresh prompt, shares one **Time limit**. On a link
+with 50 ms round trips about 35 prompts fit into the default of 30 seconds, and
+about 20 when one of them is fresh, so raise `timeout` for a long link or
 a big folder. Removing takes about 2 round trips per prompt, so about 45 fit into
-its 5 seconds on that link; the next start finishes what is left.
+its 5 seconds on that link; the next start finishes what is left. It reads each of
+those again (about 8 round trips), one after the other, so a start that runs out
+of time there has still settled some, and the next one goes on.
 
 ### When a connection is lost during a write
 
@@ -549,7 +596,10 @@ source, and the SQL table `logs` has a `source` column.
 For a folder source in `move` mode that is scheduled by name, NightAgent takes
 an advisory lock named `.nightagent-claim.lock` in the inbox from collection
 through run creation and prompt removal. This prevents two NightAgent processes
-from taking the same waiting prompt concurrently. The lock pathname is removed
+from taking the same waiting prompt concurrently. When the same start also
+waits for a [fresh prompt of an SFTP source](#claims-on-an-sftp-server), it keeps
+the lock up to 10 seconds longer, and another NightAgent that starts then skips
+the shared folder for that start. The lock pathname is removed
 after the operation; a file left by a crash is safe to reuse. S3 sources use
 [claim objects](SOURCES-S3.md#claims) instead, and SFTP sources
 [move the prompt](#claims-on-an-sftp-server).
@@ -631,8 +681,22 @@ delays in minutes, capped at one hour. `source.publish_failed` records a retry;
 `source.published` is available at debug log level. A restart safely makes an
 interrupted copy wait again.
 
+A copy gives up after 100 failed tries or 4 days of trying, whichever comes
+first. It is then `failed`, shows `Copy failed · stopped after N tries` with the
+last error, and `source.gave_up` (error) is written. The check is made only
+right after a try that failed. Time in which nothing is tried (the source is off
+or the service is stopped) does not count, and a try cut short by a stop counts
+nothing. The time of the first failure is moved on by that time (also by **Copy now**), so
+it is not the time the failure happened. A copy that was running when the
+service ended without a stop loses that time, because how long it was off is not
+known, and that try counts as a failed one. A restart gives a copy that gave up one more try (one more try
+at each start of the service), which is the way to use a password that was put
+right in the environment; one more failure ends it again.
+
 **Copy now** on a step tries a waiting copy at once instead of at its next
-turn. Pressing it twice still makes one copy.
+turn. Pressing it twice still makes one copy. On a copy that gave up it starts
+a new row of tries, and so does a change to the source's connection, for every copy of the source, also one that still waits. While the source is off, switch it on first: **Copy now** is refused until then.
+Removing the source skips it.
 
 A read-only folder or S3 source keeps its prompts untouched, but still
 receives answers when it has an outputs location. Set `outputs: ''` to write
@@ -659,8 +723,11 @@ are in the chain, you choose:
   its answer is copied to the new source.
 - **Drop them:** they leave the chain. The waiting originals stay in the source.
 
-Copies that were still waiting are skipped for good. To let them finish, wait
-until no copies are waiting before you remove the source.
+Copies that were still waiting, and copies that gave up, are skipped for good.
+So is a copy that is running. To let them finish, wait until `publishing`,
+`copies_waiting` and `copies_failed` are 0 (or use **Copy now** on the failed ones)
+before you remove the source. Emptying **Answers folder**, which **Read only** asks
+for on SFTP, skips the copies that wait or gave up in the same way.
 
 ## Keep your sources when the VM is rebuilt
 
@@ -846,7 +913,7 @@ guess which one is right.
 - Check `source.skipped` when one source contributes no prompts to a start.
 - Check `prompt.kept` when a taken prompt remains in its source.
 - Check `source.publish_failed` for output permissions, capacity or network
-  failures. For an SFTP source also read the write checks of **Test connection**. Retrying is automatic, and **Copy now** retries at once.
+  failures. For an SFTP source also read the write checks of **Test connection**. Retrying is automatic for 100 tries or 4 days of trying, and **Copy now** retries at once. After that `source.gave_up` says that NightAgent stopped: switch the source on if it is off, then use **Copy now** when it works again.
 - Use lifecycle rules at the destination to expire published copies.
   NightAgent never removes a complete published run on its own.
 - Before you go back to a release without sources, see

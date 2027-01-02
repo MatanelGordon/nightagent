@@ -125,7 +125,7 @@ func TestSFTPClaimChecksTheDigest(t *testing.T) {
 		entries[0].Version = sftpVersion(info) // as in the same second
 	})
 	lost, err := src.Claim(ctx, lease, entries)
-	if err != nil || len(lost) != 1 {
+	if !errors.Is(err, errSFTPBeingWritten) || len(lost) != 1 { // The start took nothing at all.
 		t.Fatalf("lost %+v, %v", lost, err)
 	}
 	server.wantFiles(t, "/prompts/1a-one.md=new text")

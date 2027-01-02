@@ -243,3 +243,24 @@ func sftpRemoveFile(conn *sftpConn, full string) error {
 	}
 	return conn.problem(err)
 }
+
+// errSFTPClaimChanged is a claimed file that is not the one any more that was
+// compared with the text of a run.
+var errSFTPClaimChanged = errors.New("it changed after NightAgent compared it")
+
+// sftpRemoveVersion deletes a file only when it still is the version that the
+// caller decided about. That version must come from a look at the file itself
+// too, because the times of a listing can be less exact. SFTP has no delete with
+// a condition, so a write between this look and the delete is not seen, and
+// neither is one that leaves the size and the second of the time as they were.
+func sftpRemoveVersion(conn *sftpConn, full, version string) error {
+	conn.allow(sftpAnswerBytes)
+	info, err := conn.Lstat(full)
+	if err != nil {
+		return conn.problem(err)
+	}
+	if !info.Mode().IsRegular() || sftpVersion(info) != version {
+		return errSFTPClaimChanged
+	}
+	return conn.problem(conn.Remove(full))
+}

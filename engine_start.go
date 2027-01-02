@@ -209,6 +209,8 @@ func noteSourceLeft(id string, sources map[string][]sourceLeft) {
 				message = fmt.Sprintf("%s may still be claimed in its source; the next start of this NightAgent ends the claim, and a prompt that did not run goes back and can run again", entry.Name)
 			case "set_aside": // It is of an earlier start, not of this run.
 				message = fmt.Sprintf("%s of an earlier start was set aside in its source, because it may have changed after its run or a new prompt has its name; it never runs by itself", entry.Name)
+			case "being_written": // It was not taken, so it is not in the run.
+				message = fmt.Sprintf("%s or a prompt of its chain was written to just before the start, so it stayed in its source; the next start takes it", entry.Name)
 			}
 			data := fields{"file": entry.Name, "why": entry.Why, "err": entry.Err}
 			if source != defaultSourceID {
@@ -555,6 +557,9 @@ func (e *engine) writeRunWithToken(id string, now time.Time, items []prompt, sou
 		s := &step{Name: p.Name, Chain: p.Chain, Slug: p.Slug, Options: p.Options, Source: p.Source, File: p.File, RerunOf: p.RerunOf, After: slices.Clone(p.After), AfterSteps: slices.Clone(p.AfterSteps), Number: p.Number, Line: p.Line, Entry: p.Entry, Files: p.Files, RequiresSuccess: boolRef(p.RequiresSuccess), Detached: e.queueEntryDetached(p.Entry) || e.historyPromptDetached(p), Status: "queued", Events: []event{{At: now, Status: "queued"}}}
 		if source != nil || p.RerunOf != nil {
 			s.Digest = digest(p.Raw)
+		}
+		if canonicalWaitingSource(p.Source) != "" {
+			s.SourceDigest = digest(p.Raw)
 		}
 		r.Steps = append(r.Steps, s)
 	}

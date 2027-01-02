@@ -95,7 +95,7 @@ func sourceUseCounts(err error) bool {
 	}
 	var files *filesError
 	var wrong wrongInput
-	return !errors.Is(err, context.Canceled) && !errors.Is(err, errPromptGone) && !errors.Is(err, errRefused) && !errors.As(err, &files) && !errors.As(err, &wrong)
+	return !errors.Is(err, context.Canceled) && !errors.Is(err, errPromptGone) && !errors.Is(err, errRefused) && !errors.Is(err, errSFTPBeingWritten) && !errors.As(err, &files) && !errors.As(err, &wrong)
 }
 
 // waitingFiles lists the Markdown prompts that scheduling can copy from a

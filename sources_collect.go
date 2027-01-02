@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -19,6 +20,10 @@ const maxSourcePrompts = 10000
 // One on a file server that went away can block for good. Tests shorten it.
 var collectGrace = 6 * time.Second
 
+// errSourceClaimKept is a start that took nothing from a source, because a claim
+// of an earlier start is still there. The source itself is well.
+var errSourceClaimKept = errors.New("an earlier start still has it claimed, and nothing else could be taken from the source")
+
 type sourceCollection struct {
 	source   source
 	lease    sourceLease
@@ -26,6 +31,8 @@ type sourceCollection struct {
 	taken    []sourceEntry
 	chains   []string
 	queued   map[string]sourceHoldState // the prompts whose copy in the queue runs instead
+	lost     []sourceEntry              // read, but not taken by this start (copiedMeanwhile)
+	left     []sourceLeft               // for the report of finishStart
 	held     int
 	heldBy   []string
 	started  time.Time
@@ -86,7 +93,7 @@ func (e *engine) collectStart(by string, releaseLock, kept bool) (*collectedStar
 	if err != nil {
 		return nil, err
 	}
-	took := committedPrompts(e.runs)
+	took, texts := committedPrompts(e.runs), committedTexts(e.runs)
 	holds := sourceQueueHolds(e.queue)
 	result := &collectedStart{token: token, remote: remote, items: make([]*sourceCollection, len(selected))}
 	e.startToken = token
@@ -103,7 +110,10 @@ func (e *engine) collectStart(by string, releaseLock, kept bool) (*collectedStar
 	}
 	var group sync.WaitGroup
 	for i, src := range selected {
-		start := sourceStart{Token: token, Instance: instance, Committed: map[string]bool{}, Took: map[string]map[string]bool{}, Trigger: by}
+		start := sourceStart{
+			Token: token, Instance: instance, Committed: map[string]bool{}, Took: map[string]map[string]bool{},
+			Texts: texts[canonicalWaitingSource(src.Config().ID)], Trigger: by,
+		}
 		for runToken, names := range took[canonicalWaitingSource(src.Config().ID)] {
 			start.Committed[runToken], start.Took[runToken] = true, names
 		}
@@ -138,7 +148,7 @@ func (e *engine) collectStart(by string, releaseLock, kept bool) (*collectedStar
 		}
 		legacyDefault := config.ID == defaultSourceID && len(currentSources.list) == 1
 		if configured {
-			if item.reason != "invalid_prompt" && !item.dropped && (item.reason == "" || item.reason == "too_many" || sourceUseCounts(item.err)) {
+			if item.reason != "invalid_prompt" && !item.dropped && (item.reason == "" || item.reason == "too_many" || sourceUseCounts(item.err)) && !errors.Is(item.err, errSourceClaimKept) {
 				var healthErr error
 				if item.reason == "unavailable" || item.reason == "timeout" {
 					healthErr = item.err
@@ -201,6 +211,28 @@ func committedPrompts(runs []*run) map[string]map[string]map[string]bool {
 		}
 	}
 	return took
+}
+
+// committedTexts are the digests of the texts that the runs took, like
+// committedPrompts. One run can have two texts of a prompt.
+func committedTexts(runs []*run) map[string]map[string]map[string][]string {
+	texts := map[string]map[string]map[string][]string{}
+	for _, r := range runs {
+		if r.Token == "" {
+			continue
+		}
+		for _, p := range r.Steps {
+			id, name := canonicalWaitingSource(p.Source), p.sourceFile()
+			if texts[id] == nil {
+				texts[id] = map[string]map[string][]string{}
+			}
+			if texts[id][r.Token] == nil {
+				texts[id][r.Token] = map[string][]string{}
+			}
+			texts[id][r.Token][name] = append(texts[id][r.Token][name], p.SourceDigest)
+		}
+	}
+	return texts
 }
 
 // collectWithin is collectSource for a source that may never answer. What such
@@ -302,11 +334,15 @@ func (e *engine) collectSource(src source, start sourceStart, holds map[sourceHo
 		}
 	}
 	available := unheldEntries(s, entries)
-	current := map[string]sourceEntry{}
+	current, writing := map[string]sourceEntry{}, map[string]bool{}
 	parsed, err := checkPrompts(s, available, func(entry sourceEntry) ([]byte, error) {
 		raw, read, readErr := src.Read(ctx, entry)
 		if readErr == nil {
 			current[entry.Name] = read
+		}
+		if errors.Is(readErr, errSFTPReadChanged) { // Only its own chain waits for it.
+			writing[entry.Name] = true
+			return nil, nil
 		}
 		return raw, readErr
 	}, src)
@@ -319,9 +355,14 @@ func (e *engine) collectSource(src source, start sourceStart, holds map[sourceHo
 	for _, entry := range available {
 		entryByName[entry.Name] = entry
 	}
+	waits, writingErr := item.chainsBeingWritten(parsed, writing)
 	for i := range parsed {
 		p := &parsed[i]
 		if p.Ignored {
+			continue
+		}
+		if writing[p.Name] { // Its text is not known, so it has no issue yet.
+			item.leaveWritten(entryByName[p.Name], writingErr)
 			continue
 		}
 		if p.Issue != "" {
@@ -339,7 +380,7 @@ func (e *engine) collectSource(src source, start sourceStart, holds map[sourceHo
 		}
 		if hold, held := holds[sourceHold{source: sourceID, file: p.Name, digest: entry.Digest}]; held {
 			if hold.remove {
-				entry.Files = hold.files
+				entry.Files, entry.Copied = hold.files, true
 				item.taken = append(item.taken, entry)
 				item.chains = append(item.chains, "")
 				if item.queued == nil {
@@ -347,6 +388,10 @@ func (e *engine) collectSource(src source, start sourceStart, holds map[sourceHo
 				}
 				item.queued[p.Name] = hold
 			}
+			continue
+		}
+		if waits[p.Chain] {
+			item.leaveWritten(entry, writingErr)
 			continue
 		}
 		p.Source, p.File = sourceID, p.Name
@@ -367,11 +412,22 @@ func (e *engine) collectSource(src source, start sourceStart, holds map[sourceHo
 	if sourceClaims(config, s) && len(item.taken) > 0 {
 		lost, claimErr := claimCollectedSource(ctx, src, lease, item.taken)
 		if claimErr != nil {
+			item.lost = append(item.lost, item.taken...)
 			item.release()
 			item.skip(sourceFailureReason(claimErr), "", claimErr)
 			return item
 		}
 		item.dropLost(lost)
+	}
+	if len(item.taken) == 0 && writingErr != nil {
+		// As after a claim that leaves everything (leavePrompts): the chain tries again soon.
+		item.release()
+		item.skip("unavailable", "", writingErr)
+		return item
+	}
+	if len(item.taken) == 0 && config.Kind == "sftp" {
+		item.finishEmpty()
+		return item
 	}
 	if len(item.prompts) > 0 {
 		var failedPrompt *prompt
@@ -422,6 +478,9 @@ func (e *engine) collectSource(src source, start sourceStart, holds map[sourceHo
 // revalidateHolds compares the collection with the queue as it is now, since the
 // queue can change while a slow source is read. It says whether to collect again.
 func (item *sourceCollection) revalidateHolds(holds map[sourceHold]sourceHoldState) bool {
+	if item.copiedMeanwhile(holds) {
+		return true
+	}
 	// The original of a queued prompt is removed because its copy runs. Without
 	// that copy it has to wait, or run by its name.
 	for _, entry := range item.taken {
@@ -474,6 +533,73 @@ func (item *sourceCollection) revalidateHolds(holds map[sourceHold]sourceHoldSta
 	return false
 }
 
+// copiedMeanwhile says whether a prompt that this start did not take went into the
+// queue during the collection. Its copy would run now, and its original would stay
+// and run again. The next collection knows the copy from its beginning, so the same
+// copy never asks for a third one, even when its original cannot be taken.
+func (item *sourceCollection) copiedMeanwhile(holds map[sourceHold]sourceHoldState) bool {
+	for _, entry := range item.lost {
+		if _, known := item.queued[entry.Name]; known {
+			continue
+		}
+		if holds[sourceHold{source: canonicalWaitingSource(item.source.Config().ID), file: entry.Name, digest: entry.Digest}].remove {
+			return true
+		}
+	}
+	return false
+}
+
+// chainsBeingWritten are the name chains with a prompt that changed while it was
+// read. err names the first of these prompts; it is nil when there is none.
+func (item *sourceCollection) chainsBeingWritten(parsed []prompt, writing map[string]bool) (chains map[string]bool, err error) {
+	chains = map[string]bool{}
+	first := ""
+	for _, p := range parsed {
+		if writing[p.Name] {
+			chains[p.Chain] = true
+			first = cmp.Or(first, item.reportName(p.Name))
+		}
+	}
+	if first == "" {
+		return chains, nil
+	}
+	if more := len(writing) - 1; more > 0 {
+		first = fmt.Sprintf("%s (and %d more)", first, more)
+	}
+	return chains, fmt.Errorf("%s: %w and may still be uploaded, so it stays in its source with its chain, and the next start takes it", first, errSFTPBeingWritten)
+}
+
+// reportName is the name of a prompt for an event or an error: the one of an SFTP
+// server can hold its password.
+func (item *sourceCollection) reportName(name string) string {
+	if src, ok := item.source.(*sftpSource); ok {
+		return sftpNamed(name, src.target.Password)
+	}
+	return name
+}
+
+// leaveWritten notes a prompt that stays in the folder, because it or one of its
+// chain is being written.
+func (item *sourceCollection) leaveWritten(entry sourceEntry, err error) {
+	item.lost = append(item.lost, entry)
+	item.left = append(item.left, sourceLeft{Name: item.reportName(entry.Name), Why: "being_written", Err: err})
+}
+
+// finishEmpty ends the lease of a start that takes nothing. A claim that Begin had
+// to keep may be the reason: then the start found something, so it is an error
+// that names the claim, and the chain tries again soon.
+func (item *sourceCollection) finishEmpty() {
+	left := finishSource(item, false, false)
+	item.finished = true
+	for _, kept := range left {
+		if kept.Why == "claim_kept" {
+			item.skip("unavailable", "", fmt.Errorf("%s: %w: %w", kept.Name, errSourceClaimKept, kept.Err))
+			break
+		}
+	}
+	item.left = left
+}
+
 func (item *sourceCollection) dropLost(lost []sourceEntry) {
 	if len(lost) == 0 {
 		return
@@ -499,6 +625,7 @@ func (item *sourceCollection) dropLost(lost []sourceEntry) {
 	var release []sourceEntry
 	for i, entry := range item.taken {
 		if lostNames[entry.Name] || lostChains[item.chains[i]] {
+			item.lost = append(item.lost, entry)
 			if !lostNames[entry.Name] {
 				release = append(release, entry)
 			}
@@ -532,7 +659,7 @@ func (item *sourceCollection) release() {
 
 func (item *sourceCollection) skip(reason, file string, err error) {
 	item.reason, item.file, item.err = reason, file, err
-	item.prompts, item.taken = nil, nil
+	item.prompts, item.taken, item.left = nil, nil, nil
 }
 
 func sourceFailureReason(err error) string {
@@ -599,7 +726,15 @@ func (e *engine) finishStart(collected *collectedStart, committed bool, releaseL
 	var group sync.WaitGroup
 	var lock sync.Mutex
 	for _, item := range collected.items {
-		if item == nil || item.finished {
+		if item == nil {
+			continue
+		}
+		if item.finished {
+			if len(item.left) > 0 {
+				lock.Lock()
+				left[item.source.Config().ID] = item.left
+				lock.Unlock()
+			}
 			continue
 		}
 		group.Add(1)
@@ -610,7 +745,7 @@ func (e *engine) finishStart(collected *collectedStart, committed bool, releaseL
 			if current.staging != "" {
 				_ = os.RemoveAll(current.staging)
 			}
-			if len(remaining) > 0 {
+			if remaining = append(remaining, current.left...); len(remaining) > 0 {
 				lock.Lock()
 				left[current.source.Config().ID] = remaining
 				lock.Unlock()
