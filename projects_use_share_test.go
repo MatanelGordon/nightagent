@@ -384,7 +384,7 @@ func TestProjectUseShareMountedLate(t *testing.T) {
 	}
 	// The folder of now has the lock: no other NightAgent can take it.
 	if lock, err := lockFile(filepath.Join(root, ".nightagent.lock")); err == nil {
-		lock.Close()
+		_ = lock.Close()
 		t.Error("the folder has no lock")
 	}
 }
@@ -420,7 +420,7 @@ func TestProjectUseShareNotTaken(t *testing.T) {
 			writeSchedule(t, root, "nightly", filesFor(settingsJSON("Nightly", true, farInterval), inShop))
 			lock, err := lockFile(filepath.Join(root, ".nightagent.lock"))
 			must(t, err)
-			t.Cleanup(func() { lock.Close() })
+			t.Cleanup(func() { _ = lock.Close() })
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
