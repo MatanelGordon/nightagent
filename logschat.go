@@ -300,24 +300,28 @@ func logChatData(text string) string {
 	return logChatTags.ReplaceAllString(text, "<$1 results")
 }
 
-// logChatEvents names every event for {events}, one line per area, in the
-// order of the registry and then the session rows.
+// logChatEvents names every event for {events}: a line that says how to read
+// the list, then one line per area with each area written once, as
+// "step: started done", in the order of the registry and then the session
+// rows. The explaining line comes from here and not from the template, so that
+// a template that an operator copied earlier, with the old list in mind, still
+// explains the new one.
 func logChatEvents() string {
 	var areas []string
 	names := map[string][]string{}
 	for _, d := range append(append([]*eventDef{}, eventList...), sessionEvents...) {
-		area, _, _ := strings.Cut(d.Name, ".")
+		area, name, _ := strings.Cut(d.Name, ".")
 		if d.Retired {
 			continue
 		}
 		if names[area] == nil {
 			areas = append(areas, area)
 		}
-		names[area] = append(names[area], d.Name)
+		names[area] = append(names[area], name)
 	}
-	lines := make([]string, len(areas))
-	for i, area := range areas {
-		lines[i] = strings.Join(names[area], " ")
+	lines := []string{"Each line is area: names. In SQL write 'step.failed'."}
+	for _, area := range areas {
+		lines = append(lines, area+": "+strings.Join(names[area], " "))
 	}
 	return strings.Join(lines, "\n")
 }
