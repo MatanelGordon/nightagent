@@ -572,7 +572,7 @@ A prompt of the Queue that waits for a step of a run cannot be skipped, because 
 
 | Setting | Default | Effect |
 | --- | --- | --- |
-| `chains.max_parallel_chains` | `2` | How many prompts run at the same time. The steps of a chain run one after the other, and several next steps of one step side by side. A prompt that waits for a usage limit or a retry still counts, and a canceled one until its process has ended. A ready prompt without a free lane says **Waiting for a free lane**. Called "Prompts at once" in Settings › Harness. |
+| `chains.max_parallel_chains` | `2` | How many prompts run at the same time. The steps of a chain run one after the other, and several next steps of one step side by side. A prompt that waits for a usage limit or a retry still counts, and a canceled one until its process has ended. A ready prompt without a free lane says **Waiting for a free lane**. A prompt that waits for another one in the same project folder ([One at a time](PROJECTS.md#one-at-a-time)) holds no lane. Called "Prompts at once" in Settings › Harness. |
 | `chains.pattern` | `^(\d+)([a-z]?)(?:[-_ ](.+))?\.md$` | Reads the step number, the chain letter and the slug from a file name. It needs three capture groups. |
 | `chains.branch_pattern` | `night/{date}/chain-{chain}` | The name that `{branch}` becomes. `{date}` and `{run_id}` are the run ID and `{chain}` is the chain. Called "Branch name" in Settings › Harness, under Advanced. |
 
