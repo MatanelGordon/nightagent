@@ -62,8 +62,12 @@ func TestChainClosingThenRetryCanceled(t *testing.T) {
 					if when := whenOf(t, e, saturday(s, "07:31:00"))["c.md"]; when["code"] != "after" || fmt.Sprint(when["after"]) != "[b.md]" {
 						t.Fatalf("while first runs again, when = %v", when)
 					}
-					chainTick(e, next(s))
-					wantChainRuns(t, e, 2)
+					e.mu.Lock()
+					waiting, c := heldByLinks(e.queue, e.stepLinks(e.queue)), e.queue.Entries[0].ID
+					e.mu.Unlock()
+					if issue, held := waiting[c]; !held || issue != "" {
+						t.Fatalf("while first runs again a start leaves %v in the chain, want c.md without an issue", waiting)
+					}
 					cancelStep(t, e, earlier, "first.md")
 					locked(e, earlier, func(r *run) {
 						if e.advance(r, false, saturday(s, "07:32:00")) {

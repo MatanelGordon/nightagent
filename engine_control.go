@@ -198,7 +198,10 @@ func (e *engine) requeues(r *run, p *step, action string) ([]*step, error) {
 	// A done step that an earlier run holds cannot run again, so a Rerun leaves
 	// it done, with its answer: finished work is not thrown away for a step that
 	// cannot run. Inside one run nothing changes.
-	held := e.heldSteps(r, map[stepRef]stepLink{})
+	held := make([]bool, len(r.Steps))
+	if action == "rerun" {
+		held = e.heldSteps(r)
+	}
 	affected := []*step{p}
 	for _, i := range descendants {
 		q := r.Steps[i]

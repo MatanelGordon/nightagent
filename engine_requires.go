@@ -185,10 +185,10 @@ func skipWords(r *run, p *step, decider int, end, cause string, held *earlierLin
 // heldSteps says for each step of r whether an earlier run holds it, whatever
 // its own run does with it now: the steps of earlier runs that it waited for
 // skip it, or one of its parents in the run is held. verdictsOf cannot say
-// that, since its earlier is nil for a step that the run skips itself. known is
-// shared with the other asks. The caller holds e.mu.
-func (e *engine) heldSteps(r *run, known map[stepRef]stepLink) []bool {
-	parents, held := runParents(r), make([]bool, len(r.Steps))
+// that, since its earlier is nil for a step that the run skips itself. The
+// caller holds e.mu.
+func (e *engine) heldSteps(r *run) []bool {
+	parents, held, known := runParents(r), make([]bool, len(r.Steps)), map[stepRef]stepLink{}
 	for i, p := range r.Steps {
 		verdict, _ := e.earlierVerdict(p, known)
 		held[i] = verdict == verdictSkip

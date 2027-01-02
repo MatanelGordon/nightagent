@@ -410,7 +410,7 @@ What to do: Start earlier, or allow more chains at once.
 
 **warn**. The operator canceled the step and its answer could not be saved. The step stays canceled.
 
-What to do: Free space on the share. The step stays canceled.
+What to do: Read err: free space on the share, or correct what stands in place of the answer file.
 
 | Field | Meaning |
 |---|---|
