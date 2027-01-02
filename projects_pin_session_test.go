@@ -38,6 +38,13 @@ func startLimitedNight(t *testing.T, extra func(config)) *limitedNight {
 	})
 	folder := projectFolderIn(t, s, "shop")
 	storedProjects(t, s, shopAt(folder))
+	return limitedNightIn(t, s, got, seen, folder)
+}
+
+// limitedNightIn starts the night with the project shop, which the list has
+// already, in this folder.
+func limitedNightIn(t *testing.T, s *settings, got *capturedEvents, seen, folder string) *limitedNight {
+	t.Helper()
 	e, id := startNight(t, s, map[string]string{limitedStep: promptWith("project: shop", "[BUDGET:1] Work")})
 	limited := finish(t, e, id, stepIn(limitedStep, "waiting_for_budget"))
 	n := &limitedNight{s: s, e: e, id: id, got: got, folder: folder, session: limited.Steps[0].Session, seen: seen}
@@ -388,8 +395,8 @@ func (p *placeRun) step() (copied step) {
 func onProjectLook(t *testing.T, do func(look int)) {
 	t.Helper()
 	before, looks := projectLook, 0
-	projectLook = func(s *settings, path, workdir string) (projectPlace, *projectProblem) {
-		place, problem := before(s, path, workdir)
+	projectLook = func(s *settings, p project, workdir string) (projectPlace, *projectProblem) {
+		place, problem := before(s, p, workdir)
 		looks++
 		do(looks)
 		return place, problem

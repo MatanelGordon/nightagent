@@ -39,7 +39,7 @@ type projectInput struct {
 }
 
 // projectFrom says where the folder of a new project comes from. In this
-// release only a folder that is there already can be a project.
+// release it is there already, or NightAgent makes an empty one.
 type projectFrom struct {
 	Kind string `json:"kind"`
 	Path string `json:"path"`
@@ -53,15 +53,18 @@ type projectAdded struct {
 	Warnings []string `json:"warnings"` // never nil, so the answer has []
 }
 
-// projectSource returns the path of the folder that a new project is for.
+// projectSource returns the path of the folder that a new project is for, or ""
+// for one that NightAgent makes.
 func projectSource(from *projectFrom) (string, error) {
 	switch {
 	case from == nil:
-		return "", fieldError("invalid_project", "from", "Say where the folder is, such as {\"kind\":\"folder\",\"path\":\"/srv/shop\"}.")
-	case from.Kind == projectFromNothing || from.Kind == projectFromClone:
-		return "", fieldError("invalid_project", "from", "This release makes a project only for a folder that is there already. Send the kind \"folder\" with its path.")
-	case from.Kind != projectFromFolder:
-		return "", fieldError("invalid_project", "from", "The kind of from is \"folder\".")
+		return "", fieldError("invalid_project", "from", "Say where the folder is, such as {\"kind\":\"folder\",\"path\":\"/srv/shop\"}, or send {\"kind\":\"empty\"} for a new empty folder.")
+	case from.Kind == projectFromClone:
+		return "", fieldError("invalid_project", "from", "This release cannot clone a project. Clone it yourself, then send the kind \"folder\" with its path.")
+	case from.Kind == projectFromNothing && (from.Path != "" || from.URL != ""):
+		return "", fieldError("invalid_project", "from", "NightAgent chooses the place of a new empty folder. Send the kind \"empty\" without a path or a url.")
+	case from.Kind != projectFromFolder && from.Kind != projectFromNothing:
+		return "", fieldError("invalid_project", "from", "The kind of from is \"folder\" or \"empty\".")
 	}
 	return from.Path, nil
 }
@@ -138,8 +141,20 @@ func (p project) withDetails(description, context, decisions string, defaults pr
 	return p
 }
 
+// checkMadeFor says what the folder of a new project cannot have.
+func (in projectInput) checkMadeFor() error {
+	if in.From.Kind != projectFromNothing {
+		return checkUnmanaged(in.Temporary, in.Context)
+	}
+	if in.Temporary != nil {
+		return fieldError("invalid_project", "temporary", "This release has no temporary projects. Leave temporary out.")
+	}
+	return nil
+}
+
 // projectOf makes the project of a body without its folder, or says which
-// property is wrong. It looks at nothing on the disk.
+// property is wrong. It looks at nothing on the disk. projectSource has checked
+// from already.
 func projectOf(in projectInput) (project, error) {
 	refuse := func(field, message string) (project, error) {
 		return project{}, fieldError("invalid_project", field, message)
@@ -162,13 +177,14 @@ func projectOf(in projectInput) (project, error) {
 	case in.Machine != "":
 		return refuse("machine", "This release makes a project only on this machine. Leave machine empty.")
 	}
-	if err := checkUnmanaged(in.Temporary, in.Context); err != nil {
+	if err := in.checkMadeFor(); err != nil {
 		return project{}, err
 	}
 	if err := checkProjectDetails(in.Description, in.Context, in.Decisions, in.Defaults); err != nil {
 		return project{}, err
 	}
 	p := newProject(id, name, "", projectNow().UTC().Truncate(time.Second))
+	p.Origin.Kind, p.Managed = in.From.Kind, in.From.Kind == projectFromNothing
 	return p.withDetails(in.Description, in.Context, in.Decisions, in.Defaults, in.OneAtATime), nil
 }
 
@@ -202,19 +218,13 @@ func checkProject(ctx context.Context, s, pending *settings, have []project, p p
 	// without an answer is compared by its stored path.
 	ctx, cancel := context.WithTimeout(ctx, folderCheckTime)
 	defer cancel()
-	folders := []string{}
-	for _, other := range have {
-		if other.State != projectStateRemoved {
-			folders = append(folders, other.Path)
-		}
-	}
-	facts := lookAtProjectFolders(ctx, folders)
+	facts := lookAtProjectFolders(ctx, have)
 	warnings := []string{}
-	for _, other := range have {
+	for i, other := range have {
 		if other.State == projectStateRemoved {
 			continue
 		}
-		switch there := facts[other.Path].real; {
+		switch there := facts[i].real; {
 		case strings.EqualFold(there, real):
 			return projectAdded{}, newScheduleError(http.StatusConflict, "folder_taken", "The project "+other.Name+" already has this folder.").at("path")
 		case containsFold(there, real):
@@ -310,26 +320,38 @@ var projectLooks = make(chan struct{}, 32)
 
 // lookAtProjectFolders looks at each folder by itself, for no longer than
 // folderCheckTime each, so that one that does not answer cannot make another
-// one "unchecked". The answer has a key for every path.
-func lookAtProjectFolders(ctx context.Context, paths []string) map[string]folderFacts {
-	found := make([]folderFacts, len(paths))
+// one "unchecked". The facts are in the order of the projects. The folder of a
+// removed project is not looked at.
+func lookAtProjectFolders(ctx context.Context, projects []project) []folderFacts {
+	found := make([]folderFacts, len(projects))
 	var wait sync.WaitGroup
-	for i, path := range paths {
-		wait.Add(1)
-		go func() {
-			defer wait.Done()
-			found[i] = lookAtProjectFolder(ctx, path)
-		}()
+	for i, p := range projects {
+		if p.State != projectStateRemoved {
+			wait.Go(func() { found[i] = lookAtProjectFolder(ctx, p) })
+		}
 	}
 	wait.Wait()
-	result := make(map[string]folderFacts, len(paths))
-	for _, facts := range found {
-		result[facts.path] = facts
-	}
-	return result
+	return found
 }
 
-func lookAtProjectFolder(ctx context.Context, path string) folderFacts {
+// folderReplaced is the state of a folder in the place of the one that
+// NightAgent made.
+const folderReplaced = "replaced"
+
+// lookAtProject is lookAtFolder, and for a folder that NightAgent made also a
+// look whether it is still that one.
+func lookAtProject(p project) folderFacts {
+	facts := lookAtFolder(p.Path)
+	if p.Managed && p.State == projectActive && projectFolderStatus(facts.state) == "ok" {
+		if state, err := lookAtMadeFolder(p); err != nil {
+			facts.state = state
+		}
+	}
+	return facts
+}
+
+func lookAtProjectFolder(ctx context.Context, p project) folderFacts {
+	path := p.Path
 	none := folderFacts{path: path, real: path, state: folderNoAnswer}
 	select {
 	case projectLooks <- struct{}{}:
@@ -340,7 +362,7 @@ func lookAtProjectFolder(ctx context.Context, path string) folderFacts {
 	ctx, cancel := context.WithTimeout(ctx, folderCheckTime)
 	defer cancel()
 	var facts folderFacts
-	if projectChecks.answer(ctx, path, func() error { facts = lookAtFolder(path); return nil }) != nil {
+	if projectChecks.answer(ctx, path, func() error { facts = lookAtProject(p); return nil }) != nil {
 		return none // facts belongs to the look, which can still run
 	}
 	return facts

@@ -11,7 +11,7 @@ Every record in NightAgent's log files names one of the events below. [LOGS.md](
 - Names of fields end in their unit: `_ms`, `_s`, `_at` (a time in UTC), `_bytes`. Others are counts, names or words.
 - `debug` events are written only when `logs.level` is `debug`. `service.*` events are written at every level.
 
-117 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [Projects](#projects) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Activity page](#the-chat-of-the-activity-page) · [Schedules](#schedules) · [MCP and hooks](#mcp-and-hooks) · [The log itself](#the-log-itself) · [source](#source) · [ui](#ui) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
+118 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [Projects](#projects) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Activity page](#the-chat-of-the-activity-page) · [Schedules](#schedules) · [MCP and hooks](#mcp-and-hooks) · [The log itself](#the-log-itself) · [source](#source) · [ui](#ui) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
 
 ## Service and web server
 
@@ -816,6 +816,19 @@ What to do: Fix or remove the file and restart NightAgent; until then nothing st
 | `temporary_days` (optional) | After how many days a temporary project is deleted. |
 | `duration_ms` | How long the add took. |
 
+### `project.create_failed`
+
+**warn**. NightAgent could not make the folder of a new project, or stopped before it was finished. The project is in the list as failed, and no prompt can use it.
+
+What to do: Read err and correct the projects folder. Then press Try again, or remove the project.
+
+| Field | Meaning |
+|---|---|
+| `project` | The ID of the project. |
+| `kind` | Where its folder was to come from: empty. |
+| `stage` | Where it failed: root (the projects folder cannot be used), no_answer (the disk did not answer in time), staging, token, work, context, rename or sync (the parts of the folder, in this order), check (the finished folder is not the right one) or start (NightAgent stopped during the create, and the next start could not finish it). |
+| `err` | The full error text, at most 2,000 characters. |
+
 ### `project.changed`
 
 **info**. A project was changed and saved. The fields name what changed, without the values; only the message has the name of the project.
@@ -844,7 +857,7 @@ What to do: Bring the folder back or change the project, then press Retry.
 | Field | Meaning |
 |---|---|
 | `project` | The ID of the project. |
-| `why` | list_unreadable, unknown, removed, trashed, not_ready, machine (its folder is on another machine), ssh (the harness runs on another machine through nightagent-ssh), no_answer, missing, not_folder, denied, moved (the path leads to another folder now), own_folder (NightAgent uses the folder itself) or outside (the workdir leads out of the project). |
+| `why` | list_unreadable, unknown, removed, trashed, not_ready, machine (its folder is on another machine), ssh (the harness runs on another machine through nightagent-ssh), no_answer, missing, not_folder, denied (NightAgent may not open the folder, or could not check that it is the one that it made), moved (the path leads to another folder now), own_folder (NightAgent uses the folder itself), replaced (the folder is not the one that NightAgent made for the project) or outside (the workdir leads out of the project). |
 | `path` (optional) | The folder of the project, or the workdir in it. |
 | `err` | The full error text, at most 2,000 characters. |
 
@@ -857,7 +870,7 @@ What to do: Check the free space and permissions of the results folder, then res
 | Field | Meaning |
 |---|---|
 | `file` | The projects.json file. |
-| `action` | add, change, remove, or run when the time of the last run of a project was to be saved. |
+| `action` | add, change, remove, retry, start when a start finished what the last stop cut short, or run when the time of the last run of a project was to be saved. |
 | `err` | The full error text, at most 2,000 characters. |
 
 ### `project.state_failed`

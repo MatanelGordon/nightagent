@@ -99,8 +99,7 @@ describe('the Projects section of Settings', () => {
     const table = await screen.findByRole('table', { name: 'Projects' });
     expect(within(within(table).getByRole('row', { name: /Alpha/ })).getByText('Cannot be opened')).toBeInTheDocument();
     expect(within(within(table).getByRole('row', { name: /Beta/ })).getByText('Not checked')).toBeInTheDocument();
-    // A word that a later release adds is shown as it is written.
-    expect(within(within(table).getByRole('row', { name: /Gamma/ })).getByText('replaced')).toBeInTheDocument();
+    expect(within(within(table).getByRole('row', { name: /Gamma/ })).getByText('Not the same folder')).toBeInTheDocument();
   });
 
   it('shows the error and loads again with Try again', async () => {

@@ -9,6 +9,7 @@ import (
 
 var _ = registerEventLines(
 	"project.created info project name kind managed temporary_days? duration_ms",
+	"project.create_failed warn project kind stage",
 	"project.changed info project changes",
 	"project.removed info project name files_kept",
 	"project.unavailable warn project why path?",
@@ -17,7 +18,7 @@ var _ = registerEventLines(
 )
 
 func init() {
-	for _, name := range []string{"project.created", "project.changed", "project.removed", "project.unavailable", "project.save_failed", "project.state_failed"} {
+	for _, name := range []string{"project.created", "project.create_failed", "project.changed", "project.removed", "project.unavailable", "project.save_failed", "project.state_failed"} {
 		newerThanNight[name] = true
 	}
 }
@@ -27,6 +28,12 @@ var _ = addEventCases(
 		s := quietSettings(t, nil)
 		e := idleEngine(t, s)
 		addTestProject(t, e, "shop", "Shop", projectFolderIn(t, s, "shop"))
+	}},
+	eventCase{event: "project.create_failed", cause: func(t *testing.T, got *capturedEvents) {
+		s := quietSettings(t, nil)
+		e := idleEngine(t, s)
+		failAtBoxStep(t, "work")
+		send(e, "POST", "/api/projects", emptyBody("shop", "Shop", nil), nil)
 	}},
 	eventCase{event: "project.changed", cause: func(t *testing.T, got *capturedEvents) {
 		s := quietSettings(t, nil)

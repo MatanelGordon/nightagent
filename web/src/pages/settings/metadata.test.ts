@@ -21,9 +21,15 @@ describe('settings metadata', () => {
 
   const projectKeys = ['projects.temporary_days', 'projects.warn_days', 'projects.trash_days', 'projects.min_free_gb', 'projects.clone_timeout'];
 
-  it.each([...projectKeys, 'folders.projects'])('says that %s has no effect yet', (key) => {
+  it.each(projectKeys)('says that %s has no effect yet', (key) => {
     expect(labelFor(key)).not.toBe(key.split('.')[1].replaceAll('_', ' ').replace(/^./, (letter) => letter.toUpperCase()));
-    expect(helpFor(key)).toContain('No effect until NightAgent');
+    expect(helpFor(key)).toMatch(/No effect (until NightAgent|yet)/);
+  });
+
+  it('says what the projects folder does and what moving it means', () => {
+    expect(helpFor('folders.projects')).not.toContain('No effect');
+    expect(helpFor('folders.projects')).toContain('keeps its full path');
+    expect(helpFor('projects.min_free_gb')).toContain('only a clone will be refused');
   });
 
   it('puts the projects settings in Folders & history, after the files settings', () => {

@@ -1,7 +1,7 @@
 import { READ_TIMEOUT, requestJSON, requestResponse, type ResponseOptions } from '../../lib/api';
 
 // What NightAgent found when it looked at the folder of a project for this answer.
-export type FolderStatus = 'ok' | 'missing' | 'unreadable' | 'unchecked';
+export type FolderStatus = 'ok' | 'missing' | 'unreadable' | 'unchecked' | 'replaced';
 
 // A project as the API stores it. `state` is the state of the project, not of its folder.
 export type Project = {
@@ -20,7 +20,7 @@ export class ProjectError extends Error {
   }
 }
 
-export type NewProject = { name: string; id: string; from: { kind: 'folder'; path: string }; description?: string };
+export type NewProject = { name: string; id: string; from: { kind: 'folder'; path: string } | { kind: 'empty' }; description?: string };
 export type CreatedProject = Project & { warnings?: string[] };
 
 async function refusal(response: Response): Promise<ProjectError> {
@@ -62,6 +62,11 @@ export async function updateProject(id: string, tag: string, change: ProjectChan
   return { project: project as Project, tag: response.headers.get('ETag') ?? '', warnings };
 }
 
+// Makes a project that failed once. The answer is the project as it is now.
+export function retryProject(id: string, tag: string): Promise<Project> {
+  return send<Project>(`projects/${encodeURIComponent(id)}/retry`, { method: 'POST', headers: { 'If-Match': tag }, body: '{}' }).then((answer) => answer.body);
+}
+
 export function removeProject(id: string, tag: string): Promise<ProjectList> {
   return send<ProjectList>(`projects/${encodeURIComponent(id)}`, { method: 'DELETE', headers: { 'If-Match': tag }, body: '{}' }).then((answer) => answer.body);
 }
@@ -72,11 +77,25 @@ export function listProjects(): Promise<ProjectList> {
 
 // The dots are those of the folders of the Settings page (settings/folders/folder-utils.ts).
 const states: Record<FolderStatus, [tone: string, label: string]> = {
-  ok: ['bg-ok', 'OK'], missing: ['bg-warn', 'Folder missing'], unreadable: ['bg-bad', 'Cannot be opened'], unchecked: ['bg-faint', 'Not checked']
+  ok: ['bg-ok', 'OK'], missing: ['bg-warn', 'Folder missing'], unreadable: ['bg-bad', 'Cannot be opened'], unchecked: ['bg-faint', 'Not checked'],
+  replaced: ['bg-bad', 'Not the same folder']
 };
 
 // A state that a later release adds is shown as it is written.
 export function badge(state: string): { tone: string; label: string } {
   const [tone, label] = states[state as FolderStatus] ?? ['bg-faint', state];
   return { tone, label };
+}
+
+// A project that is being made or was not made has no folder to look at, so its state is what the row shows.
+export function projectBadge(project: Pick<Project, 'state' | 'status'>): { tone: string; label: string } {
+  if (project.state === 'creating') return { tone: 'bg-faint', label: 'Being made' };
+  if (project.state === 'failed') return { tone: 'bg-bad', label: 'Not made' };
+  return badge(project.status.folder);
+}
+
+// The tag of a failed project is read just before, so Try again is meant for the project as it is now.
+export async function makeAgain(id: string): Promise<Project> {
+  const { tag } = await readProject(id);
+  return retryProject(id, tag);
 }

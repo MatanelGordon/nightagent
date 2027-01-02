@@ -10,7 +10,7 @@ Any folder that exists can be a project: a hidden one too, and one that you reac
 
 Add a project in **Settings › Projects**, or with `POST /api/projects`. Remove it there, or with `DELETE /api/projects/{id}`. Change one with `PUT /api/projects/{id}`, or on the page of the project: open its name in the list and choose **Edit**. A change replaces the name, the path, the description and the other properties that can be edited. A folder that is gone can still be renamed, because a path that you do not change is not looked at.
 
-Adding, changing or removing a project never creates, changes or deletes a folder or a file in it. Only the folder picker of **Choose…** can make a new, empty folder, when you ask it to. Removing a project leaves the folder as it is, and the ID of a removed project is never used again. A prompt that is already in the chain and names the project you remove is not stopped: its step fails when its turn comes. A prompt with its name that you add with `POST /api/queue` later is refused, see [Choosing a project for a queued prompt](#choosing-a-project-for-a-queued-prompt).
+Adding a project that uses a folder you name, changing a project or removing one never creates, changes or deletes a folder or a file in it. Only the folder picker of **Choose…** can make a new, empty folder, when you ask it to. A project that NightAgent makes itself is the one other case: see [Managed folders](#managed-folders). Removing a project leaves the folder as it is, also a folder that NightAgent made, and the ID of a removed project is never used again. A prompt that is already in the chain and names the project you remove is not stopped: its step fails when its turn comes. A prompt with its name that you add with `POST /api/queue` later is refused, see [Choosing a project for a queued prompt](#choosing-a-project-for-a-queued-prompt).
 
 ## Choosing a project
 
@@ -36,9 +36,9 @@ Any other value must be the ID of a project, such as `web-shop`. A list, a map o
 
 A step that names a project works in that folder, or it fails with `project.unavailable` and is not tried again. It never works in another folder. The step fails, without a retry, for one of these reasons:
 
-- The ID is unknown, the project was removed, or it is being trashed, deleted or made, so it is not active.
+- The ID is unknown, the project was removed, or it is being made, has failed or is being trashed or deleted, so it is not active.
 - The folder is missing, is not a folder, cannot be opened, or does not answer in a few seconds (a share that is gone, a disk that sleeps). The folder is compared with NightAgent's own folders, so one of those that does not answer gives the same reason.
-- The folder is not the one that was stored: a link was put in its place or above it, so the path now leads to another folder. Also refused is a folder that is one of NightAgent's own. The projects folder (`folders.projects`) is one of them, also while NightAgent has made nothing there: a project that you added in it before this release stays in the list, but its steps fail until you remove it and add a folder outside.
+- The folder is not the one that was stored: a link was put in its place or above it, so the path now leads to another folder. The reason is `moved`. For a project that NightAgent made, another folder at the same path also counts, with the reason `replaced`: see [Managed folders](#managed-folders). Also refused is a folder that is one of NightAgent's own. The projects folder (`folders.projects`) is one of them, also while NightAgent has made nothing there: a project that you added in it before this release stays in the list, but its steps fail until you remove it and add a folder outside.
 - The `workdir` of the prompt leads out of the project through a link, or is missing, is not a folder or cannot be opened.
 - The list of projects cannot be read, or a change of it could not be saved. Then only the steps that name a project fail, until NightAgent is restarted. Other steps run.
 - The harness runs behind `nightagent-ssh`, as in the Docker image. It works in a folder of another machine, so the folder of the project would not be used. NightAgent recognises only the name `nightagent-ssh` in `harness.command` and `harness.resume_command`. Another program that sends the harness to another machine, such as `ssh` or a script of your own, starts in the folder of the project, but where its agent works is up to that program.
@@ -67,7 +67,7 @@ The folder is looked at again at each attempt, and the record is updated. When t
 
 A harness keeps its sessions per folder. So when the project now has another path or machine, or another folder is in its place (another inode), or a link in the `workdir` leads to another folder than before, a saved session would mix two projects. NightAgent drops it and starts a new session, with a note on the step: "The folder of the project changed, so a new session starts". A step of a run from an earlier release has no record yet. It keeps its session and gets a record.
 
-The inode is the number that the disk gives a folder, and it does not tell everything. A network share can give new numbers when it is mounted again: the steps that wait in such a project then start over, although nothing changed. And a folder that was deleted and made again can get the old number: the saved session then goes on in the new folder.
+The inode is the number that the disk gives a folder, and it does not tell everything. A network share can give new numbers when it is mounted again: the steps that wait in such a project then start over, although nothing changed. And a folder that was deleted and made again can get the old number: the saved session then goes on in the new folder. A project that NightAgent made is different: another inode there is never just a new session. The step fails with `replaced`.
 
 `last_run_at` of a project, in the API, is the time when an attempt last started or ended in it. It is left out until a step has run there. NightAgent saves it before the harness starts and again when the attempt ends. You cannot set it. If NightAgent cannot save it, the list of projects is marked as not saved: the steps that name a project fail until NightAgent is restarted, and other steps run.
 
@@ -100,6 +100,7 @@ The defaults of a project (`model`, `timeout`, `max_retries` and `extra_args`) c
 - empty: no project context, only the shared context folder.
 - a relative path: a folder inside the project, such as `docs/agent`. A path that leaves the project, also through a link, is refused.
 - an absolute path, as written.
+- `managed` (**One that NightAgent makes** under **Edit** of the project): the folder `context/` beside `work/`, only for a project whose folder NightAgent made (see [Managed folders](#managed-folders)).
 
 Every step of a prompt that names the project gets `NIGHTAGENT_PROJECT`, the ID of the project, and `{project}`, its name, in the prompt, the night note, the continue prompt and the files note. When the context folder can be given, it also gets:
 
@@ -116,7 +117,7 @@ The folder is not given when it is:
 - empty, or holds only hidden files (names that start with a dot);
 - a relative path whose links lead out of the project;
 - a folder whose full path has a brace, a control character or an invisible character, because the path goes into the text of the prompt;
-- one of NightAgent's own folders, inside one or around one, also through a link. The folder of the settings file holds secrets, and the shared context folder is one of them too.
+- one of NightAgent's own folders, inside one or around one, also through a link. The folder of the settings file holds secrets, and the shared context folder is one of them too. Only the box of the project's own [managed folder](#managed-folders) may be in the projects folder.
 
 The step then runs without it. The step log has the line "The context folder of the project is not given" with the reason, and Activity shows `prompt.context_unavailable`, except for an empty folder, which is no fault. Adding or changing a project does not check where the context leads. Each attempt does.
 
@@ -141,7 +142,46 @@ The Runs pages and the API show the project that a step recorded, by the name it
 
 ## Managed folders
 
-NightAgent does not make a project folder yet. This release has the settings and the rules only: `folders.projects` and the five `projects.*` limits, none of which has an effect yet. The rules of the folder, its mark `.nightagent-projects` and how to move it are in [The projects folder](CONFIG.md#the-projects-folder). `projects.json` may hold a `managed_root_id` once a managed project exists; no release writes it yet.
+A managed project is one whose folder NightAgent made. Choose **A new empty folder** in **New project**, or send `{"kind": "empty"}` as `from` to `POST /api/projects` (see [the API](API.md#projects)). The ID is also the name of the folder. Cloning from git, and temporary projects, are not in this release.
+
+NightAgent makes a box for the project in the projects folder (`folders.projects`, see [The projects folder](CONFIG.md#the-projects-folder)):
+
+```text
+<projects folder>/<id>/
+  .nightagent-project   a random token, mode 0600
+  work/                 the folder of the project, where the agent works
+  context/              empty; the context folder if you choose "One that NightAgent makes" under Edit
+```
+
+The token is also stored in `projects.json`. A step in the project checks that the box holds the same token and that `work/` is the same folder as when it was made, so it notices a folder that was swapped. The token is in the box and not in `work/`, so `git status` and your own files never show it, and NightAgent never shows it in the API, the log or an error. The box is not a fence: an agent can reach it, as it can reach every folder that the service account can. When an agent deletes the token file, the next step fails with `replaced`.
+
+### States
+
+| State      | Meaning                                                                                          |
+| ---------- | ------------------------------------------------------------------------------------------------ |
+| `creating` | NightAgent is making the box. The list says "Being made".                                        |
+| `active`   | The box is made. Steps can work in `work/`.                                                      |
+| `failed`   | The box could not be made. The list says "Not made". Nothing is lost: the entry and its ID stay. |
+
+A project that failed has **Try again**, in the list and on its page. It makes the box with the same token. If an earlier try that was slow finished meanwhile, Try again takes that box as it is. **Remove** also works on a failed project, and nothing on the disk is touched. When the disk was slow and the earlier try is still at work, removing the project can leave its `.staging-…` folder, or a finished `<id>` folder with an empty `work/`, in the projects folder. NightAgent does not clear them later; delete them yourself.
+
+NightAgent saves the state before it makes anything. It works in a folder named `.staging-…` in the projects folder and renames it to `<id>` only when the box is whole, so a box is there completely or not at all. If the service stops while a project is `creating`, the next start finishes it when the box is whole, and otherwise marks it `failed`. A leftover `.staging-…` folder of that project is removed name by name, only when it holds nothing else; a file that NightAgent does not know stays, and the log says so. Nothing else in the projects folder is ever deleted. A folder named `<id>` that is already there, and is not the box of this project, is never touched: the add is refused with `folder_taken`.
+
+Removing a managed project leaves its box and its files where they are. Delete them yourself when you no longer need them.
+
+### When a step says `replaced`
+
+A step in a managed project fails with `project.unavailable` and the reason `replaced` when `work/` is another folder than the one NightAgent made, or when the token file beside it is gone or holds another token. The list and the page of the project then say **Not the same folder**. It can happen after a restored backup or a copy, or on a network share that gives new inode numbers when it is mounted again. The project is not used until the right folder is back, and a saved session is not dropped.
+
+When NightAgent may not read the box, or the disk gives an error, the reason is `denied` with the cause, and the page says **Cannot be opened**: that is a problem of access, so correct the access and leave the folder where it is.
+
+If it cannot be put back: move the files you need elsewhere, remove the project, and add that folder as an existing folder.
+
+### What managed folders do not have yet
+
+- NightAgent cannot make projects where prompts run on another machine through `nightagent-ssh`, as in the Docker image. **A new empty folder** is then not offered, and the API answers 422.
+- A managed project is not cloned, is not temporary and has no trash.
+- The projects folder is not checked for free space yet: `projects.min_free_gb` will refuse only clones.
 
 ## Temporary projects
 

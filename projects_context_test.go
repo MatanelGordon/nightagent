@@ -324,3 +324,17 @@ func TestProjectContextCanceled(t *testing.T) {
 		t.Errorf("events %+v, lines %q", found, contextLines(t, p))
 	}
 }
+
+func TestProjectContextOfMadeFolder(t *testing.T) {
+	s := quietSettings(t, nil)
+	e := idleEngine(t, s)
+	made := addedProject(t, send(e, "POST", "/api/projects", emptyBody("shop", "Shop", map[string]any{"context": "managed"}), nil), 201)
+	p := savedProject(t, s, made.ID)
+	if got, problem := projectContext(t.Context(), s, p); got != "" || problem == nil || problem.why != "empty" {
+		t.Errorf("a new box gives %q, %+v, want nothing because it is empty", got, problem)
+	}
+	want := filled(t, filepath.Join(filepath.Dir(p.Path), "context"))
+	if got, problem := projectContext(t.Context(), s, p); got != want || problem != nil {
+		t.Errorf("the folder is %q, %+v, want %q", got, problem, want)
+	}
+}

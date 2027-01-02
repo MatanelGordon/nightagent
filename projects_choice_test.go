@@ -235,7 +235,7 @@ func TestProjectChoiceWarnings(t *testing.T) {
 		e, _, _ := choiceEngine(t)
 		looks, before := 0, projectLook
 		t.Cleanup(func() { projectLook = before })
-		projectLook = func(*settings, string, string) (projectPlace, *projectProblem) {
+		projectLook = func(*settings, project, string) (projectPlace, *projectProblem) {
 			e.mu.Lock()
 			defer e.mu.Unlock()
 			if looks++; e.queueStaging != 0 || len(e.queue.Entries) != 1 {
@@ -263,15 +263,15 @@ func TestProjectChoiceWarnings(t *testing.T) {
 		shortProjectLook(t, limit/2)
 		blockedProjectLook(t)
 		blocked := projectLook
-		projectLook = func(s *settings, path, workdir string) (projectPlace, *projectProblem) {
-			switch filepath.Base(path) {
+		projectLook = func(s *settings, p project, workdir string) (projectPlace, *projectProblem) {
+			switch filepath.Base(p.Path) {
 			case "p0", "p1": // slow, and one of them alone uses more than half of the limit
 				time.Sleep(limit * 6 / 10)
 				return projectPlace{}, nil
 			case "p7":
-				return projectPlace{}, &projectProblem{why: "missing", path: path, text: "it is missing"}
+				return projectPlace{}, &projectProblem{why: "missing", path: p.Path, text: "it is missing"}
 			}
-			return blocked(s, path, workdir)
+			return blocked(s, p, workdir)
 		}
 		begun := time.Now()
 		got := warnings(t, queueCall(t, e, "POST", "/api/queue", fmt.Sprintf(`{"history_steps":{"run":%q,"steps":[%s]},"new_chain":true}`, id, strings.Join(names, ","))), 201)
