@@ -1,4 +1,4 @@
-import { requestJSON, requestResponse } from '../../lib/api';
+import { APIError, READ_TIMEOUT, requestJSON, requestResponse } from '../../lib/api';
 import { actionErrorDetail } from '../../lib/notices';
 import { availableZones } from '../../lib/ui/zones';
 
@@ -7,6 +7,7 @@ export type RunRef = { id: string; step: string; status: string; started?: strin
 export type ScheduleSummary = {
   id: string; name: string; revision: string; enabled: boolean; timezone: string; type: string; summary: string;
   state: string; next_at?: string | null; last_run?: RunRef | null; active_run?: RunRef | null; blocking_run_id?: string; issue?: ScheduleIssue | null;
+  schedule?: Rule | null;
 };
 export type Capabilities = {
   enabled: boolean; scripts_enabled: boolean; service_timezone: string; default_time: string;
@@ -24,6 +25,48 @@ export type ScheduleHistory = RunRef & { revision: string; timezone: string; sum
 // listSchedules reads the first page of the schedules; query narrows it down.
 export const listSchedules = (query: Record<string, string> = {}) =>
   requestJSON<ScheduleList>(`schedules?${new URLSearchParams({ ...query, limit: '50' })}`);
+
+const PAGE_SIZE = '200';
+const RESTARTS = 3;
+
+// One walk over the pages. It stops at a cursor that comes twice, so a server that repeats itself cannot hold it.
+async function readPages(query: Record<string, string>): Promise<ScheduleList> {
+  let first: ScheduleList | null = null;
+  const items = new Map<string, ScheduleSummary>();
+  const seen = new Set<string>();
+  let cursor = '';
+  do {
+    const page = await requestJSON<ScheduleList>(`schedules?${new URLSearchParams({ ...query, limit: PAGE_SIZE, ...(cursor ? { cursor } : {}) })}`, { timeout: READ_TIMEOUT });
+    first ??= page;
+    for (const item of page.items ?? []) {
+      // A schedule that started between two pages moved to a later place: the later copy is the newer one.
+      items.delete(item.id);
+      items.set(item.id, item);
+    }
+    cursor = page.next_cursor ?? '';
+    if (seen.has(cursor)) break;
+    seen.add(cursor);
+  } while (cursor);
+  return { capabilities: first.capabilities, items: [...items.values()] };
+}
+
+// listAllSchedules reads all pages, for a list that counts them. When the list changes between two pages
+// the server says list_changed, and the reading starts again from the first page.
+export async function listAllSchedules(query: Record<string, string> = {}): Promise<ScheduleList> {
+  for (let restart = 0; ; restart++) {
+    try { return await readPages(query); }
+    catch (reason) {
+      if (!(reason instanceof APIError && reason.code === 'list_changed') || restart >= RESTARTS) throw reason;
+    }
+  }
+}
+
+// previewDates asks for the next five dates of a rule. Only a script rule sends its script.
+export const previewDates = (timezone: string, schedule: Rule, script?: string) =>
+  requestJSON<{ occurrences: Array<{ at: string }>; warnings: Array<{ message: string }> }>('schedules/preview', {
+    method: 'POST',
+    body: { timezone, schedule, ...(schedule.type === 'script' ? { script } : {}), count: 5 }
+  });
 
 // zones is the list of the shared time-zone control, the same in Working hours, Schedules and Activity.
 export const zones = availableZones;

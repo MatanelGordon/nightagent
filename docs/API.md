@@ -639,11 +639,11 @@ These endpoints read and write the [schedule](CONFIG.md#schedules) folders.
 
 | Method and path | Request and response |
 | --- | --- |
-| GET /api/schedules | Returns `items`, `next_cursor`, `server_time` and `capabilities`. Waiting schedules come first, then the next due. Filter with `q`, `type` and `state`. `state=problem` finds invalid and blocked ones. |
+| GET /api/schedules | Returns `items`, `next_cursor`, `server_time` and `capabilities`. Waiting schedules come first, then the next due. Filter with `q`, `type` and `state`. `state=problem` finds invalid and blocked ones. Each item has `schedule`, the rule as stored in `settings.json` (`type` and its `at`, `days`, `expression`, `every` or `anchor`), next to the text in `summary`. `schedule` is null when `settings.json` is missing, cannot be read, or was not read yet. A rule that was read but is refused, such as a bad cron expression, is sent together with `issue`. |
 | POST /api/schedules | Creates a schedule and returns HTTP 201. |
 | GET /api/schedules/{id} | Returns the definition with its `ETag`. If `settings.json` cannot be read, `settings` is null and `raw_settings` holds the text. `issues` lists problems, and `protected` says why NightAgent would refuse a save. Leave these three out when you send the definition back. |
 | PUT /api/schedules/{id} | Replaces the whole definition. Send the `ETag` you read as `If-Match`. |
-| GET /api/schedules/{id}/status | Returns `state`, `next_at`, `active_run`, `last_run`, `issue` and the current `revision`. |
+| GET /api/schedules/{id}/status | Returns `state`, `next_at`, `active_run`, `last_run`, `issue`, the current `revision` and `schedule`, the rule as in the list. |
 | GET /api/schedules/{id}/runs | Returns past and active runs, newest first, also after the folder was removed. |
 | POST /api/schedules/{id}/recalculate | Send `{}` with `If-Match`. Calculates the date again after a failure. |
 | POST /api/schedules/preview | Returns up to five `occurrences` and any `warnings` without saving. |

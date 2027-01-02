@@ -20,6 +20,7 @@ type scheduleView struct {
 	Timezone      string         `json:"timezone"`
 	Type          string         `json:"type"`
 	Summary       string         `json:"summary"`
+	Schedule      *scheduleRule  `json:"schedule"`
 	State         string         `json:"state"`
 	NextAt        *time.Time     `json:"next_at"`
 	ActiveRun     *runReference  `json:"active_run"`
@@ -98,10 +99,21 @@ func (r *recurring) view(item *scheduleItem, latest map[string]scheduleRuns, now
 	if view.Name == "" {
 		view.Name = d.ID
 	}
+	view.Schedule = shownRule(d.Settings.Schedule)
 	if owner := r.e.slotOwner(); state == "waiting" && owner != nil && owner != runs.active {
 		view.BlockingRunID = owner.ID
 	}
 	return view
+}
+
+// shownRule returns a copy of the rule, or nil when settings.json gave none.
+func shownRule(rule scheduleRule) *scheduleRule {
+	if rule.Type == "" {
+		return nil
+	}
+	shown := rule
+	shown.Days = slices.Clone(rule.Days)
+	return &shown
 }
 
 // state picks the first state that applies, in the order of scheduleStates.
