@@ -1,4 +1,5 @@
 import { APIError, requestJSON } from '../../../lib/api';
+import type { StepProject } from '../../../lib/timeline/run-data';
 
 export type HistoryEntry = {
   run: string;
@@ -23,6 +24,7 @@ export type HistoryEntry = {
   output: unknown;
   links: { answer?: string; report?: string; page?: string };
   files?: { count: number; bytes: number; digest: string };
+  project?: StepProject;
 };
 
 export type HistoryDetail = HistoryEntry & {

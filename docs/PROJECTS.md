@@ -75,7 +75,7 @@ The inode is the number that the disk gives a folder, and it does not tell every
 - A step that goes on with a saved session waits for an [output folder](CONFIG.md#the-output-folder-check) that does not answer, but not yet for the folder of a project: it fails after 4 seconds, and Retry starts the prompt over.
 - Front matter that is typed on a phone is not read yet when the keyboard turns `---` into a long dash. NightAgent does not notice it, so the prompt runs without its project, like any other text. Check the first line, or switch smart punctuation off.
 - When a line `---` with a space behind it ends the front matter, NightAgent does not end it there yet, and a part of the text can be lost.
-- History and Reports do not show the project yet.
+- Reports do not show the project yet.
 - The Add a prompt dialog and the schedule editor have no choice of a project yet. Only the API has ([Choose a project](API.md#choose-a-project-for-a-queued-prompt)). An ID that does not exist is first seen when the step runs, except for a prompt that is added to the chain.
 - The defaults of a project and one at a time change nothing yet.
 - Nothing stops you yet from removing a project that a waiting prompt names. Its step then fails with `project.unavailable`.
@@ -90,7 +90,9 @@ The defaults of a project (`model`, `timeout`, `max_retries` and `extra_args`) c
 
 ## History
 
-Not in this release.
+The Runs pages and the API show the project that a step recorded, by the name it had then, also after the project was removed. `GET /api/history?project=<id>` keeps only the steps that recorded that project, and `GET /api/projects/{id}/runs` lists them, also for runs whose prompt copies were removed ([the API](API.md#the-runs-of-a-project)). The Runs pages show the project as a label on Runs, on the run page and in By prompt. The details of a prompt link to the project and say why it could not be used.
+
+**Run again** uses the project that the step ran in: the kept text names it, or the step has the choice that was made beside the text. Another `project` in the request, or an edited text that names another project, wins. When the project was removed, a run that starts at once (`POST /api/runs`) still starts, and only that step fails, with the reason "it was removed". **Put back** gives the original text, with the project in its front matter. A project that was chosen beside the text is not in it.
 
 ## Managed folders
 
