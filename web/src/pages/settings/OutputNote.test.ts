@@ -313,7 +313,22 @@ describe('OutputNote after another answer', () => {
     await waitFor(() => expect(screen.getByTestId('note-preview')).toHaveTextContent('/srv/out'));
   });
 
-  it('drops a read that was sent before a save, and its error', async () => {
+  it('takes the newer of two reads, also when the older one answers first', async () => {
+    const api = service();
+    const waits = [() => {}, () => {}];
+    api.state.slow = new Promise((done) => { waits[0] = done; });
+    const { rerender } = mount();
+    await waitFor(() => expect(api.state.reads).toBe(1));
+    api.elsewhere('Newer {output_dir}');
+    api.state.slow = new Promise((done) => { waits[1] = done; });
+    await rerender({ revision: 'b' });
+    waits[0]();
+    await waitFor(() => expect(screen.getByTestId('note-preview')).toHaveTextContent('Keep /srv/out tidy.'));
+    waits[1]();
+    await waitFor(() => expect(screen.getByTestId('note-preview').textContent).toBe('Newer /srv/out'));
+  });
+
+  it('drops a read that was sent before a save', async () => {
     const api = service();
     const { rerender } = mount();
     await open();

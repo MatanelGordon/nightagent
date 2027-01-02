@@ -61,16 +61,17 @@
     try {
       const answer = await getNote();
       if (read < answered) return;
-      take(answer, wanted);
+      take(answer, wanted, read);
     } catch (reason) {
       if (read < answered) return;
       answered = read;
       readError = problemOf(reason);
     }
   }
-  // Every read that was sent before this answer is older than it, and is dropped.
-  function take(answer: NoteAnswer, wanted = revision) {
-    answered = ++reads;
+  // Reads that were sent before this one are older than its answer, and are dropped. The answer of a save counts
+  // as a read that was sent just now.
+  function take(answer: NoteAnswer, wanted = revision, read = ++reads) {
+    answered = read;
     readError = '';
     noteFor = wanted;
     note = answer.note;
