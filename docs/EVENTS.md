@@ -584,13 +584,15 @@ What to do: Remove the link or the extra files, or raise files.max_mb or files.m
 
 ### `prompt.context_unavailable`
 
-**warn**. The shared context folder is unavailable, so prompts start without it.
+**warn**. The shared context folder, or the one of a project, is unavailable, so prompts start without it.
 
-What to do: Check folders.context and its permissions.
+What to do: Check folders.context, or the context folder of the project, and its permissions.
 
 | Field | Meaning |
 |---|---|
 | `file` | The configured context folder. |
+| `project` (optional) | The ID of the project whose folder it is; absent for folders.context. |
+| `why` (optional) | Why the folder of a project is not given: missing, not_folder, denied, no_answer, moved, outside, own_folder, or bad_path. |
 | `err` | The full error text, at most 2,000 characters. |
 
 ### `prompt.saved`

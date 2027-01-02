@@ -49,3 +49,21 @@ func TestLookWaitsForLane(t *testing.T) {
 		}
 	}
 }
+
+// TestLookWaitsForProject: night_look says which step has the folder of the
+// project that a step waits for.
+func TestLookWaitsForProject(t *testing.T) {
+	e, read, _ := mcpTestEngine(t, func(c config) { c["chains"]["max_parallel_chains"] = 3 })
+	e.mu.Lock()
+	e.projects.Projects = []project{newProject("shop", "Web shop", "/srv/shop", time.Now())}
+	r := projectRun(t, e, "a@shop a", "b@shop b")
+	r.Steps[0].Status = "running"
+	e.workers[job{r.ID, "a.md"}] = func() {}
+	e.mu.Unlock()
+	want := `"behind":{"label":"1a","project":"Web shop","run":"` + r.ID + `","step":"a.md"}`
+	for _, args := range []map[string]any{{"what": "run", "run": r.ID}, {"what": "step", "run": r.ID, "step": "b.md"}} {
+		if text, failed := callTool(t, e, read, "night_look", args); failed || strings.Count(text, want) != 1 || strings.Count(text, `"waits_for":"project"`) != 1 {
+			t.Errorf("night_look %v: %s", args, text)
+		}
+	}
+}

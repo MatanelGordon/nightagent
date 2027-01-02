@@ -67,16 +67,61 @@ The inode is the number that the disk gives a folder, and it does not tell every
 - When a line `---` with a space behind it ends the front matter, NightAgent does not end it there yet, and a part of the text can be lost.
 - Reports do not show the project yet.
 - The Add a prompt dialog, the schedule editor and the queue API have no choice of a project yet. An ID that does not exist is first seen when the step runs.
-- The defaults of a project and one at a time change nothing yet.
 - Nothing stops you yet from removing a project that a waiting prompt names. Its step then fails with `project.unavailable`.
 
 ## Defaults
 
-The defaults of a project (`model`, `timeout`, `max_retries` and `extra_args`) can be set with the API and on the page of the project (**Edit**), and are stored. They change nothing yet.
+The defaults of a project (`model`, `timeout`, `max_retries` and `extra_args`) can be set with the API and on the page of the project (**Edit**). They apply to every step of a prompt that names the project.
+
+| Default       | Order, the first one that has a value wins   | Empty                          |
+| ------------- | -------------------------------------------- | ------------------------------ |
+| `model`       | prompt, project, Settings                    | Settings is used               |
+| `timeout`     | prompt, project, Settings                    | Settings is used               |
+| `max_retries` | prompt, project, Settings                    | Settings is used; 0 is a value |
+| `extra_args`  | added in the order Settings, project, prompt | Nothing is added               |
+
+`max_retries` of 0 means no retry. It is a value, not an empty one, at each level. The values are read when an attempt starts, so a change counts from the next attempt, not for one that is going on. The prompt and its step are not changed: `run.json` keeps what the prompt says. A stored value that is not valid, such as a `timeout` that is not above zero or a negative `max_retries`, counts as empty.
+
+## Context folder
+
+`context` of a project names a folder of reference files for its prompts. It can be:
+
+- empty: no project context, only the shared context folder.
+- a relative path: a folder inside the project, such as `docs/agent`. A path that leaves the project, also through a link, is refused.
+- an absolute path, as written.
+- `managed` (**One that NightAgent makes** under **Edit** of the project): the folder `context/` beside `work/`, only for a project whose folder NightAgent made (see [Managed folders](#managed-folders)).
+
+Every step of a prompt that names the project gets `NIGHTAGENT_PROJECT`, the ID of the project, and `{project}`, its name, in the prompt, the night note, the continue prompt and the files note. When the context folder can be given, it also gets:
+
+- `NIGHTAGENT_PROJECT_CONTEXT_DIR`, the full path of the folder, with its links followed.
+- `{project_context}`, the same path, in the same texts.
+- The arguments of `harness.dir_args`, once more for this folder, after those of the shared context folder.
+- A line of the files note that names it. An installation from before this release needs that line added by hand, see [Prompt files](CONFIG.md#prompt-files).
+
+The shared context folder (`folders.context`) stays beside it. The harness reads the folder itself and not a copy, so it sees a change of a file at once. Where the folder is, and whether it can be given, is looked up at each attempt.
+
+The folder is not given when it is:
+
+- missing, or not a folder, or it cannot be opened, or it does not answer in a few seconds (a share that is gone);
+- empty, or holds only hidden files (names that start with a dot);
+- a relative path whose links lead out of the project;
+- a folder whose full path has a brace, a control character or an invisible character, because the path goes into the text of the prompt;
+- one of NightAgent's own folders, inside one or around one, also through a link. The folder of the settings file holds secrets, and the shared context folder is one of them too. Only the box of the project's own [managed folder](#managed-folders) may be in the projects folder.
+
+The step then runs without it. The step log has the line "The context folder of the project is not given" with the reason, and Activity shows `prompt.context_unavailable`, except for an empty folder, which is no fault. Adding or changing a project does not check where the context leads. Each attempt does.
 
 ## One at a time
 
-`one_at_a_time` can be set with the API and on the page of the project (**Edit**), and is stored. It changes nothing yet.
+`one_at_a_time` is on by default. It can be set with the API and on the page of the project (**Edit**).
+
+A step does not start while another step works in the same project folder, or in the folder of a project that lies inside or around it. The folders compared are those of the projects, not a `workdir` inside them: two prompts of one project with different `workdir` values still run one after the other. It stays queued and says "Waits for 1a in Web shop": the step that has the folder and the name of its project. The step is named by its number and letter, such as 1a, or by its file name without .md when the prompt runs by its file name. The rule holds when the switch is on in either of the two projects. With the switch off in both, nothing changes. A prompt without a project never waits, and nothing waits for it, also when it works in the same folder. A project that was removed, is not ready or is on another machine does not wait. Whether the folder is there is checked only when the step starts, so a step can wait and then fail with the reason.
+
+A step has the folder while it is running, while it waits to try again, while it waits for a usage limit, and after Cancel until its process has ended. After a restart, a step that was interrupted keeps its folder until it runs again.
+
+- A waiting step holds no lane, and no folder unless a restart interrupted it. An interrupted step waits only for a free lane or for a step at work, so this wait cannot lock a run up. Chains in other folders use the free lanes.
+- The order of the run decides who is next when several steps wait for one folder.
+- A change of the switch or of the path counts for the steps that have not started. A step at work is not stopped and goes on.
+- Paths are compared as they are saved, with their links followed at the time. A folder that is mounted in two places counts as two folders.
 
 ## History
 
@@ -94,7 +139,7 @@ NightAgent makes a box for the project in the projects folder (`folders.projects
 <projects folder>/<id>/
   .nightagent-project   a random token, mode 0600
   work/                 the folder of the project, where the agent works
-  context/              empty; the context folder if you choose "One that NightAgent makes"
+  context/              empty; the context folder if you choose "One that NightAgent makes" under Edit
 ```
 
 The token is also stored in `projects.json`. A step in the project checks that the box holds the same token and that `work/` is the same folder as when it was made, so it notices a folder that was swapped. The token is in the box and not in `work/`, so `git status` and your own files never show it, and NightAgent never shows it in the API, the log or an error. The box is not a fence: an agent can reach it, as it can reach every folder that the service account can. When an agent deletes the token file, the next step fails with `replaced`.

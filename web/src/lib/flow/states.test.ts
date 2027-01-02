@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { folderWait, laneWait, laneWords, standingHelp } from './states';
+import { laneWords } from './states';
+import type { StepBehind } from './types';
 
 describe('what a step waits for', () => {
   const lane = { label: 'Waiting for a free lane', help: 'It is ready. Prompts at once (Settings, Harness) are all in use.' };
@@ -12,12 +13,19 @@ describe('what a step waits for', () => {
     ['a canceled step', { status: 'canceled', waits_for: 'folder' as const }, {}],
     ['a step that waits for nothing', { status: 'running' }, {}]
   ])('has the words of %s', (_name, step, words) => {
-    expect(laneWords(step)).toEqual(words);
+    expect(laneWords(step)).toEqual(Object.keys(words).length ? { ...words, whole: true, class: 'max-w-full' } : words);
   });
 
-  it('has the hover text of those words, and none for others', () => {
-    expect(standingHelp(laneWait.text)).toBe(lane.help);
-    expect(standingHelp(folderWait.text)).toBe(folder.help);
-    expect(standingHelp('Next')).toBe('');
+  const behind: StepBehind = { run: '2026-12-26_0000', step: '1a-plan.md', label: '1a', project: 'Web shop' };
+  const sentence = 'Another prompt works in the same folder. One prompt at a time works there (Settings, Projects).';
+  it('says which step a queued step waits for in its project, and where the folder is shared', () => {
+    const words = { label: 'Waits for 1a in Web shop', help: `Waits for 1a in Web shop. ${sentence}` };
+    expect(laneWords({ status: 'queued', waits_for: 'project', behind })).toEqual({ ...words, whole: true, class: 'max-w-full' });
+  });
+
+  it('has words for a project wait without the step behind, and none for a running step', () => {
+    const words = { label: 'Waits for another prompt in the project', help: `Waits for another prompt in the project. ${sentence}` };
+    expect(laneWords({ status: 'queued', waits_for: 'project' })).toEqual({ ...words, whole: true, class: 'max-w-full' });
+    expect(laneWords({ status: 'running', waits_for: 'project', behind })).toEqual({});
   });
 });

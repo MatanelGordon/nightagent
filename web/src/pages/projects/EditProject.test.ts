@@ -52,11 +52,13 @@ describe('the sheet that edits a project', () => {
     expect(screen.getByText('For example 45m or 1h30m.')).toBeInTheDocument();
     expect(box('Retries')).toHaveAttribute('inputmode', 'numeric');
     expect(box('Extra flags')).toHaveClass('font-mono');
-    expect(screen.getByText('One per line.')).toBeInTheDocument();
-    expect(screen.getByText('These defaults are kept and not used yet.')).toBeInTheDocument();
+    expect(screen.getByText('One per line. Added after those of Settings and before those of a prompt.')).toBeInTheDocument();
+    expect(screen.getByText("A prompt's own model, time limit and retries win. Empty uses Settings.")).toBeInTheDocument();
+    expect(screen.getByText('Reference files for prompts in this project. The shared context folder stays beside it.')).toBeInTheDocument();
     expect(screen.getByRole('switch', { name: 'One prompt at a time in this folder' })).toBeChecked();
-    // Under the context folder and under the switch.
-    expect(screen.getAllByText('Kept and not used yet.')).toHaveLength(2);
+    // Every field counts by now.
+    expect(screen.queryByText('Kept and not used yet.')).toBeNull();
+    expect(screen.getByText('A second prompt waits until the first one has ended, also in a folder inside or around this one.')).toBeInTheDocument();
     expect(save()).toBeDisabled();
   });
 
@@ -135,7 +137,7 @@ describe('the sheet that edits a project', () => {
     expect(screen.getByText(/A stored flag here is empty or has a line break/)).toBeInTheDocument();
     unmount();
     await open({ ...odd, defaults: { ...odd.defaults, extra_args: ['--note', 'one'] } });
-    expect(screen.getByText('One per line.')).toBeInTheDocument();
+    expect(screen.getByText('One per line. Added after those of Settings and before those of a prompt.')).toBeInTheDocument();
   });
 
   it('asks when the person leaves the page with something typed', async () => {

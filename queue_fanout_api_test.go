@@ -19,7 +19,11 @@ func followedSteps(t *testing.T, e *engine) string {
 			text = strings.Trim(fmt.Sprint(followers), "[]")
 		}
 		if waits := step["waits_for"]; waits != nil {
-			text += " (" + fmt.Sprint(waits) + ")"
+			text += " (" + fmt.Sprint(waits)
+			if behind, given := step["behind"].(map[string]any); given {
+				text += " " + fmt.Sprint(behind["label"], " ", behind["project"])
+			}
+			text += ")"
 		}
 		all = append(all, fmt.Sprint(step["step"])+":"+text)
 	}

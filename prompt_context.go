@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -116,20 +117,30 @@ func availableContext(s *settings) string {
 	if path == "" {
 		return ""
 	}
+	if visible, err := hasVisibleEntry(path); err != nil || !visible {
+		return ""
+	}
+	return path
+}
+
+// hasVisibleEntry says whether the folder at path, which must not be a link,
+// has an entry whose name does not begin with a dot.
+func hasVisibleEntry(path string) (bool, error) {
 	dir, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_DIRECTORY, 0)
 	if err != nil {
-		return ""
+		return false, err
 	}
 	defer func() { _ = dir.Close() }()
 	for {
 		names, err := dir.Readdirnames(64)
-		for _, name := range names {
-			if !strings.HasPrefix(name, ".") {
-				return path
-			}
+		if slices.ContainsFunc(names, func(name string) bool { return !strings.HasPrefix(name, ".") }) {
+			return true, nil
+		}
+		if errors.Is(err, io.EOF) {
+			return false, nil
 		}
 		if err != nil {
-			return ""
+			return false, err
 		}
 	}
 }

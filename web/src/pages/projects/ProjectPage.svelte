@@ -134,7 +134,7 @@
         <svelte:fragment slot="actions"><button type="button" class="btn" aria-disabled={looking} on:click={lookAgain}>{looking ? 'Looking…' : 'Look again'}</button>{#if project.state === 'active' && !project.managed}<button type="button" class="btn" on:click={() => editing = { focus: 'path' }}>Change the folder</button>{/if}</svelte:fragment></Notice>
     {/if}
     <ProjectPanels {project} />
-    <p class="mt-5 text-sm text-muted">A prompt works in this folder when its front matter names the project: <span class="font-mono">project: {project.id}</span>. The context folder, the defaults and one at a time are kept and not used yet.</p>
+    <p class="mt-5 text-sm text-muted">A prompt works in this folder when its front matter names the project: <span class="font-mono">project: {project.id}</span>.</p>
   {/if}
 </section>
 {#if editing && project}<EditProject {project} {tag} focus={editing.focus} onsaved={saved} onclose={closeEdit} />{/if}
