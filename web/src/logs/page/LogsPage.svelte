@@ -116,6 +116,8 @@
   let requestedRange: LogRange | null = null;
   let rangeRequest = 0;
   let filterRequest = 0;
+  // The newest filter this page asked for that has no answer yet. The database answers in order: an older answer is not drawn.
+  let asked: LogFilter | null = null;
   let scopeLoaded = false;
   let replacingRows = false;
   let infoRequest = 0;
@@ -314,7 +316,7 @@
           else error = message;
         }
       }
-      await page.setFilter(filter);
+      await ask(filter);
       if (!isActive(origin) || request !== rangeRequest) return result;
       scopeLoaded = true;
       if (!await refreshCounts(origin) || request !== rangeRequest) return result;
@@ -387,13 +389,22 @@
     }
   }
 
+  // Returns the engine's own promise: a wrapper would resume the callers later, and scopeLoaded would be set too late.
+  function ask(next: LogFilter) {
+    const mine = asked = { ...next };
+    const answer = page.setFilter(mine);
+    const settle = () => { if (asked === mine) { asked = null; listRevision++; sync(); } }; // It failed: the rows are those of the last answer.
+    void answer.then(settle, settle);
+    return answer;
+  }
+
   async function applyFilter(next: LogFilter, keepSelected = false) {
     const origin = logRoute;
     if (!isActive(origin)) return;
     filter = next; filterRequest++;
     if (!keepSelected) selected = null;
     actionNote = '';
-    try { await page.setFilter(filter); if (!isActive(origin)) return; resolve('filter:logs'); }
+    try { await ask(filter); if (!isActive(origin)) return; resolve('filter:logs'); }
     catch { if (isActive(origin)) notify({ tone: 'error', text: 'The log filter could not be applied. Try again or check the Activity page.', key: 'filter:logs' }); }
   }
 
@@ -630,12 +641,12 @@
         return;
       }
     }
-    let answer = await page.setFilter({ run, step, events: ['session.tool_failed'] });
+    let answer = await ask({ run, step, events: ['session.tool_failed'] });
     if (!current()) return;
     filter = { run, step, events: ['session.tool_failed'] };
     if (!answer.count) {
       filter = { run, step, sql: `select id from logs where run = '${run.replaceAll("'", "''")}' and step = '${step.replaceAll("'", "''")}' and area = 'session' order by ts desc, id desc limit 20` };
-      answer = await page.setFilter(filter);
+      answer = await ask(filter);
       if (!current()) return;
       actionNote = partialSession
         ? `No command failed in the part of this session that could be loaded. Its last 20 rows are shown instead. Only part of the session could be added: ${partialSession}`
@@ -738,6 +749,9 @@
       }),
       page.on('filter', (event) => {
         const next = (event as { filter: LogFilter }).filter;
+        if (asked && next !== asked) return;
+        if (!asked) filterRequest++; // Set by SQL or Ask: newer than a Failed commands that still waits.
+        asked = null;
         // The end of a range applies the filter that is set once more: the note of Failed commands stays with it.
         if (JSON.stringify(next) !== JSON.stringify(filter)) actionNote = '';
         filter = next;

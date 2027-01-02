@@ -133,4 +133,86 @@ describe('Activity page races', () => {
     expect(page.setFilter).not.toHaveBeenCalledWith(failedFilter);
     expect(screen.queryByText(said)).toBeNull();
   });
+
+  // The database answers in order, each answer let through by the test.
+  async function opened() {
+    window.history.replaceState(null, '', '#activity');
+    const db = database([row(2)], { query: vi.fn(async (sql: string) => sql.includes('from steps') ? stepAnswer : sessionCount) });
+    const page = hooks(db);
+    const fetcher = vi.fn(async () => Response.json({ rows: 0, bytes: 0, events: [], runs: [] }));
+    render(LogsPage, { controlsOpen: true, engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
+    await waitFor(() => expect(frame()).toHaveAttribute('data-scope-loaded', 'true'));
+    const gates: { pass: () => void; fail: () => void }[] = [];
+    vi.mocked(db.view).mockImplementation(() => new Promise((resolve, reject) => { gates.push({ pass: () => resolve({ count: 1 }), fail: () => reject(new Error('no')) }); }));
+    return { db, page, gates };
+  }
+  const box = (name: RegExp) => screen.getByRole('checkbox', { name, hidden: true }) as HTMLInputElement;
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
+
+  it('keeps the controls on the newest filter while an older answer arrives', async () => {
+    const { page, gates } = await opened();
+    await fireEvent.click(screen.getByText(/^Events/));
+    await fireEvent.click(box(/^step\.started/));
+    await fireEvent.click(box(/^step\.failed/));
+    expect(gates).toHaveLength(2);
+
+    gates[0].pass();
+    await settle();
+    expect(box(/^step\.started/).checked).toBe(true);
+    expect(box(/^step\.failed/).checked).toBe(true);
+
+    await fireEvent.click(screen.getByRole('button', { name: /^Problems/, hidden: true }));
+    expect(page.setFilter).toHaveBeenLastCalledWith(expect.objectContaining({ events: ['step.started', 'step.failed'], levels: ['error', 'warn'] }));
+  });
+
+  it('does not cancel a search that is being typed when an older answer arrives', async () => {
+    const { page, gates } = await opened();
+    const search = screen.getByRole('searchbox', { name: 'Search the rows' });
+    await fireEvent.focus(search);
+    await fireEvent.input(search, { target: { value: 'bo' } });
+    await fireEvent.keyDown(search, { key: 'Enter' });
+    await fireEvent.input(search, { target: { value: 'boom' } });
+    await fireEvent.keyDown(search, { key: 'Enter' });
+    await fireEvent.input(search, { target: { value: 'boom!' } });
+    expect(gates).toHaveLength(2);
+
+    gates[0].pass();
+    await settle();
+    await waitFor(() => expect(page.setFilter).toHaveBeenLastCalledWith({ text: 'boom!' }));
+  });
+
+  it('does not draw Failed commands over a filter set by SQL or Ask', async () => {
+    window.history.replaceState(null, '', '#activity');
+    let answerStep!: (answer: Answer) => void;
+    const step = new Promise<Answer>((resolve) => { answerStep = resolve; });
+    const db = database([row(2)], { query: vi.fn(async (sql: string) => sql.includes('from steps') ? step : sessionCount), view: vi.fn(async () => ({ count: 1 })) });
+    const page = hooks(db);
+    const fetcher = vi.fn(async () => Response.json({ rows: 0, bytes: 0, events: [], runs: [] }));
+    render(LogsPage, { controlsOpen: true, engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
+    await fireEvent.click(await screen.findByText('message 2'));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Failed commands of this step' }));
+
+    await page.setFilter({ sql: 'select id from logs where id = 2' });
+    answerStep(stepAnswer);
+    await step;
+    await settle();
+    expect(page.setFilter).not.toHaveBeenCalledWith(failedFilter);
+    expect(screen.queryByText(said)).toBeNull();
+  });
+
+  it('does not wait for a filter that failed', async () => {
+    const { page, gates } = await opened();
+    await fireEvent.click(screen.getByText(/^Events/));
+    await fireEvent.click(box(/^step\.started/));
+    await fireEvent.click(box(/^step\.failed/));
+    gates[0].pass();
+    await settle();
+    gates[1].fail();
+    await settle();
+
+    void page.setFilter({ events: ['step.started'] });
+    gates[2].pass();
+    await waitFor(() => expect(box(/^step\.failed/).checked).toBe(false));
+    expect(box(/^step\.started/).checked).toBe(true);
+  });
 });
