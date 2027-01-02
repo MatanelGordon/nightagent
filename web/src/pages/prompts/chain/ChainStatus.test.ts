@@ -49,6 +49,11 @@ describe('ChainStatus', () => {
     expect(bar.querySelector('[data-in-flight]')).toHaveStyle('width: 50%');
   });
 
+  it('outlines the track so its empty part shows on the page ground', () => {
+    render(ChainStatus, { next: open, runs: [working] });
+    expect(screen.getByRole('progressbar', { name: 'Steps finished' })).toHaveClass('ring-1', 'ring-inset', 'ring-line-strong');
+  });
+
   it('draws failed steps red, not as progress that went well', () => {
     const steps = (['done', 'failed', 'pending', 'pending'] as const).map((status, index) => ({ ...working.steps[0], name: `${index}.md`, status }));
     render(ChainStatus, { next: open, runs: [{ ...working, steps }] });

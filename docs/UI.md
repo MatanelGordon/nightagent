@@ -7,7 +7,7 @@ The Svelte UI uses the terms in `web/src/lib/words.ts`. Import `words` from
 
 ## Tokens
 
-Use the Tailwind utilities backed by `web/src/app.css`.
+Use the Tailwind utilities backed by `web/src/app.css` (fonts and corners) and `web/src/tokens.css` (colours and the shadow).
 
 | Purpose                           | Utility or token                                                      |
 | --------------------------------- | --------------------------------------------------------------------- |

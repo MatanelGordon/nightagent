@@ -1,4 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
-  <rect x="0.5" y="0.5" width="23" height="23" rx="7" fill="#2d2530" stroke="#625035" stroke-width="0.5"/>
-  <path fill="#f2b84b" d="M19.1 15.2A8 8 0 0 1 8.8 4.9a8.2 8.2 0 1 0 10.3 10.3ZM17 3l.7 2.1L20 6l-2.3.8L17 9l-.8-2.2L14 6l2.2-.9L17 3Z"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#182342"/><stop offset="1" stop-color="#05070f"/></linearGradient>
+    <linearGradient id="lit" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#e9effc"/><stop offset="1" stop-color="#aab7d8"/></linearGradient>
+  </defs>
+  <rect x=".5" y=".5" width="31" height="31" rx="9" fill="url(#sky)" stroke="#5d74b4" stroke-width=".6"/>
+  <path fill="url(#lit)" d="M14.2 5.4A10.9 10.9 0 1 0 26.6 17.8 9.6 9.6 0 0 1 14.2 5.4Z"/>
+  <path fill="none" stroke="#8fdcff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" d="m18.6 7.4 3.5 3.3-3.5 3.3M24 14.4h2.6"/>
 </svg>

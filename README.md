@@ -5,11 +5,11 @@
 <br>
 <br>
 
-[![Version](https://img.shields.io/badge/version-0.2.0-f2b84b?style=flat-square&labelColor=161936)](CHANGELOG.md)
-[![Go](https://img.shields.io/badge/go-1.26%2B-00ADD8?style=flat-square&logo=go&logoColor=white&labelColor=161936)](go.mod)
-![Linux amd64 and arm64](https://img.shields.io/badge/linux-amd64%20%7C%20arm64-9b9fff?style=flat-square&logo=linux&logoColor=white&labelColor=161936)
-![Runs fully offline](https://img.shields.io/badge/runtime-fully%20offline-4fd18b?style=flat-square&labelColor=161936)
-![Runs Claude Code, Codex, Copilot and Pi](https://img.shields.io/badge/runs-Claude%20Code%20%7C%20Codex%20%7C%20Copilot%20%7C%20Pi-d97757?style=flat-square&labelColor=161936)
+[![Version](https://img.shields.io/badge/version-0.2.0-8fdcff?style=flat-square&labelColor=101830)](CHANGELOG.md)
+[![Go](https://img.shields.io/badge/go-1.26%2B-00ADD8?style=flat-square&logo=go&logoColor=white&labelColor=101830)](go.mod)
+![Linux amd64 and arm64](https://img.shields.io/badge/linux-amd64%20%7C%20arm64-a5b4ff?style=flat-square&logo=linux&logoColor=white&labelColor=101830)
+![Runs fully offline](https://img.shields.io/badge/runtime-fully%20offline-5fdcae?style=flat-square&labelColor=101830)
+![Runs Claude Code, Codex, Copilot and Pi](https://img.shields.io/badge/runs-Claude%20Code%20%7C%20Codex%20%7C%20Copilot%20%7C%20Pi-d97757?style=flat-square&labelColor=101830)
 
 **A self-hosted overnight runner for Claude Code, Codex, Copilot, Pi or your own command.**<br>
 Drop prompt files in a folder before you leave. NightAgent runs them while you sleep,<br>
@@ -117,10 +117,10 @@ flowchart TD
     claude -- "final answer" --> model["Report generation model"]
     model --> report["🧾 HTML report"]
 
-    classDef night fill:#161936,stroke:#2b3055,color:#ecedf6
-    classDef amber fill:#f2b84b,stroke:#f2b84b,color:#0e1022
+    classDef night fill:#101830,stroke:#22305a,color:#e9effc
+    classDef accent fill:#8fdcff,stroke:#8fdcff,color:#04141f
     class inbox,chains,wait,model night
-    class claude,report amber
+    class claude,report accent
 ```
 
 Everything a run produces lands in the shared folder, so you can read it from Windows or any other machine:

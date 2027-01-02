@@ -1,0 +1,20 @@
+/* The colours of the built-in look, the night palette, and the shadow of what floats. One file, read by the pages;
+   the names are those of docs/THEMES.md, so a theme in themes/ overrides them as before.
+   `contrast.test.ts` checks the text on the grounds in use, the tints, the editor's selection
+   and the distance between the states. Yellow is only ever a warning. */
+
+@theme {
+  /* Grounds: blue-black sky, each step a little nearer to the moon. */
+  --color-ink-950: #05070f; --color-ink-900: #080c18; --color-ink-850: #0b1120;
+  --color-ink-800: #101830; --color-ink-700: #182342; --color-ink-600: #213058;
+  --color-line: #22305a; --color-line-strong: #5d74b4;
+  /* Moonlight. */
+  --color-fg: #e9effc; --color-muted: #aab7d8; --color-faint: #8b99c2;
+  /* Moonbeam, a pale cyan: the main button and the chosen thing. */
+  --color-accent: #8fdcff; --color-accent-hi: #c3ecff; --color-accent-ink: #04141f;
+  /* States, one meaning each. */
+  --color-info: #a5b4ff; --color-ok: #5fdcae; --color-bad: #ff8592; --color-warn: #f2cf9a;
+  --color-link: var(--color-info); --color-running: color-mix(in srgb, var(--color-info) 60%, #d29aff);
+  --color-focus: var(--color-fg);
+  --shadow-float: 0 24px 70px #000c, 0 0 0 1px #9fc4ff12;
+}
