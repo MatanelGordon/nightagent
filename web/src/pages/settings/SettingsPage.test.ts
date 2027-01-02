@@ -542,6 +542,51 @@ describe('SettingsPage', () => {
     expect(problem).not.toBeInTheDocument();
   });
 
+  describe('the part for prompts without a project', () => {
+    const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+    const withFolder = () => {
+      const settings = { ...values, harness: { ...values.harness, output_dir: '/srv/out', output_note: '' } };
+      const note = { text: 'In {output_dir}.', default_text: 'In {output_dir}.', is_default: true, path: '/srv/output.txt', editable: true, problem: '', output_dir: '/srv/out' };
+      vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = new URL(String(input)).pathname.replace('/api/', '');
+        if (path === 'output-note') return Response.json(note, { headers: { ETag: '"1"' } });
+        if (path === 'settings' && init?.method === 'PUT') return json({ error: 'harness.output_dir must be a full path.', code: 'invalid_settings' }, 400);
+        if (path === 'settings') return json({ values: settings, environment: {}, harness_presets: [], restart_required: false, etag: '"s"' });
+        return json({ start: { ok: true } });
+      });
+    };
+
+    it('draws the folder once, between the plain fields and Advanced, with the note under it', async () => {
+      withFolder();
+      render(SettingsPage);
+      await userEvent.setup().click(await screen.findByRole('tab', { name: 'Harness' }));
+      const heading = await screen.findByRole('heading', { level: 3, name: 'Prompts without a project' });
+      expect(document.querySelectorAll('[data-key="harness.output_dir"]')).toHaveLength(1);
+      const follows = (first: Element, second: Element) => !!(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
+      const folder = screen.getByLabelText('Output folder');
+      expect(follows(document.querySelector('[data-key="harness.command"]')!, heading)).toBe(true);
+      expect(follows(heading, folder)).toBe(true);
+      expect(follows(folder, await screen.findByRole('button', { name: 'Edit the note' }))).toBe(true);
+      expect(follows(screen.getByRole('button', { name: 'Edit the note' }), document.querySelector('[data-advanced]')!)).toBe(true);
+      expect(document.querySelector('[data-advanced] [data-key="harness.output_dir"]')).toBeNull();
+    });
+
+    it('shows a refused folder in its part and gives it the focus', async () => {
+      withFolder();
+      const user = userEvent.setup();
+      render(SettingsPage);
+      await user.click(await screen.findByRole('tab', { name: 'Harness' }));
+      await fireEvent.input(await screen.findByLabelText('Output folder'), { target: { value: 'relative' } });
+      await user.click(within(screen.getByRole('region', { name: 'Unsaved changes' })).getByRole('button', { name: 'Save' }));
+      const field = document.querySelector<HTMLElement>('[data-key="harness.output_dir"]')!;
+      const problem = await screen.findByRole('alert');
+      expect(problem).toHaveTextContent('harness.output_dir must be a full path.');
+      expect(field.closest('div.min-w-0')).toContainElement(problem);
+      expect(field).toHaveFocus();
+      expect(screen.getByRole('heading', { level: 3, name: 'Prompts without a project' })).toBeVisible();
+    });
+  });
+
   it('opens Working hours when an error names folders.schedule_by_name', async () => {
     const user = userEvent.setup();
     vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
