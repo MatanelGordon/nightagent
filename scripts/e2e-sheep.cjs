@@ -19,8 +19,9 @@ const desktop = {width: 1440, height: 900};
 const phone = {width: 390, height: 844};
 // The words of mood.ts, from calm to the top level.
 const MOODS = ['asleep on its feet', 'awake', 'annoyed', 'angry', 'furious', 'seeing red'];
-// What only the sheep page or three.js says in its text: a classic first load must have none of it.
-const MARKERS = [/Counting sheep/, /nightagentSheep/, /WebGLRenderer/, /Sheep that jumped/];
+// What only the sheep page or three.js says in its text: a classic first load must have none of it. The history mark
+// is not here: the small entry script of every page reads it, to step off a sheep entry after a reload.
+const MARKERS = [/Counting sheep/, /sheep-layer/, /WebGLRenderer/, /Sheep that jumped/];
 
 // A check that the app fails is a finding: it stays in the list, is marked, and makes the test fail. The
 // others go on, so one run shows everything that is wrong.
