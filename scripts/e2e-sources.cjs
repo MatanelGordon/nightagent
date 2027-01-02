@@ -705,7 +705,10 @@ async function main() {
     assert.equal(await overflows(page), false, 'Writable SFTP source sheet overflows at 390 px');
     // What was typed is not saved, so closing the sheet asks first.
     await page.keyboard.press('Escape');
-    await page.getByRole('button', {name: 'Discard', exact: true}).click();
+    await page
+      .getByRole('alertdialog', {name: 'Discard what you typed?'})
+      .getByRole('button', {name: 'Discard', exact: true})
+      .click();
     await adding.waitFor({state: 'detached'});
   };
 
