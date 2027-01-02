@@ -275,11 +275,7 @@ func TestProjectChoiceRunsNow(t *testing.T) {
 	wantChoice(t, "one kept step", p.ProjectChoice, "project", "other")
 	_, p = start(t, fmt.Sprintf(`{"history":{"run":%q,"step":%q,"content":%q},"project":{"use":"none"}}`, id, p.Name, promptWith("project: text", "Edited")))
 	wantChoice(t, "one kept step with another text", p.ProjectChoice, "none", "")
-	inbox := s.path(s.str("folders", "inbox"))
-	if err := os.MkdirAll(inbox, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	write(t, filepath.Join(inbox, "waits.md"), inShop)
+	write(t, filepath.Join(s.folder("inbox"), "waits.md"), inShop)
 	_, p = start(t, `{"source":"","file":"waits.md"`+other+"}")
 	wantChoice(t, "a waiting file", p.ProjectChoice, "project", "other")
 
