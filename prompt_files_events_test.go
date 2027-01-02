@@ -9,7 +9,7 @@ import (
 
 var _ = registerEventLines(
 	"prompt.files_refused warn file why path? limit? source?",
-	"prompt.context_unavailable warn file",
+	"prompt.context_unavailable warn file project? why?",
 )
 
 func init() {

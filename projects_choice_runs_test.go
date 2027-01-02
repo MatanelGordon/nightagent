@@ -267,8 +267,8 @@ func TestProjectChoiceRunsWorkdir(t *testing.T) {
 func TestProjectChoiceDamagedStep(t *testing.T) {
 	for _, damaged := range []projectChoice{{}, {Use: projectUsePrompt}, {Use: projectUseID}, {Use: "later"}} {
 		p := newPlaceRun(t, promptWith("project: shop", "Work"), nil)
-		p.in.project = &damaged
-		if o := p.attempt(t.Context()); o.err == nil || !o.final || !strings.Contains(o.err.Error(), "project must be") || len(workedIn(t)) != 0 {
+		p.in.choice = &damaged
+		if o := p.attempt(t.Context()); o.err == nil || !o.final || !strings.Contains(o.err.Error(), "the stored choice of a project must be") || len(workedIn(t)) != 0 {
 			t.Errorf("%+v: the attempt ended with %v (final %t) and worked in %v", damaged, o.err, o.final, workedIn(t))
 		}
 	}
@@ -283,7 +283,7 @@ func TestProjectChoiceStored(t *testing.T) {
 	} {
 		q := &queueState{Revision: newQueueRevision(), Chains: []string{"a"}, Entries: []queueEntry{addedQueueEntry(1, "cart.md", "a", []byte("Work"))}}
 		must(t, json.Unmarshal([]byte(stored), &q.Entries[0].Project))
-		if err := queueCheck(q); (err == nil) != good {
+		if err := queueCheck(q); (err == nil) != good || err != nil && !strings.Contains(err.Error(), "leave it out when the front matter decides") {
 			t.Errorf("%s: %v, want good %t", stored, err, good)
 		}
 	}

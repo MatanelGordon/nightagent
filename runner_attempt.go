@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strings"
 	"time"
 )
 
@@ -54,8 +53,10 @@ func (e *engine) launch(r *run, p *step, now time.Time) {
 		p.Started = now
 	}
 	p.Next = time.Time{}
+	defaults := e.pinnedDefaults(p)
+	model := p.Options.withDefaults(defaults).Model
 	save := func() error { return e.persist(r) }
-	if !transition(r, p, change{event: stepStarted, state: "running", note: note, message: startedMessage(p, name, session, note), fields: startedFields(e.s, p, name, session, note), save: save}, now) {
+	if !transition(r, p, change{event: stepStarted, state: "running", note: note, message: startedMessage(p, name, session, note), fields: startedFields(e.s, p, model, name, session, note), save: save}, now) {
 		*p = before // as on disk: no attempt began
 		delete(e.workers, j)
 		cancel()
@@ -81,7 +82,7 @@ func (e *engine) launch(r *run, p *step, now time.Time) {
 			lanes[ref.Step] = earlier.getStep(ref.Step).Chain
 		}
 	}
-	in := attemptInput{session: session, branch: stepBranch(e.s, r, p), digest: p.Digest, source: p.Source, options: p.Options, files: p.Files, parents: parents, failed: e.failedParents(parents), lanes: lanes, at: now, cancel: stop, told: p.toldOutputDir(e.s), project: p.ProjectChoice}
+	in := attemptInput{session: session, branch: stepBranch(e.s, r, p), digest: p.Digest, source: p.Source, options: p.Options, defaults: defaults, files: p.Files, parents: parents, failed: e.failedParents(parents), lanes: lanes, at: now, cancel: stop, told: p.toldOutputDir(e.s), choice: p.ProjectChoice}
 	s := e.s
 	e.tasks.Add(1)
 	go func() {
@@ -96,18 +97,22 @@ func (e *engine) launch(r *run, p *step, now time.Time) {
 // attemptInput is what an attempt takes from its step under the lock.
 type attemptInput struct {
 	session, branch, digest, source string
-	options                         overrides
-	files                           *filesManifest
-	parents                         []stepRef // the steps it waits for, in its run and in earlier ones
-	lanes                           map[string]string
-	at                              time.Time
-	cancel                          context.CancelCauseFunc
+	options                         overrides // of the prompt, without the defaults
+	// defaults are those of the project: as the list had them at the launch, and
+	// then as attemptWorkdir found them, which sets project too.
+	defaults projectDefaults
+	project  project
+	files    *filesManifest
+	parents  []stepRef // the steps it waits for, in its run and in earlier ones
+	lanes    map[string]string
+	at       time.Time
+	cancel   context.CancelCauseFunc
 	// failed are those of parents that failed (parent_note.go).
 	failed []parentEnd
 	// told is the output folder that the saved session was told, or nil.
 	told *toldOutput
-	// project is the project chosen beside the text, or nil.
-	project *projectChoice
+	// choice is the project chosen beside the text, or nil.
+	choice *projectChoice
 }
 
 var makeJoinNote = joinNote
@@ -115,6 +120,7 @@ var makeJoinNote = joinNote
 // attempt runs the harness once for a step, outside the lock, with the output
 // in the step log, and closes that log before the attempt ends.
 func (e *engine) attempt(ctx context.Context, j job, s *settings, in attemptInput) (o outcome, end attemptEnd) {
+	end.defaults = in.defaults
 	steps, err := openStepLog(filepath.Join(s.folder("results"), j.run, ".state", j.step+".log"), int64(s.integer("logs", "step_max_mb"))<<20, where{Run: j.run, Step: j.step})
 	if err != nil {
 		return outcome{err: err}, end
@@ -131,9 +137,12 @@ func (e *engine) attempt(ctx context.Context, j job, s *settings, in attemptInpu
 	if input.Issue != "" { // it may name a project that cannot be read
 		return outcome{err: errors.New("the prompt was not started, because its archived text cannot be used: " + input.Issue), final: true}, end
 	}
-	if input.WorkFolder, err = e.attemptWorkdir(ctx, s, j, &in, input.Options); err != nil {
+	input.WorkFolder, err = e.attemptWorkdir(ctx, s, j, &in, input.Options)
+	end.defaults = in.defaults
+	if err != nil {
 		return outcome{err: err, final: ctx.Err() == nil}, end
 	}
+	input.Options = input.Options.withDefaults(in.defaults)
 	defer e.projectRan(input.Options)
 	if input.FilesPath, err = availablePromptFiles(s, j, in.files); err != nil {
 		return outcome{err: err}, end
@@ -142,6 +151,10 @@ func (e *engine) attempt(ctx context.Context, j job, s *settings, in attemptInpu
 		defer func() { _ = removeAttemptFiles(input.FilesPath) }()
 	}
 	input.ContextPath = availableContext(s)
+	var notGiven *projectProblem
+	if input.Project, notGiven, err = toldProject(ctx, s, in.project); err != nil {
+		return outcome{err: err}, end
+	}
 	// A session that goes on waits for a folder that does not answer. No retry
 	// otherwise: a person has to look at a refused folder first. The step keeps
 	// its session and its folder then. An attempt that was canceled meanwhile
@@ -164,17 +177,14 @@ func (e *engine) attempt(ctx context.Context, j job, s *settings, in attemptInpu
 		}
 	}
 	timeout := s.duration("harness", "timeout")
-	if in.options.Timeout != "" {
-		timeout, _ = time.ParseDuration(in.options.Timeout)
+	if input.Options.Timeout != "" {
+		timeout, _ = time.ParseDuration(input.Options.Timeout)
 	}
 	ctx, stop := context.WithTimeout(ctx, timeout)
 	defer stop()
 	steps.write(fmt.Sprintf("[NightAgent] attempt at %s (resuming: %t)", in.at.Format(time.RFC3339), in.session != ""))
-	env := slices.DeleteFunc(os.Environ(), func(v string) bool {
-		return strings.HasPrefix(v, "NIGHTAGENT_FILES_DIR=") || strings.HasPrefix(v, "NIGHTAGENT_CONTEXT_DIR=")
-	})
-	env = append(env, stepEnv(s, j, input.FilesPath, input.ContextPath)...)
-	o = e.runHarness(ctx, s, j, input, in, env, steps.write)
+	noteContextNotGiven(j, in.project.ID, notGiven, steps.write)
+	o = e.runHarness(ctx, s, j, input, in, steps.write)
 	if o.err != nil {
 		steps.write("[NightAgent] " + o.err.Error())
 	}
@@ -265,12 +275,12 @@ func archivedPrompt(s *settings, j job, in attemptInput) (prompt, error) {
 	input.Options = in.options
 	input.Options.OutputDir, input.Options.Project = archived.OutputDir, archived.Project
 	input.Branch, input.InRun = in.branch, true
-	return input.withProject(in.project), nil
+	return input.withProject(in.choice), nil
 }
 
 // runHarness runs the harness, and once more with a new session when the saved
 // one is gone.
-func (e *engine) runHarness(ctx context.Context, s *settings, j job, input prompt, in attemptInput, env []string, write func(string)) outcome {
+func (e *engine) runHarness(ctx context.Context, s *settings, j job, input prompt, in attemptInput, write func(string)) outcome {
 	save := func(id string) {
 		e.mu.Lock()
 		defer e.mu.Unlock()
@@ -285,7 +295,7 @@ func (e *engine) runHarness(ctx context.Context, s *settings, j job, input promp
 		if err != nil {
 			return outcome{err: err}
 		}
-		return execute(ctx, args, input.WorkFolder, env, write, save)
+		return execute(ctx, args, input.WorkFolder, harnessEnv(s, j, input), write, save)
 	}
 	o := run(in.session)
 	if in.session != "" && isLostSession(s, o) {
@@ -298,6 +308,12 @@ func (e *engine) runHarness(ctx context.Context, s *settings, j job, input promp
 		if input.WorkFolder, err = e.attemptWorkdir(ctx, s, j, &in, input.Options); err != nil {
 			return outcome{err: err, final: ctx.Err() == nil}
 		}
+		// The options stay those that the attempt began with.
+		var notGiven *projectProblem
+		if input.Project, notGiven, err = toldProject(ctx, s, in.project); err != nil {
+			return outcome{err: err}
+		}
+		noteContextNotGiven(j, in.project.ID, notGiven, write)
 		if err = checkedOutputDir(ctx, s, attemptOutputPlace(s, input, "", nil)); err != nil {
 			return outcome{err: err, final: ctx.Err() == nil}
 		}
