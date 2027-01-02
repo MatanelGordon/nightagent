@@ -53,6 +53,10 @@ type step struct {
 	// Source is the source ID the prompt came from; "" for folders.inbox,
 	// recurring runs and runs from before sources.
 	Source string `json:"source,omitempty"`
+	// SourceDigest is the digest of the prompt as it was taken from Source. A file
+	// of its name that is found claimed after a crash ran only when it has this
+	// text. It pins nothing: Digest does that.
+	SourceDigest string `json:"source_digest,omitempty"`
 	// File is the prompt's name in its source; "" means the same as Name.
 	File string `json:"file,omitempty"`
 	// RerunOf is the step that History ran again as this one.

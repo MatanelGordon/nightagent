@@ -86,7 +86,7 @@ func (e *engine) collectStart(by string, releaseLock, kept bool) (*collectedStar
 	if err != nil {
 		return nil, err
 	}
-	took := committedPrompts(e.runs)
+	took, texts := committedPrompts(e.runs), committedTexts(e.runs)
 	holds := sourceQueueHolds(e.queue)
 	result := &collectedStart{token: token, remote: remote, items: make([]*sourceCollection, len(selected))}
 	e.startToken = token
@@ -103,7 +103,10 @@ func (e *engine) collectStart(by string, releaseLock, kept bool) (*collectedStar
 	}
 	var group sync.WaitGroup
 	for i, src := range selected {
-		start := sourceStart{Token: token, Instance: instance, Committed: map[string]bool{}, Took: map[string]map[string]bool{}, Trigger: by}
+		start := sourceStart{
+			Token: token, Instance: instance, Committed: map[string]bool{}, Took: map[string]map[string]bool{},
+			Texts: texts[canonicalWaitingSource(src.Config().ID)], Trigger: by,
+		}
 		for runToken, names := range took[canonicalWaitingSource(src.Config().ID)] {
 			start.Committed[runToken], start.Took[runToken] = true, names
 		}
@@ -201,6 +204,28 @@ func committedPrompts(runs []*run) map[string]map[string]map[string]bool {
 		}
 	}
 	return took
+}
+
+// committedTexts are the digests of the texts that the runs took, like
+// committedPrompts. One run can have two texts of a prompt.
+func committedTexts(runs []*run) map[string]map[string]map[string][]string {
+	texts := map[string]map[string]map[string][]string{}
+	for _, r := range runs {
+		if r.Token == "" {
+			continue
+		}
+		for _, p := range r.Steps {
+			id, name := canonicalWaitingSource(p.Source), p.sourceFile()
+			if texts[id] == nil {
+				texts[id] = map[string]map[string][]string{}
+			}
+			if texts[id][r.Token] == nil {
+				texts[id][r.Token] = map[string][]string{}
+			}
+			texts[id][r.Token][name] = append(texts[id][r.Token][name], p.SourceDigest)
+		}
+	}
+	return texts
 }
 
 // collectWithin is collectSource for a source that may never answer. What such

@@ -24,7 +24,8 @@ import (
 //   - before the rename: the prompt is in the folder, and nothing happened;
 //   - after the rename and before the run is saved: no run has the prompt, so it
 //     goes back to the folder;
-//   - after the run is saved: the prompt ran, so the claimed file is deleted.
+//   - after the run is saved: the prompt ran, so the claimed file is deleted, but
+//     only when it has the text that the run has (settleInstance).
 //
 // Nobody else touches a claim, and no clock ends one.
 
@@ -35,7 +36,7 @@ type sftpLease struct {
 	claimed bool              // Claim has begun, so there may be something to settle
 	sent    map[string]bool   // the prompts whose rename was sent: true while one may be claimed
 	digests map[string]string // the text of each claimed prompt, as it was read in the claim folder
-	aside   []sourceLeft      // what Begin moved to replaced, for the report of Finish
+	aside   []sourceLeft      // what Begin set aside or had to leave, for the report of Finish
 }
 
 var errSFTPLease = errors.New("invalid SFTP source lease")
@@ -90,6 +91,11 @@ func (s *sftpSource) Begin(ctx context.Context, start sourceStart) (sourceLease,
 // that is lost it asks for no later one. So of two that start together, the one
 // that gets the first step gets the whole chain.
 //
+// A chain with a prompt that was written just now is taken last, after one wait
+// for all of them (source_sftp_quiet.go). When one is still being written, or the
+// time of the start is not enough for the wait, its chain is lost for this start
+// and stays in the folder untouched.
+//
 // On an error some prompts may be claimed, also one whose answer was lost. The
 // caller then ends the lease with Finish, which gives them all back.
 func (s *sftpSource) Claim(ctx context.Context, lease sourceLease, entries []sourceEntry) ([]sourceEntry, error) {
@@ -104,7 +110,7 @@ func (s *sftpSource) Claim(ctx context.Context, lease sourceLease, entries []sou
 	if err != nil {
 		return nil, err
 	}
-	var lost []sourceEntry
+	var lost, watch []sourceEntry
 	err = s.withWrite(ctx, func(conn *sftpConn) error {
 		if s.claimMode == sftpClaimAtomic && !conn.renamesAtomically() {
 			return errSFTPNotAtomic
@@ -114,24 +120,61 @@ func (s *sftpSource) Claim(ctx context.Context, lease sourceLease, entries []sou
 		if err != nil {
 			return err
 		}
-		lostChains := map[string]bool{}
-		for _, entry := range entries {
-			chain := chainOf(entry.Name)
-			if !lostChains[chain] {
-				taken, err := s.takePrompt(conn, lease.Start.Token, state, folder, entry)
-				if err != nil {
-					return fmt.Errorf("%s cannot be claimed: %w", sftpClaimLabel(conn, entry.Name), err)
-				}
-				if taken {
-					continue
-				}
-				lostChains[chain] = true
-			}
-			lost = append(lost, entry)
+		conn.allow(sftpAnswerBytes)
+		made, err := conn.Lstat(folder)
+		if err != nil {
+			return fmt.Errorf("the claim folder cannot be looked at: %w", conn.problem(err))
 		}
-		return nil
+		var quiet []sourceEntry
+		quiet, watch = sftpQuietSplit(entries, made.ModTime(), chainOf)
+		lost, err = s.takePrompts(conn, lease.Start.Token, state, folder, quiet, chainOf)
+		return err
+	})
+	if err != nil || len(watch) == 0 {
+		return lost, err
+	}
+	// No connection is held here: the answers of other runs need them.
+	enough, err := sftpQuietWait(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !enough {
+		return append(lost, watch...), nil
+	}
+	err = s.withWrite(ctx, func(conn *sftpConn) error {
+		folder, err := sftpMakeFolders(conn, s.folder, state.folder...)
+		if err != nil {
+			return err
+		}
+		quiet, changed, err := s.stillQuiet(conn, state, watch, chainOf)
+		if err != nil {
+			return err
+		}
+		more, err := s.takePrompts(conn, lease.Start.Token, state, folder, quiet, chainOf)
+		lost = append(append(lost, changed...), more...)
+		return err
 	})
 	return lost, err
+}
+
+// takePrompts takes prompts in their order and returns those that are lost.
+func (s *sftpSource) takePrompts(conn *sftpConn, token string, state *sftpLease, folder string, entries []sourceEntry, chainOf func(string) string) (lost []sourceEntry, err error) {
+	lostChains := map[string]bool{}
+	for _, entry := range entries {
+		chain := chainOf(entry.Name)
+		if !lostChains[chain] {
+			taken, err := s.takePrompt(conn, token, state, folder, entry)
+			if err != nil {
+				return lost, fmt.Errorf("%s cannot be claimed: %w", sftpClaimLabel(conn, entry.Name), err)
+			}
+			if taken {
+				continue
+			}
+			lostChains[chain] = true
+		}
+		lost = append(lost, entry)
+	}
+	return lost, nil
 }
 
 // takePrompt moves one prompt into the claim folder and looks at it there. It is

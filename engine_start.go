@@ -556,6 +556,9 @@ func (e *engine) writeRunWithToken(id string, now time.Time, items []prompt, sou
 		if source != nil || p.RerunOf != nil {
 			s.Digest = digest(p.Raw)
 		}
+		if canonicalWaitingSource(p.Source) != "" {
+			s.SourceDigest = digest(p.Raw)
+		}
 		r.Steps = append(r.Steps, s)
 	}
 	if filesRoot != "" {

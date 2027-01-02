@@ -65,6 +65,27 @@ func TestSFTPClaimCutAtEveryStep(t *testing.T) {
 			src.Finish(ctx, lease, err == nil, entries)
 			return err == nil
 		},
+		// Both chains were uploaded just now, so the start waits before it takes them.
+		"claim fresh prompts": func(t *testing.T, server *sftpClaimServer, cut func()) bool {
+			src := server.source(t, nil)
+			server.fresh("1b-other.md")
+			server.fresh("2a-two.md")
+			entries := sftpClaimRead(t, src)
+			lease, err := src.Begin(ctx, sourceStart{Token: "night", Instance: "one"})
+			must(t, err)
+			cut()
+			lost, err := src.Claim(ctx, lease, entries)
+			if err == nil && len(lost) != 0 {
+				t.Fatalf("lost %+v", lost)
+			}
+			return err == nil // and then it crashes
+		},
+		"settle other texts": func(t *testing.T, server *sftpClaimServer, cut func()) bool {
+			sftpClaimStart(t, server.source(t, nil), "night", "one")
+			cut()
+			_, _ = server.source(t, nil).Begin(ctx, sftpClaimRan("second", "one", "night", "1a-one.md=older", "1b-other.md=older", "2a-two.md=older"))
+			return false
+		},
 		"claim and release": func(t *testing.T, server *sftpClaimServer, cut func()) bool {
 			src := server.source(t, nil)
 			lease, entries := sftpClaimStart(t, src, "night", "one")
@@ -75,7 +96,7 @@ func TestSFTPClaimCutAtEveryStep(t *testing.T) {
 		"settle a run": func(t *testing.T, server *sftpClaimServer, cut func()) bool {
 			sftpClaimStart(t, server.source(t, nil), "night", "one")
 			cut()
-			_, _ = server.source(t, nil).Begin(ctx, sftpClaimRan("second", "one", "night", "1a-one.md", "1b-other.md", "2a-two.md"))
+			_, _ = server.source(t, nil).Begin(ctx, sftpClaimRan("second", "one", "night", "1a-one.md=first", "1b-other.md=other", "2a-two.md=second"))
 			return true
 		},
 		"settle no run": func(t *testing.T, server *sftpClaimServer, cut func()) bool {
@@ -111,10 +132,13 @@ func TestSFTPClaimCutAtEveryStep(t *testing.T) {
 					next := sourceStart{Token: "next", Instance: "one"}
 					want := waiting
 					if ran {
-						next, want = sftpClaimRan("next", "one", "night", "1a-one.md", "1b-other.md", "2a-two.md"), nil
+						next, want = sftpClaimRan("next", "one", "night", "1a-one.md=first", "1b-other.md=other", "2a-two.md=second"), nil
 					}
 					if name == replaced {
 						want = []string{"/prompts/.nightagent/replaced/night/1a-one.md=first", "/prompts/1a-one.md=newer", waiting[1], waiting[2]}
+					}
+					if name == "settle other texts" {
+						next = sftpClaimRan("next", "one", "night", "1a-one.md=older", "1b-other.md=older", "2a-two.md=older")
 					}
 					_, err := server.source(t, nil).Begin(ctx, next)
 					must(t, err)

@@ -357,11 +357,41 @@ func sftpClaimPath(instance, token, source, name string) string {
 	return fmt.Sprintf("/prompts/.nightagent/claims/%s/%s.%s/%s", instance, token, source, name)
 }
 
-// sftpClaimRan is a start that knows the prompts of one earlier run.
-func sftpClaimRan(token, instance, earlier string, names ...string) sourceStart {
-	took := map[string]bool{}
-	for _, name := range names {
-		took[name] = true
+// sftpClaimRan is a start that knows the prompts of one earlier run, each as
+// "name=text". A name alone is of a run that did not record the text.
+func sftpClaimRan(token, instance, earlier string, prompts ...string) sourceStart {
+	took, texts := map[string]bool{}, map[string][]string{}
+	for _, prompt := range prompts {
+		name, text, known := strings.Cut(prompt, "=")
+		sum := ""
+		if known {
+			sum = digest([]byte(text))
+		}
+		took[name], texts[name] = true, append(texts[name], sum)
 	}
-	return sourceStart{Token: token, Instance: instance, Committed: map[string]bool{earlier: true}, Took: map[string]map[string]bool{earlier: took}}
+	return sourceStart{Token: token, Instance: instance, Committed: map[string]bool{earlier: true}, Took: map[string]map[string]bool{earlier: took}, Texts: map[string]map[string][]string{earlier: texts}}
+}
+
+// The prompts of most tests were written just now. They wait only this long.
+func init() { sftpQuiet = 50 * time.Millisecond }
+
+// quietFor sets how long a prompt must be quiet in this test.
+func quietFor(t *testing.T, quiet time.Duration) {
+	t.Helper()
+	before := sftpQuiet
+	sftpQuiet = quiet
+	t.Cleanup(func() { sftpQuiet = before })
+}
+
+// showTime gives a file or a folder the time that the server shows for it.
+func (s *sftpClaimServer) showTime(name string, shown time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.setTime(name, shown)
+}
+
+// fresh makes a prompt one that was written just now. Its time is a little
+// ahead, because the whole seconds of SFTP could otherwise make it old enough.
+func (s *sftpClaimServer) fresh(name string) {
+	s.showTime("/prompts/"+name, time.Now().Add(2*time.Second))
 }

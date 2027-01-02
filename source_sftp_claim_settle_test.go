@@ -21,7 +21,7 @@ func TestSFTPClaimOfARunIsRemovedAtBegin(t *testing.T) {
 	sftpClaimStart(t, server.source(t, nil), "night", "one")
 
 	again := server.source(t, nil)
-	_, err := again.Begin(ctx, sftpClaimRan("next", "one", "night", "1a-one.md"))
+	_, err := again.Begin(ctx, sftpClaimRan("next", "one", "night", "1a-one.md=1"))
 	must(t, err)
 	server.wantFiles(t, "/prompts/1b-two.md=2")
 	sftpClaimWantList(t, again, "1b-two.md")
@@ -99,7 +99,7 @@ func TestSFTPClaimNeverRemovesANewPrompt(t *testing.T) {
 		server.put(t, "1a-one.md", "new")
 		src := server.source(t, nil)
 		sftpClaimWantList(t, src, "1a-one.md")
-		_, err := src.Begin(ctx, sftpClaimRan("next", "one", "night", "1a-one.md"))
+		_, err := src.Begin(ctx, sftpClaimRan("next", "one", "night", "1a-one.md=old"))
 		must(t, err)
 		server.wantFiles(t, "/prompts/1a-one.md=new")
 	})
@@ -165,7 +165,7 @@ func TestSFTPClaimThatIsGoneIsDone(t *testing.T) {
 		if left := src.releasePart(ctx, lease, entries); len(left) != 0 {
 			t.Fatalf("releasePart left %+v", left)
 		}
-		_, err := src.Begin(ctx, sftpClaimRan("next", "one", "night", "1a-one.md"))
+		_, err := src.Begin(ctx, sftpClaimRan("next", "one", "night", "1a-one.md=1"))
 		must(t, err)
 		server.wantFiles(t)
 	}
@@ -229,14 +229,14 @@ func TestSFTPClaimThatCannotBeRemovedStaysHeld(t *testing.T) {
 	if left := src.Finish(ctx, lease, true, entries); len(left) != 1 || left[0].Why != "not_removed" {
 		t.Fatalf("Finish left %+v", left)
 	}
-	_, err := src.Begin(ctx, sftpClaimRan("next", "one", "night", "1a-one.md"))
+	_, err := src.Begin(ctx, sftpClaimRan("next", "one", "night", "1a-one.md=1"))
 	must(t, err)
 	listed := sftpClaimWantList(t, src, "1a-one.md*")
 	if listed[0].HeldBy != "" {
 		t.Fatalf("an own claim is held by %q", listed[0].HeldBy)
 	}
 	server.hook(nil, nil)
-	_, err = src.Begin(ctx, sftpClaimRan("later", "one", "night", "1a-one.md"))
+	_, err = src.Begin(ctx, sftpClaimRan("later", "one", "night", "1a-one.md=1"))
 	must(t, err)
 	server.wantFiles(t)
 }

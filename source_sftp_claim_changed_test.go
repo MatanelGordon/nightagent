@@ -28,12 +28,12 @@ func (s *sftpClaimServer) upload(t *testing.T, claim, text string) {
 }
 
 // The upload of a prompt stalled, a start took what was there, and then the rest
-// came through the open file. No Finish looked at it. What came never ran.
+// came through the open file. No Finish looked at it. What came never ran, so it
+// goes back to the folder.
 func TestSFTPClaimThatChangedIsKeptAtBegin(t *testing.T) {
 	ctx := context.Background()
-	const aside = "/prompts/.nightagent/replaced/night/1a-one.md"
 	claim := sftpClaimPath("one", "night", "drop", "1a-one.md")
-	ran := sftpClaimRan("next", "one", "night", "1a-one.md", "1b-two.md")
+	ran := sftpClaimRan("next", "one", "night", "1a-one.md=1", "1b-two.md=2")
 	t.Run("without a Finish", func(t *testing.T) {
 		server := startSFTPClaimServer(t)
 		server.put(t, "1a-one.md", "1", "1b-two.md", "2")
@@ -41,7 +41,7 @@ func TestSFTPClaimThatChangedIsKeptAtBegin(t *testing.T) {
 		server.upload(t, claim, "the whole text")
 		_, err := server.source(t, nil).Begin(ctx, ran)
 		must(t, err)
-		server.wantFiles(t, aside+"=the whole text")
+		server.wantFiles(t, "/prompts/1a-one.md=the whole text")
 	})
 	t.Run("after a Finish that could not give it back", func(t *testing.T) {
 		server := startSFTPClaimServer(t)
@@ -56,7 +56,7 @@ func TestSFTPClaimThatChangedIsKeptAtBegin(t *testing.T) {
 			return nil
 		}, nil)
 		left := src.Finish(ctx, lease, true, entries)
-		if len(left) != 2 || left[0].Name != "1a-one.md" || left[0].Why != "not_removed" || !errors.Is(left[0].Err, os.ErrPermission) || left[1].Why != "not_removed" {
+		if len(left) != 1 || left[0].Name != "1a-one.md" || left[0].Why != "claim_kept" || !errors.Is(left[0].Err, os.ErrPermission) {
 			t.Fatalf("Finish left %+v", left)
 		}
 		if _, err := src.Begin(ctx, ran); !errors.Is(err, os.ErrPermission) {
@@ -65,7 +65,7 @@ func TestSFTPClaimThatChangedIsKeptAtBegin(t *testing.T) {
 		server.hook(nil, nil)
 		_, err := src.Begin(ctx, ran)
 		must(t, err)
-		server.wantFiles(t, aside+"=the whole text")
+		server.wantFiles(t, "/prompts/1a-one.md=the whole text")
 	})
 	t.Run("in the second of the claim", func(t *testing.T) {
 		server := startSFTPClaimServer(t)
@@ -79,7 +79,7 @@ func TestSFTPClaimThatChangedIsKeptAtBegin(t *testing.T) {
 		server.mu.Unlock()
 		_, err := server.source(t, nil).Begin(ctx, ran)
 		must(t, err)
-		server.wantFiles(t, aside+"=the whole text")
+		server.wantFiles(t, "/prompts/1a-one.md=the whole text")
 	})
 }
 
@@ -402,31 +402,29 @@ func TestSFTPClaimErrorsHideAFolderWithThePassword(t *testing.T) {
 		hidden(what, err, os.ErrPermission)
 	}
 	must(t, src.withWrite(ctx, func(conn *sftpConn) error {
-		ends := func(first sftpClaimEnd) []sourceLeft {
-			_, left, err := src.settleFolder(conn, password, folder, func(file os.FileInfo) sftpClaimEnd {
-				if file.Name() == "1a-one.md" {
-					return first
-				}
-				return sftpClaimDone
-			})
+		ends := func(fate sftpClaimFate) []sourceLeft {
+			all := func(string) bool { return true }
+			_, left, err := src.settleFolder(conn, password, folder, all, func(os.FileInfo) sftpClaimFate { return fate })
 			must(t, err)
 			if len(left) != 2 {
 				t.Fatalf("settleFolder left %+v", left)
 			}
 			return left
 		}
+		file, err := conn.Lstat(folder + "/1a-one.md")
+		must(t, err)
+		must(t, conn.Chtimes(folder+"/1b-two.md", time.Now(), file.ModTime())) // the same version
 		refuse("Remove")
-		for _, item := range ends(sftpClaimDone) {
+		for _, item := range ends(sftpClaimFate{end: sftpClaimDone, version: sftpVersion(file)}) {
 			hidden("no removal", item.Err, os.ErrPermission)
 		}
+		hidden("changed", ends(sftpClaimFate{end: sftpClaimDone, version: "another"})[0].Err, errSFTPClaimChanged)
 		refuse("Rename")
-		for _, item := range ends(sftpClaimAside) {
-			if sftpHolds(item.Err.Error(), password) || !strings.Contains(item.Err.Error(), "an entry") {
-				t.Errorf("%s waits: %v", item.Name, item.Err)
-			}
+		for _, item := range ends(sftpClaimFate{end: sftpClaimAside}) {
+			hidden("no move", item.Err, os.ErrPermission)
 		}
 		refuse()
-		_, err := sftpLookFolders(conn, "/prompts", password)
+		_, err = sftpLookFolders(conn, "/prompts", password)
 		hidden("a file", err, errSFTPNotFolder)
 		return nil
 	}))
@@ -564,7 +562,7 @@ func TestSFTPClaimLeftReportsHideThePassword(t *testing.T) {
 	refuse()
 	server.upload(t, sftpClaimPath("one", "later", "drop", secret), "another text")
 	refuse("Rename")
-	check("changed and stuck", src.Finish(ctx, lease, true, entries), map[string]string{"1a-one.md": "not_removed", "an entry": "not_removed"})
+	check("changed and stuck", src.Finish(ctx, lease, true, entries), map[string]string{"an entry": "claim_kept"})
 	refuse()
 	check("changed", src.Finish(ctx, lease, true, entries), map[string]string{"an entry": "changed"})
 	server.wantFiles(t, "/prompts/"+secret+"=another text")
@@ -595,7 +593,7 @@ func TestSFTPClaimLateReadHidesThePassword(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		_, late = sftpTextRan(conn, "/prompts", file, sourceEntry{Name: name, Version: "older", Size: file.Size(), Digest: "other"})
+		_, _, late = sftpTextRan(conn, "/prompts", file, sourceEntry{Name: name, Version: "older", Size: file.Size(), Digest: "other"})
 		return late
 	})
 	if !errors.Is(late, errSFTPLate) || sftpHolds(late.Error(), password) {
