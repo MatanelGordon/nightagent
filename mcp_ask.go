@@ -126,19 +126,20 @@ type askMessage struct {
 
 // askStep is one reply of the model. Fields that do not apply are empty.
 type askStep struct {
-	Action string   `json:"action"`
-	What   string   `json:"what"`
-	Change string   `json:"change"`
-	Run    string   `json:"run"`
-	Step   string   `json:"step"`
-	Entry  string   `json:"entry"`
-	Source string   `json:"source"`
-	File   string   `json:"file"`
-	Query  string   `json:"query"`
-	Status string   `json:"status"`
-	Name   string   `json:"name"`
-	After  []string `json:"after"`
-	Text   string   `json:"text"`
+	Action          string   `json:"action"`
+	What            string   `json:"what"`
+	Change          string   `json:"change"`
+	Run             string   `json:"run"`
+	Step            string   `json:"step"`
+	Entry           string   `json:"entry"`
+	Source          string   `json:"source"`
+	File            string   `json:"file"`
+	Query           string   `json:"query"`
+	Status          string   `json:"status"`
+	Name            string   `json:"name"`
+	After           []string `json:"after"`
+	RequiresSuccess string   `json:"requires_success"`
+	Text            string   `json:"text"`
 }
 
 func (c *mcpCall) ask(args askArgs) (any, error) {
@@ -409,6 +410,10 @@ func (n askStep) given(fits []string) map[string]any {
 		if slices.Contains(fits, name) {
 			given[name] = value
 		}
+	}
+	// The model says requires_success as a string; the plan takes a boolean.
+	if slices.Contains(fits, "requires_success") && (n.RequiresSuccess == "true" || n.RequiresSuccess == "false") {
+		given["requires_success"] = n.RequiresSuccess == "true"
 	}
 	return given
 }

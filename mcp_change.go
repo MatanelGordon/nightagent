@@ -294,14 +294,21 @@ func (e *engine) planRemove(args planArgs) (*plannedChange, error) {
 	entry, _ := queueFind(q, ids[0])
 	labels := queueLabels(q)
 	change := &plannedChange{steps: []string{fmt.Sprintf("Remove %s %q from the chain. Its text and files in the chain are deleted.", labels[entry.ID], entry.Name)}}
-	for _, after := range queueWithout(q, entry.ID).Entries {
+	// The removal uses stepsBefore, so the plan does too.
+	e.mu.Lock()
+	left := queueWithoutSteps(q, e.stepsBefore, entry.ID)
+	e.mu.Unlock()
+	for _, after := range left.Entries {
 		before, _ := queueFind(q, after.ID)
-		if slices.Equal(before.After, after.After) {
+		if slices.Equal(before.After, after.After) && slices.Equal(before.AfterSteps, after.AfterSteps) {
 			continue
 		}
 		var parents []string
 		for _, id := range after.After {
 			parents = append(parents, labels[id])
+		}
+		for _, ref := range after.AfterSteps {
+			parents = append(parents, fmt.Sprintf("step %s of run %s", ref.Step, ref.Run))
 		}
 		waits := "for nothing"
 		if len(parents) > 0 {

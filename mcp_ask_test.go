@@ -287,6 +287,49 @@ func TestAskIsHiddenWithoutAModel(t *testing.T) {
 	}
 }
 
+// night_ask can plan an add with requires_success. The schema holds it as a
+// string like every field that does not apply, and the plan gets a boolean,
+// or nothing for "" and for an action that does not take it.
+func TestAskRequiresSuccess(t *testing.T) {
+	for _, test := range []struct {
+		value, change string
+		want          any // in the arguments of the plan; nil when there is none
+	}{
+		{"true", "add", true},
+		{"false", "add", false},
+		{"", "add", nil},
+		{"true", "start", nil},
+		{"true", "remove", nil},
+		{"maybe", "add", nil},
+	} {
+		t.Run(test.change+" "+test.value, func(t *testing.T) {
+			given := askStep{Action: "plan", Change: test.change, RequiresSuccess: test.value}.given(planKinds[test.change])
+			if got, has := given["requires_success"]; has != (test.want != nil) || has && got != test.want {
+				t.Errorf("given %v, want requires_success %v", given, test.want)
+			}
+		})
+	}
+	schema := askSchema(true)["json_schema"].(map[string]any)["schema"].(map[string]any)["properties"].(map[string]any)
+	if got := fmt.Sprint(schema["requires_success"]); got != "map[enum:[ true false] type:string]" {
+		t.Errorf("schema of requires_success: %s", got)
+	}
+	system := askSystem(true)
+	if !strings.Contains(system, "name, after, requires_success, text") || !strings.Contains(system, `requires_success "true"`) {
+		t.Errorf("the words of the model lack requires_success: %s", system)
+	}
+	e, _, write, _ := askEngine(t, map[string]any{"action": "plan", "change": "add", "name": "chosen", "source": "default", "requires_success": "true", "text": "Queues it alone."})
+	plan, failed := asked(t, e, write, map[string]any{"request": "Queue this, only after success", "content": "# New\n"})
+	if failed {
+		t.Fatalf("plan: %v", plan)
+	}
+	confirmed(t, e, write, plan)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if len(e.queue.Entries) != 1 || !e.queue.Entries[0].RequiresSuccess {
+		t.Errorf("queue: %+v", e.queue.Entries)
+	}
+}
+
 func TestAskSchemaFitsItsStep(t *testing.T) {
 	schema := askSchema(true)["json_schema"].(map[string]any)["schema"].(map[string]any)
 	fields := map[string]any{}
