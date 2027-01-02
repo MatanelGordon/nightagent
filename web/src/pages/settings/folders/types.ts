@@ -1,4 +1,4 @@
-export type FolderKey = 'share' | 'inbox' | 'scheduled' | 'context' | 'results' | 'responses' | 'logs' | 'archive';
+export type FolderKey = 'share' | 'inbox' | 'scheduled' | 'context' | 'results' | 'responses' | 'logs' | 'archive' | 'projects';
 export type FolderState = 'ready' | 'missing' | 'read_only' | 'not_folder' | 'denied' | 'no_answer' | 'off_volume' | 'off';
 export type FolderIssue = { level: 'error' | 'warning'; text: string };
 export type FolderReport = {

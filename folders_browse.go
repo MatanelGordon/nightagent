@@ -82,15 +82,19 @@ func folderPlaces(ctx context.Context, s *settings) []folderPlace {
 
 // secretFolders are folders that hold keys for NightAgent, which the picker
 // leaves out. One that also holds NightAgent's own folders stays visible.
-func secretFolders(s *settings) []string {
+func secretFolders(s *settings) []string { return secretFoldersBy(s, resolvedFolder) }
+
+// secretFoldersBy is secretFolders with another way to resolve links: a load of
+// the settings must not wait for a share that does not answer.
+func secretFoldersBy(s *settings, resolve func(string) string) []string {
 	var found []string
 	for _, name := range []string{"NIGHTAGENT_SSH_IDENTITY", "NIGHTAGENT_SSH_KNOWN_HOSTS"} {
 		if path := os.Getenv(name); path != "" {
-			found = append(found, resolvedFolder(absolutePath(filepath.Dir(path))))
+			found = append(found, resolve(absolutePath(filepath.Dir(path))))
 		}
 	}
 	if path := os.Getenv("CREDENTIALS_DIRECTORY"); path != "" {
-		found = append(found, resolvedFolder(absolutePath(path)))
+		found = append(found, resolve(absolutePath(path)))
 	}
 	return slices.DeleteFunc(found, func(path string) bool {
 		return contains(path, resolvedInTime(folderPath(s, "share"))) || contains(path, resolvedInTime(configFolder(s)))

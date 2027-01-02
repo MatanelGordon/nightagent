@@ -1,9 +1,11 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -81,6 +83,10 @@ func TestFoldersReport(t *testing.T) {
 	if inbox.Path != filepath.Join(share, "inbox") || inbox.Value != "inbox" || inbox.Entries != 1 || inbox.OtherDisk || len(inbox.Issues) != 0 {
 		t.Errorf("Inbox: %+v", inbox)
 	}
+	projects := folderNamed(t, view, "projects")
+	if view.Folders[len(view.Folders)-1].Key != "projects" || projects.Path != filepath.Join(share, "projects") || projects.State != folderMissing || projects.CanCreate || len(projects.Issues) != 0 {
+		t.Errorf("the projects folder before its first use: %+v", projects)
+	}
 	if logs := folderNamed(t, view, "logs"); logs.Path != filepath.Join(share, "logs") {
 		t.Errorf("logs: %+v", logs)
 	}
@@ -129,7 +135,8 @@ func TestFoldersDraft(t *testing.T) {
 		t.Errorf("changes: %+v", change)
 	}
 	moved := checkDraft(t, e, map[string]string{"share": outside}).Changes
-	if len(moved) != len(checkedFolders) || moved[0].Follows || !moved[1].Follows || moved[1].To != filepath.Join(outside, "inbox") || !moved[1].Creates {
+	// The projects folder is not there yet, so it does not move.
+	if len(moved) != len(checkedFolders)-1 || moved[0].Follows || !moved[1].Follows || moved[1].To != filepath.Join(outside, "inbox") || !moved[1].Creates {
 		t.Errorf("a new Data folder moves the others: %+v", moved)
 	}
 	if off := folderNamed(t, checkDraft(t, e, map[string]string{"context": ""}), "context"); off.State != folderOff || len(off.Issues) != 0 {
@@ -264,5 +271,113 @@ func TestFoldersSecret(t *testing.T) {
 	}
 	if view := browse(t, e, filepath.Dir(s.file)); slices.Contains(folderList(view), "keys") {
 		t.Errorf("the picker shows the folder with keys: %+v", view)
+	}
+}
+
+// Until the projects folder is chosen or has the mark, whatever is at its
+// default place is not its business, and no other folder hears of it.
+func TestFoldersProjectsNotInUse(t *testing.T) {
+	s := testSettings(t, func(c config) { c["folders"]["inbox"], c["folders"]["scheduled"] = "projects/in", "projects" })
+	e := idleEngine(t, s)
+	view := foldersCall(t, e, "GET", "/api/folders", "")
+	for _, key := range []string{"share", "inbox", "projects"} {
+		if report := folderNamed(t, view, key); strings.Contains(strings.ToLower(fmt.Sprint(report.Issues)), "projects folder") || key == "projects" && (len(report.Issues) != 0 || report.State != folderReady) {
+			t.Errorf("%s: %+v", key, report)
+		}
+	}
+	plain := testSettings(t, nil)
+	write(t, plain.folder("projects"), "a file")
+	if report := folderNamed(t, foldersCall(t, idleEngine(t, plain), "GET", "/api/folders", ""), "projects"); report.State != folderNotFolder || len(report.Issues) != 0 {
+		t.Errorf("a file at the default place: %+v", report)
+	}
+}
+
+func TestFoldersProjectsChosen(t *testing.T) {
+	s := testSettings(t, nil)
+	e := idleEngine(t, s)
+	share, outside := s.path("share"), t.TempDir()
+	for _, c := range []struct{ name, projects, other, own, others string }{
+		{"inside another", "logs/work", "logs", "inside the folder of NightAgent’s logs", "The projects folder"},
+		{"around another", "box", "logs", "The folder of NightAgent’s logs", "inside the projects folder"},
+		{"the same", "logs", "logs", "logs uses this folder too", "Projects folder uses this folder too"},
+		{"the Data folder", ".", "", "the Data folder itself", ""},
+		{"around the Data folder", filepath.Dir(share), "share", "The Data folder", "inside the projects folder"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			draft := map[string]string{"projects": c.projects}
+			if c.projects == "box" {
+				draft["logs"] = "box/logs"
+			}
+			view := checkDraft(t, e, draft)
+			if got := issueTexts(folderNamed(t, view, "projects"), "error"); !strings.Contains(got, c.own) {
+				t.Errorf("projects: %q, want %q", got, c.own)
+			}
+			if c.other != "" {
+				if got := issueTexts(folderNamed(t, view, c.other), "error"); !strings.Contains(got, c.others) {
+					t.Errorf("%s: %q, want %q", c.other, got, c.others)
+				}
+			}
+			if code, body := saveFolders(t, e, map[string]any{"projects": c.projects, "logs": cmp.Or(draft["logs"], "logs")}); code != 400 {
+				t.Errorf("the save went through: %d %s", code, body)
+			}
+		})
+	}
+	// What the gate refuses later is refused here already.
+	full := t.TempDir()
+	write(t, filepath.Join(full, "mine.txt"), "mine")
+	if got := issueTexts(folderNamed(t, checkDraft(t, e, map[string]string{"projects": full}), "projects"), "error"); !strings.Contains(got, "is not empty") {
+		t.Errorf("a folder with files: %q", got)
+	}
+	if code, body := saveFolders(t, e, map[string]any{"projects": full}); code != 400 {
+		t.Errorf("a folder with files was saved: %d %s", code, body)
+	}
+	unfinished := t.TempDir()
+	write(t, filepath.Join(unfinished, projectsMarkNew), "0123")
+	if got := folderNamed(t, checkDraft(t, e, map[string]string{"projects": unfinished}), "projects"); len(got.Issues) != 0 {
+		t.Errorf("a folder with only a mark that was not done: %+v", got.Issues)
+	}
+	write(t, filepath.Join(full, projectsMark), strings.Repeat("a", 32)+"\n")
+	if got := folderNamed(t, checkDraft(t, e, map[string]string{"projects": full}), "projects"); len(got.Issues) != 0 {
+		t.Errorf("a folder with files and a mark: %+v", got.Issues)
+	}
+	view := checkDraft(t, e, map[string]string{"projects": outside})
+	if report := folderNamed(t, view, "projects"); len(report.Issues) != 0 || report.State != folderReady || view.Problem != "" {
+		t.Errorf("a folder elsewhere: %+v, %q", report, view.Problem)
+	}
+	view = checkDraft(t, e, map[string]string{"projects": "work"})
+	want := folderChange{Key: "projects", From: filepath.Join(share, "projects"), To: filepath.Join(share, "work")}
+	if report := folderNamed(t, view, "projects"); len(report.Issues) != 0 || report.State != folderMissing || report.CanCreate || len(view.Changes) != 1 || view.Changes[0] != want {
+		t.Errorf("a folder that is not there: %+v, changes %+v", report, view.Changes)
+	}
+	if report := folderNamed(t, checkDraft(t, e, map[string]string{"projects": "/usr/nightagent-test"}), "projects"); !strings.Contains(report.problem(), "cannot create it") {
+		t.Errorf("a system folder: %+v", report)
+	}
+}
+
+// The mark says that the default folder is in use, so nothing may move into it.
+func TestFoldersProjectsMarked(t *testing.T) {
+	s := testSettings(t, nil)
+	e := idleEngine(t, s)
+	must(t, os.Mkdir(s.folder("projects"), 0750))
+	write(t, filepath.Join(s.folder("projects"), projectsMark), testRootID+"\n")
+	if report := folderNamed(t, foldersCall(t, e, "GET", "/api/folders", ""), "projects"); len(report.Issues) != 0 || report.State != folderReady {
+		t.Errorf("a marked folder apart from the others: %+v", report)
+	}
+	for _, value := range []string{"projects/in", "PROJECTS/in"} {
+		view := checkDraft(t, e, map[string]string{"inbox": value})
+		if inbox, projects := folderNamed(t, view, "inbox"), folderNamed(t, view, "projects"); inbox.problem() == "" || projects.problem() == "" {
+			t.Errorf("the inbox at %s: %+v and %+v", value, inbox, projects)
+		}
+		if code, body := saveFolders(t, e, map[string]any{"inbox": value}); code != 400 || !strings.Contains(body, "inside the projects folder") {
+			t.Errorf("the inbox at %s was saved: %d %s", value, code, body)
+		}
+	}
+	if texts := folderTexts(t, s.folder("projects")); len(texts) != 2 {
+		t.Errorf("a refused save made something: %v", texts)
+	}
+	must(t, os.Remove(filepath.Join(s.folder("projects"), projectsMark)))
+	must(t, os.Mkdir(filepath.Join(s.folder("projects"), projectsMark), 0700))
+	if inbox := folderNamed(t, checkDraft(t, e, map[string]string{"inbox": "projects/in"}), "inbox"); inbox.problem() != "" {
+		t.Errorf("a folder with the name of the mark is no mark: %+v", inbox)
 	}
 }

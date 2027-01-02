@@ -30,7 +30,7 @@ Not in this release.
 
 ## Managed folders
 
-Not in this release.
+NightAgent does not make a project folder yet. This release has the settings and the rules only: `folders.projects` and the five `projects.*` limits, none of which has an effect yet. The rules of the folder, its mark `.nightagent-projects` and how to move it are in [The projects folder](CONFIG.md#the-projects-folder). `projects.json` may hold a `managed_root_id` once a managed project exists; no release writes it yet.
 
 ## Temporary projects
 

@@ -229,7 +229,8 @@ func (e *engine) addProject(w http.ResponseWriter, r *http.Request, s, pending *
 		case in.DryRun:
 			return disk, errNotSaved
 		}
-		return projectsDisk{Version: projectsVersion, Projects: append(disk.Projects, added.project)}, nil
+		disk.Projects = append(disk.Projects, added.project)
+		return disk, nil
 	})
 	if err != nil {
 		respondError(w, r, err)
@@ -296,7 +297,8 @@ func (e *engine) removeProject(w http.ResponseWriter, r *http.Request, id string
 		gone = disk.Projects[i]
 		next := slices.Clone(disk.Projects)
 		next[i].State = projectStateRemoved
-		return projectsDisk{Version: projectsVersion, Projects: next}, nil
+		disk.Projects = next
+		return disk, nil
 	})
 	if err != nil {
 		respondError(w, r, err)

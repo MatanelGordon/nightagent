@@ -31,7 +31,7 @@ func defaults() config {
 		"harness":  {"command": claude.Command, "resume_command": claude.ResumeCommand, "resume_args": claude.ResumeArgs, "extra_args": []string{}, "dir_args": []string{}, "workdir": ".", "output_dir": "", "model": "", "timeout": "2h", "night_note": "templates/night-note.txt", "continue_prompt": "templates/continue.txt", "join_note": "templates/join.txt", "files_note": "templates/files.txt", "output_note": "templates/output.txt"},
 		"claude":   {"settings_wanted": "templates/claude-settings.json", "settings_prompt": "templates/claude-settings-merge.txt"},
 		"report":   {"url": "", "token": "", "model": "", "context_window": 64000, "reserved_output": 4096, "reasoning_effort": "", "temperature": 0.2, "request_timeout": "2m", "parallel": 1, "chars_per_token": 3.0, "retry_interval": "5m", "map_template": "templates/map.txt", "reduce_template": "templates/reduce.txt", "final_template": "templates/final.txt", "html_template": "templates/report.html"},
-		"folders":  {"share": "share", "inbox": "inbox", "scheduled": "scheduled", "results": "results", "responses": "responses", "archive": "archive", "logs": "logs", "context": "context", "snapshot": "move", "run_id_format": "2006-01-02_1504", "schedule_by_name": true},
+		"folders":  {"share": "share", "inbox": "inbox", "scheduled": "scheduled", "results": "results", "responses": "responses", "archive": "archive", "logs": "logs", "context": "context", "projects": "projects", "snapshot": "move", "run_id_format": "2006-01-02_1504", "schedule_by_name": true},
 		"server":   {"bind": "0.0.0.0", "port": 8080, "base_path": "", "username": "", "password": ""},
 
 		"recurring": {"enabled": false, "scripts_enabled": false, "scan_interval": "5s"},
@@ -39,6 +39,7 @@ func defaults() config {
 		"history":   {"keep_days": 7},
 		"assistant": {"template": "templates/settings_assistant.txt", "prompt": ""},
 		"files":     {"max_mb": 64, "max_count": 1000},
+		"projects":  {"temporary_days": 7, "warn_days": 2, "trash_days": 3, "min_free_gb": 5, "clone_timeout": "10m"},
 		"ui":        {"theme": ""},
 		"mcp":       {"enabled": false, "read_token_sha256": "", "write_token_sha256": "", "assistant": true, "hooks": []hookConfig{}, "hook_commands": false},
 	}
@@ -374,6 +375,14 @@ func (s *settings) validate() error {
 			return err
 		}
 	}
+	if projectsFolderChosen(s) {
+		if _, err := checkedProjectsFolder(s); err != nil {
+			return err
+		}
+	}
+	if d := s.duration("projects", "clone_timeout"); d < time.Minute || d > 2*time.Hour {
+		return errors.New("projects.clone_timeout must be between 1m and 2h")
+	}
 	pattern, err := regexp.Compile(s.str("chains", "pattern"))
 	if err != nil {
 		return fmt.Errorf("chains.pattern: %w", err)
@@ -419,6 +428,10 @@ func (s *settings) validate() error {
 		{outside(s.integer("history", "keep_days"), 0, 3650), "history.keep_days must be from 0 to 3650"},
 		{outside(s.integer("files", "max_mb"), 1, 1024), "files.max_mb must be from 1 to 1024"},
 		{outside(s.integer("files", "max_count"), 1, 10000), "files.max_count must be from 1 to 10000"},
+		{outside(s.integer("projects", "temporary_days"), 1, 365), "projects.temporary_days must be from 1 to 365"},
+		{outside(s.integer("projects", "warn_days"), 1, 30), "projects.warn_days must be from 1 to 30"},
+		{outside(s.integer("projects", "trash_days"), 1, 90), "projects.trash_days must be from 1 to 90"},
+		{outside(s.integer("projects", "min_free_gb"), 0, 10000), "projects.min_free_gb must be from 0 to 10000"},
 		// The context window is compared when the chat is used, so that no window that was valid before becomes invalid.
 		{outside(s.integer("logs", "chat_context"), 8000, 32000), "logs.chat_context must be from 8000 to 32000"},
 		{outside(s.integer("logs", "chat_rounds"), 1, 12), "logs.chat_rounds must be from 1 to 12"},

@@ -186,7 +186,8 @@ func (e *engine) changeProject(w http.ResponseWriter, r *http.Request, s, pendin
 		edited.Edited = projectNow().UTC().Truncate(time.Second)
 		list := slices.Clone(disk.Projects)
 		list[i] = edited
-		return projectsDisk{Version: projectsVersion, Projects: list}, nil
+		disk.Projects = list
+		return disk, nil
 	})
 	if err != nil {
 		respondError(w, r, err)

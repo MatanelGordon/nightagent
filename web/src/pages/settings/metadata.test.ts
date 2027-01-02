@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { helpFor, isAdvanced, keysFor, labelFor, sectionFor } from './metadata';
+import { helpFor, isAdvanced, keysFor, labelFor, plainKeysFor, sectionFor, unitFor } from './metadata';
 
 describe('settings metadata', () => {
   it('shows the output folder in Harness, after the working folder', () => {
@@ -17,5 +17,27 @@ describe('settings metadata', () => {
     expect(isAdvanced('harness.output_note')).toBe(true);
     const keys = keysFor({ harness: { files_note: '', output_note: '' } }, 'harness');
     expect(keys.indexOf('harness.output_note')).toBe(keys.indexOf('harness.files_note') + 1);
+  });
+
+  const projectKeys = ['projects.temporary_days', 'projects.warn_days', 'projects.trash_days', 'projects.min_free_gb', 'projects.clone_timeout'];
+
+  it.each([...projectKeys, 'folders.projects'])('says that %s has no effect yet', (key) => {
+    expect(labelFor(key)).not.toBe(key.split('.')[1].replaceAll('_', ' ').replace(/^./, (letter) => letter.toUpperCase()));
+    expect(helpFor(key)).toContain('No effect until NightAgent');
+  });
+
+  it('puts the projects settings in Folders & history, after the files settings', () => {
+    for (const key of projectKeys) expect(sectionFor('projects', key.split('.')[1])).toBe('folders');
+    const values = { files: { max_mb: 1, max_count: 1 }, projects: { temporary_days: 7, warn_days: 2, trash_days: 3, min_free_gb: 5, clone_timeout: '10m' } };
+    const keys = keysFor(values, 'folders');
+    expect(keys).toEqual(['files.max_mb', 'files.max_count', ...projectKeys]);
+    expect(unitFor('projects.temporary_days')).toBe('days');
+    expect(unitFor('projects.min_free_gb')).toBe('GB');
+    expect(unitFor('projects.clone_timeout')).toBe('');
+  });
+
+  it('shows the projects folder as a folder row and not as a plain field', () => {
+    expect(labelFor('folders.projects')).toBe('Projects folder');
+    expect(plainKeysFor({ folders: { projects: 'projects' }, projects: { warn_days: 2 } }, 'folders')).toEqual(['projects.warn_days']);
   });
 });

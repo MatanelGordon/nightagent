@@ -19,6 +19,12 @@ describe('folder texts', () => {
     expect(badge(report({ state: 'missing' }))).toEqual({ tone: 'bg-warn', label: 'Missing' });
     expect(badge(report({ state: 'missing', issues: [{ level: 'error', text: 'x' }] }))).toEqual({ tone: 'bg-bad', label: 'Missing' });
   });
+  it('shows a projects folder that is not made yet as a faint dot, not as a warning', () => {
+    const projects = { key: 'projects' as const, state: 'missing' as const, issues: [] };
+    expect(badge(report(projects))).toEqual({ tone: 'bg-faint', label: 'Not made yet' });
+    expect(badge(report({ ...projects, issues: [{ level: 'error', text: 'x' }] }))).toEqual({ tone: 'bg-bad', label: 'Missing' });
+    expect(badge(report({ key: 'inbox', state: 'missing', issues: [] }))).toEqual({ tone: 'bg-warn', label: 'Missing' });
+  });
   it('says the free space once for each disk', () => {
     expect(facts(report({ entries: 1 }))).toBe('1 entry');
     expect(facts(report({ entries: 1000, more_entries: true, other_disk: true, network: 'nfs4' }))).toBe('1000+ entries · 118 GB free · on another disk · network share (nfs4)');

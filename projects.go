@@ -84,7 +84,10 @@ func newProject(id, name, path string, created time.Time) project {
 }
 
 type projectsDisk struct {
-	Version  int       `json:"version"`
+	Version int `json:"version"`
+	// RootID is the id in the mark of the projects folder (projects_managed.go),
+	// or "" while NightAgent has made no project folder.
+	RootID   string    `json:"managed_root_id,omitempty"`
 	Projects []project `json:"projects"`
 }
 
@@ -131,7 +134,7 @@ func projectsPath(s *settings) string {
 
 // readProjects returns the projects of the file. A missing file is an empty
 // list, and a read makes neither the file nor its folder. A file of another
-// version, with an unknown key, with an ID that the API does not write (empty,
+// version, with an unknown key, with an ID that NightAgent does not write (empty,
 // malformed or repeated) or with a state, decisions or origin that this
 // release does not know is an error and stays as it is. A file of the first
 // shape is read too, and the next save writes it in this shape.
@@ -146,6 +149,7 @@ func readProjects(s *settings) (projectsDisk, error) {
 	}
 	var file struct {
 		Version  int            `json:"version"`
+		RootID   *string        `json:"managed_root_id"`
 		Projects []projectEntry `json:"projects"`
 	}
 	dec := json.NewDecoder(bytes.NewReader(b))
@@ -157,6 +161,11 @@ func readProjects(s *settings) (projectsDisk, error) {
 		return empty, fmt.Errorf("unsupported projects version %d", file.Version)
 	}
 	disk := projectsDisk{Version: file.Version, Projects: make([]project, len(file.Projects))}
+	if file.RootID != nil {
+		if disk.RootID = *file.RootID; !projectsRootID.MatchString(disk.RootID) {
+			return empty, fmt.Errorf("the managed_root_id %q is not 32 small hex digits", disk.RootID)
+		}
+	}
 	for i, entry := range file.Projects {
 		p, err := entry.stored()
 		if err != nil {
@@ -258,5 +267,5 @@ func (e *engine) projectsNow() (projectsDisk, error) {
 	if e.projectsFault != nil {
 		return projectsDisk{}, e.projectsFault
 	}
-	return projectsDisk{Version: projectsVersion, Projects: slices.Clone(e.projects.Projects)}, nil
+	return projectsDisk{Version: projectsVersion, RootID: e.projects.RootID, Projects: slices.Clone(e.projects.Projects)}, nil
 }
