@@ -25,7 +25,7 @@ func usefulDescription(t *testing.T, label, help string) {
 }
 
 func TestSourceHelp(t *testing.T) {
-	for _, name := range []string{"folder", "s3"} {
+	for _, name := range []string{"folder", "s3", "sftp"} {
 		kind, ok := sourceKindNamed(name)
 		if !ok {
 			t.Fatalf("source kind %s is not registered", name)

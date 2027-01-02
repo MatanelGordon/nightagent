@@ -291,14 +291,22 @@ func (e *engine) shutdown(reason string, err error) {
 		}
 		e.mu.Unlock()
 		e.tasks.Wait()
+		// After the last task, so that no call of a run is cut short: the
+		// connections of the sources end here. A source that did not close
+		// is named in the last record.
+		closeErr := e.closeAllSources()
 		if err != nil {
 			phase := "running"
 			if !looping {
 				phase = "start"
 			}
-			events.close(serviceFailed, "NightAgent stopped because of an error: "+err.Error(), fields{"phase": phase, "err": err})
+			cause := err
+			if closeErr != nil {
+				cause = errors.Join(err, closeErr)
+			}
+			events.close(serviceFailed, "NightAgent stopped because of an error: "+err.Error(), fields{"phase": phase, "err": cause})
 		} else {
-			events.close(serviceStopped, "NightAgent stopped", fields{"mode": e.mode, "reason": reason, "uptime_s": int(time.Since(e.opened).Seconds())})
+			events.close(serviceStopped, stoppedMessage(closeErr), fields{"mode": e.mode, "reason": reason, "uptime_s": int(time.Since(e.opened).Seconds())})
 		}
 		e.lock.Close()
 	})

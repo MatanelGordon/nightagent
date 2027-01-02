@@ -111,3 +111,13 @@ One step can have several next steps. They start together when it ends, as far a
 - **List.** The shared `Table` named **Projects** with the columns **Project** (the name, with the ID and the path under it in the mono font) and **State**. Below 640 px each row is a card and a long path wraps.
 - **State.** A dot and a word for `status.folder`, the folder as it is now: OK, Folder missing, Cannot be opened, Not checked. The word says it, not the colour alone.
 - **Empty, loading and errors.** "No projects yet" with the folder that prompts work in without a project (the harness folder of `harness.workdir`, named when it is a full path; a relative one such as the default `.` is left out); "Loading projects…"; an error from the API in a `Notice` with **Try again**, such as the 503 `projects_unavailable` message when NightAgent could not read the projects file (it stays until a restart, so trying again does not help then). The section does not ask again by itself.
+
+## The form of an SFTP source
+
+**Settings › Sources › Add source › SFTP** shows only what the chosen sign-in needs.
+
+- **Sign in with** chooses a private key or a password. A key shows **Private key file** and **Private key variable**; a password shows **Password**. A saved password shows as set only, with **Replace** and **Clear**, never its value.
+- **Fetch host key** asks the server for its key without signing in and saves nothing. The result, the key type and the SHA256 fingerprint, is announced to screen readers. **Use this host key** puts the key into the form; **Test connection** and **Save** are still needed. A new host or port drops a fetched key that was not used.
+- **Read only** is on and locked for this kind.
+- **More options** holds **Read connections** (1 to 8, default 3), **Write connections** (1 to 4, default 2) and **Refresh interval** (10s to 1h, default 1m). The form refuses other values before it asks the service: "Use a whole number from 1 to 8.", "Use a time from 10s to 1h."
+- The row of an SFTP source names its folder, such as "Folder sftp://sftp.example.com/prompts", and shows its connections, such as "Connections Read 1 of 3 in use, 1 idle, limited to 2 · Write 0 of 2 in use, none open · Health OK, 1 idle", then "It connects again at HH:MM" while it waits, and the last error of each kind. Other kinds show nothing there. See [the connections of an SFTP source](SOURCES.md#the-connections-of-an-sftp-source).
