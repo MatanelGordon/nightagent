@@ -236,7 +236,8 @@ func TestS3ClaimQueuedCopyUnderALowerLimit(t *testing.T) {
 	}{
 		"one more file":        {func(f *fakeS3) { f.put(added, "new") }, same, []string{one, two, added, prompt}},
 		"a larger file":        {func(f *fakeS3) { f.put(two, "twoo") }, same, []string{one, two, prompt}},
-		"a copy without files": {func(*fakeS3) {}, func(m *filesManifest) { *m = filesManifest{} }, []string{one, two, prompt}},
+		"a copy without files": {func(f *fakeS3) { f.drop(two); f.put(one, "") },
+			func(m *filesManifest) { *m = filesManifest{} }, []string{one, prompt}},
 		"a large file in the place of an empty one": {func(f *fakeS3) { f.drop(two); f.put(one, "large") },
 			func(m *filesManifest) { m.Count, m.Bytes = 1, 0 }, []string{one, prompt}},
 	}
