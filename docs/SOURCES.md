@@ -335,18 +335,21 @@ start compares it with the run: the text that ran is removed, another complete t
 goes back and runs. If it is gone when the start reads it, the claim loses it
 without a word and its chain does not wait; if it is back, it is taken.
 
-The copy runs in any case. When the start cannot take the original away (a prompt
-beside it is invalid, refused or unreadable, the connection is lost in the list or the
-claim, the claim fails, or another prompt of its name chain is held), the original
-stays in the folder and the run remembers it: its step has `original_left`. A later
-start takes a file of that name with the same text and a time at least a second before
-the run started as the original that was left: it is removed by the rule of **After a
-start** and never runs. Another text, a newer time or none, or a change while it is
-read makes a new prompt, and it runs. One younger than 10 minutes waits for a later
-start. A start that takes only such originals removes them at once, although no run is
-made. The mark ends when a complete list lacks the original, the file there is not it,
-or a start removed it, so the same file uploaded again runs. Do not touch a prompt
-that is in the chain.
+The copy runs in any case. When the start cannot take the original away (a prompt beside
+it is invalid, refused or unreadable, the connection is lost, the claim fails, or another
+prompt of its name chain is held), the original stays in the folder and the run remembers
+it: its step has `original_left`, for SFTP, folder and S3 sources. A mark
+belongs to the folder it was made in: a source that points to another folder or server
+(also under a new host name) does not use it, so after a move the original runs once
+more. A source that keeps its files or is read only ignores marks; one that is switched
+off while the copy runs is remembered. A later start takes a file of that name with the
+same text and a time at least a second before the run started as the original that was
+left: it is removed by the rule of **After a start** (`prompt.original_removed` names
+it), is not listed as one that will run, and never runs. Another text, a newer time or
+none, a change while it is read, or new or changed files beside a folder or S3 prompt
+make a new prompt, and it runs. The mark ends when a complete list lacks the original,
+the file there is not it, or a start removed it, so the same file uploaded again runs. Do
+not touch a prompt that is in the chain.
 
 A prompt that gets another text between the moment a start reads it and the claim
 is treated like one that is still being uploaded.
@@ -508,7 +511,9 @@ remain:
   uploaded again soon after the run, count as the original.
 - **The mark goes with its run** when the history removes it, and runs of earlier
   releases have none. A file put back by hand with its old time, before a start has
-  seen the folder without it, counts as the original once.
+  seen the folder without it, counts as the original once. A folder that is empty
+  for a moment (a share not mounted) ends the mark. Another NightAgent on the folder
+  does not know the mark and can take the original by its name and run it.
 - **A slow link.** Removing needs about 9 round trips per prompt: half a second each
   is enough at 50 ms, and on a slower link the next start settles the rest. A later
   step of the same chain waits for it.
