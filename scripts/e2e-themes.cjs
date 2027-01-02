@@ -50,7 +50,7 @@ async function looks() {
     }),
   );
   assert.ok(themes.length >= 4, 'the release has only ' + themes.length + ' themes');
-  const builtIn = await groundOf(path.join(root, 'web', 'src', 'app.css'));
+  const builtIn = await groundOf(path.join(root, 'web', 'src', 'tokens.css'));
   return [{name: '', title: 'NightAgent', ground: builtIn}, ...themes];
 }
 

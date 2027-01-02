@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { guardLeave } from './leave-guard';
+import { guardLeave, stepTaken } from './leave-guard';
 import { goBack, goForward, visit } from './test-history';
 
 const removals: (() => void)[] = [];
@@ -117,6 +117,32 @@ describe('guardLeave', () => {
     page.discard();
     await vi.waitFor(() => expect(hash()).toBe('#one'));
     expect(router).toHaveBeenCalledOnce();
+  });
+
+  // A page compares the address with the one it goes to itself, which is '' while it goes nowhere (PromptsPage).
+  it('asks before an empty address too, so that a dirty draft is not lost on the way out', async () => {
+    await visit('#one', '#prompts/waiting');
+    const ask = vi.fn();
+    removals.push(guardLeave({ blocks: (target) => target !== '', ask }));
+    window.location.hash = '';
+    await vi.waitFor(() => expect(ask).toHaveBeenCalledOnce());
+    expect(hash()).toBe('#prompts/waiting');
+  });
+
+  // Chromium sends no hashchange there, and jsdom does, so here it comes a second time.
+  it('asks once about a step that Moon mode tells of, also when the browser tells of it too', async () => {
+    await visit('#one', '#two');
+    window.history.replaceState(window.history.state, '', '?page=two#two');
+    const { asked, state } = guard();
+    let query = window.location.search;
+    const step = () => { if (query !== window.location.search) { query = window.location.search; stepTaken(); } };
+    window.addEventListener('popstate', step);
+    removals.push(() => window.removeEventListener('popstate', step));
+    window.history.back();
+    await asked(1);
+    await new Promise((done) => setTimeout(done, 50));
+    expect(state.asked).toBe(1);
+    expect(window.location.search + hash()).toBe('?page=two#two');
   });
 
   it('lets an address through that loses nothing, and everything once it is removed', async () => {

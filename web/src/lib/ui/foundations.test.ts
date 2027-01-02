@@ -3,6 +3,8 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const css = readFileSync('src/app.css', 'utf8');
+// The colours live in tokens.css, which app.css imports.
+const tokens = readFileSync('src/tokens.css', 'utf8');
 function sources(folder: string): string[] {
   return readdirSync(folder, { withFileTypes: true }).flatMap(entry => {
     const path = join(folder, entry.name);
@@ -26,15 +28,15 @@ describe('design foundations', () => {
         .map(n => n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4);
       return rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722;
     };
-    const value = (name: string) => css.match(new RegExp('--color-' + name + ': #([a-f0-9]{6})'))![1];
+    const value = (name: string) => tokens.match(new RegExp('--color-' + name + ': #([a-f0-9]{6})'))![1];
     for (const surface of ['ink-950', 'ink-900', 'ink-850', 'ink-800', 'ink-700', 'ink-600']) {
       expect((luminance(value('faint')) + 0.05) / (luminance(value(surface)) + 0.05), surface).toBeGreaterThanOrEqual(4.5);
     }
     // The third level of text is still a level of its own beside the second.
     expect((luminance(value('muted')) + 0.05) / (luminance(value('faint')) + 0.05)).toBeGreaterThanOrEqual(1.25);
     expect(css).toContain('outline: 2px solid var(--color-focus)');
-    expect(css).toContain('--color-link: var(--color-info)');
-    expect(css).toContain('--color-running: color-mix(in srgb, var(--color-info)');
+    expect(tokens).toContain('--color-link: var(--color-info)');
+    expect(tokens).toContain('--color-running: color-mix(in srgb, var(--color-info)');
   });
 
   it('dims a disabled control, so that it differs from one that works', () => {
