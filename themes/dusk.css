@@ -1,7 +1,8 @@
 /* Dusk */
 
 /* The built-in look of the releases before the night palette: violet-grey grounds and a warm amber accent. Its
-   field border is a little lighter than it was, so that it has the 3:1 that every theme of the release keeps.
+   field border is a little lighter than it was, so that it has the 3:1 that every theme of the release keeps. Its warning (--color-warn) is paler than it was, for the same
+   reason as the border: the rules for shipped themes want the states and the accent at least 0.10 apart in Oklab.
    To make your own theme, copy this file to a new name in this folder and change the values. */
 
 :root {
@@ -31,7 +32,7 @@
   --color-info: #9b9fff;
   --color-ok: #4fd18b;
   --color-bad: #ff787e;
-  --color-warn: #ffd37d;
+  --color-warn: #ffe2a8;
 
   /* Corners: of a control, a panel, and what floats above the page. */
   --radius-ctl: 6px;
