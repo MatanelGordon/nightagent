@@ -10,6 +10,15 @@
 
   export let open: boolean;
   export let onclose: () => void;
+  /** Opens the full settings. Without it the link is a plain one. */
+  export let onall: (() => void) | null = null;
+
+  function all(event: MouseEvent): void {
+    onclose();
+    if (!onall || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault();
+    onall();
+  }
 
   const three = (pairs: [string, string][]) => pairs.map(([value, label]) => ({ value, label }));
   const looks = three(([1, 2, 3] as LookID[]).map((id) => [String(id), lookNames[id]]));
@@ -74,7 +83,7 @@
           </div>
         {/if}
 
-        <a class="link gear-all" href="#settings" on:click={onclose}>All settings</a>
+        <a class="link gear-all" href="#settings" on:click={all}>All settings</a>
       </div>
       <p class="help gear-credits">Moon images: NASA's Scientific Visualization Studio, Ernie Wright (USRA), Noah Petro (NASA/GSFC). 3D by three.js (MIT).</p>
     </div>

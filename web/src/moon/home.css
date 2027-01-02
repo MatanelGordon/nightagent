@@ -59,6 +59,10 @@
 .moon-home .word.hot .word-name::after, .moon-home .word:focus-visible .word-name::after { scale: 1 1; }
 .moon-home .word:focus-visible { outline: 0; } .moon-home .word:focus-visible .word-moon { outline: 2px solid var(--color-focus); outline-offset: 5px; }
 .moon-home[data-view="loading"] .word { opacity: 0; }
+/* The pressed moon falls: only its name fades with it. */
+.moon-home .word.leaving { pointer-events: none; } .moon-home .word.leaving .word-hint, .moon-home .word.leaving .mark { opacity: 0 !important; }
+/* The transmission fades every name before its line begins. */
+.moon-app[data-phase="opening"] :is(.moon-words, .moon-help), .moon-app[data-phase="closing"] :is(.moon-words, .moon-help) { opacity: var(--names, 1); }
 
 /* ---- the plain view: no 3D, the same pages ---- */
 .moon-home[data-view="plain"] { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 520px); align-content: center; align-items: center; gap: 24px 72px; padding: 96px max(48px, 9vw); }

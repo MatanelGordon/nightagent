@@ -21,15 +21,23 @@
   import type { MoonFacts, MoonPageID, Place } from './contracts';
   import { moonFacts } from './facts';
   import Home from './Home.svelte';
+  import { moonOptions } from './options';
   import PageLayer from './PageLayer.svelte';
+  import ReportsList from './pages/ReportsList.svelte';
   import { moonsFor } from './registry';
+  import { readTuning } from './scene/tuning';
+  import { testHook } from './support';
+  import GearPanel from './ui/GearPanel.svelte';
+  import { createTransmission, type Transmission } from './ui/transmission';
+  import TransmissionFrame from './ui/TransmissionFrame.svelte';
 
-  // Two seams for the tests: the pages of the app, and the home.
+  // Three seams for the tests: the pages of the app, the home, and the transmission.
   export let loaders: typeof appPages = appPages;
   export let homeView: typeof Home = Home;
+  export let transmissionOf: typeof createTransmission = createTransmission;
 
   type Phase = 'home' | 'opening' | 'page' | 'closing';
-  // Until the transmission is joined a page fades in and out, as it always does with reduced motion.
+  // With reduced motion a page fades in and out, and there is no transmission.
   const fadeSeconds = 0.18;
   const moons = moonsFor(loaders);
 
@@ -60,6 +68,9 @@
   let home: Home | undefined;
   let layer: PageLayer | undefined;
   let fading: Animation | undefined;
+  let effect: Transmission | undefined;
+  let travelled = false;
+  let gearOpen = false;
 
   const view = createPageView(loaders, parseHash(window.location.hash));
   const router = createHashRouter(window, shown);
@@ -68,7 +79,7 @@
   async function shown(route: Route) {
     if (!place) return tick();
     const mine = ++visit;
-    // #reports is an address of Moon mode only. Until its list is joined it shows Runs.
+    // #reports is an address of Moon mode only: a view of History, so the route is the one of Runs.
     await view.show(route.unknown && place.tab === 'reports' ? parseHash('#runs') : route);
     if (mine !== visit || !place) return;
     seen = place;
@@ -104,18 +115,21 @@
     arrived = false;
     wantsFocus = true;
     phase = 'opening';
-    home?.depart(moonOf(next), fadeSeconds);
+    gearOpen = false;
+    const moving = !still(), pace = paceNow();
+    const seconds = !moving ? fadeSeconds : travelled ? pace.later : pace.first;
+    travelled = true;
+    home?.depart(moonOf(next), seconds);
     await tick();
     if (mine !== turn || !layer) return;
     const box = layer.element();
     box.focus({ preventScroll: true });
-    await fade(box, 1);
-    if (mine !== turn) return;
+    if (!await travel('open', box, moving, seconds) || mine !== turn) return;
     // At rest the window scrolls again, from where the page has scrolled the layer meanwhile.
     const top = box.scrollTop;
     phase = 'page';
     await tick();
-    fading?.cancel();
+    rest();
     if (top) window.scrollTo(0, top);
     focusTitle();
   }
@@ -130,15 +144,50 @@
   }
 
   async function close(mine: number, box: HTMLElement | undefined) {
-    const from = moonOf(seen);
-    home?.arrive(fadeSeconds);
-    if (box) await fade(box, 0);
+    const from = moonOf(seen), moving = !still(), seconds = moving ? paceNow().close : fadeSeconds;
+    home?.arrive(seconds);
+    if (box && !await travel('close', box, moving, seconds)) return;
     if (mine !== turn) return;
     phase = 'home';
     seen = null;
     await tick();
+    rest();
+    // The next page has a layer of its own.
+    effect = undefined;
+    testHook({ transmission: null });
     home?.release();
     home?.focusMoon(from);
+  }
+
+  const still = () => $moonOptions.still ?? (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const paceNow = () => readTuning(window.location.search, $moonOptions).pace;
+
+  // The way in or out. False when it was turned around before its end.
+  async function travel(way: 'open' | 'close', box: HTMLElement, moving: boolean, seconds: number): Promise<boolean> {
+    if (!moving) {
+      effect?.reset();
+      await fade(box, way === 'open' ? 1 : 0);
+      return true;
+    }
+    fading?.cancel();
+    fading = undefined;
+    effect ??= transmissionOf(box, { reduced: still });
+    testHook({ transmission: effect });
+    const done = effect[way](seconds);
+    unseen();
+    return done;
+  }
+
+  // Nothing is drawn in a hidden tab, so no animation would end there.
+  function unseen() {
+    if (document.hidden && (phase === 'opening' || phase === 'closing')) effect?.finish();
+  }
+
+  // Takes every animation away: the layer is plain document flow again.
+  function rest() {
+    fading?.cancel();
+    fading = undefined;
+    effect?.reset();
   }
 
   // Ends after its time, also where nothing is drawn (a hidden tab). A fade that is turned around goes on from where it is.
@@ -192,9 +241,13 @@
   window.addEventListener('hashchange', hashChanged, { capture: true });
   window.addEventListener('popstate', stepped);
   window.addEventListener('keydown', keydown);
+  document.addEventListener('visibilitychange', unseen);
   onDestroy(() => {
     turn++;
     visit++;
+    rest();
+    testHook({ transmission: null });
+    document.removeEventListener('visibilitychange', unseen);
     window.removeEventListener('hashchange', hashChanged, { capture: true });
     window.removeEventListener('popstate', stepped);
     window.removeEventListener('keydown', keydown);
@@ -263,14 +316,17 @@
 
 <IconSprite />
 <NoticeHost />
-<div class="moon-app" data-phase={phase}>
+<div class="moon-app" data-phase={phase} style:--stone={stone || null}>
   <div class="moon-behind" inert={phase !== 'home'}>
-    <svelte:component this={homeView} bind:this={home} pages={moons} {facts} covered={phase === 'page'} onopen={(id) => open(moons.find((moon) => moon.id === id)?.hash ?? '')} onwarm={warm} ongear={() => open('#settings')} onlogo={null} />
+    <svelte:component this={homeView} bind:this={home} pages={moons} {facts} covered={phase === 'page'} onopen={(id) => open(moons.find((moon) => moon.id === id)?.hash ?? '')} onwarm={warm} ongear={() => { gearOpen = true; }} onlogo={null} />
   </div>
   {#if seen}
-    <PageLayer bind:this={layer} place={seen} {label} {current} {stone} {phase} banner={atRisk ? riskHeight : 0} onhome={goHome}>
+    <PageLayer bind:this={layer} place={seen} {label} {current} {stone} {phase} banner={riskHeight} onhome={goHome}>
       <svelte:fragment slot="risk">
-        {#if atRisk}<p role="status" data-risk bind:offsetHeight={riskHeight} class="border-b border-bad/40 bg-bad/10 px-4 py-2 text-sm text-bad">The Data folder is outside the volume. Its files are lost when the container is made again. <a class="link underline" href={settingsAddress('folders')}>Folders &amp; history</a></p>{/if}
+        <div bind:offsetHeight={riskHeight}>
+        {#if facts.online === false}<p role="status" class="border-b border-bad/40 bg-bad/10 px-4 py-2 text-sm text-bad">Service offline</p>{/if}
+        {#if atRisk}<p role="status" data-risk class="border-b border-bad/40 bg-bad/10 px-4 py-2 text-sm text-bad">The Data folder is outside the volume. Its files are lost when the container is made again. <a class="link underline" href={settingsAddress('folders')}>Folders &amp; history</a></p>{/if}
+        </div>
       </svelte:fragment>
       {#if arrived}
         {#if $view.failed}
@@ -278,6 +334,8 @@
           <Empty state="error" title="This page could not load" description="NightAgent was updated, or the connection was lost.">
             <div class="mt-4"><Button label="Reload the page" variant="primary" onclick={() => window.location.reload()} /></div>
           </Empty>
+        {:else if seen.tab === 'reports'}
+          <ReportsList />
         {:else if route.id === 'schedule' || route.id === 'schedule-edit'}
           {#key route.hash}
             <svelte:component this={$view.page} title={route.title} />
@@ -291,4 +349,6 @@
       <p class="float fixed left-1/2 top-16 z-40 -translate-x-1/2 px-3 py-2 text-sm" role="status">Loading {$view.slow}…</p>
     {/if}
   {/if}
+  <TransmissionFrame />
 </div>
+<GearPanel open={gearOpen} onclose={() => { gearOpen = false; }} onall={() => open('#settings')} />
