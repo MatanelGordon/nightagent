@@ -12,6 +12,7 @@
 const assert = require('node:assert/strict');
 const {launch} = require('./e2e-browser.cjs');
 const {watch} = require('./e2e-chain-support.cjs');
+const {until} = require('./e2e-locator.cjs');
 const {limit} = require('./e2e-time.cjs');
 const {dailySchedule, withService} = require('./e2e-schedule-support.cjs');
 const plain = require('./e2e-moon-plain.cjs');
@@ -75,6 +76,7 @@ async function exercise(browsers, service, {check, summary}) {
     await plain.checkSettings({check}, service, bare.page);
     await plain.checkInterface({check}, service, bare.page);
     await plain.checkPhone({check}, service, bare.page);
+    await plain.checkZoom({check}, service, bare.page);
     await plain.checkMotion({check}, service, browsers.off);
 
     console.log('\nWhat is loaded');
@@ -93,8 +95,15 @@ async function exercise(browsers, service, {check, summary}) {
         await visit(auto.page, service.app);
         await auto.page.locator('[data-view]').first().waitFor();
         await moon(auto.page, 'schedules').waitFor();
-        const view = await auto.page.locator('.moon-home').getAttribute('data-view');
-        assert.ok(['plain', 'orbit'].includes(view), `the home is ${view}`);
+        // The moons can be used while the 3D view is still loading, so they do not say that it is there.
+        await until(
+          'the plain or the 3D view',
+          async () =>
+            ['plain', 'orbit'].includes(
+              await auto.page.locator('.moon-home').getAttribute('data-view'),
+            ),
+          limit(60000),
+        );
         await moon(auto.page, 'schedules').focus();
         await auto.page.keyboard.press('Enter');
         await auto.page.locator('[data-moon-page="schedules"]').waitFor();

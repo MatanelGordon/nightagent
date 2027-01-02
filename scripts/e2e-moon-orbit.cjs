@@ -69,6 +69,40 @@ async function checkOrbit({check}, service, page) {
       assert.equal(await page.locator('[data-moon]').count(), 4);
     },
   );
+  await check(
+    'while the 3D view loads, the moons can be seen and used in the plain list',
+    async () => {
+      const scene = /\/stage-[^/]+\.js$/;
+      let arrive;
+      const held = new Promise((resolve) => (arrive = resolve));
+      await page.route(scene, async (route) => {
+        await held;
+        await route.continue();
+      });
+      try {
+        await visit(page, service.app, '&force');
+        await page.getByText('The 3D view is loading.').waitFor();
+        assert.equal(await page.locator('.moon-home').getAttribute('data-view'), 'loading');
+        const boxes = [];
+        for (const id of ['runs', 'history', 'schedules', 'logs'])
+          boxes.push(JSON.stringify(await moon(page, id).boundingBox()));
+        assert.equal(new Set(boxes).size, 4, `the moons lie on each other: ${boxes.join(' ')}`);
+        await moon(page, 'logs').click();
+        await layer(page, 'logs').waitFor();
+        await page.keyboard.press('Escape');
+        await layer(page).waitFor({state: 'detached'});
+        arrive();
+        await until(
+          'the 3D view',
+          async () => (await page.locator('.moon-home').getAttribute('data-view')) === 'orbit',
+          limit(60000),
+        );
+      } finally {
+        arrive();
+        await page.unroute(scene);
+      }
+    },
+  );
   await check('a wheel turn changes the front moon, and an arrow key moves the focus', async () => {
     await orbit(page, service.app);
     const first = await stage(page, 's.front()');

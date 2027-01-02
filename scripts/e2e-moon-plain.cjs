@@ -470,6 +470,28 @@ async function checkPhone({check}, service, page) {
   );
 }
 
+async function checkZoom({check}, service, page) {
+  await check(
+    '320 x 180, as at a zoom of 400 %: an arrow key brings the moon with the focus into sight',
+    async () => {
+      await page.setViewportSize({width: 320, height: 180});
+      try {
+        await home(service, page);
+        for (const id of MOONS) {
+          await page.keyboard.press('ArrowDown');
+          await until(`the focus to be on the ${id} moon`, () => onMoon(page, id));
+          await until(`the ${id} moon to be in sight`, async () => {
+            const box = await moon(page, id).boundingBox();
+            return box && box.y + box.height / 2 > 0 && box.y + box.height / 2 < 180;
+          });
+        }
+      } finally {
+        await page.setViewportSize(desktop);
+      }
+    },
+  );
+}
+
 async function checkMotion({check}, service, browser) {
   await check(
     'reduced motion: the home is still, nothing animates, and the page just fades in',
@@ -513,4 +535,5 @@ module.exports = {
   checkPhone,
   checkSettings,
   checkWalk,
+  checkZoom,
 };
