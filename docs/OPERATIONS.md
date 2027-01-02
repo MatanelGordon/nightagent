@@ -161,7 +161,7 @@ For a standalone installation under your own account, run `PREFIX/bin/nightagent
 3. Set `recurring.enabled: true` in Settings or the YAML file. Run `doctor` to test the folder lock, and that Node runs if you allow scripts.
 4. Enable the schedule and watch its first run.
 
-`scheduled/` must be apart from the inbox, results, responses and archive folders, and only one NightAgent service may use it. Other people can edit it over the share. To change several files at once, disable the schedule, copy the files, then enable it. Keep unrelated files and folders out of the schedule folders, because they block saves from the browser. A schedule folder that disappears or cannot be read counts as removed, also when its drive is unmounted. A date that was waiting is then dropped.
+`scheduled/` must be apart from the inbox, results, responses and archive folders, and only one NightAgent service may use it. Other people can edit it over the share. To change several files at once, disable the schedule, copy the files, then enable it. Keep unrelated files and folders out of the schedule folders, because they block saves from the browser. A schedule folder that disappears from `scheduled/` counts as removed, and a date that was waiting is then dropped. When `scheduled/` itself goes away, as when its drive is unmounted, the schedules are suspended and kept, see [What uses a project](PROJECTS.md#what-uses-a-project).
 
 A one-minute schedule creates 1,440 runs a day. NightAgent removes their prompt copies after `history.keep_days` and their step output after `logs.step_keep_days`, but never their answers, reports or run pages. Watch the disk space in `diagnostics`.
 
