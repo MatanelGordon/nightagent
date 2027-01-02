@@ -79,6 +79,10 @@ type step struct {
 	Publish *publishState `json:"publish,omitempty"`
 	// Detached keeps a queued prompt local after its source is removed.
 	Detached bool `json:"detached,omitempty"`
+	// OriginalLeft says that this step ran a copy from the chain and that the start
+	// left its original in the source, where it must not run again. It is the place
+	// of the original (originalPlace), and is cleared when the original is gone.
+	OriginalLeft string `json:"original_left,omitempty"`
 	// RequiresSuccess says that it runs only if every step it waits for
 	// succeeded. A run from before this key has none, which reads as true.
 	RequiresSuccess *bool `json:"requires_success,omitempty"`

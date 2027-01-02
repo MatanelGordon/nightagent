@@ -188,7 +188,7 @@ func (f *folderSource) claimCollected(ctx context.Context, lease sourceLease, en
 		if err != nil {
 			return nil, err
 		}
-		if entries[i].Files == nil {
+		if entries[i].Files == nil && !entries[i].Left { // Files that came beside what a run left are of no run.
 			entries[i].Files = current.Files
 		}
 		ledger = appendLedger(ledger, f.claimOf(entries[i], lease.Start.Token))
@@ -290,6 +290,7 @@ func (f *folderSource) finish(ctx context.Context, lease sourceLease, committed 
 		}
 		ledger = removeLedgerTaken(ledger, entry.Name, lease.Start.Token)
 		current, err := f.currentTaken(ctx, entry.Name)
+		var refused *filesError
 		// Older callers of the source contract claim through folderSource.Claim,
 		// which predates the durable engine claim. They have no ledger manifest;
 		// use the current one only for that compatibility path. Engine starts
@@ -300,6 +301,10 @@ func (f *folderSource) finish(ctx context.Context, lease sourceLease, committed 
 		switch {
 		case errors.Is(err, errPromptGone):
 			continue
+		case entry.Left && (taken.Files == nil || taken.Files.Count == 0) && errors.As(err, &refused):
+			// The run had no files, so this is a new prompt. Of files that it had, a lower
+			// limit can be the reason, and that does not make them new.
+			left = append(left, sourceLeft{Name: entry.Name, Why: "changed", Err: err})
 		case err != nil:
 			ledger = appendLedger(ledger, taken)
 			left = append(left, sourceLeft{Name: entry.Name, Why: "unreadable", Err: err})

@@ -43,19 +43,24 @@ import (
 // of every folder: on a slow link one of them can need more time than a start
 // has, and what comes after it would never be settled.
 //
+// It looks at no more folders and files than the list of the claims does
+// (sftpFindClaims), because a server can name any number of them. Past a limit it
+// settles what it found and says with unsettled that there is more. That is no
+// error: a backlog gets smaller only here, so the next start goes on with it.
+//
 // aside is for the report of Finish, also when an error ends the work: what was
 // moved to replaced, and what changed while it was read or before its delete.
-func (s *sftpSource) settleInstance(conn *sftpConn, start sourceStart, instance string) (aside []sourceLeft, err error) {
+func (s *sftpSource) settleInstance(conn *sftpConn, start sourceStart, instance string) (aside []sourceLeft, unsettled bool, err error) {
 	folder, err := sftpLookFolders(conn, s.folder, sftpOwnFolder, sftpClaimsFolder, instance)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+		return nil, false, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	infos, err := sftpClaimListing(conn, folder)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	type largeClaim struct {
 		token, folder string
@@ -69,19 +74,32 @@ func (s *sftpSource) settleInstance(conn *sftpConn, start sourceStart, instance 
 			return err == nil && sftpRested(changed, now, sftpRunAge(start.Saved[token])), err
 		})
 	}
-	for _, info := range infos {
+	folders, files := 0, 0
+	for _, info := range sftpOncePerName(infos) {
 		token, source, ok := sftpClaimOf(info)
 		if !ok || source != s.config.ID {
 			continue
 		}
+		if folders == sftpClaimFoldersMost || files == sftpClaimFilesMost {
+			unsettled = true
+			break
+		}
+		folders++
 		below, err := sftpLookFolders(conn, s.folder, sftpClaimFolder(instance, token, source)...)
 		if errors.Is(err, fs.ErrNotExist) { // A late Finish has just done it.
 			continue
 		}
 		if err != nil {
-			return aside, err
+			return aside, unsettled, err
 		}
-		moved, left, err := s.settleFolder(conn, token, below, func(name string) bool { return start.ran(token, name) }, func(file os.FileInfo) sftpClaimFate {
+		claims, err := sftpFolderClaims(conn, below)
+		if err != nil {
+			return aside, unsettled, err
+		}
+		room := sftpClaimFilesMost - files
+		files += min(len(claims), room)
+		unsettled = len(claims) > room
+		moved, left := s.settleClaims(conn, token, below, claims, room, func(name string) bool { return start.ran(token, name) }, func(file os.FileInfo) sftpClaimFate {
 			if file.Size() > sftpSettleSmall {
 				large = append(large, largeClaim{token, below, file})
 				return sftpClaimFate{end: claimStays}
@@ -89,13 +107,10 @@ func (s *sftpSource) settleInstance(conn *sftpConn, start sourceStart, instance 
 			return fateOf(token, below, file.Name())
 		})
 		aside = append(aside, moved...)
-		if err != nil {
-			return aside, err
-		}
 		kept, err := sftpKeptAtBegin(conn, left)
 		aside = append(aside, kept...)
 		if err != nil {
-			return aside, err
+			return aside, unsettled, err
 		}
 	}
 	slices.SortStableFunc(large, func(a, b largeClaim) int { return cmp.Compare(a.file.Size(), b.file.Size()) })
@@ -105,7 +120,7 @@ func (s *sftpSource) settleInstance(conn *sftpConn, start sourceStart, instance 
 		kept, err := sftpKeptAtBegin(conn, left)
 		aside = append(append(aside, moved...), kept...)
 		if err != nil {
-			return aside, err
+			return aside, unsettled, err
 		}
 		if ended {
 			if rest, err := sftpClaimListing(conn, item.folder); err == nil && len(rest) == 0 {
@@ -113,7 +128,7 @@ func (s *sftpSource) settleInstance(conn *sftpConn, start sourceStart, instance 
 			}
 		}
 	}
-	return aside, nil
+	return aside, unsettled, nil
 }
 
 // sftpSettleSmall is the size up to which a claimed file is compared at once.
@@ -178,13 +193,17 @@ type sftpClaimFate struct {
 // go first, because Finish has little time and they matter most, and of them the
 // small ones.
 func (s *sftpSource) settleFolder(conn *sftpConn, token, folder string, ran func(name string) bool, fate func(os.FileInfo) sftpClaimFate) (aside, left []sourceLeft, err error) {
-	infos, err := sftpClaimListing(conn, folder)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil, nil
-	}
-	if err != nil {
+	claims, err := sftpFolderClaims(conn, folder)
+	if err != nil || claims == nil {
 		return nil, nil, err
 	}
+	aside, left = s.settleClaims(conn, token, folder, claims, len(claims), ran, fate)
+	return aside, left, nil
+}
+
+// settleClaims is settleFolder for what its listing has, but for no more than most
+// of the files.
+func (s *sftpSource) settleClaims(conn *sftpConn, token, folder string, infos []os.FileInfo, most int, ran func(name string) bool, fate func(os.FileInfo) sftpClaimFate) (aside, left []sourceLeft) {
 	var first, others []os.FileInfo
 	for _, info := range infos {
 		switch name := info.Name(); {
@@ -196,6 +215,8 @@ func (s *sftpSource) settleFolder(conn *sftpConn, token, folder string, ran func
 		}
 	}
 	slices.SortStableFunc(first, func(a, b os.FileInfo) int { return cmp.Compare(a.Size(), b.Size()) })
+	first = first[:min(len(first), most)]
+	others = others[:min(len(others), most-len(first))]
 	kept := len(infos)
 	settle := func(info os.FileInfo, to sftpClaimFate) {
 		moved, stays, ended := s.settleFile(conn, token, folder, info.Name(), to)
@@ -217,7 +238,7 @@ func (s *sftpSource) settleFolder(conn *sftpConn, token, folder string, ran func
 	if kept == 0 {
 		sftpDropFolder(conn, folder)
 	}
-	return aside, left, nil
+	return aside, left
 }
 
 // settleFile ends one claimed file. ended says that it is not in the claim folder
@@ -394,13 +415,15 @@ func (s *sftpSource) Finish(ctx context.Context, lease sourceLease, committed bo
 // finishClaims is Finish for a start that claimed something.
 func (s *sftpSource) finishClaims(ctx context.Context, lease sourceLease, state *sftpLease, committed bool, taken []sourceEntry) []sourceLeft {
 	ran := map[string]string{} // the digest of each prompt that ran
+	earlier := map[string]bool{}
 	if committed && s.snapshot() == "move" {
 		for _, entry := range taken { // The claim read the file, so it knows the text as well.
 			ran[entry.Name] = cmp.Or(entry.Digest, state.digests[entry.Name])
+			earlier[entry.Name] = entry.Left
 		}
 	}
 	var left []sourceLeft
-	changed := map[string]error{}
+	changed, young := map[string]error{}, map[string]bool{}
 	err := s.withWrite(ctx, func(conn *sftpConn) error {
 		folder, err := sftpLookFolders(conn, s.folder, state.folder...)
 		if errors.Is(err, fs.ErrNotExist) {
@@ -420,6 +443,10 @@ func (s *sftpSource) finishClaims(ctx context.Context, lease sourceLease, state 
 			fate := sftpTextFate(conn, folder, file.Name(), []string{ran[name]}, func(changed time.Time) (bool, error) {
 				return sftpRested(changed, state.made, 0), nil // The run is new, so its age says nothing.
 			})
+			if fate.ran && earlier[name] {
+				young[name] = true
+				return sftpClaimFate{end: claimBack}
+			}
 			switch fate.end {
 			case claimBack:
 				changed[name] = errTakenChanged
@@ -450,8 +477,12 @@ func (s *sftpSource) finishClaims(ctx context.Context, lease sourceLease, state 
 	}
 	for _, item := range left { // It is still claimed, so nothing of it is in the folder yet.
 		delete(changed, item.Name)
+		delete(young, item.Name)
 	}
 	for _, entry := range taken {
+		if young[entry.Name] {
+			left = append(left, sourceLeft{Name: entry.Name, Why: "not_removed", Err: errSFTPNotRested})
+		}
 		if err := changed[entry.Name]; err != nil {
 			left = append(left, sourceLeft{Name: entry.Name, Why: "changed", Err: err})
 		}
@@ -534,6 +565,33 @@ func sftpLookFolders(conn *sftpConn, root string, names ...string) (string, erro
 		}
 	}
 	return full, nil
+}
+
+// sftpFolderClaims lists the folder of one start, each name once. It is nil, which
+// an empty folder is not, when the folder is gone.
+func sftpFolderClaims(conn *sftpConn, folder string) ([]os.FileInfo, error) {
+	infos, err := sftpClaimListing(conn, folder)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return sftpOncePerName(infos), nil
+}
+
+// sftpOncePerName leaves out what a listing names again. No folder has a name
+// twice, but a server can say so, and each time would be looked at.
+func sftpOncePerName(infos []os.FileInfo) []os.FileInfo {
+	seen := make(map[string]bool, len(infos))
+	once := make([]os.FileInfo, 0, len(infos))
+	for _, info := range infos {
+		if !seen[info.Name()] {
+			seen[info.Name()] = true
+			once = append(once, info)
+		}
+	}
+	return once
 }
 
 // sftpClaimListing lists one folder of the claims, with the limits of a listing

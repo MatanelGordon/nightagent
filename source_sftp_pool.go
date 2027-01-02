@@ -4,8 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"sync"
 	"time"
+
+	"github.com/pkg/sftp"
 )
 
 // Limits of the pool that the shared interface file does not name.
@@ -174,7 +177,10 @@ func (p *sftpPool) release(ctx context.Context, lease *sftpPoolLease, whole bool
 	c.busy--
 	delete(p.leases, lease)
 	closed := p.closed
-	keep := whole && !closed && ctx.Err() == nil && lease.epoch == p.epoch && !lease.conn.Dead()
+	// A call can hear that the connection ended before Dead says so, and the next call
+	// would get the same one.
+	lost := lease.conn.Dead() || errors.Is(err, sftp.ErrSSHFxConnectionLost) || errors.Is(err, io.EOF)
+	keep := whole && !closed && ctx.Err() == nil && lease.epoch == p.epoch && !lost
 	if keep {
 		c.idle = append(c.idle, sftpPoolIdle{conn: lease.conn, epoch: lease.epoch, since: now})
 	}

@@ -328,7 +328,10 @@ func (e *engine) queueView(s *settings, q *queueState) queueListView {
 		}
 		chains = append(chains, view)
 	}
-	waiting, runs := byNameCounts(context.Background(), s, q, e.currentSources().byID[defaultSourceID])
+	e.mu.Lock()
+	holds := e.sourceHolds()
+	e.mu.Unlock()
+	waiting, runs := byNameCounts(context.Background(), s, q, holds, e.currentSources().byID[defaultSourceID])
 	return queueListView{
 		Revision: q.Revision, Chains: chains, Entries: e.queueEntryViews(s, q), Steps: e.pickableSteps(q),
 		ByName: map[string]any{"source": "", "waiting": waiting, "runs": runs},

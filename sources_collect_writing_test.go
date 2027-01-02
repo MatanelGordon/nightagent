@@ -22,19 +22,28 @@ func sftpWritingEngine(t *testing.T, server *sftpClaimServer) (e *engine, start 
 	e = withSources(t, s, src)
 	return e, func() ([]string, error) {
 		t.Helper()
-		r, err := triggered(e, "manual")
-		if err != nil {
-			return nil, err
-		}
-		var texts []string
-		for _, step := range r.Steps {
-			raw, err := os.ReadFile(filepath.Join(s.folder("archive"), r.ID, step.Name))
-			must(t, err)
-			texts = append(texts, string(raw))
-		}
-		locked(e, r.ID, func(r *run) { r.Finished = time.Now() }) // so that the next one can start
-		return texts, nil
+		return startedTexts(t, e, 0)
 	}
+}
+
+// startedTexts makes a start whose run began this long ago, and gives the texts
+// of the run, which is over then.
+func startedTexts(t *testing.T, e *engine, ago time.Duration) ([]string, error) {
+	t.Helper()
+	e.mu.Lock()
+	r, err := e.trigger("manual", time.Now().Add(-ago))
+	e.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	var texts []string
+	for _, step := range r.Steps {
+		raw, err := os.ReadFile(filepath.Join(e.s.folder("archive"), r.ID, step.Name))
+		must(t, err)
+		texts = append(texts, string(raw))
+	}
+	locked(e, r.ID, func(r *run) { r.Finished = time.Now() }) // so that the next one can start
+	return texts, nil
 }
 
 // writing gives every file whose path has part a new time at each read, as an
@@ -58,7 +67,12 @@ func keptReports(log *capturedEvents) string {
 
 func sftpQueueCopy(t *testing.T, e *engine, name string) {
 	t.Helper()
-	if answer := send(e, http.MethodPost, "/api/queue", `{"source":"drop","file":"`+name+`","new_chain":true}`, nil); answer.Code != http.StatusCreated {
+	queueCopyOf(t, e, "drop", name)
+}
+
+func queueCopyOf(t *testing.T, e *engine, source, name string) {
+	t.Helper()
+	if answer := send(e, http.MethodPost, "/api/queue", `{"source":"`+source+`","file":"`+name+`","new_chain":true}`, nil); answer.Code != http.StatusCreated {
 		t.Errorf("the prompt was not added to the chain: %d %s", answer.Code, answer.Body)
 	}
 }

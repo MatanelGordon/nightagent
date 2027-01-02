@@ -48,7 +48,10 @@ type sourceEntry struct {
 	// Copied is the original of a prompt whose copy in the chain runs instead. A
 	// start takes it only to remove it, so it is no step of a chain of the source.
 	Copied bool
-	Files  *filesManifest
+	// Left is a Copied one that an earlier run left in the source. No run has its text
+	// under the token of this start, so it must not stay claimed after it.
+	Left  bool
+	Files *filesManifest
 }
 
 type sourceStart struct {
