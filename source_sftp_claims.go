@@ -36,7 +36,12 @@ type sftpLease struct {
 	claimed bool              // Claim has begun, so there may be something to settle
 	sent    map[string]bool   // the prompts whose rename was sent: true while one may be claimed
 	digests map[string]string // the text of each claimed prompt, as it was read in the claim folder
-	aside   []sourceLeft      // what Begin set aside or had to leave, for the report of Finish
+	made    time.Time         // the time of the claim folder, which is the clock of the server
+	young   map[string]bool   // the claimed originals of copies that were not quiet: Finish keeps them claimed
+	// For the report of Finish:
+	aside     []sourceLeft // what Begin set aside or had to leave
+	left      []sourceLeft // what Claim left in the folder, because it was written to just now
+	unsettled bool         // the time of Begin was not enough for every earlier claim
 }
 
 var errSFTPLease = errors.New("invalid SFTP source lease")
@@ -68,9 +73,9 @@ func (s *sftpSource) Begin(ctx context.Context, start sourceStart) (sourceLease,
 		return sourceLease{}, errors.New("the token of the start is not a file name")
 	}
 	var aside []sourceLeft
-	err := s.withWrite(ctx, func(conn *sftpConn) error {
-		moved, err := s.settleInstance(conn, start, instance)
-		aside = append(aside, moved...)
+	unsettled := false
+	err := s.withWrite(ctx, func(conn *sftpConn) (err error) {
+		aside, unsettled, err = s.settleInTime(conn, start, instance)
 		if err != nil {
 			return fmt.Errorf("the earlier claims cannot be settled: %w", err)
 		}
@@ -82,7 +87,7 @@ func (s *sftpSource) Begin(ctx context.Context, start sourceStart) (sourceLease,
 	if err != nil {
 		return sourceLease{}, err
 	}
-	state := &sftpLease{folder: sftpClaimFolder(instance, start.Token, s.config.ID), sent: map[string]bool{}, digests: map[string]string{}, aside: aside}
+	state := &sftpLease{folder: sftpClaimFolder(instance, start.Token, s.config.ID), sent: map[string]bool{}, digests: map[string]string{}, young: map[string]bool{}, aside: aside, unsettled: unsettled}
 	return sourceLease{Start: start, state: state}, nil
 }
 
@@ -94,7 +99,12 @@ func (s *sftpSource) Begin(ctx context.Context, start sourceStart) (sourceLease,
 // A chain with a prompt that was written just now is taken last, after one wait
 // for all of them (source_sftp_quiet.go). When one is still being written, or the
 // time of the start is not enough for the wait, its chain is lost for this start
-// and stays in the folder untouched.
+// and stays in the folder untouched. The same holds for all of them when the
+// claim after the wait fails: what was taken before runs all the same, and Finish
+// or the next Begin gives back what that claim may have moved.
+//
+// The original of a copy in the chain is a chain of its own: no other prompt
+// decides about it, and it decides about none.
 //
 // On an error some prompts may be claimed, also one whose answer was lost. The
 // caller then ends the lease with Finish, which gives them all back.
@@ -106,27 +116,28 @@ func (s *sftpSource) Claim(ctx context.Context, lease sourceLease, entries []sou
 	if state == nil {
 		return nil, errSFTPLease
 	}
-	chainOf, err := sourceChainNames(s.settings)
+	named, err := sourceChainNames(s.settings)
 	if err != nil {
 		return nil, err
 	}
+	chainOf := func(entry sourceEntry) string {
+		if entry.Copied {
+			return "/" + entry.Name // No chain has a slash in its name.
+		}
+		return named(entry.Name)
+	}
+	state.left = nil
 	var lost, watch []sourceEntry
-	err = s.withWrite(ctx, func(conn *sftpConn) error {
-		if s.claimMode == sftpClaimAtomic && !conn.renamesAtomically() {
-			return errSFTPNotAtomic
-		}
-		state.claimed = true
-		folder, err := sftpMakeFolders(conn, s.folder, state.folder...)
-		if err != nil {
-			return err
-		}
+	var young []string
+	err = s.withClaims(ctx, state, func(conn *sftpConn, folder string) error {
 		conn.allow(sftpAnswerBytes)
 		made, err := conn.Lstat(folder)
 		if err != nil {
 			return fmt.Errorf("the claim folder cannot be looked at: %w", conn.problem(err))
 		}
+		state.made = made.ModTime()
 		var quiet []sourceEntry
-		quiet, watch = sftpQuietSplit(entries, made.ModTime(), chainOf)
+		quiet, watch, young = sftpQuietSplit(entries, state.made, chainOf)
 		lost, err = s.takePrompts(conn, lease.Start.Token, state, folder, quiet, chainOf)
 		return err
 	})
@@ -139,29 +150,51 @@ func (s *sftpSource) Claim(ctx context.Context, lease sourceLease, entries []sou
 		return nil, err
 	}
 	if !enough {
-		return append(lost, watch...), nil
+		return s.leavePrompts(state, len(entries), append(lost, watch...), watch, young)
 	}
-	err = s.withWrite(ctx, func(conn *sftpConn) error {
+	var gone, left, refused []sourceEntry
+	var written []string
+	err = s.withClaims(ctx, state, func(conn *sftpConn, folder string) (err error) {
+		var quiet []sourceEntry
+		if quiet, gone, left, written, err = s.stillQuiet(conn, state, watch, chainOf); err != nil {
+			return err
+		}
+		refused, err = s.takePrompts(conn, lease.Start.Token, state, folder, quiet, chainOf)
+		return err
+	})
+	if err != nil {
+		if lost = append(lost, watch...); len(lost) == len(entries) {
+			return lost, err // Nothing else was taken, so nothing would show the failure.
+		}
+		state.leave(watch, fmt.Errorf("it was written to just before the start, and it could not be claimed after the wait: %w", err))
+		return lost, nil
+	}
+	lost = append(append(append(lost, gone...), refused...), left...)
+	return s.leavePrompts(state, len(entries), lost, left, written)
+}
+
+// withClaims runs a part of Claim in the claim folder, which it makes. Each part
+// has its own connection, and the server behind the address can be another one by
+// then, so each checks that the server renames as claim_mode asks.
+func (s *sftpSource) withClaims(ctx context.Context, state *sftpLease, do func(conn *sftpConn, folder string) error) error {
+	return s.withWrite(ctx, func(conn *sftpConn) error {
+		if s.claimMode == sftpClaimAtomic && !conn.renamesAtomically() {
+			return errSFTPNotAtomic
+		}
+		state.claimed = true
 		folder, err := sftpMakeFolders(conn, s.folder, state.folder...)
 		if err != nil {
 			return err
 		}
-		quiet, changed, err := s.stillQuiet(conn, state, watch, chainOf)
-		if err != nil {
-			return err
-		}
-		more, err := s.takePrompts(conn, lease.Start.Token, state, folder, quiet, chainOf)
-		lost = append(append(lost, changed...), more...)
-		return err
+		return do(conn, folder)
 	})
-	return lost, err
 }
 
 // takePrompts takes prompts in their order and returns those that are lost.
-func (s *sftpSource) takePrompts(conn *sftpConn, token string, state *sftpLease, folder string, entries []sourceEntry, chainOf func(string) string) (lost []sourceEntry, err error) {
+func (s *sftpSource) takePrompts(conn *sftpConn, token string, state *sftpLease, folder string, entries []sourceEntry, chainOf func(sourceEntry) string) (lost []sourceEntry, err error) {
 	lostChains := map[string]bool{}
 	for _, entry := range entries {
-		chain := chainOf(entry.Name)
+		chain := chainOf(entry)
 		if !lostChains[chain] {
 			taken, err := s.takePrompt(conn, token, state, folder, entry)
 			if err != nil {
@@ -217,8 +250,13 @@ func (s *sftpSource) takePrompt(conn *sftpConn, token string, state *sftpLease, 
 		state.sent[entry.Name] = false
 		return false, nil
 	}
-	if err == nil && current.Version == entry.Version && (entry.Digest == "" || current.Digest == entry.Digest) {
+	same := current.Version == entry.Version && (entry.Digest == "" || current.Digest == entry.Digest)
+	if entry.Copied && entry.Digest != "" { // Its text runs from the chain, whatever its time is now.
+		same = current.Digest == entry.Digest
+	}
+	if err == nil && same {
 		state.digests[entry.Name] = current.Digest
+		state.young[entry.Name] = entry.Copied && !sftpIsQuiet(current, state.made)
 		return true, nil
 	}
 	// It is another prompt, or cannot be read, or the connection is lost. In the

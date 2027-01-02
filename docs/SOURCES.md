@@ -313,9 +313,17 @@ the clock of the server. When one is younger, the start waits 10 seconds, once f
 all of them, and looks again. So a start can take up to 10 seconds longer. If the
 prompt is unchanged, it runs; if it changed, it is still being uploaded, and it
 waits in the folder for the next start with the rest of its chain. The same
-happens, without an error, when less than 15 seconds of the **Time limit** of the
-source are left: with a limit below about 20 seconds a fresh prompt always waits
-for a later start.
+happens when less than 15 seconds of the **Time limit** of the source are left
+(with a limit below about 20 seconds a fresh prompt always waits for a later
+start), and when the connection or the time ends in the claim after the wait. The
+prompts that were claimed before run all the same, and `prompt.kept` names those
+that stayed (`why` `being_written`). When a start could take nothing else from the
+source, it skips the source with an error that names the prompt. If nothing else
+runs in that start, the chain tries again after 5 minutes.
+
+The original of a prompt that you **added to the chain** does not wait: its copy
+runs, so the start always takes the original away. When the original is from just
+now, it stays claimed until the next start, which compares it again.
 
 **What the server must do.** OpenSSH offers a rename that is one step,
 `posix-rename@openssh.com`, and a claim uses it. How safe a claim is depends on
@@ -342,7 +350,8 @@ otherwise, and **Test connection** warns that the server has no atomic rename.
 With `atomic`, a server without `posix-rename@openssh.com` is refused: claims
 and the write check fail with "claim_mode is atomic, and the server does not
 offer posix-rename@openssh.com". Use `atomic` when more than one NightAgent
-shares the folder.
+shares the folder. Each connection that claims is checked, also the one after the
+wait for a fresh prompt.
 
 **After a start.** When the runs are created, NightAgent removes the claimed
 files of the prompts that ran. A prompt that did not run is moved back under
@@ -368,7 +377,7 @@ those in `claims/<its instance>/`:
 - when that cannot be compared, the file is moved to
   `.nightagent/replaced/<token>/`. That is so for a run from before NightAgent
   recorded the texts (`source_digest` of a step), and for a file that cannot be
-  read, is too large or changes while it is read;
+  read or is too large;
 - any other prompt is given back under its name. If a new prompt has that name
   meanwhile, the **new one wins**, and the old one is moved to
   `.nightagent/replaced/<token>/` (or `<token>-2` and so on, when that has the
@@ -382,9 +391,16 @@ start fails, the file is still kept in `.nightagent/replaced` and no event
 names it, so look into `.nightagent/replaced` after a crash even when the log
 says nothing.
 
-A claimed file that changes in the moment between the comparison and its removal
-is not removed. It stays claimed, `prompt.kept` names it (`why` `claim_kept`), and
-the next start compares it again.
+A claimed file that changes while it is read, or between the comparison and its
+removal, is not removed, and neither is one of which the server sends only a part.
+It stays claimed, `prompt.kept` names it (`why` `claim_kept`), and the next start
+compares it again.
+
+Settling has half of the **Time limit**, and compares small files first. When that
+is not enough, such as for a large file on a slow link, the start goes on with the
+prompts of the folder. What is not settled stays claimed, so it is held and cannot
+run, and `prompt.kept` names it. Raise `timeout` when the same file is named at
+every start.
 
 **What this misses: an upload that stalls.** An upload under the final name that
 writes nothing for more than 10 seconds just when a start looks is taken with the
@@ -556,7 +572,10 @@ source, and the SQL table `logs` has a `source` column.
 For a folder source in `move` mode that is scheduled by name, NightAgent takes
 an advisory lock named `.nightagent-claim.lock` in the inbox from collection
 through run creation and prompt removal. This prevents two NightAgent processes
-from taking the same waiting prompt concurrently. The lock pathname is removed
+from taking the same waiting prompt concurrently. When the same start also
+waits for a [fresh prompt of an SFTP source](#claims-on-an-sftp-server), it keeps
+the lock up to 10 seconds longer, and another NightAgent that starts then skips
+the shared folder for that start. The lock pathname is removed
 after the operation; a file left by a crash is safe to reuse. S3 sources use
 [claim objects](SOURCES-S3.md#claims) instead, and SFTP sources
 [move the prompt](#claims-on-an-sftp-server).

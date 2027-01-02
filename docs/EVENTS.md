@@ -618,12 +618,12 @@ What to do: Check the permissions and free space of the inbox folder.
 
 **warn**. A taken prompt stayed in its source; a changed prompt runs next time, while another exact object is held and its removal is retried.
 
-What to do: For a changed prompt, check whether the edit should run. For set_aside, look at the file in the folder that err names. For another cause, check source access: a prompt that ran does not run again, and one that did not run goes back to its source and can run.
+What to do: For a changed prompt, check whether the edit should run. For set_aside, look at the file in the folder that err names. For another cause, check source access: a prompt that ran does not run again, and one that did not run goes back to its source and can run. For being_written, do nothing: the next start takes the prompt.
 
 | Field | Meaning |
 |---|---|
 | `file` | The name of the prompt. |
-| `why` | changed: it or its files changed after the run took them; unreadable: it could not be read again; not_removed: it could not be removed; unreachable: its source could not be reached; claim_kept: its claim could not be released; claim_unknown: the connection was lost while it was claimed, so it may still be claimed; set_aside: the next start moved the claimed file of an earlier one to .nightagent/replaced, because it may have changed after its run or a new prompt has its name. |
+| `why` | changed: it or its files changed after the run took them; unreadable: it could not be read again; not_removed: it could not be removed; unreachable: its source could not be reached; claim_kept: its claim could not be released; claim_unknown: the connection was lost while it was claimed, so it may still be claimed; set_aside: the next start moved the claimed file of an earlier one to .nightagent/replaced, because it may have changed after its run or a new prompt has its name; being_written: the start did not take it, because it or a prompt of its chain was written to just before, and it changed again or could not be watched and claimed in time. |
 | `source` (optional) | The waiting-file source; absent for folders.inbox. |
 | `err` | The full error text, at most 2,000 characters. |
 

@@ -20,6 +20,10 @@ const (
 
 var errSFTPReadOnly = errors.New("this SFTP source is read only: NightAgent writes nothing to it")
 
+// errSFTPReadChanged is a prompt that somebody writes to while it is read, or of
+// which the server sent only a part. Another read can give its text.
+var errSFTPReadChanged = errors.New("it changed while it was read")
+
 // sftpList returns the prompts of a folder: its regular .md files with a name
 // that is one path element. A link, a folder and a hidden file are left out.
 func sftpList(conn *sftpConn, base string) ([]sourceEntry, error) {
@@ -103,17 +107,23 @@ func sftpRead(conn *sftpConn, base, name string, limit int64) ([]byte, sourceEnt
 		err = closeErr
 	}
 	if swapped {
-		return nil, sourceEntry{}, fmt.Errorf("%s cannot be read: it changed while it was opened", name)
+		return nil, sourceEntry{}, fmt.Errorf("%s cannot be read: %w", name, errSFTPReadChanged)
 	}
 	if err != nil {
 		return unreadable(err)
 	}
 	if int64(len(body)) > before.Size() {
-		return nil, sourceEntry{}, fmt.Errorf("%s is larger than the %d bytes that the server named", name, before.Size())
+		return nil, sourceEntry{}, fmt.Errorf("%s is larger than the %d bytes that the server named: %w", name, before.Size(), errSFTPReadChanged)
+	}
+	if int64(len(body)) < before.Size() { // A part must never stand for the text.
+		return nil, sourceEntry{}, fmt.Errorf("the server sent %d of the %d bytes of %s: %w", len(body), before.Size(), name, errSFTPReadChanged)
 	}
 	after, err := conn.Lstat(full)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return unreadable(err)
+	}
 	if err != nil || !after.Mode().IsRegular() || sftpVersion(after) != sftpVersion(before) {
-		return nil, sourceEntry{}, fmt.Errorf("%s changed while it was read", name)
+		return nil, sourceEntry{}, fmt.Errorf("%s cannot be read: %w", name, errSFTPReadChanged)
 	}
 	return body, sourceEntry{Name: name, Version: sftpVersion(after), Digest: digest(body), Size: int64(len(body)), Changed: after.ModTime()}, nil
 }

@@ -364,7 +364,7 @@ func (e *engine) collectSource(src source, start sourceStart, holds map[sourceHo
 		}
 		if hold, held := holds[sourceHold{source: sourceID, file: p.Name, digest: entry.Digest}]; held {
 			if hold.remove {
-				entry.Files = hold.files
+				entry.Files, entry.Copied = hold.files, true
 				item.taken = append(item.taken, entry)
 				item.chains = append(item.chains, "")
 				if item.queued == nil {

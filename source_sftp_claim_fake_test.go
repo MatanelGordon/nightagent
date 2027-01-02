@@ -36,7 +36,9 @@ type sftpClaimServer struct {
 	listing       func(folder string) sftp.ListerAt
 	// look refuses a question that changes nothing with its error: List, Stat,
 	// Lstat, Open (of a file to read) and Read.
-	look  func(method, name string) error
+	look func(method, name string) error
+	// slow comes before each part of a file, without the lock, so it may block.
+	slow  func(name string)
 	times map[string]sftpClaimTime
 }
 
@@ -142,6 +144,12 @@ type sftpClaimReader struct {
 }
 
 func (r sftpClaimReader) ReadAt(to []byte, at int64) (int, error) {
+	r.server.mu.Lock()
+	slow := r.server.slow
+	r.server.mu.Unlock()
+	if slow != nil {
+		slow(r.name)
+	}
 	r.server.mu.Lock()
 	defer r.server.mu.Unlock()
 	if err := r.server.looked("Read", r.name); err != nil {

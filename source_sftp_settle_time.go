@@ -1,0 +1,79 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"maps"
+	"path"
+	"slices"
+	"strings"
+	"time"
+)
+
+// errSFTPUnsettled is a claim of an earlier start that Begin had no time for.
+var errSFTPUnsettled = errors.New("the time of the start was not enough to end this claim of an earlier start, so it stays claimed and the next start goes on with it")
+
+// sftpKeptAtBegin says what of the files that stay claimed is for the report. An
+// error ends Begin.
+func sftpKeptAtBegin(conn *sftpConn, left []sourceLeft) (kept []sourceLeft, err error) {
+	for _, item := range left {
+		switch {
+		case errors.Is(item.Err, errSFTPClaimChanged), errors.Is(item.Err, errSFTPReadChanged):
+			// Somebody writes to it right now. It stays held, and the next start
+			// compares it again.
+			kept = append(kept, item)
+		case item.Why != "not_removed" || conn.Dead() || conn.ctx.Err() != nil:
+			// One that did not run, or has a new text, must not wait unseen.
+			return kept, item.Err
+		}
+		// A prompt that ran and cannot be deleted stays claimed: it is held and
+		// does not run again.
+	}
+	return kept, nil
+}
+
+// settleInTime is settleInstance with half of the time that Begin has. A file that
+// is too large for the link would otherwise use all of it, at this start and at
+// every later one, and no prompt of the source would run any more. When that half
+// ends, unsettled is true and the start goes on: what is not settled stays
+// claimed, so it is held and cannot run. Its end closes the connection, as the
+// end of every call does. A connection that fails, and the end of the whole
+// time, are errors as before.
+func (s *sftpSource) settleInTime(conn *sftpConn, start sourceStart, instance string) (aside []sourceLeft, unsettled bool, err error) {
+	whole := conn.ctx
+	end, limited := whole.Deadline()
+	if !limited {
+		aside, err = s.settleInstance(conn, start, instance)
+		return aside, false, err
+	}
+	half, cancel := context.WithTimeout(whole, time.Until(end)/2)
+	defer cancel()
+	done := conn.use(half)
+	aside, err = s.settleInstance(conn, start, instance)
+	done()
+	conn.ctx = whole
+	if err != nil && half.Err() != nil && whole.Err() == nil {
+		return aside, true, nil
+	}
+	return aside, false, err
+}
+
+// unsettled names the earlier claims of this source that Begin had no time for, as
+// the list of the start found them.
+func (s *sftpSource) unsettled(state *sftpLease) []sourceLeft {
+	if !state.unsettled {
+		return nil
+	}
+	instance, own := state.folder[len(state.folder)-2], state.folder[len(state.folder)-1]
+	s.mu.Lock()
+	held := maps.Clone(s.held)
+	s.mu.Unlock()
+	var left []sourceLeft
+	for _, name := range slices.Sorted(maps.Keys(held)) {
+		claim := path.Base(held[name])
+		if path.Base(path.Dir(held[name])) == instance && claim != own && strings.HasSuffix(claim, "."+s.config.ID) {
+			left = append(left, sourceLeft{Name: name, Why: "claim_kept", Err: errSFTPUnsettled})
+		}
+	}
+	return left
+}
