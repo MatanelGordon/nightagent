@@ -67,12 +67,48 @@ The inode is the number that the disk gives a folder, and it does not tell every
 - When a line `---` with a space behind it ends the front matter, NightAgent does not end it there yet, and a part of the text can be lost.
 - Reports do not show the project yet.
 - The Add a prompt dialog, the schedule editor and the queue API have no choice of a project yet. An ID that does not exist is first seen when the step runs.
-- The defaults of a project and one at a time change nothing yet.
+- One at a time changes nothing yet.
 - Nothing stops you yet from removing a project that a waiting prompt names. Its step then fails with `project.unavailable`.
 
 ## Defaults
 
-The defaults of a project (`model`, `timeout`, `max_retries` and `extra_args`) can be set with the API and on the page of the project (**Edit**), and are stored. They change nothing yet.
+The defaults of a project (`model`, `timeout`, `max_retries` and `extra_args`) can be set with the API and on the page of the project (**Edit**). They apply to every step of a prompt that names the project.
+
+| Default       | Order, the first one that has a value wins   | Empty                          |
+| ------------- | -------------------------------------------- | ------------------------------ |
+| `model`       | prompt, project, Settings                    | Settings is used               |
+| `timeout`     | prompt, project, Settings                    | Settings is used               |
+| `max_retries` | prompt, project, Settings                    | Settings is used; 0 is a value |
+| `extra_args`  | added in the order Settings, project, prompt | Nothing is added               |
+
+`max_retries` of 0 means no retry. It is a value, not an empty one, at each level. The values are read when an attempt starts, so a change counts from the next attempt, not for one that is going on. The prompt and its step are not changed: `run.json` keeps what the prompt says. A stored value that is not valid, such as a `timeout` that is not above zero or a negative `max_retries`, counts as empty.
+
+## Context folder
+
+`context` of a project names a folder of reference files for its prompts. It can be:
+
+- empty: no project context, only the shared context folder.
+- a relative path: a folder inside the project, such as `docs/agent`. A path that leaves the project, also through a link, is refused.
+- an absolute path, as written.
+
+Every step of a prompt that names the project gets `NIGHTAGENT_PROJECT`, the ID of the project, and `{project}`, its name, in the prompt, the night note, the continue prompt and the files note. When the context folder can be given, it also gets:
+
+- `NIGHTAGENT_PROJECT_CONTEXT_DIR`, the full path of the folder, with its links followed.
+- `{project_context}`, the same path, in the same texts.
+- The arguments of `harness.dir_args`, once more for this folder, after those of the shared context folder.
+- A line of the files note that names it. An installation from before this release needs that line added by hand, see [Prompt files](CONFIG.md#prompt-files).
+
+The shared context folder (`folders.context`) stays beside it. The harness reads the folder itself and not a copy, so it sees a change of a file at once. Where the folder is, and whether it can be given, is looked up at each attempt.
+
+The folder is not given when it is:
+
+- missing, or not a folder, or it cannot be opened, or it does not answer in a few seconds (a share that is gone);
+- empty, or holds only hidden files (names that start with a dot);
+- a relative path whose links lead out of the project;
+- a folder whose full path has a brace, a control character or an invisible character, because the path goes into the text of the prompt;
+- one of NightAgent's own folders, inside one or around one, also through a link. The folder of the settings file holds secrets, and the shared context folder is one of them too.
+
+The step then runs without it. The step log has the line "The context folder of the project is not given" with the reason, and Activity shows `prompt.context_unavailable`, except for an empty folder, which is no fault. Adding or changing a project does not check where the context leads. Each attempt does.
 
 ## One at a time
 
