@@ -121,7 +121,7 @@ The gear panel has two levels, chosen at its top.
 - **No WebGL 2, or only software drawing.** The plain view is used: a picture and the same buttons, and the 3D code is not loaded. `?nowebgl` in the address asks for it. `?force` accepts software drawing and is meant for tests.
 - **A slow device.** The scene measures its frames. When they are late it draws fewer pixels: the pixel ratio steps down through 2, 1.5, 1.25, 1 and 0.75. When that is not enough, it switches to the plain view and says why. After 20 seconds without input it draws every second frame.
 - **A hidden tab, or a page in front.** Nothing is drawn while the tab is hidden or while a page covers the home.
-- **A lost graphics context.** The plain view takes over and the scene is tried again once a minute.
+- **A lost graphics context.** The scene is built again; a second loss gives the plain view.
 - **Leaving.** When the home goes away, the scene frees its textures and geometry.
 
 ## Size
@@ -132,23 +132,26 @@ Sizes are compressed (gzip), as in the limit of the first load.
 
 | What                                | Size                                          |
 | ----------------------------------- | --------------------------------------------- |
-| Classic first load before Moon mode | 124,226 bytes in 21 files                     |
-| Classic first load with Moon mode   | 124,376 bytes in 21 files                     |
+| Classic first load before Moon mode | 124,153 bytes in 21 files                     |
+| Classic first load with Moon mode   | 124,644 bytes in 21 files                     |
 | Limit of the classic first load     | 204,800 bytes                                 |
-| Moon shell, home and plain view     | 7,639 bytes in 3 files                        |
-| three.js                            | 150,258 bytes                                 |
+| Moon shell, home and plain view     | 26,122 bytes in 8 files                       |
+| three.js and the scene              | 148,009 bytes (584,277 bytes raw)             |
 | Textures: colour, relief, facets    | 215,734 + 330,506 + 38,726 bytes (WebP files) |
 | Still pictures of the three looks   | 53,996 + 56,780 + 14,786 bytes (WebP files)   |
 
-The two first-load numbers come from different measurements with slightly different compressors; the difference of about 150 bytes means "nothing added" (the limit for the added code was 1,024 bytes).
-The shell and three.js numbers were measured before the last parts were joined, so they can be a little older than the rest.
+The first-load numbers come from one measurement of the final build, with the same compressor for both.
+Moon mode adds 491 bytes to the classic first load (the limit for added code was 1,024 bytes).
+The Moon load is what only Moon mode requests on top of the classic files: its code and style, and the shared dialog, tabs and switch controls.
+Three.js is loaded after that, and only when the 3D home is drawn.
 
 ## Decisions and limits
 
 - The transmission uses the Web Animations API of the browser, not the GSAP library. It has the same moments, easings and reversal, costs no bytes and raises no licence question.
 - The prototype's switch between five and eight moons is not built. The layout follows the number of pages that exist (four or five).
 - No weak laptop and no real phone was measured. The frame rate was measured on one desktop PC with a graphics card while another program was running. The governor and the plain view are the safety net for slow devices.
-- Firefox and Safari were not tried in a real browser.
+- Firefox and Safari were not tried in a real browser, and Moon mode was not run against the real Go service, only against a stub.
+- A page opened again from the home starts at its top; its scroll position is not restored.
 - One Go change: the server now serves `.webp` files as `image/webp`.
 
 ## Credits
