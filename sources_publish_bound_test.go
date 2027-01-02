@@ -66,12 +66,12 @@ func TestPublishGivesUpAfterTries(t *testing.T) {
 func TestPublishGivesUpAfterFourDays(t *testing.T) {
 	e, src, r, p := publishTestRun(t, "days")
 	src.publishErr = errors.New("permission denied")
-	rowOfFailures(t, e, r, p, 3, time.Now().Add(-maxPublishAge+time.Hour))
+	rowOfFailures(t, e, r, p, 3, time.Now().Add(-4*24*time.Hour+time.Hour))
 	failTry(e, p)
 	if got := publishOf(e, p); got.State != "queued" || got.Tries != 4 {
 		t.Fatalf("a try within the time limit = %+v, want it queued", got)
 	}
-	rowOfFailures(t, e, r, p, 3, time.Now().Add(-maxPublishAge-time.Minute))
+	rowOfFailures(t, e, r, p, 3, time.Now().Add(-4*24*time.Hour-time.Minute))
 	failTry(e, p)
 	got := publishOf(e, p)
 	if got.State != "failed" || got.Tries != 4 || !got.Next.IsZero() || got.Error != "permission denied" {

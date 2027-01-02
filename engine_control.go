@@ -56,6 +56,7 @@ func (e *engine) copyNow(runID, stepName string, now time.Time) (*publishState, 
 		return nil, newScheduleError(409, "copy_not_pending", "This step has no copy waiting to run.")
 	}
 	previous := *p.Publish
+	p.Publish.skipOverdue(now) // before Next is replaced: the overdue time is not time of trying
 	p.Publish.Next = now
 	if previous.State == "failed" {
 		// NightAgent gave up: the person asks for a new row of tries. The last error stays until the next end.

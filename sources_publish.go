@@ -73,12 +73,7 @@ func (e *engine) dispatchPublish(now time.Time) {
 			if state.Publishing != 0 {
 				continue
 			}
-			// The time since the try was due, in which nothing was tried (the
-			// source was off, the service stopped, or the copy waited for
-			// another), is not time of trying.
-			if !p.Publish.First.IsZero() && !p.Publish.Next.IsZero() && now.After(p.Publish.Next) {
-				p.Publish.First = p.Publish.First.Add(now.Sub(p.Publish.Next))
-			}
+			p.Publish.skipOverdue(now)
 			p.Publish.State = "publishing"
 			p.Publish.Next = time.Time{}
 			state.Publishing++
@@ -197,6 +192,16 @@ func (e *engine) launchPublish(src source, j job, sourceID string, publish *publ
 		}
 		e.notify()
 	}()
+}
+
+// skipOverdue moves the first failure on by the time since the try was due, in
+// which nothing was tried (the source was off, the service stopped, or the copy
+// waited for another): that is not time of trying. The scheduler and Copy now
+// both call it before they start a try.
+func (p *publishState) skipOverdue(now time.Time) {
+	if !p.First.IsZero() && !p.Next.IsZero() && now.After(p.Next) {
+		p.First = p.First.Add(now.Sub(p.Next))
+	}
 }
 
 // publishGivesUp says whether a copy that has just failed at now has failed
