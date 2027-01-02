@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { leaveSheepEntry } from './entry';
+import { leaveSheepEntry } from './sheep-entry';
 
 describe('leaving a sheep entry at start', () => {
   afterEach(() => vi.restoreAllMocks());

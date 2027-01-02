@@ -3,7 +3,7 @@ import App from './App.svelte';
 import './app.css';
 import { matchBrowserFrame } from './lib/theme';
 import { startInterface } from './lib/interface';
-import { leaveSheepEntry } from './sheep/entry';
+import { leaveSheepEntry } from './lib/sheep-entry';
 
 const target = document.getElementById('app');
 if (!target) throw new Error('NightAgent UI mount point is missing');
