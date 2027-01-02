@@ -266,8 +266,8 @@ func TestProjectTrashDeleteRefused(t *testing.T) {
 	}{
 		"a prompt of the chain": {func(c *clockTest) { queuedOne(c.T, c.e, "cart.md", inShop, `"new_chain":true`) }, 409, "project_in_use", "cart.md"},
 		"a schedule, and git":   {func(c *clockTest) { c.schedule(false, inShop); c.folder("shop", "work", ".git") }, 409, "project_in_use", "there was a git repository"},
-		"the gate is closed":    {func(c *clockTest) { c.engine(func(e *engine) { e.mode = "run-now" })() }, 409, "project_in_use", "could not tell"},
-		"the service stops":     {(*clockTest).stops, 409, "project_in_use", "could not tell"},
+		"the gate is closed":    {func(c *clockTest) { c.engine(func(e *engine) { e.mode = "run-now" })() }, 503, "projects_unavailable", "moves no folder now"},
+		"the service stops":     {(*clockTest).stops, 503, "projects_unavailable", "moves no folder now"},
 		"another mark":          {func(c *clockTest) { write(c.T, c.under(projectsMark), strings.Repeat("a", 32)+"\n") }, 503, "root_unavailable", "its own projects folder"},
 		"the box was replaced":  {func(c *clockTest) { replaceFolder(c.T, c.under("shop", "work")) }, 409, "folder_replaced", "not the one that NightAgent made"},
 		"git":                   {func(c *clockTest) { c.folder("shop", "work", ".git") }, 409, "unsaved_work", "git repository"},

@@ -104,6 +104,9 @@ func (e *engine) trashProject(p project, wish trashWish, clock func() time.Time)
 	trashStep("checked")
 	e.projectMoves.Lock()
 	defer e.projectMoves.Unlock()
+	if !e.stillActive(p) { // another move ended while this one waited
+		return p, nil, errProjectChanged
+	}
 	root, hold := e.openForTrash(p)
 	if hold != nil {
 		return p, []projectHold{*hold}, nil
@@ -116,10 +119,16 @@ func (e *engine) trashProject(p project, wish trashWish, clock func() time.Time)
 	trashStep("trashing")
 	failed := e.moveBox(root, begun, begun.ID, filepath.Join(trashFolder, begun.Trash.Name))
 	if failed == nil {
-		failed = errGoneAfter // it counts only when the box is not in the trash
+		failed = fmt.Errorf("%w: %s", errGoneAfter, begun.trashPath()) // it counts only when the box is not in the trash
 	}
 	trashStep("renamed")
 	return e.endTrash(root, begun, clock, failed)
+}
+
+// stillActive says whether the list has the project as active, with the same folder.
+func (e *engine) stillActive(p project) bool {
+	disk, err := e.projectsNow()
+	return err == nil && slices.ContainsFunc(disk.Projects, func(q project) bool { return sameBox(q, p) && q.State == projectActive })
 }
 
 // projectRoot opens the projects folder when it has the mark of the list and the
@@ -279,13 +288,25 @@ func (e *engine) writeEntry(p project, change func(now project, s *settings) (pr
 // moveBox renames a folder in the projects folder, never onto something, and not after
 // a stop or a time-out.
 func (e *engine) moveBox(root *os.Root, p project, from, to string) error {
+	stop := e.stop
 	return e.inMeasureTime(p.Path, func(ctx context.Context) error {
+		if err := checkTrashFolder(root); err != nil { // it can be a link by now, and one of the names is in it
+			return err
+		}
 		taken, err := hasName(root, to)
-		if err = errors.Join(err, ctx.Err()); err != nil {
+		if err != nil {
 			return err
 		}
 		if taken {
 			return errNameTaken
+		}
+		select {
+		case <-stop: // ctx hears of it a moment later
+			return context.Canceled
+		default:
+		}
+		if err = ctx.Err(); err != nil {
+			return err
 		}
 		if err = root.Rename(from, to); err == nil {
 			return nil
@@ -340,6 +361,11 @@ func (e *engine) endTrash(root *os.Root, p project, clock func() time.Time, fail
 		return p, nil, &moveError{"look", err}
 	}
 	if !there {
+		if failed == nil {
+			if failed, err = e.lostBox(root, p); err != nil {
+				return p, nil, err
+			}
+		}
 		active, err := e.saveMoved(root, p, "trash", false, staysActive)
 		if err != nil || failed == nil {
 			return active, nil, err
@@ -361,6 +387,19 @@ func (e *engine) endTrash(root *os.Root, p project, clock func() time.Time, fail
 	e.emitProjectTrashed(trashed)
 	trashStep("trashed")
 	return trashed, nil, nil
+}
+
+// lostBox is nil when the box is at its old place. Else it says where it was to be, because
+// the entry forgets that name. An error says that the look did not end.
+func (e *engine) lostBox(root *os.Root, p project) (lost, err error) {
+	err = e.inMeasureTime(p.Path, func(context.Context) error { return madeIn(root, p.ID, p.Box) })
+	switch {
+	case err == nil:
+		return nil, nil
+	case errors.Is(err, errBoxMissing), errors.Is(err, errBoxOther):
+		return fmt.Errorf("%w, and it is not at %s either", err, p.trashPath()), nil
+	}
+	return nil, &moveError{"look", err}
 }
 
 // lookAtMoved checks the box again at its new name, which no program knows. cause is
@@ -488,17 +527,17 @@ func (e *engine) endMove(id string, clock func() time.Time) {
 	p := disk.Projects[i]
 	root, err := e.projectRoot(p)
 	if err != nil {
-		emitProjectDeleteFailed(p, &moveError{"root", err})
+		emitProjectDeleteFailed(p, &moveError{"root", err}, true)
 		return
 	}
 	defer func() { _ = root.Close() }()
 	if p.State == projectTrashing {
 		_, holds, err := e.endTrash(root, p, clock, nil)
-		e.afterMove(p, holds, err)
+		e.afterMove(p, p.Trash.Why, holds, err)
 		return
 	}
 	if _, err = e.endRestore(root, p, nil); errors.Is(err, errMovePending) {
-		emitProjectDeleteFailed(p, err)
+		emitProjectDeleteFailed(p, err, true)
 	}
 }
 
@@ -511,21 +550,20 @@ func (e *engine) trashSwept(p project, check projectCheck, clock func() time.Tim
 		}
 		return nil
 	}}, clock)
-	p.Trash = &projectTrash{Why: trashExpired}
-	e.afterMove(p, holds, err)
+	e.afterMove(p, trashExpired, holds, err)
 }
 
 // afterMove stores and tells how a move of a sweep ended, when the folder did not go.
 // p is the entry before that.
-func (e *engine) afterMove(p project, holds []projectHold, err error) {
+func (e *engine) afterMove(p project, why string, holds []projectHold, err error) {
 	if errors.Is(err, errMovePending) {
-		emitProjectDeleteFailed(p, err)
+		emitProjectDeleteFailed(p, err, true)
 	}
 	if len(holds) == 0 {
 		return
 	}
 	told, news := p, holds
-	if p.Trash.Why == trashExpired { // a wish of the user is not asked again each hour
+	if why == trashExpired { // a wish of the user is not asked again each hour
 		if told, news, err = e.storeHeld(p, holds); err != nil {
 			return // project.save_failed says it
 		}
@@ -533,17 +571,20 @@ func (e *engine) afterMove(p project, holds []projectHold, err error) {
 	for _, hold := range news {
 		emitProjectHeld(told, hold)
 		if hold.word == heldNotMoved {
-			emitProjectDeleteFailed(p, hold.cause)
+			emitProjectDeleteFailed(p, hold.cause, why == trashExpired)
 		}
 	}
 }
 
-// storeHeld saves what held the project at the move, and returns what is new of that.
+// storeHeld saves what held the project at the move, and returns what is new of that. A
+// gate that closed meanwhile says nothing about the project.
 func (e *engine) storeHeld(p project, holds []projectHold) (held project, news []projectHold, err error) {
 	check := newProjectCheck(holds, boxWalk{})
 	_, err = e.changeProjects("sweep", func(disk projectsDisk) (projectsDisk, error) {
-		i := slices.IndexFunc(disk.Projects, func(q project) bool { return sameBox(q, p) && q.Clock != nil })
-		if i < 0 {
+		i := slices.IndexFunc(disk.Projects, func(q project) bool {
+			return sameBox(q, p) && q.Clock != nil && (q.State == projectActive || q.Trash != nil && q.Trash.Stays)
+		})
+		if allowed, _ := e.sweepAllowed(); !allowed || i < 0 {
 			return disk, errNotSaved
 		}
 		held = disk.Projects[i]
@@ -567,12 +608,16 @@ func (e *engine) emitProjectTrashed(p project) {
 }
 
 // emitProjectDeleteFailed logs a move to or from the trash that failed or has not ended.
-func emitProjectDeleteFailed(p project, err error) {
-	stage := "move"
+// again says that NightAgent tries by itself: a wish of the user that failed is given up.
+func emitProjectDeleteFailed(p project, err error, again bool) {
+	stage, then := "move", "It stays where it is. Correct the cause, then try again"
+	if again {
+		then = "NightAgent looks at it again within the hour"
+	}
 	var at *moveError
 	if errors.As(err, &at) {
 		stage = at.stage
 	}
-	events.emit(projectDeleteFailed, where{}, "The folder of the project "+p.Name+" could not be moved to or from the trash. NightAgent looks at it again within the hour",
+	events.emit(projectDeleteFailed, where{}, "The folder of the project "+p.Name+" could not be moved to or from the trash. "+then,
 		fields{"project": p.ID, "path": filepath.Dir(p.Path), "stage": stage, "err": err})
 }

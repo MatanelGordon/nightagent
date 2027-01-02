@@ -914,7 +914,7 @@ What to do: Read why. time: check that the disk answers, or move files out of th
 
 ### `project.delete_failed`
 
-**warn**. The folder of a project could not be moved to the trash, or a move to or from the trash began and could not be ended. The service tries again within the hour.
+**warn**. The folder of a project could not be moved to the trash, or a move to or from the trash began and could not be ended. The message says whether the service tries again within the hour: it does not for a move that the user asked for and that did not begin.
 
 What to do: Check the permissions of the projects folder.
 

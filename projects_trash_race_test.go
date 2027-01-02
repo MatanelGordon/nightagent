@@ -299,16 +299,11 @@ func changeDuringMove(t *testing.T, m *boxMove, stage, name string, change boxCh
 	}
 	m.wantSettled("after the move", projectActive, box)
 	code, told := "folder_changed", heldChanged
-	switch gone := name == "the box renamed away"; {
+	switch {
 	case stage == "checked" && (change.placed || name == "another folder work"):
 		code, told = "folder_replaced", heldReplaced
-	case gone && stage == "trashing":
+	case name == "the box renamed away": // before the rename, or out of the trash after it
 		code, told = "not_ready", heldNotMoved
-	case gone: // the design has no word for it, but the project did not go
-		if answer != nil && answer.Code == 200 {
-			t.Errorf("the DELETE answered 200 as if the project was in the trash, and it is active: %s", answer.Body)
-		}
-		return
 	}
 	if m.wantAnswer("after the move", answer, 409, code); answer == nil && m.told() != told {
 		t.Errorf("the events say %q, want %q", m.told(), told)

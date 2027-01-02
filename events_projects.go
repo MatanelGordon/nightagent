@@ -61,7 +61,7 @@ var (
 		Meaning: "A temporary project became one that stays",
 		Fields:  []fieldDef{field("project", "The ID of the project"), field("was_expiring", "Whether a warning stood")}})
 	projectDeleteFailed = define(eventDef{Name: "project.delete_failed", Level: "warn",
-		Meaning: "The folder of a project could not be moved to the trash, or a move to or from the trash began and could not be ended. The service tries again within the hour",
+		Meaning: "The folder of a project could not be moved to the trash, or a move to or from the trash began and could not be ended. The message says whether the service tries again within the hour: it does not for a move that the user asked for and that did not begin",
 		Hint:    "Check the permissions of the projects folder.",
 		Fields: []fieldDef{
 			field("project", "The ID of the project"), field("path", "The folder of the project outside the trash"),

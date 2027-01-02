@@ -36,9 +36,9 @@ func (e *engine) trashByUser(w http.ResponseWriter, r *http.Request, id, tag str
 		}
 		return r.Context().Err()
 	}
-	_, holds, err := e.trashProject(p, trashWish{trashUser, e.projectHeld(p, true, projectNow), still}, projectNow)
+	moved, holds, err := e.trashProject(p, trashWish{trashUser, e.projectHeld(p, true, projectNow), still}, projectNow)
 	if err != nil || len(holds) > 0 {
-		e.refuseTrash(w, r, p, holds, err)
+		e.refuseTrash(w, r, moved, holds, err)
 		return
 	}
 	disk, err := e.projectsNow()
@@ -85,8 +85,11 @@ var trashRefusals = []struct {
 func (e *engine) refuseTrash(w http.ResponseWriter, r *http.Request, p project, holds []projectHold, err error) {
 	switch {
 	case errors.Is(err, errMovePending):
-		emitProjectDeleteFailed(p, err)
+		emitProjectDeleteFailed(p, err, true)
 		respondError(w, r, movePending("The move of the folder "+filepath.Dir(p.Path)+" to the trash"))
+		return
+	case p.State == projectActive && !e.stillActive(p): // another request or a sweep was first
+		respondError(w, r, newScheduleError(http.StatusConflict, "not_ready", "This project is not active any more: another request or the end of its days was first. Read the project again to see its state."))
 		return
 	case errors.Is(err, errProjectChanged):
 		respondError(w, r, projectRevisionChanged())
@@ -99,7 +102,7 @@ func (e *engine) refuseTrash(w http.ResponseWriter, r *http.Request, p project, 
 	for _, hold := range holds {
 		switch {
 		case hold.word == heldNotMoved:
-			emitProjectDeleteFailed(p, hold.cause)
+			emitProjectDeleteFailed(p, hold.cause, false)
 		case hold.cause != nil:
 			failedRequest(r, refused.Status, hold.cause)
 		}
@@ -114,7 +117,19 @@ func movePending(what string) *scheduleError {
 	return issue
 }
 
+// movesNothingNow is the answer while projectsMayMove is closed.
+func movesNothingNow() *scheduleError {
+	issue := newScheduleError(http.StatusServiceUnavailable, "projects_unavailable", "NightAgent is starting or stopping, or it cannot be sure of its queue, schedules, projects or runs, so it moves no folder now. Try again in a minute. If it stays so, look in the service log.")
+	issue.Retryable = true
+	return issue
+}
+
 func (e *engine) trashRefusal(p project, holds []projectHold) *scheduleError {
+	if slices.ContainsFunc(holds, func(h projectHold) bool {
+		return errors.Is(h.cause, errMayNotMove) || errors.Is(h.cause, context.Canceled)
+	}) {
+		return movesNothingNow()
+	}
 	words := projectCheck{holds: holds}.words()
 	refused := newScheduleError(http.StatusConflict, "not_ready", "")
 	for _, refusal := range trashRefusals {
@@ -232,7 +247,7 @@ func (e *engine) restoreNow(ctx context.Context, id, tag string) (project, error
 	restored, err := e.endRestore(root, begun, failed)
 	if err != nil {
 		if errors.Is(err, errMovePending) {
-			emitProjectDeleteFailed(p, err)
+			emitProjectDeleteFailed(p, err, true)
 		}
 		return p, restoreRefused(p, err)
 	}
@@ -250,9 +265,7 @@ func (e *engine) beginRestore(ctx context.Context, p project, tag string) (proje
 		case !sameBox(now, p) || now.State != p.State || now.Trash == nil || now.Trash.Name != p.Trash.Name || now.moving():
 			return now, notRestorable()
 		case !e.projectsMayMove():
-			issue := newScheduleError(http.StatusServiceUnavailable, "projects_unavailable", "NightAgent is starting or stopping, or it cannot be sure of its queue, schedules, projects or runs, so it moves no folder now. Try again in a minute. If it stays so, look in the service log.")
-			issue.Retryable = true
-			return now, issue
+			return now, movesNothingNow()
 		case ctx.Err() != nil:
 			return now, ctx.Err()
 		}
