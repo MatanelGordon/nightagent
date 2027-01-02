@@ -219,3 +219,67 @@ func TestProjectsAPIPathsWithoutOldLimits(t *testing.T) {
 		t.Errorf("the stored projects: %+v, %v", got.Projects, err)
 	}
 }
+
+// The days of a temporary project show from its create on, in every answer, and a
+// project that stays says nothing of them.
+func TestProjectsAPITemporary(t *testing.T) {
+	c := newClockTest(t, 30, nil)
+	temporary := map[string]any{"temporary": map[string]int{"days": 7}}
+	wantDays := func(from string, body []byte, days int) {
+		t.Helper()
+		var item projectItem
+		must(t, json.Unmarshal(body, &item))
+		end := clockStart.Add(time.Duration(days) * day)
+		if s := item.Status; item.Temporary == nil || item.Temporary.Days != days || s.Warned == nil || *s.Warned || s.LastActivity == nil || !s.LastActivity.Equal(clockStart) ||
+			s.ExpiresAt == nil || !s.ExpiresAt.Equal(end) || s.TrashAt == nil || !s.TrashAt.Equal(end) {
+			t.Errorf("%s answers %s", from, body)
+		}
+		for _, part := range []string{`"clock"`, `"held"`, `"measured_at"`, `"bytes"`} {
+			if strings.Contains(string(body), part) {
+				t.Errorf("%s answers %s: %s", from, part, body)
+			}
+		}
+	}
+
+	tried := addedProject(t, send(c.e, "POST", "/api/projects", emptyBody("docs", "Docs", map[string]any{"temporary": temporary["temporary"], "dry_run": true}), nil), 200)
+	if tried.Temporary == nil || tried.Temporary.Days != 7 {
+		t.Errorf("tried %+v", tried)
+	}
+	response := send(c.e, "POST", "/api/projects", emptyBody("docs", "Docs", temporary), nil)
+	wantDays("POST", response.Body.Bytes(), 7)
+	if created := c.got.named("project.created"); len(created) != 1 || !is(created[0], "temporary_days", 7) {
+		t.Errorf("project.created: %+v", created)
+	}
+	if p := savedProject(t, c.s, "docs"); p.Temporary == nil || p.Temporary.Days != 7 || p.Clock != nil {
+		t.Errorf("saved %+v", p)
+	}
+	wantDays("GET", send(c.e, "GET", "/api/projects/docs", "", nil).Body.Bytes(), 7)
+	path := savedProject(t, c.s, "docs").Path
+	wantDays("PUT", putProject(t, c.e, "docs", changeBody("Docs", path, map[string]any{"temporary": map[string]int{"days": 9}})).Body.Bytes(), 9)
+	works := failAtBoxStep(t, "work")
+	wantProjectsCode(t, send(c.e, "POST", "/api/projects", emptyBody("late", "Late", temporary), nil), 503, "create_failed")
+	works()
+	wantDays("retry", retryOf(t, c.e, "late").Body.Bytes(), 7)
+
+	// A measured size of nothing is a size.
+	c.sweep(time.Hour)
+	body := send(c.e, "GET", "/api/projects/docs", "", nil).Body.String()
+	for _, part := range []string{`"bytes":0`, `"measured_at":"2035-03-01T13:00:00Z"`, `"warned":false`, `"expires_at":"2035-03-10T12:00:00Z"`} {
+		if !strings.Contains(strings.ReplaceAll(body, " ", ""), part) {
+			t.Errorf("after a sweep there is no %s: %s", part, body)
+		}
+	}
+	if strings.Contains(body, `"clock"`) {
+		t.Errorf("the answer has the clock: %s", body)
+	}
+
+	// A project that stays, and a folder of the user.
+	c.e.mu.Lock()
+	disk := c.e.projects
+	c.e.mu.Unlock()
+	plain := addEmptyProject(t, c.e, "plain")
+	if plain.Status.Warned != nil || plain.Status.LastActivity != nil || plain.Status.ExpiresAt != nil || len(disk.Projects) != 3 {
+		t.Errorf("a project that stays says %+v", plain.Status)
+	}
+	wantFieldRefused(t, send(c.e, "POST", "/api/projects", projectBodyWith("own", "Own", projectFolderIn(t, c.s, "own"), temporary), nil), "temporary", "existing folder")
+}

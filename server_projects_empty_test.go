@@ -43,7 +43,7 @@ func TestProjectsEmptyCreate(t *testing.T) {
 	added := addedProject(t, response, 201)
 	p := wantMade(t, s, "shop-site")
 	if added.Name != "Shop site" || added.Description != "The shop." || added.Context != "managed" || added.Decisions != "strict" || added.OneAtATime ||
-		added.Status != (projectStatus{Folder: "ok"}) || added.State != projectActive || !added.Managed || added.Path != p.Path || len(added.Warnings) != 0 {
+		!reflect.DeepEqual(added.Status, projectStatus{Folder: "ok"}) || added.State != projectActive || !added.Managed || added.Path != p.Path || len(added.Warnings) != 0 {
 		t.Errorf("added %+v", added)
 	}
 	if response.Header().Get("ETag") != projectTag(p) || projectTagOf(t, e, "shop-site") != projectTag(p) {
@@ -111,7 +111,9 @@ func TestProjectsEmptyRefusals(t *testing.T) {
 		"a path beside it":    {body: from(map[string]any{"kind": "empty", "path": "/srv/shop"}), status: 422, code: "invalid_project", field: "from"},
 		"an address":          {body: from(map[string]any{"kind": "empty", "url": "https://example.com/a.git"}), status: 422, code: "invalid_project", field: "from"},
 		"a clone":             {body: from(map[string]any{"kind": "clone", "url": "https://example.com/a.git"}), status: 422, code: "invalid_project", field: "from", says: "clone"},
-		"temporary":           {body: with("temporary", map[string]int{"days": 7}), status: 422, code: "invalid_project", field: "temporary", says: "no temporary projects"},
+		"no days":             {body: with("temporary", map[string]int{}), status: 422, code: "invalid_project", field: "temporary.days", says: "1 to 365 days"},
+		"zero days":           {body: with("temporary", map[string]int{"days": 0}), status: 422, code: "invalid_project", field: "temporary.days", says: "1 to 365 days"},
+		"more than a year":    {body: with("temporary", map[string]int{"days": 366}), status: 422, code: "invalid_project", field: "temporary.days", says: "1 to 365 days"},
 		"a context with dots": {body: with("context", "../notes"), status: 422, code: "invalid_project", field: "context"},
 		"no name":             {body: with("name", " "), status: 422, code: "invalid_project", field: "name"},
 		"nightagent-ssh":      {body: plain, config: wrapperIn("command", "-p", "{prompt}"), status: 422, code: "invalid_project", field: "from", says: "nightagent-ssh"},

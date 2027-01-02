@@ -5,7 +5,7 @@
   import Notice from '../../lib/ui/Notice.svelte';
   import { guardLeave } from '../../lib/ui/leave-guard';
   import FolderPicker from '../settings/folders/FolderPicker.svelte';
-  import { ProjectError, readProject, updateProject, type Project, type SavedProject } from './api';
+  import { ProjectError, readProject, temporarySuggestion, TEMPORARY_DAYS, WARN_DAYS, updateProject, type Project, type SavedProject } from './api';
   import DiscardDialog from './DiscardDialog.svelte';
   import EditFields from './EditFields.svelte';
   import { changedKeys, draftOf, fieldsOf, keys, listOf, merge, problems as checks, putBody, type Draft, type Key, type Problems } from './edit-form';
@@ -53,6 +53,19 @@
     alert = '';
     problems = { ...problems, [key]: '' };
     draft = { ...draft, ...patch };
+  }
+  // The settings are read when the fields need them: the first time the switch goes on, or at once for a temporary project.
+  let suggestion = { days: TEMPORARY_DAYS, warn: WARN_DAYS };
+  let asked = false;
+  async function suggest() {
+    if (asked) return;
+    asked = true;
+    suggestion = await temporarySuggestion();
+    if (draft.temporary && draft.days === '') draft = { ...draft, days: String(suggestion.days) };
+  }
+  function temporary(on: boolean) {
+    edit({ temporary: on, days: on && draft.days === '' && asked ? String(suggestion.days) : draft.days }, 'temporary');
+    if (on) void suggest();
   }
   function pick(path: string) {
     picking = false;
@@ -146,6 +159,7 @@
   const leave = leaveSheet({ dirty: () => dirty, busy: () => saving, sheet: () => sheet, close: () => onclose(elsewhere), question: (open) => leaveOpen = open });
   onMount(() => {
     if (focus === 'path') toFolder();
+    if (stored.temporary) void suggest();
     return guardLeave({ blocks: () => dirty, ask: leave.ask });
   });
 </script>
@@ -161,7 +175,7 @@
     {#if gone}<Notice>This project was removed somewhere else, so nothing can be saved. What you typed is still here to copy.</Notice>{/if}
     {#if alert}<Notice class="break-words">{alert}</Notice>{/if}
     {#if note || replaced.length}<p class="rounded-panel border border-line bg-ink-800 p-3 text-muted" role="status">{note}{#if replaced.length}{` You both changed ${listOf(replaced)}: Save replaces that with yours.`}{/if}</p>{/if}
-    <EditFields project={stored} {draft} {problems} onchange={edit} onpick={() => picking = true} />
+    <EditFields project={stored} {draft} {problems} onchange={edit} onpick={() => picking = true} warn={suggestion.warn} ontemporary={temporary} />
   </fieldset></div>
   <footer slot="footer" class="flex flex-none items-center justify-end gap-2 border-t border-line px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3">
     <button type="button" class="btn-quiet" disabled={saving} on:click={leave.requestClose}>Cancel</button>

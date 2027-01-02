@@ -12,13 +12,15 @@ var _ = registerEventLines(
 	"project.create_failed warn project kind stage",
 	"project.changed info project changes",
 	"project.removed info project name files_kept",
+	"project.expiring info project expires_at trash_at bytes files",
+	"project.measure_failed warn project why",
 	"project.unavailable warn project why path?",
 	"project.save_failed error file action",
 	"project.state_failed error file",
 )
 
 func init() {
-	for _, name := range []string{"project.created", "project.create_failed", "project.changed", "project.removed", "project.unavailable", "project.save_failed", "project.state_failed"} {
+	for _, name := range []string{"project.created", "project.create_failed", "project.changed", "project.removed", "project.expiring", "project.measure_failed", "project.unavailable", "project.save_failed", "project.state_failed"} {
 		newerThanNight[name] = true
 	}
 }
@@ -47,6 +49,14 @@ var _ = addEventCases(
 		e := idleEngine(t, s)
 		addTestProject(t, e, "shop", "Shop", projectFolderIn(t, s, "shop"))
 		deleteProject(t, e, "shop", "{}")
+	}},
+	eventCase{event: "project.expiring", cause: func(t *testing.T, got *capturedEvents) {
+		newClockTest(t, 7, nil).sweep(5 * day)
+	}},
+	eventCase{event: "project.measure_failed", cause: func(t *testing.T, got *capturedEvents) {
+		c := newClockTest(t, 7, nil)
+		c.measures(false)
+		c.sweep(0)
 	}},
 	eventCase{event: "project.unavailable", cause: func(t *testing.T, got *capturedEvents) {
 		s := quietSettings(t, nil)

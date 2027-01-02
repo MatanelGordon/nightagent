@@ -212,17 +212,14 @@ history:
   # forever. From 0 to 3650. Applies without a restart.
   keep_days: 7
 
-# Limits for projects that NightAgent makes. None of these has an effect yet: temporary projects,
-# the trash and clones do not exist yet. Applies without a restart.
+# Limits for projects that NightAgent makes. Temporary projects get a warning before their end.
+# Nothing is moved or deleted: the trash and clones do not exist yet. Applies without a restart.
 # projects:
-#   # Days a temporary project lives without activity. From 1 to 365.
-#   # No effect until NightAgent has temporary projects.
+#   # Days without activity that are suggested for a new temporary project. From 1 to 365.
 #   temporary_days: 7
-#   # Days before the end when the warning starts. From 1 to 30.
-#   # No effect until NightAgent has temporary projects.
+#   # Days before the end when the warning of a temporary project begins. From 1 to 30.
 #   warn_days: 2
-#   # Days a removed project stays in the trash before its files go. From 1 to 90.
-#   # No effect until NightAgent has temporary projects.
+#   # Days a project stays in the trash. From 1 to 90. No effect yet: there is no trash.
 #   trash_days: 3
 #   # The least free space in GB on the disk of folders.projects. From 0 to 10000. 0 switches the
 #   # rule off. No effect yet: only a clone will be refused when the disk is low.

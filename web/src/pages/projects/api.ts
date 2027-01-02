@@ -9,12 +9,19 @@ export type InUse = {
   schedules: Array<{ id: string; name: string; enabled: boolean }>; unknown: string[];
 };
 
+// What the service says about a project now. From `bytes` on, only a temporary project has it. `held` has full
+// sentences. The days count when `trash_at` is there, also with such a sentence, as after a failed measurement.
+export type ProjectStatus = {
+  folder: FolderStatus; branch?: string; in_use?: InUse;
+  bytes?: number; measured_at?: string; last_activity?: string; expires_at?: string; trash_at?: string; warned?: boolean; held?: string[];
+};
+
 // A project as the API stores it. `state` is the state of the project, not of its folder.
 export type Project = {
   id: string; name: string; machine: string; path: string; description: string; context: string; decisions: string;
   defaults: { model: string; timeout: string; max_retries: number | null; extra_args: string[] };
   one_at_a_time: boolean; managed: boolean; origin: { kind: string; url?: string; at?: string };
-  temporary: { days: number } | null; state: string; created: string; edited: string; status: { folder: FolderStatus; branch?: string; in_use?: InUse };
+  temporary: { days: number } | null; state: string; created: string; edited: string; status: ProjectStatus;
 };
 export type ProjectList = { items: Project[]; machines: unknown[]; managed_root: string; disk: unknown; issue: unknown };
 
@@ -26,7 +33,7 @@ export class ProjectError extends Error {
   }
 }
 
-export type NewProject = { name: string; id: string; from: { kind: 'folder'; path: string } | { kind: 'empty' }; description?: string };
+export type NewProject = { name: string; id: string; from: { kind: 'folder'; path: string } | { kind: 'empty' }; description?: string; temporary?: { days: number } };
 export type CreatedProject = Project & { warnings?: string[] };
 
 function inUseOf(found: Partial<InUse> | undefined): InUse | null {
@@ -81,6 +88,21 @@ export function retryProject(id: string, tag: string): Promise<Project> {
 
 export function removeProject(id: string, tag: string): Promise<ProjectList> {
   return send<ProjectList>(`projects/${encodeURIComponent(id)}`, { method: 'DELETE', headers: { 'If-Match': tag }, body: '{}' }).then((answer) => answer.body);
+}
+
+// What the fields of a temporary project start with: the days of the settings of the service. A settings page that
+// cannot be read, or a value that is not a whole number of days, gives the default of the service.
+export const TEMPORARY_DAYS = 7;
+export const WARN_DAYS = 2;
+export type Suggestion = { days: number; warn: number };
+export async function temporarySuggestion(): Promise<Suggestion> {
+  const whole = (value: unknown, fallback: number) => typeof value === 'number' && Number.isInteger(value) && value >= 1 ? value : fallback;
+  try {
+    const { values } = await requestJSON<{ values?: { projects?: { temporary_days?: unknown; warn_days?: unknown } } }>('settings', { timeout: READ_TIMEOUT });
+    return { days: whole(values?.projects?.temporary_days, TEMPORARY_DAYS), warn: whole(values?.projects?.warn_days, WARN_DAYS) };
+  } catch {
+    return { days: TEMPORARY_DAYS, warn: WARN_DAYS };
+  }
 }
 
 export function listProjects(): Promise<ProjectList> {

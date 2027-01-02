@@ -1,7 +1,13 @@
 // kind is where the folder comes from: one that is there, or a new empty one that NightAgent makes.
 export type FolderKind = 'folder' | 'empty';
-export type ProjectFields = { name: string; id: string; path: string; kind?: FolderKind };
-export type Problems = Partial<Record<'from' | 'path' | 'name' | 'id' | 'description', string>>;
+export type ProjectFields = { name: string; id: string; path: string; kind?: FolderKind; temporary?: { on: boolean; days: string } };
+export type Problems = Partial<Record<'from' | 'path' | 'name' | 'id' | 'description' | 'temporary', string>>;
+
+export const daysWords = 'A whole number from 1 to 365.';
+export const daysAreValid = (days: string) => /^\d+$/.test(days.trim()) && Number(days.trim()) >= 1 && Number(days.trim()) <= 365;
+// "1 day before" or "2 days before", for the help under the days of a temporary project.
+export const warnWords = (warn: number) => `You get a warning ${warn === 1 ? '1 day' : `${warn} days`} before the end. This release only warns: it moves and deletes nothing.`;
+export const temporaryHelp = 'NightAgent warns you when nobody has used it for some days.';
 
 export const idWords = 'Small letters, digits and dashes, starting with a letter.';
 
@@ -15,11 +21,12 @@ const idPattern = /^[a-z][a-z0-9-]{0,31}$/;
 export const idIsValid = (id: string) => idPattern.test(id);
 
 // What is wrong before anything is sent, in the order of the fields in the sheet.
-export function problemsOf({ name, id, path, kind = 'folder' }: ProjectFields): Problems {
+export function problemsOf({ name, id, path, kind = 'folder', temporary }: ProjectFields): Problems {
   return {
     ...(kind === 'empty' || path.trim().startsWith('/') ? {} : { path: 'Use a full path that starts with /.' }),
     ...(name.trim() ? {} : { name: 'Give it a name.' }),
-    ...(idPattern.test(id) ? {} : { id: idWords })
+    ...(idPattern.test(id) ? {} : { id: idWords }),
+    ...(kind === 'empty' && temporary?.on && !daysAreValid(temporary.days) ? { temporary: daysWords } : {})
   };
 }
 

@@ -146,8 +146,14 @@ func (in projectInput) checkMadeFor() error {
 	if in.From.Kind != projectFromNothing {
 		return checkUnmanaged(in.Temporary, in.Context)
 	}
-	if in.Temporary != nil {
-		return fieldError("invalid_project", "temporary", "This release has no temporary projects. Leave temporary out.")
+	return checkTemporaryDays(in.Temporary)
+}
+
+// checkTemporaryDays checks the days of a project that can be temporary. nil is
+// one that stays.
+func checkTemporaryDays(temporary *projectTemporary) error {
+	if temporary != nil && (temporary.Days < 1 || temporary.Days > 365) {
+		return fieldError("invalid_project", "temporary.days", "A temporary project has 1 to 365 days without activity.")
 	}
 	return nil
 }
@@ -185,6 +191,7 @@ func projectOf(in projectInput) (project, error) {
 	}
 	p := newProject(id, name, "", projectNow().UTC().Truncate(time.Second))
 	p.Origin.Kind, p.Managed = in.From.Kind, in.From.Kind == projectFromNothing
+	p.Temporary = in.Temporary
 	return p.withDetails(in.Description, in.Context, in.Decisions, in.Defaults, in.OneAtATime), nil
 }
 

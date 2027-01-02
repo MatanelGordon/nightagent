@@ -6,6 +6,7 @@
   import Icon from '../../lib/ui/Icon.svelte';
   import Notice from '../../lib/ui/Notice.svelte';
   import { ProjectError, makeAgain, projectBadge, readProject, type Project, type SavedProject } from './api';
+  import { daysLeft, saying } from './days-left';
   import { sentence } from './project-form';
   import EditProject from './EditProject.svelte';
   import ProjectPanels from './ProjectPanels.svelte';
@@ -26,6 +27,7 @@
   let alive = true;
 
   $: folder = project ? projectBadge(project) : null;
+  $: left = project ? daysLeft(project, new Date()) : null;
 
   // 400 is the answer for an address whose ID no project can have.
   const isMissing = (reason: unknown) => reason instanceof ProjectError && (reason.status === 404 || reason.status === 400);
@@ -117,6 +119,7 @@
     <header class="mt-3 flex flex-wrap items-start gap-3"><div class="min-w-0 flex-1">
       <h1 class="page-title [overflow-wrap:anywhere]">{project.name}</h1>
       <p class="mt-1 inline-flex items-center gap-2"><i class={`dot ${folder.tone}`}></i>{folder.label}</p>
+      {#if left}<p class={`mt-1 ${left.warned ? 'text-warn' : 'text-muted'}`} data-temporary>Temporary · {saying(left)}</p>{#each left.held as why}<p class="mt-1 text-sm text-muted">{why}</p>{/each}{/if}
       <p class="mt-1 break-all font-mono text-sm text-muted">{project.path}</p>
       {#if !['active', 'creating', 'failed'].includes(project.state)}<p class="mt-1 text-muted">State: {project.state}</p>{/if}
     </div>{#if project.state === 'active'}<button type="button" class="btn" bind:this={editButton} on:click={() => editing = {}}>Edit</button>{/if}</header>

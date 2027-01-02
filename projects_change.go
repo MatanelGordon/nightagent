@@ -68,13 +68,10 @@ func (in projectChange) fixedFieldError(old project) error {
 // checkTemporary says whether old can have the temporary of the change. Only a
 // folder that NightAgent made can be temporary or have a managed context.
 func (in projectChange) checkTemporary(old project) error {
-	switch {
-	case !old.Managed:
+	if !old.Managed {
 		return checkUnmanaged(in.Temporary, in.Context)
-	case in.Temporary != nil && (in.Temporary.Days < 1 || in.Temporary.Days > 365):
-		return fieldError("invalid_project", "temporary.days", "A temporary project is deleted after 1 to 365 days.")
 	}
-	return nil
+	return checkTemporaryDays(in.Temporary)
 }
 
 // fieldsOf returns old with what the change replaces, except for the path.
@@ -98,6 +95,9 @@ func (in projectChange) fieldsOf(old project) (project, error) {
 	if in.Temporary != nil {
 		days := *in.Temporary
 		next.Temporary = &days
+	}
+	if (next.Temporary == nil) != (old.Temporary == nil) { // what was known belongs to the time before
+		next.Clock = nil
 	}
 	return next, nil
 }
@@ -210,7 +210,7 @@ func (e *engine) changeProject(w http.ResponseWriter, r *http.Request, s, pendin
 	}
 	// The folder is looked at after the save, so that the lock is not held for it.
 	w.Header().Set("ETag", projectTag(edited))
-	respond(w, projectAdded{e.withUse(projectItems(r.Context(), []project{edited}))[0], warnings})
+	respond(w, projectAdded{e.withUse(projectItems(r.Context(), []project{edited}, warnDaysOf(s)))[0], warnings})
 }
 
 // heldSchedules are the schedules on the disk. Until release nobody saves one.

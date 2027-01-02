@@ -8,9 +8,10 @@
   import Notice from '../../lib/ui/Notice.svelte';
   import FolderPicker from '../settings/folders/FolderPicker.svelte';
   import { guardLeave } from '../../lib/ui/leave-guard';
-  import { createProject, ProjectError, type CreatedProject } from './api';
+  import { createProject, ProjectError, temporarySuggestion, TEMPORARY_DAYS, WARN_DAYS, type CreatedProject } from './api';
   import { idFromName, idIsValid, idWords, problemsOf, sentence, type FolderKind, type Problems } from './project-form';
   import ProjectField from './ProjectField.svelte';
+  import TemporaryFields from './TemporaryFields.svelte';
 
   // onadded gets the answer of the service and closes the sheet, which stays busy until then.
   export let onadded: (created: CreatedProject) => void | Promise<void>;
@@ -21,8 +22,8 @@
   export let managedRoot = '';
 
   // The fields in the order they stand in the sheet, and the id of the input of each.
-  const order: Array<keyof Problems> = ['from', 'path', 'name', 'id', 'description'];
-  const inputs: Record<keyof Problems, string> = { from: 'project-from-empty', path: 'project-path', name: 'project-name', id: 'project-id', description: 'project-description' };
+  const order: Array<keyof Problems> = ['from', 'path', 'name', 'id', 'description', 'temporary'];
+  const inputs: Record<keyof Problems, string> = { from: 'project-from-empty', path: 'project-path', name: 'project-name', id: 'project-id', description: 'project-description', temporary: 'project-temporary' };
 
   let kind: FolderKind = 'folder';
   let path = '';
@@ -31,6 +32,11 @@
   let description = '';
   // The ID follows the name until it is typed in.
   let idTyped = false;
+  // Only a new empty folder can be temporary. The days start as the settings say, until they are typed in.
+  let temporary = false;
+  let daysTyped: string | null = null;
+  let suggestion = { days: TEMPORARY_DAYS, warn: WARN_DAYS };
+  let asked = false;
   let problems: Problems = {};
   let alert = '';
   let saving = false;
@@ -39,13 +45,28 @@
   let sheet: HTMLElement | null = null;
   let content: HTMLElement | null = null;
 
-  $: dirty = !!(path || name || description || idTyped || kind !== 'folder');
+  $: dirty = !!(path || name || description || idTyped || temporary || kind !== 'folder');
+  $: days = daysTyped ?? String(suggestion.days);
   $: made = kind === 'empty' && idIsValid(id) ? `${managedRoot.replace(/\/+$/, '')}/${id}/work` : '';
 
   function pickKind(next: FolderKind) {
     alert = '';
     problems = { ...problems, from: '', path: '' };
     kind = next;
+  }
+
+  async function toggle(on: boolean) {
+    alert = '';
+    problems = { ...problems, temporary: '' };
+    temporary = on;
+    if (!on || asked) return;
+    asked = true;
+    suggestion = await temporarySuggestion();
+  }
+  function typeDays(value: string) {
+    alert = '';
+    problems = { ...problems, temporary: '' };
+    daysTyped = value;
   }
 
   function edit(key: keyof Problems, value: string) {
@@ -74,12 +95,13 @@
     problems = found;
     await tick();
     const first = order.find((key) => found[key]);
-    if (first) sheet?.querySelector<HTMLElement>(`#${inputs[first]}`)?.focus();
+    if (first) sheet?.querySelector<HTMLElement>(first === 'temporary' && temporary ? `#${inputs.temporary}-days` : `#${inputs[first]}`)?.focus();
   }
   // What the service says about one property stands under its field, in our words where we have them.
   function refusedFields(reason: ProjectError): Problems {
     const fields: Record<string, string> = { ...reason.fields };
     if (fields.from && kind === 'folder') { fields.path ||= fields.from; delete fields.from; }
+    fields.temporary ||= fields['temporary.days'];
     const found: Problems = {};
     for (const key of order) if (fields[key]) found[key] = fields[key];
     if (reason.code === 'id_exists') found.id = 'This ID is or was in use. Old runs still name it.';
@@ -96,12 +118,12 @@
   async function create() {
     if (saving) return;
     alert = '';
-    const found = problemsOf({ name, id, path, kind });
+    const found = problemsOf({ name, id, path, kind, temporary: { on: temporary, days } });
     if (Object.keys(found).length) { await show(found); return; }
     saving = true; problems = {};
     try {
       const text = description.trim();
-      const created = await createProject({ name: name.trim(), id, from: kind === 'empty' ? { kind: 'empty' } : { kind: 'folder', path: path.trim() }, ...(text ? { description: text } : {}) });
+      const created = await createProject({ name: name.trim(), id, from: kind === 'empty' ? { kind: 'empty' } : { kind: 'folder', path: path.trim() }, ...(text ? { description: text } : {}), ...(kind === 'empty' && temporary ? { temporary: { days: Number(days.trim()) } } : {}) });
       await onadded(created);
     } catch (reason) {
       // A project that was not made is handled by the list while the sheet stays busy, as for a project that was made.
@@ -140,6 +162,7 @@
     <ProjectField id={inputs.id} label="ID" mono placeholder="web-shop" help={kind === 'empty' ? 'Prompts use this. It cannot change. It is also the name of the folder.' : 'Prompts use this. It cannot change.'} value={id} error={problems.id ?? ''} onchange={typeId} />
     {#if made}<div><p class="label">The folder that will be made</p><p class="mt-1 break-all font-mono">{made}</p></div>{/if}
     <ProjectField id={inputs.description} label="Description, optional" multiline placeholder="What is this, who uses it, and what must never happen?" help="It is not added to prompts." value={description} error={problems.description ?? ''} onchange={(value) => edit('description', value)} />
+    {#if kind === 'empty'}<TemporaryFields id={inputs.temporary} on={temporary} {days} warn={suggestion.warn} error={problems.temporary ?? ''} ontoggle={toggle} ondays={typeDays} />{/if}
   </fieldset></div>
   <footer slot="footer" class="flex flex-none items-center justify-end gap-2 border-t border-line px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3">
     <button type="button" class="btn-quiet" disabled={saving} on:click={requestClose}>Cancel</button>
