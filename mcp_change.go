@@ -82,7 +82,7 @@ func (e *engine) planAdd(ctx context.Context, args planArgs) (*plannedChange, er
 		text += ", after " + strings.Join(after, " and ") + "." + besideText(preview.queue, planned) + afterFailureText(planned)
 	}
 	if chosen := planned.Project.words(); chosen != "" {
-		text += " It works in " + chosen + ", as chosen beside its text."
+		text += " It works " + chosen + "."
 	}
 	change := &plannedChange{bytes: size, steps: []string{text}}
 	view, _ := e.queueEntryViewOf(preview.s, preview.queue, planned.ID)
@@ -388,7 +388,19 @@ func (e *engine) planRerun(ctx context.Context, args planArgs) (*plannedChange, 
 	if owner != nil {
 		when = "after run " + owner.ID
 	}
+	var options []overrides
+	var works []string
+	for _, candidate := range candidates {
+		if chosen := candidate.project.words(); chosen != "" {
+			works = append(works, candidate.origin()+" works "+chosen+".")
+		}
+		if candidate, err = candidate.withOptions(); err != nil {
+			return nil, err
+		}
+		options = append(options, candidate.options)
+	}
 	change := &plannedChange{steps: []string{fmt.Sprintf("Start a new run %s with %s of run %s: %s. The old answers stay.", when, plural(len(names), "prompt", "prompts"), r.ID, strings.Join(names, ", "))}}
+	change.steps, change.warnings = append(change.steps, works...), e.projectWarnings(ctx, s, options...)
 	change.do = func(ctx context.Context) (map[string]any, error) {
 		body, err := e.startDirectRun(ctx, input, func(items []prompt) error {
 			for _, item := range items {

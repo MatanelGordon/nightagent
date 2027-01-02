@@ -104,15 +104,24 @@ func noteProjectChange(before, now *projectChoice, data fields) {
 	now.note(data)
 }
 
-// words say what was chosen, for a person, or "" without a choice.
+// words say where a prompt with the choice works, for a person, or "" without
+// a choice.
 func (c *projectChoice) words() string {
 	switch {
 	case c == nil:
 		return ""
 	case c.Use == projectUseID:
-		return "the project " + c.ID
+		return "in the project " + c.ID + ", as chosen beside its text"
 	}
-	return "no project"
+	return "in no project, whatever its text says"
+}
+
+// endedBy is what a person is told when a new text ended the choice, or "".
+func (c *projectChoice) endedBy(text, sent *projectChoice) string {
+	if c == nil || text != nil || sent != nil {
+		return ""
+	}
+	return "This prompt was set to work " + c.words() + ". The new text names another project or none, so that choice is gone and the front matter decides."
 }
 
 // withProject is the prompt with the choice applied. A workdir that is fine by

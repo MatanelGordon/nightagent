@@ -84,7 +84,7 @@ func (e *engine) queueDrafts(w http.ResponseWriter, r *http.Request, _ string) (
 	var lost []string
 	for i, entry := range q.Entries {
 		if chosen := entry.Project.words(); chosen != "" {
-			lost = append(lost, "The prompt "+entry.Name+" had "+chosen+" chosen beside its text. The draft "+drafts[i].Name+" does not have that choice.")
+			lost = append(lost, "The prompt "+entry.Name+" was set to work "+chosen+". The draft "+drafts[i].Name+" does not have that choice, so its front matter decides.")
 		}
 	}
 	if len(lost) > 0 {

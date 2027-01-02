@@ -137,6 +137,11 @@ func queueCheckTag(q *queueState, tag string) error {
 	}
 	return newScheduleError(http.StatusPreconditionFailed, "queue_changed", "The chain changed. Read it again and merge your change.")
 }
+func (e *engine) queueMoved(revision string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.queue.Revision != revision
+}
 func queueSetTag(w http.ResponseWriter, q *queueState) { w.Header().Set("ETag", `"`+q.Revision+`"`) }
 
 // Waiting prompts need only a size and count. Leave the digest for scheduling.
@@ -535,7 +540,10 @@ func (e *engine) queuePut(w http.ResponseWriter, r *http.Request, id string) (an
 		case input.Content != nil && entry.Project != nil:
 			before, _, readErr := readQueueAPIPrompt(s, entry)
 			if readErr != nil {
-				return nil, 0, readErr
+				if e.queueMoved(revision) { // a start can have taken the prompt
+					continue
+				}
+				return nil, 0, fieldError("invalid_prompt", "project", "The text that waits now cannot be read, so NightAgent cannot tell whether the new one names another project. Send project with the new text.")
 			}
 			candidate.project = entry.Project.after(before, raw)
 		}
@@ -597,7 +605,11 @@ func (e *engine) queuePut(w http.ResponseWriter, r *http.Request, id string) (an
 		end() // no start waits for the look at the folder
 		view, _ := e.queueEntryViewOf(s, q, id)
 		queueSetTag(w, q)
-		return queueChangedView{view, e.projectWarnings(r.Context(), s, candidate.options)}, 0, nil
+		warnings := e.projectWarnings(r.Context(), s, candidate.options)
+		if ended := entry.Project.endedBy(candidate.project, input.Project); ended != "" {
+			warnings = append([]string{ended}, warnings...)
+		}
+		return queueChangedView{view, warnings}, 0, nil
 	}
 }
 func (e *engine) queueDelete(w http.ResponseWriter, r *http.Request, id string) (any, int, error) {

@@ -14,7 +14,7 @@ func TestProjectChoiceDrafts(t *testing.T) {
 	queuedOne(t, e, "none.md", "Work", choose(`{"use":"none"}`))
 	queuedOne(t, e, "plain.md", "Work", `"new_chain":true`)
 	got := fmt.Sprint(moveToDrafts(t, e, 200, "")["warnings"])
-	for _, want := range []string{"The prompt cart.md had the project shop chosen", "The prompt none.md had no project chosen", "The draft cart.md does not have that choice"} {
+	for _, want := range []string{"The prompt cart.md was set to work in the project shop, as chosen beside its text.", "The prompt none.md was set to work in no project, whatever its text says.", "The draft cart.md does not have that choice"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the answer does not say %q: %s", want, got)
 		}
@@ -41,6 +41,10 @@ func TestProjectChoicePlans(t *testing.T) {
 	plan := planned(t, e, write, map[string]any{"action": "add", "run": id, "step": "cart.md"})
 	if !strings.Contains(fmt.Sprint(plan["would"]), "It works in the project shop, as chosen beside its text.") || !strings.Contains(fmt.Sprint(plan["warnings"]), folder+" is missing") {
 		t.Errorf("the plan: %v, %v", plan["would"], plan["warnings"])
+	}
+	again := planned(t, e, write, map[string]any{"action": "rerun", "run": id, "step": "cart.md"})
+	if !strings.Contains(fmt.Sprint(again["would"]), "cart.md works in the project shop, as chosen beside its text.") || !strings.Contains(fmt.Sprint(again["warnings"]), folder+" is missing") {
+		t.Errorf("the plan of a rerun: %v, %v", again["would"], again["warnings"])
 	}
 	entry := entryNow(t, e, fmt.Sprint(confirmed(t, e, write, plan)["entry"]))
 	wantChoice(t, "the entry", entry.Project, projectUseID, "shop")

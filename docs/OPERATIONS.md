@@ -72,7 +72,7 @@ Finished runs can stay: the older release ignores the field. Do not use **Retry*
 Releases before the choice of a project for a queued prompt refuse a `queue.json` that has `project` on an entry: the chain is unavailable then and starts nothing. They ignore `project_choice` in `run.json` and read only the front matter, so such a step would work in another folder. Before you go back, in this order:
 
 1. Let every run that has a step with `project_choice` in its `run.json` end, or cancel it. This comes first, because a step that made no attempt goes back to the chain with its choice when the working hours close.
-2. Let each prompt of the chain that has `project` in `GET /api/queue` run, or remove it. `{"use":"prompt"}` with `PUT /api/queue/{id}` takes the choice away too, but then the front matter decides where the prompt works. Use it only when the front matter names the right place, or send the corrected `content` in the same request.
+2. Let each prompt of the chain that has `project` in `GET /api/queue` run, or remove it. `{"use":"prompt"}` with `PUT /api/queue/{id}` takes the choice away too, but then the front matter decides where the prompt works. Use it only when the front matter names the right place, or send the corrected `content` in the same request. Moving the chain to the drafts takes the choice away as well.
 3. Wait until the runs that took these prompts have ended too, and look again. Stop NightAgent only when no unfinished run has `project_choice` and no entry has `project`.
 
 In the older release, do not use **Retry** or **Rerun** in a run that has a step with `project_choice`: both also queue steps behind the one you choose. Do not use **Run again** on such a step.

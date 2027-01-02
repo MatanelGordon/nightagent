@@ -56,7 +56,7 @@ A prompt in a project has no output note, and its `output_dir` has no effect. `{
 - With a project, a `workdir` that is a full path makes the prompt invalid, as in the table above.
 - A text that is invalid by itself stays invalid, whatever is chosen.
 - A project that is unknown, removed, trashed or not ready refuses the prompt when it is added or changed, also when only the front matter names it. A folder that is missing, or a share that does not answer, may be right again by night, so the prompt is added with a warning. Importing the waiting files, starts by name, schedules and a run that starts at once do not check this: the step of such a prompt fails when it runs.
-- When you edit the text of a waiting prompt so that it names another project, the text decides from then on, and the choice is gone.
+- When you edit the text of a waiting prompt so that it names another project, or none where it named one, the text decides from then on. The choice is gone, and `warnings` in the answer says so.
 - **Put back** and moving the chain to the drafts write the original text. A choice that was made beside it is not in that file. After **Put back** the step in History still has it. After a move to the drafts it is nowhere, so the answer of that call names each such prompt.
 
 ### What a step records

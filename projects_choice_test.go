@@ -352,14 +352,26 @@ func TestProjectChoicePut(t *testing.T) {
 			listedAs(e, shopAt(folder), newProject("other", "Other", folder, time.Now()))
 			got := captureEvents(t)
 			entry := queuedOne(t, e, "cart.md", text, choose(`{"use":"none"}`))
-			queueWant(t, queueCall(t, e, "PUT", "/api/queue/"+entry.ID, fmt.Sprintf(`{"content":%q}`, content)), 200, "")
+			answer := queueWant(t, queueCall(t, e, "PUT", "/api/queue/"+entry.ID, fmt.Sprintf(`{"content":%q}`, content)), 200, "")
+			if told := strings.Contains(fmt.Sprint(answer["warnings"]), "was set to work in no project, whatever its text says. The new text"); told == kept {
+				t.Errorf("%q: the answer has the warnings %v", content, answer["warnings"])
+			}
 			if now := entryNow(t, e, entry.ID); (now.Project != nil) != kept || now.Digest != digest([]byte(content)) {
 				t.Errorf("%q: the choice is %+v, want kept %t", content, now.Project, kept)
 			}
-			if changed := oneAbout(t, got, "queue.changed", "cart.md"); kept != lacks(changed, "project_use") || !kept && !is(changed, "project_use", "prompt") {
+			changed := got.named("queue.changed")
+			if len(changed) != 1 || kept != lacks(changed[0], "project_use") || !kept && !is(changed[0], "project_use", "prompt") {
 				t.Errorf("%q: %+v", content, changed)
 			}
 		}
+	})
+	t.Run("a copy that cannot be read", func(t *testing.T) {
+		e, s, _ := choiceEngine(t)
+		entry := queuedOne(t, e, "cart.md", text, choose(`{"use":"none"}`))
+		write(t, filepath.Join(queueDir(s), entry.ID, "prompt.md"), "changed by hand")
+		path := "/api/queue/" + entry.ID
+		wantProjectRefused(t, queueCall(t, e, "PUT", path, `{"content":"New"}`), 422, "invalid_prompt", "Send project with the new text")
+		queueWant(t, queueCall(t, e, "PUT", path, `{"content":"New","project":{"use":"none"}}`), 200, "")
 	})
 	t.Run("a project that is gone", func(t *testing.T) {
 		e, _, _ := choiceEngine(t)
