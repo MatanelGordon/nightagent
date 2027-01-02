@@ -59,7 +59,7 @@ const help: Record<string, string> = {
   'projects.temporary_days': 'How many days a temporary project lives without activity, from 1 to 365. No effect until NightAgent has temporary projects.',
   'projects.warn_days': 'How many days before the end the warning starts, from 1 to 30. No effect until NightAgent has temporary projects.',
   'projects.trash_days': 'How many days a removed project stays in the trash before its files are deleted, from 1 to 90. No effect until NightAgent has temporary projects.',
-  'projects.min_free_gb': 'The least free space in GB that the disk of the Projects folder must keep, from 0 to 10000. 0 switches the rule off. No effect until NightAgent can make project folders.',
+  'projects.min_free_gb': 'How many GB the disk of the Projects folder must keep free, from 0 to 10000. 0 switches the rule off. No effect until NightAgent can make project folders.',
   'projects.clone_timeout': 'The longest a clone may take, such as 10m, from 1m to 2h. No effect until NightAgent can clone.',
   'folders.projects': 'Where NightAgent will make the folders of new projects. Used after a restart. No effect until NightAgent can make project folders.',
   'history.keep_days': 'Days after a run ends that its prompts are kept, byte for byte, so Runs can run them again. 0 keeps them forever. Answers, reports and run pages stay.',
