@@ -37,6 +37,8 @@ function stageOf(still = false) {
 }
 const flattest = () => Math.min(...(gl.render.mock.lastCall![0] as Object3D).children.filter((thing) => thing.type === 'Group').map((thing) => thing.scale.y));
 
+let resized: (() => void) | undefined;
+
 describe('the scene of the sheep', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -45,7 +47,8 @@ describe('the scene of the sheep', () => {
     let id = 0;
     vi.stubGlobal('requestAnimationFrame', (call: FrameRequestCallback) => { frames.set(++id, call); return id; });
     vi.stubGlobal('cancelAnimationFrame', (frame: number) => { frames.delete(frame); });
-    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect = disconnect; });
+    resized = undefined;
+    vi.stubGlobal('ResizeObserver', class { constructor(call: () => void) { resized = call; } observe() {} disconnect = disconnect; });
   });
   afterEach(() => vi.unstubAllGlobals());
 
@@ -61,6 +64,15 @@ describe('the scene of the sheep', () => {
     stage.pause(false);
     step(16);
     expect(gl.render).toHaveBeenCalledTimes(3);
+    stage.dispose();
+  });
+
+  it('draws again at once when the size changes, since setSize empties the canvas', () => {
+    const { stage } = stageOf();
+    step(16);
+    gl.render.mockClear();
+    resized?.();
+    expect(gl.render).toHaveBeenCalledTimes(1);
     stage.dispose();
   });
 

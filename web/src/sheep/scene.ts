@@ -135,7 +135,7 @@ export function createSheepStage({ canvas, still, onpress }: SheepOptions): Shee
     camera.lookAt(target.set(0, aspect < 1 ? 1.5 : 1.7, 0));
     camera.updateProjectionMatrix();
     span = seen + 1.6;
-    if (still || paused) draw();
+    draw(); // setSize empties the canvas, and a resize callback runs after the frame
   }
   function place(time: number, dt: number) {
     for (let i = 0; i < flock; i++) {
