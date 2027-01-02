@@ -93,14 +93,20 @@ by name.
 ## SFTP
 
 An SFTP source reads the `.md` files of one folder on a server you reach over
-SSH. It is read only for now: **Read only** is always on for this kind in
-Settings, and the answers folder stays empty (in the settings file, set
-`read_only: true`, or the source is refused). NightAgent then writes nothing to the
-server: it takes no claim there, moves no prompt and copies no answers, so a
-prompt stays in the folder and runs again at the next start until you remove
-it on the server.
+SSH, and it can write there too: take a prompt so that one start runs it,
+remove it, and copy answers to an answers folder. It works like a folder
+source, with the limits that an SFTP server sets (see
+[What is written](#what-is-written)).
 
-What it does today is list the prompts, read one, and check its health.
+A new SFTP source in Settings starts with **Read only** on. While it is on,
+NightAgent writes nothing to the server: it takes no claim, moves and removes
+no prompt, and copies no answers, so a prompt stays in the folder and runs
+again at the next start until you remove it on the server. A read-only source
+is the safe way to try a server first. Turn **Read only** off when the server
+is ready for writing (see [Before you turn Read only off](#before-you-turn-read-only-off)).
+In the settings file the default is `read_only: false`, so set `read_only: true`
+to keep a source read only. **Answers folder** (`outputs`) must be empty while
+the source is read only, and Settings says so at that field.
 
 NightAgent signs in with a private key or with a password (**Sign in with**).
 For a key, the settings hold only where the key is: the full path of a key file
@@ -115,7 +121,8 @@ case or in a usual encoding, NightAgent leaves that whole text out and says so.
 The host key of the server is
 saved with the source, and NightAgent connects only to a server that shows it.
 The test of the connection reports four checks: connect, host key, sign in and
-folder. See the fields in [CONFIG.md](CONFIG.md) and the risks in
+folder. For a source that may write it adds **write** and, with an answers
+folder, **outputs**. See the fields in [CONFIG.md](CONFIG.md) and the risks in
 [SFTP sources](../SECURITY.md#sftp-sources).
 
 **Fetch host key** in the form asks the server for its key without signing in
@@ -153,18 +160,192 @@ and an older type such as `ssh-dss`.
   source (default `1m`, from `10s` to `1h`). A prompt added on the server
   shows at the latest after that time.
 
+### Before you turn Read only off
+
+- Use an account that may create, rename and delete files in the prompts
+  folder and in the answers folder, and nothing beyond them. On OpenSSH,
+  `ChrootDirectory` with `ForceCommand internal-sftp` does this.
+- Use one folder for one purpose. Do not point a folder source and an SFTP
+  source at the same folder, and do not let two SFTP sources share one
+  folder: a folder source leaves claim files of its own there, and an SFTP
+  source moves prompts into `.nightagent`, so they cannot see each other's
+  claims.
+- Give the source **Time limit** enough for a slow link (see
+  [Claims on an SFTP server](#claims-on-an-sftp-server)).
+- A prompt that is uploaded directly under its final name can be taken while
+  it is still half written, as in the other kinds. Upload it under another
+  name (one that is not `.md`, or one that starts with a dot), then rename it.
+- **Test connection** of a writable source also writes a small temporary file
+  below the prompts folder (and the answers folder, when there is one),
+  renames it and deletes it. It is the check **write** (and **outputs**).
+
+### What is written
+
+NightAgent writes only below two folders: the prompts folder (`path`) and the
+answers folder (`outputs`). It makes a folder named `.nightagent` in each of
+them. A name that starts with a dot is never listed as a prompt, so
+`.nightagent` is never taken for one.
+
+```text
+<path>/.nightagent/claims/<instance>/<token>.<source ID>/<name>   a prompt that a start has taken
+<path>/.nightagent/replaced/<token>/<name>                        see below
+<path or outputs>/.nightagent/tmp/<32 hex digits>                 a write in progress
+<outputs>/results/<run>/...   <outputs>/responses/<run>/...       the answers, as in the other kinds
+```
+
+- **A file is written in two steps.** The content goes to a temporary file in
+  `.nightagent/tmp` first, with mode `0640`. When the server offers
+  `fsync@openssh.com` it is synced to disk. NightAgent then checks that the
+  server holds as many bytes as it wrote, and only then renames the file to
+  its final name. The final name never holds a half-written file, whatever
+  happens to the connection. Folders get the default mode of the server (its
+  umask and ACLs), so two accounts can share `.nightagent`.
+- **A name that is taken is not overwritten** when the write says it must not
+  be (a new prompt, a renamed prompt, a prompt given back). OpenSSH refuses
+  without a race. A server that breaks the SFTP standard can overwrite a file
+  that appeared in the moment after NightAgent looked.
+- **A write that may replace** (answers, a saved prompt) uses
+  `posix-rename@openssh.com`, one step that replaces the old file, when the
+  server offers it. Without it, NightAgent removes the old file and then
+  renames: for a moment there is no file under that name, and when the rename
+  fails, the error names the complete temporary file, which is kept.
+- **A large file** is written in segments of 4 MiB, each in its own call with
+  its own **Time limit**, so a large answer does not hold a connection for
+  minutes.
+- **Leftover temporary files** of a lost connection are swept at a start and
+  after a copy of answers: regular files in `.nightagent/tmp` with a 32-digit
+  hexadecimal name that are older than 24 hours by the local clock against the
+  server's file time, at most 100 at a time. Nothing is swept on a server
+  without `posix-rename@openssh.com`, where a temporary file may be the only
+  copy. NightAgent never deletes anything else in `.nightagent`.
+- **Limits.** A prompt is at most 8 MiB. An answer file is at most 1 GiB, and a
+  copy has at most 10000 files per step. A name is at most 255 bytes, a path at
+  most 4096. A name with a slash, a backslash, `..`, or a control character is
+  refused before anything is sent. Calls that wait for a write connection
+  are limited as for reads (at most 64, then the next fails at once).
+- **Links.** Before a write, a move or a delete, NightAgent looks at every
+  folder below the configured folder and refuses a link or a file where a
+  folder is expected. The configured folder itself may be a link, since you set
+  it. As for reads, SFTP (protocol version 3) cannot close the moment between
+  the look and the use: give the source an account that is chrooted to its
+  folders, and let nobody you do not trust write there.
+- **Answers.** With an answers folder, a step's files are copied as in the
+  other kinds (see [Published outputs](#published-outputs)): results below
+  `results/<run>/`, responses below `responses/<run>/`. Files removed from the
+  local step folder are removed from the copy, below that step's folder only.
+  A link is never followed, and a bad file does not stop the others. The
+  answers folder must be apart from the prompts folder. Settings refuse the
+  same, a folder inside the other, and **Test connection** fails when the two
+  are one folder under different names (a link).
+- **No archive folder.** No kind of source has an archive setting. The only
+  answers setting is `outputs`, and the folders for results and responses are
+  made below it.
+- **No prompt files.** An SFTP source has no folder for the files of a prompt
+  (for the other kinds, `HasFiles`). Adding a prompt with files to it is
+  refused as a wrong input, not as an unreachable source. Use a folder source
+  or an S3 source for prompts with files.
+- **Nothing secret is written or logged.** A password or a key is never put
+  on the server, in a log record, an event, an error or a report. What the
+  server says in an error is cut to 300 bytes, and it is left out when it holds
+  the password.
+
+### Claims on an SFTP server
+
+A start that takes a prompt by name, in `snapshot: move`, must be sure that
+no other NightAgent runs the same prompt. An SFTP source does it by
+**moving the prompt**: it renames `<path>/<name>` to
+`<path>/.nightagent/claims/<instance>/<token>.<source ID>/<name>`. The
+destination is new for every start, so a rename never overwrites anything, and
+the name in the prompts folder exists once, so only one rename can take it
+away. The other one is told that the prompt is gone and leaves it. The moved
+file is then read again and must have the version that was listed (its size,
+its time and its content digest); if it does not, it is given back and counts
+as lost. A prompt that another start or another NightAgent holds is still
+listed, marked as **held**, so a chain such as `1a`, `2a` does not run its
+second step before the first.
+
+**What the server must do.** A rename is one step on OpenSSH. How safe a claim
+is depends on how the server renames:
+
+| Server                                                             | What is guaranteed                                                                                                           |
+| ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| Offers `posix-rename@openssh.com` (OpenSSH)                        | One atomic rename. Exactly one NightAgent wins.                                                                              |
+| Plain SFTP rename, done as a link and an unlink, or as `rename(2)` | Exactly one wins. A server process killed between the two steps can leave both names, so the prompt may run twice.           |
+| A rename done as copy and delete (some gateways and appliances)    | **Not guaranteed.** Two NightAgents can both take the prompt. **Test connection** warns; use one NightAgent for that folder. |
+| A server that loses power                                          | SFTP cannot sync a folder, so a rename can be undone, and the prompt can run again.                                          |
+
+`claim_mode` (**Claiming prompts**) is `auto` by default: it uses
+`posix-rename@openssh.com` when the server offers it and plain rename
+otherwise, and **Test connection** warns that the server has no atomic rename.
+With `atomic`, a server without `posix-rename@openssh.com` is refused: claims
+and the write check fail with "claim_mode is atomic, and the server does not
+offer posix-rename@openssh.com". Use `atomic` when more than one NightAgent
+shares the folder.
+
+**After a start.** When the runs are created, NightAgent removes the claimed
+files of the prompts that ran. A prompt that did not run is moved back under
+its own name, never over a file that has appeared there since. Removing has
+5 seconds at the end of a start; what is not removed by then is removed at the
+next start, and it cannot run twice meanwhile, since it is out of the prompts
+folder.
+
+**After a crash.** At every start, a NightAgent settles its own claims only,
+those in `claims/<its instance>/`:
+
+- the claim of another source ID of the same instance is left alone, and held;
+- a prompt that ran (it has a run) is deleted;
+- any other prompt is given back under its name. If a new prompt has that name
+  meanwhile, the **new one wins**, and the old one is moved to
+  `.nightagent/replaced/<token>/`. It never runs by itself and NightAgent never
+  deletes it; look at it and remove it by hand.
+
+**Claims of another machine are never touched.** There is no time limit and no
+clock: a clock cannot tell a slow night from a lost machine. The source lists
+those prompts as held and names the holder and the path
+(`NightAgent <instance>, claim <path>`). If that NightAgent is really gone,
+move the file back by hand, see
+[Operations](OPERATIONS.md#sftp-claims-and-leftovers).
+
+**A read-only instance does not claim**, but it still lists held prompts, so
+it does not break a chain that a writable instance holds.
+
+**The cost.** Each claim reads the file again after the move, which takes about
+8 round trips per prompt. On a link with 50 ms round trips, about 70 prompts use
+up a **Time limit** of 30 seconds, so raise `timeout` for a long link or a big
+folder.
+
+### When a connection is lost during a write
+
+- **Before the final rename was sent**, the final name is as it was. The
+  segment that was running is tried once more on a new connection. If that
+  fails too, the call fails, and you can repeat it.
+- **After it was sent**, NightAgent looks on a new connection. If the temporary
+  file is still there, the rename did not happen: the temporary file is
+  removed and the error is returned. If it is gone and the final name has the
+  size that was written, the write **succeeded**. Anything else gives
+  "the connection was lost before the server confirmed the write, so it is not
+  known whether the file is there".
+- Repeating a write that may replace (answers, a copy of answers) is always
+  safe. Repeating a write that must not replace, after that uncertain answer,
+  can say "already exists" for the file that NightAgent itself wrote.
+- The host key is checked on every reconnect, and a changed key sends nothing.
+  A call ends at the **Time limit** with its connection closed, and stopping
+  NightAgent or saving a change of the connection ends running calls without
+  leaving a goroutine behind.
+
 ### The connections of an SFTP source
 
 Each SFTP source keeps its own small set of connections and reuses them:
 
-| Connections | Number                          | Used for                                                   |
-| ----------- | ------------------------------- | ---------------------------------------------------------- |
-| Read        | 3 (`read_connections`, 1 to 8)  | Listing and reading prompts.                               |
-| Write       | 2 (`write_connections`, 1 to 4) | Nothing yet. None is opened while the source is read only. |
-| Health      | 1, fixed                        | The health check and the keep-alive, every 30 seconds.     |
+| Connections | Number                          | Used for                                                                          |
+| ----------- | ------------------------------- | --------------------------------------------------------------------------------- |
+| Read        | 3 (`read_connections`, 1 to 8)  | Listing and reading prompts.                                                      |
+| Write       | 2 (`write_connections`, 1 to 4) | Claims, writes, removes and copies. None is opened while the source is read only. |
+| Health      | 1, fixed                        | The health check and the keep-alive, every 30 seconds.                            |
 
-- The kinds never lend to each other. The health connection is never given to
-  a read, so a busy source still reports its health on time.
+- The kinds never lend to each other. A read never uses a write connection,
+  and the health connection is never given to a read or a write, so a busy
+  source still reports its health on time.
 - The connections open at the first list or read, not when NightAgent starts.
   **Test connection** uses one connection of its own and leaves none open.
 - Calls are served first come, first served. At most 64 calls wait per kind;
@@ -198,9 +379,10 @@ Each SFTP source keeps its own small set of connections and reuses them:
   They also close when the source is switched off and when NightAgent stops.
 
 The row of the source in **Settings › Sources** shows the state, for example
-"Connections Read 1 of 3 in use, 1 idle, limited to 2 · Write 0 of 2 in use,
-none open · Health OK, 1 idle", when it connects again, and the last error of
-each kind. For each kind it says how many connections are in use and how many
+"Connections Read 1 of 3 in use, 1 idle, limited to 2 · Write 1 of 2 in use,
+1 idle, 2 waiting · Health OK, 1 idle", when it connects again, and the last
+error of each kind. A read-only source says **Write not used (read only)**
+instead of counting its write connections. For each kind it says how many connections are in use and how many
 are open and idle; **none open** means that the kind has no connection now,
 and **reconnecting** and **waiting** are added when they are not zero. It
 never shows a secret. See [SFTP troubleshooting](#sftp-troubleshooting).
@@ -256,7 +438,8 @@ an advisory lock named `.nightagent-claim.lock` in the inbox from collection
 through run creation and prompt removal. This prevents two NightAgent processes
 from taking the same waiting prompt concurrently. The lock pathname is removed
 after the operation; a file left by a crash is safe to reuse. S3 sources use
-[claim objects](SOURCES-S3.md#claims) instead.
+[claim objects](SOURCES-S3.md#claims) instead, and SFTP sources
+[move the prompt](#claims-on-an-sftp-server).
 
 Before a run starts, NightAgent writes the prompts it takes to
 `.nightagent-claims-<instance>.json` in the inbox. Another NightAgent on the
@@ -338,8 +521,12 @@ interrupted copy wait again.
 **Copy now** on a step tries a waiting copy at once instead of at its next
 turn. Pressing it twice still makes one copy.
 
-A read-only source keeps its prompts untouched, but still receives answers when
-it has an outputs location. Set `outputs: ''` to write nothing there at all.
+A read-only folder or S3 source keeps its prompts untouched, but still
+receives answers when it has an outputs location. Set `outputs: ''` to write
+nothing there at all. A read-only SFTP source is stricter: it copies no answers
+and must have no answers folder. Its answers folder is `outputs` too, a full
+path on the server, and the files go below `results/` and `responses/` there
+as listed above; see [What is written](#what-is-written).
 
 ## Turn a source off or remove it
 
@@ -546,7 +733,7 @@ guess which one is right.
 - Check `source.skipped` when one source contributes no prompts to a start.
 - Check `prompt.kept` when a taken prompt remains in its source.
 - Check `source.publish_failed` for output permissions, capacity or network
-  failures. Retrying is automatic, and **Copy now** retries at once.
+  failures. For an SFTP source also read the write checks of **Test connection**. Retrying is automatic, and **Copy now** retries at once.
 - Use lifecycle rules at the destination to expire published copies.
   NightAgent never removes a complete published run on its own.
 - Before you go back to a release without sources, see
@@ -583,3 +770,9 @@ tries by itself to open more: after 60 seconds, then twice as long each time,
 up to every 10 minutes. To end the limit, set `MaxSessions`, `MaxStartups` and
 the limits per account on the server to at least `read_connections` +
 `write_connections` + 1, or lower `read_connections` and `write_connections`.
+
+**A source that may write.** A claim that is left by a NightAgent of another
+machine, leftovers in `.nightagent/tmp`, a file in `.nightagent/replaced`, a
+server without atomic rename, `claim_mode` refusing a server, a write whose
+answer is not known, and a full queue of writes are explained, with what to do,
+in [SFTP claims and leftovers](OPERATIONS.md#sftp-claims-and-leftovers).

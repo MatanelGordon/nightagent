@@ -20,7 +20,7 @@
   import SourcePool from './SourcePool.svelte';
   import {
     changeNote, clone, connectionKey, draftFrom, draftProblems, formFields, healthDot, healthLabel, healthOf, idFromName, mergeDraft, newDraft,
-    plural, problemText, readOnlyKind, refusedField, seconds, signInOf, submittedSource
+    plural, problemText, refusedField, seconds, signInOf, snapshotAfterReadOnly, startsReadOnly, submittedSource
   } from './source-utils';
 
   export let list: SourceList;
@@ -31,7 +31,7 @@
   export let onremove: (source: Source) => void;
 
   // What most sources leave as it is stands under More options.
-  const rare = ['inbox', 'outputs', 'session_token', 'addressing', 'refresh_interval', 'ca_file', 'read_connections', 'write_connections'];
+  const rare = ['inbox', 'outputs', 'session_token', 'addressing', 'refresh_interval', 'ca_file', 'claim_mode', 'read_connections', 'write_connections'];
   const kindNotes: Record<string, string> = {
     folder: 'A folder on this machine, such as a mounted network share.',
     s3: 'AWS S3, MinIO, R2 and other stores that speak S3.',
@@ -54,7 +54,7 @@
   let draft = clone(baseline);
   let cleared: Record<string, boolean> = {};
   let idTyped = false;
-  let snapshotBefore = baseline.snapshot;
+  let snapshotBefore = snapshotAfterReadOnly(baseline);
   let result: SourceTest | null = null;
   let testing = false;
   let saving = false;
@@ -106,6 +106,7 @@
     const next = list.kinds.find((item) => item.name === name);
     if (!next) return;
     baseline = newDraft(next);
+    snapshotBefore = snapshotAfterReadOnly(baseline);
     cleared = {}; fieldErrors = {};
     change({ ...newDraft(next), id: draft.id, name: draft.name });
   }
@@ -122,7 +123,7 @@
   }
   function setReadOnly(readOnly: boolean) {
     if (readOnly) snapshotBefore = draft.snapshot;
-    change({ ...draft, read_only: readOnly, snapshot: readOnly ? 'keep' : snapshotBefore });
+    change({ ...draft, read_only: readOnly, snapshot: readOnly ? 'keep' : snapshotBefore }, 'read_only', 'outputs');
   }
 
   async function showProblems(problems: Record<string, string>) {
@@ -267,7 +268,7 @@
       {#if health === 'slow'}<p class="mt-2 text-xs text-warn">It answers, but a read uses more than half of its time limit. Past the limit, it counts as down.</p>{/if}
       <p class="mt-2 text-xs text-muted">{#if shown.status.waiting !== undefined}{plural(shown.status.waiting, 'prompt')} waiting{health === 'down' ? ' when last read' : ''}{:else}Prompts not counted yet{/if}{#if keepsAnswers(shown)}{' · '}{plural(shown.status.copies_waiting, 'answer')} still to copy back{/if}</p>
       {#if shown.status.publish_error}<p class="mt-2 break-words text-xs text-bad">The last copy failed: {shown.status.publish_error}</p>{/if}
-      <SourcePool pool={shown.status.pool} />
+      <SourcePool pool={shown.status.pool} readOnly={shown.read_only} />
     </section>{/if}
     {#if builtin}<p class="mb-5 rounded-panel border border-line bg-ink-800 p-3 text-muted">This is NightAgent’s own inbox. It is always listed first and cannot be removed. Its folder is set in Settings › Folders & history. By name is set in Settings › Working hours.</p>{/if}
     <div class="grid min-w-0 gap-4 tab:grid-cols-2">
@@ -307,7 +308,7 @@
           <label class="choice mt-2"><input type="radio" name="source-snapshot" checked={draft.snapshot === 'keep' || draft.snapshot === 'copy'} on:change={() => change({ ...draft, snapshot: 'keep' })}><span>Keep it there <span class="block text-xs text-muted">It runs again each time the working hours open.</span></span></label>
           {#if !baseline.snapshot || !draft.snapshot}<label class="choice mt-2"><input type="radio" name="source-snapshot" checked={!draft.snapshot} on:change={() => change({ ...draft, snapshot: '' })}><span>As set in Settings › Folders & history <span class="block text-xs text-muted">{inheritedSnapshot === 'move' ? 'Now it is removed there and runs once.' : 'Now it stays there and runs again each time the working hours open.'}</span></span></label>{/if}
         </fieldset>{/if}
-        <div class="flex items-center justify-between gap-3"><div><p>Read only</p><p class="help">{#if fieldErrors.read_only}<span class="text-bad">{fieldErrors.read_only}</span>{:else if readOnlyKind(kind.name)}Always on for this kind: it only reads prompts for now.{:else}NightAgent never changes the prompts there: no edits, no deletes.{/if}</p></div><Switch label="Read only" checked={draft.read_only} disabled={!!locks.read_only || readOnlyKind(kind.name)} data-problem={!!fieldErrors.read_only} title={locks.read_only ? `Set by ${locks.read_only}` : undefined} onchange={setReadOnly} /></div>
+        <div class="flex items-center justify-between gap-3"><div><p>Read only</p><p class="help">{#if fieldErrors.read_only}<span class="text-bad">{fieldErrors.read_only}</span>{:else if kind.name === 'sftp'}{#if draft.read_only}NightAgent writes nothing to the server: it only reads the prompts. Turn it off to let a start take prompts and copy answers back.{:else}When a start removes a prompt, it first moves it into a .nightagent folder on the server, so no other NightAgent runs it too. Answers can be copied back.{/if}{:else}NightAgent never changes the prompts there: no edits, no deletes.{/if}</p></div><Switch label="Read only" checked={draft.read_only} disabled={!!locks.read_only} data-problem={!!fieldErrors.read_only} title={locks.read_only ? `Set by ${locks.read_only}` : undefined} onchange={setReadOnly} /></div>
       </div><p class="mt-4 rounded-panel border border-warn/40 bg-warn/10 p-3 text-xs text-warn">Anyone who can write prompts here can make the configured harness run commands on this machine.</p></section>
       {#if shown}<button type="button" class="btn-quiet -ml-2.5 mt-7 text-bad" on:click={() => shown && onremove(shown)}><Icon name="trash" />Remove this source…</button>{/if}
     {/if}
