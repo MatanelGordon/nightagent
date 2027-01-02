@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"runtime"
 	"sync"
 	syncatomic "sync/atomic"
 	"testing"
@@ -190,4 +191,78 @@ func TestSFTPKeyReadOfAFileAndItsErrors(t *testing.T) {
 	if _, err = sftpSharedSigner(context.Background(), sftpTarget{ID: "none"}); err == nil {
 		t.Fatal("a target without a key was accepted")
 	}
+}
+
+func TestSFTPKeyReadOneConnectAfterAnotherLeavesOneBlockedGoroutine(t *testing.T) {
+	signer := sftpKeyReadSigner(t)
+	var calls syncatomic.Int32
+	release, exited := make(chan struct{}), make(chan struct{})
+	sftpKeyReadHook(t, func(string, string, string) (ssh.Signer, error) {
+		if calls.Add(1) == 1 {
+			defer close(exited)
+			<-release // the drive does not answer
+		}
+		return signer, nil
+	}, nil)
+	before := runtime.NumGoroutine()
+	target := sftpTarget{ID: "serial", KeyFile: "/keys/serial"}
+	for i := range 6 {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+		began := time.Now()
+		_, err := sftpSharedSigner(ctx, target)
+		cancel()
+		if !errors.Is(err, context.DeadlineExceeded) || time.Since(began) > time.Second {
+			t.Fatalf("connect %d: %v after %s, want its own time to end it", i, err, time.Since(began))
+		}
+	}
+	if n, listed := calls.Load(), sftpKeyReadsUnderWay(); n != 1 || listed != 1 {
+		t.Fatalf("%d reads started and %d listed for 6 connects, want one", n, listed)
+	}
+	if extra := runtime.NumGoroutine() - before; extra > 1 {
+		t.Fatalf("%d goroutines more than before, want at most one", extra)
+	}
+	close(release)
+	<-exited
+	sftpKeyWaitUntil(t, "the read is gone", func() bool { return sftpKeyReadsUnderWay() == 0 && runtime.NumGoroutine() <= before })
+	if got, err := sftpSharedSigner(context.Background(), target); err != nil || got == nil || calls.Load() != 2 {
+		t.Fatalf("after the drive is back: %v, %v, %d reads", got, err, calls.Load())
+	}
+}
+
+func TestSFTPKeyReadOfAnotherSourceOrFileDoesNotWaitForAHungOne(t *testing.T) {
+	signer := sftpKeyReadSigner(t)
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	sftpKeyReadHook(t, func(id, keyFile, _ string) (ssh.Signer, error) {
+		if id == "one" && keyFile == "/keys/hung" {
+			<-release
+		}
+		return signer, nil
+	}, nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	if _, err := sftpSharedSigner(ctx, sftpTarget{ID: "one", KeyFile: "/keys/hung"}); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("the hung key file: %v", err)
+	}
+	for _, other := range []sftpTarget{
+		{ID: "two", KeyFile: "/keys/hung"},    // another source, the same path
+		{ID: "one", KeyFile: "/keys/healthy"}, // the same source, another file
+	} {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		got, err := sftpSharedSigner(ctx, other)
+		cancel()
+		if err != nil || got == nil {
+			t.Fatalf("%s %s waited for the hung read: %v", other.ID, other.KeyFile, err)
+		}
+	}
+}
+
+func sftpKeyWaitUntil(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		if ok() {
+			return
+		}
+	}
+	t.Fatalf("never reached: %s", what)
 }
