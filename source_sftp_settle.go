@@ -129,7 +129,7 @@ func (s *sftpSource) settleFolder(conn *sftpConn, token, folder string, end func
 				continue
 			}
 			if replaced != "" {
-				aside = append(aside, sourceLeft{Name: name, Why: "set_aside", Err: sftpShort(fmt.Errorf("the claimed file of an earlier start is kept in %s/%s/%s", sftpOwnFolder, sftpReplacedFolder, replaced))})
+				aside = append(aside, sourceLeft{Name: sftpClaimLabel(conn, name), Why: "set_aside", Err: sftpShort(fmt.Errorf("the claimed file of an earlier start is kept in %s/%s/%s", sftpOwnFolder, sftpReplacedFolder, sftpClaimLabel(conn, replaced)))})
 			}
 			kept--
 		}
@@ -140,7 +140,7 @@ func (s *sftpSource) settleFolder(conn *sftpConn, token, folder string, end func
 			err = sftpRemoveFile(conn, full)
 		}
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return "", fmt.Errorf("%s cannot be deleted from %s: %w", sftpClaimLabel(conn, name), folder, sftpHide(err, conn.secret))
+			return "", fmt.Errorf("%s cannot be deleted from %s: %w", sftpClaimLabel(conn, name), sftpClaimLabel(conn, folder), sftpHide(err, conn.secret))
 		}
 		return "", nil
 	}
@@ -149,7 +149,7 @@ func (s *sftpSource) settleFolder(conn *sftpConn, token, folder string, end func
 	settle("claim_kept", names[sftpClaimAside], func(name string) (string, error) { return s.keepAside(conn, token, folder, name) })
 	if len(left) > 0 {
 		waits := func(name string) (string, error) {
-			return "", fmt.Errorf("%s stays in %s: a changed prompt beside it must be moved first", sftpClaimLabel(conn, name), folder)
+			return "", fmt.Errorf("%s stays in %s: a changed prompt beside it must be moved first", sftpClaimLabel(conn, name), sftpClaimLabel(conn, folder))
 		}
 		remove, back = waits, waits
 	}
@@ -162,8 +162,9 @@ func (s *sftpSource) settleFolder(conn *sftpConn, token, folder string, end func
 	return aside, left, nil
 }
 
-// sftpClaimLabel is the name of a claimed file for an error text. The server
-// knows the password and can list a file of that name, which no text repeats.
+// sftpClaimLabel is the name of a claimed file, or a claim folder, for a text.
+// The server knows the password and can list either with it in the name, which
+// no text repeats.
 func sftpClaimLabel(conn *sftpConn, name string) string {
 	if conn.secret != "" && sftpHolds(name, conn.secret) {
 		return "an entry"
@@ -217,7 +218,7 @@ func (s *sftpSource) moveClaim(conn *sftpConn, folder, name string, move func(fr
 		}
 	}
 	if err != nil {
-		return "", fmt.Errorf("%s cannot be given back from %s: %w", sftpClaimLabel(conn, name), folder, sftpHide(err, conn.secret))
+		return "", fmt.Errorf("%s cannot be given back from %s: %w", sftpClaimLabel(conn, name), sftpClaimLabel(conn, folder), sftpHide(err, conn.secret))
 	}
 	return replaced, nil
 }
@@ -260,15 +261,21 @@ func (s *sftpSource) moveAside(conn *sftpConn, token, from, name string) (replac
 // gave up before and could not release, and a file that has another text now.
 //
 // It also names what Begin set aside, because Begin has no report of its own.
+// The reports go into events, so a name with the password is hidden here, where
+// nothing looks for a claim by its name any more.
 func (s *sftpSource) Finish(ctx context.Context, lease sourceLease, committed bool, taken []sourceEntry) []sourceLeft {
 	state, _ := lease.state.(*sftpLease)
 	if s.config.ReadOnly || state == nil {
 		return nil
 	}
-	if !state.claimed {
-		return slices.Clone(state.aside)
+	left := slices.Clone(state.aside)
+	if state.claimed {
+		left = append(s.finishClaims(ctx, lease, state, committed, taken), state.aside...)
 	}
-	return append(s.finishClaims(ctx, lease, state, committed, taken), state.aside...)
+	for i := range left {
+		left[i].Name = sftpNamed(left[i].Name, s.target.Password)
+	}
+	return left
 }
 
 // finishClaims is Finish for a start that claimed something.
@@ -374,7 +381,8 @@ func sftpTextRan(conn *sftpConn, folder string, file os.FileInfo, entry sourceEn
 	if errors.Is(err, errPromptGone) {
 		return true, nil
 	}
-	return err == nil && current.Digest == entry.Digest, conn.problem(err) // It may name the file.
+	// It may name the file, which problem leaves in when the time is over.
+	return err == nil && current.Digest == entry.Digest, sftpHide(conn.problem(err), conn.secret)
 }
 
 // releasePart gives back these claims of a start. The others stay until Finish.
@@ -445,10 +453,10 @@ func sftpLookFolders(conn *sftpConn, root string, names ...string) (string, erro
 		current = path.Join(current, name)
 		info, err := conn.Lstat(current)
 		if err != nil {
-			return "", fmt.Errorf("the folder %s cannot be looked at: %w", name, conn.problem(err))
+			return "", fmt.Errorf("the folder %s cannot be looked at: %w", sftpClaimLabel(conn, name), conn.problem(err))
 		}
 		if !info.IsDir() {
-			return "", fmt.Errorf("%s: %w", name, errSFTPNotFolder)
+			return "", fmt.Errorf("%s: %w", sftpClaimLabel(conn, name), errSFTPNotFolder)
 		}
 	}
 	return full, nil
@@ -461,10 +469,10 @@ func sftpClaimListing(conn *sftpConn, folder string) ([]os.FileInfo, error) {
 	conn.allow(sftpListBytes)
 	infos, err := conn.ReadDirContext(conn.ctx, folder)
 	if err = conn.problem(err); err != nil {
-		return nil, fmt.Errorf("the claims in %s cannot be listed: %w", folder, err)
+		return nil, fmt.Errorf("the claims in %s cannot be listed: %w", sftpClaimLabel(conn, folder), err)
 	}
 	if len(infos) > sftpMaxEntries {
-		return nil, fmt.Errorf("the claims in %s cannot be listed: %w", folder, errSFTPManyClaims)
+		return nil, fmt.Errorf("the claims in %s cannot be listed: %w", sftpClaimLabel(conn, folder), errSFTPManyClaims)
 	}
 	return infos, nil
 }
