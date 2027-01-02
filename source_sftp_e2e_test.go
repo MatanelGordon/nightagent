@@ -402,7 +402,7 @@ func TestSFTPE2ECutPut(t *testing.T) {
 	if err := src.Publish(ctx, out); err == nil {
 		t.Fatal("a copy over a connection that is cut succeeded")
 	}
-	conn.allow(sftpAnswerBytes)
+	conn.allow(32 << 20) // a file that was cut is read whole, and must not close the connection
 	if got := sftpPublishRead(t, conn, "/answers/results/run/cut.bin"); got != "old" {
 		t.Fatalf("the final name holds %d bytes after the cut, want the old 3", len(got))
 	}

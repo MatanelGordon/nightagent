@@ -11,6 +11,15 @@ trap 'rm -rf "$keys"' EXIT
 tr -d '\r' < "$extra/client_key" > "$keys/client_key"
 tr -d '\r' < "$extra/host_key.pub" > "$keys/host_key.pub"
 chmod 600 "$keys/client_key"
-make ui > "$keys/ui.log" 2>&1 || { tail -30 "$keys/ui.log"; exit 1; }
+# The package embeds web/dist. The test serves no page, so when the packages of the
+# UI are not installed (the CI container of this run skips npm), a placeholder is enough.
+if [ ! -f web/dist/index.html ]; then
+  if [ -d web/node_modules ]; then
+    make ui > "$keys/ui.log" 2>&1 || { tail -30 "$keys/ui.log"; exit 1; }
+  else
+    mkdir -p web/dist
+    printf '<!doctype html>\n' > web/dist/index.html
+  fi
+fi
 NIGHTAGENT_SFTP_E2E=sftp:2222 NIGHTAGENT_SFTP_E2E_KEYS="$keys" \
   go test -mod=vendor -race -count=1 -run TestSFTPE2E -v .
