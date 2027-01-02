@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -169,6 +170,91 @@ func TestS3ClaimTakenFiles(t *testing.T) {
 			must(t, err)
 			if got := ends["finish"](t, fake, src, lease, entries); got != why || !slices.Equal(fake.keys("team/"), want) {
 				t.Fatalf("why = %q, objects %q", got, fake.keys(""))
+			}
+		})
+	}
+}
+
+// What the queued copy has decides, not the limit of today. A lower limit than
+// its files refuses them, and that must not read as other files.
+func TestS3ClaimQueuedCopyUnderALowerLimit(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	const (
+		prompt = "team/inbox/1a-one.md"
+		one    = "team/inbox/1a-one.files/one.txt"
+		two    = "team/inbox/1a-one.files/sub/two.txt"
+		added  = "team/inbox/1a-one.files/zoe.txt"
+	)
+	// queued is a start that has the prompt as a copy in the chain, with files of
+	// "have" and a limit that is lower than them.
+	queued := func(t *testing.T, change func(*fakeS3), have func(*filesManifest)) (*fakeS3, *s3Source, sourceLease, []sourceEntry) {
+		t.Helper()
+		fake := newFakeS3(t)
+		fake.put(prompt, "One")
+		fake.put(one, "one")
+		fake.put(two, "two")
+		src := testS3Source(t, fake)
+		manifest, err := src.readFiles(ctx, "1a-one.md", filesLimits{}, func(string, []byte) error { return nil })
+		must(t, err)
+		manifest.objects = nil
+		have(manifest)
+		change(fake)
+		entries := readAll(t, ctx, src)
+		entries[0].Files, entries[0].Copied, entries[0].Left = manifest, true, true
+		lease, err := src.Begin(ctx, sourceStart{Token: "one", Instance: "instance"})
+		must(t, err)
+		src.limits = filesLimits{MaxCount: 1, MaxBytes: 4}
+		fake.mu.Lock()
+		fake.requests = nil
+		fake.mu.Unlock()
+		if lost, err := src.claimCollected(ctx, lease, entries); err != nil || len(lost) != 0 {
+			t.Fatalf("claim = %+v, %v", lost, err)
+		}
+		return fake, src, lease, entries
+	}
+	same := func(*filesManifest) {}
+	for _, crash := range []bool{false, true} {
+		t.Run(fmt.Sprintf("the same files, crash %t", crash), func(t *testing.T) {
+			fake, src, lease, entries := queued(t, func(*fakeS3) {}, same)
+			if crash {
+				next := testS3Source(t, fake)
+				_, err := next.Begin(ctx, sourceStart{Token: "two", Instance: "instance", Committed: map[string]bool{"one": true}})
+				must(t, err)
+			} else if left := src.Finish(ctx, lease, true, entries); len(left) != 0 {
+				t.Errorf("finish = %+v", left)
+			}
+			if keys := fake.keys("team/"); len(keys) != 0 {
+				t.Errorf("objects = %q, want none", keys)
+			}
+		})
+	}
+	changed := map[string]struct {
+		change func(*fakeS3)
+		have   func(*filesManifest)
+		stay   []string
+	}{
+		"one more file": {func(f *fakeS3) { f.put(added, "new") }, same, []string{one, two, added, prompt}},
+		"a larger file": {func(f *fakeS3) { f.put(two, "twoo") }, same, []string{one, two, prompt}},
+		"a copy without files": {func(f *fakeS3) { f.drop(two); f.put(one, "") },
+			func(m *filesManifest) { *m = filesManifest{} }, []string{one, prompt}},
+		"a large file in the place of an empty one": {func(f *fakeS3) { f.drop(two); f.put(one, "large") },
+			func(m *filesManifest) { m.Count, m.Bytes = 1, 0 }, []string{one, prompt}},
+	}
+	for name, test := range changed {
+		t.Run(name, func(t *testing.T) {
+			fake, src, lease, entries := queued(t, test.change, test.have)
+			left := src.Finish(ctx, lease, true, entries)
+			if len(left) != 1 || left[0].Why != "changed" {
+				t.Errorf("finish = %+v, want changed", left)
+			}
+			if keys := fake.keys("team/"); !slices.Equal(keys, test.stay) {
+				t.Errorf("objects = %q, want %q", keys, test.stay)
+			}
+			for _, request := range fake.requests { // What is over the copy is refused by its size.
+				if strings.HasPrefix(request, "GET ") && strings.Contains(request, "1a-one.files/") {
+					t.Errorf("the start read a file that is not of the copy: %s", request)
+				}
 			}
 		})
 	}

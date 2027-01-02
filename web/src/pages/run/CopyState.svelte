@@ -24,7 +24,7 @@
 
   const dots: Record<CopyKind, string> = {
     none: 'border border-faint', waiting: 'bg-warn', held: 'bg-faint', copying: 'bg-running animate-pulse',
-    copied: 'bg-ok', failed: 'bg-bad', skipped: 'bg-faint'
+    copied: 'bg-ok', failed: 'bg-bad', stopped: 'bg-bad', skipped: 'bg-faint'
   };
 
   $: view = copyView(step, sources, Date.now(), $displayZone);

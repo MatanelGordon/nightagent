@@ -264,7 +264,11 @@ func historyView(s *settings, r *run, st *step, since time.Time, known bool) pas
 	entry := pastPrompt{
 		Run: r.ID, Step: st.Name, Chain: st.Chain, Slug: st.Slug, Trigger: r.Trigger, Source: st.Source, RerunOf: st.RerunOf,
 		Status: st.Status, Attempts: st.Attempts, Started: optionalTime(st.Started), Finished: optionalTime(st.Finished),
-		RunFinished: optionalTime(r.Finished), Report: st.Report, Page: st.Page, Output: st.Output, Publish: st.Publish, Links: historyLinks(s, r, st), Files: st.Files, Project: st.Project,
+		RunFinished: optionalTime(r.Finished), Report: st.Report, Page: st.Page, Output: st.Output, Links: historyLinks(s, r, st), Files: st.Files, Project: st.Project,
+	}
+	if st.Publish != nil { // The entry is encoded without the lock, while a copy can change its state.
+		publish := *st.Publish
+		entry.Publish = &publish
 	}
 	if r.Origin != nil {
 		entry.Schedule = r.Origin.ScheduleID

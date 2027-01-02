@@ -13,11 +13,17 @@ export function draftFrom(source: Source): SourceDraft {
   return draft;
 }
 
-// readOnlyKind says whether a kind only reads prompts for now. The service refuses such a source without read only.
-export const readOnlyKind = (name: string) => name === 'sftp';
+// startsReadOnly says whether a new source of a kind starts with Read only on. An SFTP source does: the
+// owner turns it off once the server is set up for writing. It is only the start; the switch is free.
+export const startsReadOnly = (name: string) => name === 'sftp';
+
+// The snapshot a source goes back to when Read only is turned off. An SFTP source that was made read only
+// has "keep", which it never chose: writing, it removes what a start has taken, as the other kinds do.
+export const snapshotAfterReadOnly = (draft: SourceDraft): string =>
+  draft.kind === 'sftp' && draft.read_only && draft.snapshot === 'keep' ? 'move' : draft.snapshot;
 
 export function newDraft(kind: SourceKind): SourceDraft {
-  const readOnly = readOnlyKind(kind.name);
+  const readOnly = startsReadOnly(kind.name);
   return {
     id: '', kind: kind.name, name: '', enabled: true,
     schedule_by_name: false, snapshot: readOnly ? 'keep' : 'move', read_only: readOnly, timeout: '30s',
@@ -109,6 +115,8 @@ export function draftProblems(draft: SourceDraft, baseline: SourceDraft, list: S
     const value = String(draft.fields[field.key] ?? '').trim();
     const problem = value ? boundProblem(draft.kind, field.key, value) : '';
     if (problem) problems[field.key] = problem;
+    // Nothing is written to a read-only source, so an answers folder there is a mistake the service refuses too.
+    if (value && draft.kind === 'sftp' && field.key === 'outputs' && draft.read_only) problems.outputs = 'Leave it empty while the source is read only.';
     if (value) continue;
     if (field.secret && baseline.fields[field.key] === SOURCE_SECRET_MASK && !cleared[field.key]) problems[field.key] = 'Type the new value, or keep the old one.';
     // The password is only drawn for an SFTP source that signs in with it.

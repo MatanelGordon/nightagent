@@ -5,7 +5,7 @@ import { get } from 'svelte/store';
 import { dismiss, notices } from '../../lib/notices';
 import NoticeHost from '../../lib/notices/NoticeHost.svelte';
 import SourcesSettings from './SourcesSettings.svelte';
-import { depot, FINGERPRINT, HOST_KEY, json, kinds, lab, MASK, service, share } from './source-test-data';
+import { depot, FINGERPRINT, HOST_KEY, json, kinds, lab, MASK, service, share, writer } from './source-test-data';
 
 // The form of an SFTP source: the way to sign in, the host key, the pool sizes and the pool on the status.
 
@@ -156,7 +156,7 @@ describe('the connections of an SFTP source', () => {
     expect(write).toHaveValue(2);
     expect(box('Refresh interval')).toHaveValue('1m');
     expect(read).toHaveAccessibleDescription(/From 1 to 8\./);
-    expect(write).toHaveAccessibleDescription(/From 1 to 4\./);
+    expect(write).toHaveAccessibleDescription(/from 1 to 4\./);
     expect(box('Refresh interval')).toHaveAccessibleDescription(/From 10s to 1h\./);
   });
 
@@ -193,11 +193,23 @@ describe('the connections of an SFTP source', () => {
   it('shows the pool on the status of an SFTP source and nothing for another kind', async () => {
     let sheet = await edit('Depot');
     const status = within(sheet).getByRole('region', { name: 'Source status' });
-    expect(status).toHaveTextContent('Read 1 of 3 in use, 1 idle, limited to 2 · Write 0 of 2 in use, none open · Health OK, 1 idle');
+    expect(status).toHaveTextContent('Read 1 of 3 in use, 1 idle, limited to 2 · Write not used (read only) · Health OK, 1 idle');
     expect(within(status).getByText(/the server allows no further connection or session/)).toHaveClass('text-bad');
     await press('Close source editor');
     await user.click(await screen.findByRole('button', { name: 'Edit Lab' }));
     sheet = screen.getByRole('dialog', { name: 'Edit Lab' });
     expect(sheet.querySelector('[data-pool]')).toBeNull();
+  });
+
+  it('shows the write connections of a source that may write, with their last error', async () => {
+    server.state.items = [share, writer];
+    const sheet = await edit('Writer');
+    const status = within(sheet).getByRole('region', { name: 'Source status' });
+    expect(status).toHaveTextContent('Read 0 of 3 in use, 1 idle · Write 1 of 1 in use, 0 idle, 2 waiting · Health OK, 1 idle');
+    expect(status).not.toHaveTextContent('Write not used');
+    expect(within(status).getByText(/the connection was lost/)).toBeVisible();
+    expect(screen.getByRole('switch', { name: 'Read only' })).not.toBeChecked();
+    expect(box('Answers folder')).toHaveValue('/answers');
+    expect(screen.getByRole('combobox', { name: 'Claiming prompts' })).toHaveValue('atomic');
   });
 });

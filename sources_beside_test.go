@@ -253,7 +253,7 @@ func TestRevalidateHoldsCopyFiles(t *testing.T) {
 			holds := map[sourceHold]sourceHoldState{
 				{source: "shared", file: "1a-x.md", digest: digest([]byte("text"))}: {remove: true, files: test.copy},
 			}
-			if got := item.revalidateHolds(holds); got != test.again {
+			if got := item.revalidateHolds(sourceHolds{queue: holds}); got != test.again {
 				t.Fatalf("again = %v, want %v", got, test.again)
 			}
 			if test.again {

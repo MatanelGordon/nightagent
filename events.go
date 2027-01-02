@@ -493,7 +493,7 @@ var (
 			field("bytes", "Its size"),
 		}})
 	promptDeleted = define(eventDef{Name: "prompt.deleted", Level: "info",
-		Meaning: "A prompt was deleted in the app",
+		Meaning: "A prompt was deleted in the app; or, with a run, a start removed the original of a prompt whose copy that earlier run had, and did not run it again",
 		Fields:  []fieldDef{field("file", "The name of the prompt"), field("source?", "The waiting-file source; absent for folders.inbox")}})
 	promptReordered = define(eventDef{Name: "prompt.reordered", Level: "info",
 		Meaning: "Two prompts changed places",
@@ -512,10 +512,10 @@ var (
 		}})
 	promptKept = define(eventDef{Name: "prompt.kept", Level: "warn",
 		Meaning: "A taken prompt stayed in its source; a changed prompt runs next time, while another exact object is held and its removal is retried",
-		Hint:    "For a changed prompt, check whether the edit should run. For another cause, check source access; NightAgent will not run that exact object twice.",
+		Hint:    "For a changed prompt, check whether the edit should run. For set_aside, look at the file in the folder that err names. For another cause, check source access: a prompt that ran does not run again, and one that did not run goes back to its source and can run. For being_written, do nothing: the next start takes the prompt.",
 		Fields: []fieldDef{
 			field("file", "The name of the prompt"),
-			field("why", "changed: it or its files changed after the run took them; unreadable: it could not be read again; not_removed: it could not be removed; unreachable: its source could not be reached; claim_kept: its claim could not be released"),
+			field("why", "changed: it or its files changed after the run took them; unreadable: it could not be read again; not_removed: it could not be removed; unreachable: its source could not be reached; claim_kept: its claim could not be released; claim_unknown: the connection was lost while it was claimed, so it may still be claimed; set_aside: the next start moved the claimed file of an earlier one to .nightagent/replaced, because it may have changed after its run or a new prompt has its name; being_written: the start did not take it, because it or a prompt of its chain was written to just before, and it changed again or could not be watched and claimed in time; read_refused: the start did not take it, because the server did not let it read this prompt or one of its chain after the claim, so it is in its source again"),
 			field("source?", "The waiting-file source; absent for folders.inbox"),
 		}})
 	promptOutputNoteFailed = define(eventDef{Name: "prompt.output_note_failed", Level: "warn",

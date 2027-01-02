@@ -11,7 +11,7 @@ Every record in NightAgent's log files names one of the events below. [LOGS.md](
 - Names of fields end in their unit: `_ms`, `_s`, `_at` (a time in UTC), `_bytes`. Others are counts, names or words.
 - `debug` events are written only when `logs.level` is `debug`. `service.*` events are written at every level.
 
-120 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [Projects](#projects) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Activity page](#the-chat-of-the-activity-page) · [Schedules](#schedules) · [MCP and hooks](#mcp-and-hooks) · [The log itself](#the-log-itself) · [source](#source) · [ui](#ui) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
+121 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [Projects](#projects) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Activity page](#the-chat-of-the-activity-page) · [Schedules](#schedules) · [MCP and hooks](#mcp-and-hooks) · [The log itself](#the-log-itself) · [source](#source) · [ui](#ui) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
 
 ## Service and web server
 
@@ -610,7 +610,7 @@ What to do: Check folders.context, or the context folder of the project, and its
 
 ### `prompt.deleted`
 
-**info**. A prompt was deleted in the app.
+**info**. A prompt was deleted in the app; or, with a run, a start removed the original of a prompt whose copy that earlier run had, and did not run it again.
 
 | Field | Meaning |
 |---|---|
@@ -644,12 +644,12 @@ What to do: Check the permissions and free space of the inbox folder.
 
 **warn**. A taken prompt stayed in its source; a changed prompt runs next time, while another exact object is held and its removal is retried.
 
-What to do: For a changed prompt, check whether the edit should run. For another cause, check source access; NightAgent will not run that exact object twice.
+What to do: For a changed prompt, check whether the edit should run. For set_aside, look at the file in the folder that err names. For another cause, check source access: a prompt that ran does not run again, and one that did not run goes back to its source and can run. For being_written, do nothing: the next start takes the prompt.
 
 | Field | Meaning |
 |---|---|
 | `file` | The name of the prompt. |
-| `why` | changed: it or its files changed after the run took them; unreadable: it could not be read again; not_removed: it could not be removed; unreachable: its source could not be reached; claim_kept: its claim could not be released. |
+| `why` | changed: it or its files changed after the run took them; unreadable: it could not be read again; not_removed: it could not be removed; unreachable: its source could not be reached; claim_kept: its claim could not be released; claim_unknown: the connection was lost while it was claimed, so it may still be claimed; set_aside: the next start moved the claimed file of an earlier one to .nightagent/replaced, because it may have changed after its run or a new prompt has its name; being_written: the start did not take it, because it or a prompt of its chain was written to just before, and it changed again or could not be watched and claimed in time; read_refused: the start did not take it, because the server did not let it read this prompt or one of its chain after the claim, so it is in its source again. |
 | `source` (optional) | The waiting-file source; absent for folders.inbox. |
 | `err` | The full error text, at most 2,000 characters. |
 
@@ -1423,7 +1423,7 @@ What to do: Check the source status and its waiting prompt, then start another r
 
 Repeats fold when `run`, `step`, `schedule`, `err` and `source` are the same.
 
-What to do: Check the source's output access and free space; NightAgent retries automatically.
+What to do: Check the source's output access and free space; NightAgent retries, and gives up after 100 failed tries or 4 days of trying.
 
 | Field | Meaning |
 |---|---|
@@ -1431,6 +1431,22 @@ What to do: Check the source's output access and free space; NightAgent retries 
 | `retry_at` | When the next copy is due. |
 | `tries` | Failed copy attempts. |
 | `duration_ms` | Milliseconds spent copying outputs. |
+| `err` | The full error text, at most 2,000 characters. |
+
+### `source.gave_up`
+
+**error**, folds. A step's outputs could not be copied to its source after too many tries or too long, and NightAgent stopped trying.
+
+Repeats fold when `run`, `step`, `schedule`, `err` and `source` are the same.
+
+What to do: Fix the source's output access, space or network, then switch the source on if it is off and use Copy now on the step; a changed connection of the source or a restart also tries again.
+
+| Field | Meaning |
+|---|---|
+| `source` | The source ID. |
+| `tries` | Failed copy attempts. |
+| `first_failed_at` | The first of these failures, moved on by the time in which nothing was tried. |
+| `duration_ms` | Milliseconds spent on the last try. |
 | `err` | The full error text, at most 2,000 characters. |
 
 ### `source.published`

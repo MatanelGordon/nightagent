@@ -28,6 +28,7 @@ type waitingFile struct {
 	Files      map[string]any `json:"files,omitempty"`
 	FilesIssue string         `json:"files_issue,omitempty"`
 	parsed     prompt
+	left       bool // a run had its text: a start removes it and does not run it
 }
 
 type sourceListingCacheKey struct {
@@ -95,7 +96,7 @@ func sourceUseCounts(err error) bool {
 	}
 	var files *filesError
 	var wrong wrongInput
-	return !errors.Is(err, context.Canceled) && !errors.Is(err, errPromptGone) && !errors.Is(err, errRefused) && !errors.As(err, &files) && !errors.As(err, &wrong)
+	return !errors.Is(err, context.Canceled) && !errors.Is(err, errPromptGone) && !errors.Is(err, errRefused) && !errors.Is(err, errSFTPBeingWritten) && !errors.As(err, &files) && !errors.As(err, &wrong)
 }
 
 // waitingFiles lists the Markdown prompts that scheduling can copy from a
@@ -113,7 +114,7 @@ func (e *engine) waitingFiles(ctx context.Context, sourceID string) ([]waitingFi
 		return nil, waitingSourceError(ctx, err)
 	}
 	e.mu.Lock()
-	q := cloneQueue(e.queue)
+	q, holds := cloneQueue(e.queue), e.sourceHolds()
 	e.mu.Unlock()
 	pattern := regexp.MustCompile(s.str("chains", "pattern"))
 	items := make([]waitingFile, 0, len(entries))
@@ -140,6 +141,7 @@ func (e *engine) waitingFiles(ctx context.Context, sourceID string) ([]waitingFi
 		}
 		item.Issue = item.parsed.Issue
 		item.Queued = q.holds(canonicalWaitingSource(sourceID), entry.Name, digest(raw))
+		item.left = holds.leftByRun(canonicalWaitingSource(sourceID), current)
 		if src.HasFiles(entry.Name) {
 			files, filesErr := src.ListFiles(ctx, entry.Name)
 			if filesErr != nil {
@@ -157,14 +159,14 @@ func (e *engine) waitingFiles(ctx context.Context, sourceID string) ([]waitingFi
 	runs := startsByName(s, config, entries)
 	// Collection validates the whole available source before taking any step.
 	for _, item := range items {
-		if runs[item.Name] && (item.Issue != "" || !item.Queued && item.FilesIssue != "") {
+		if runs[item.Name] && (item.Issue != "" || !item.Queued && !item.left && item.FilesIssue != "") {
 			runs = nil
 			break
 		}
 	}
 	for i := range items {
 		item := &items[i]
-		item.Runs = runs[item.Name] && !item.Queued
+		item.Runs = runs[item.Name] && !item.Queued && !item.left
 		item.Blocked = config.ScheduleByName && !runs[item.Name] && pattern.MatchString(item.Name)
 	}
 	if config.ScheduleByName {

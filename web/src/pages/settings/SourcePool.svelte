@@ -4,6 +4,8 @@
 
   // pool is the state of the connections of an SFTP source. Other kinds have none, and then nothing is drawn.
   export let pool: SourcePool | undefined = undefined;
+  // A read-only source never opens a write connection, and the row says so instead of counting them.
+  export let readOnly = false;
 
   const classes = [['read', 'Read'], ['write', 'Write'], ['health', 'Health']] as const;
   // The service leaves a time out that was never set; year 1 is the same said by an older one.
@@ -31,7 +33,7 @@
   function lineOf(state: SourcePool): string {
     return [
       `Read ${state.read.in_use} of ${state.read.size} in use${extras(state.read)}`,
-      `Write ${state.write.in_use} of ${state.write.size} in use${extras(state.write)}`,
+      readOnly ? 'Write not used (read only)' : `Write ${state.write.in_use} of ${state.write.size} in use${extras(state.write)}`,
       `Health ${healthWord(state.state, state.health)}`
     ].join(' · ');
   }
@@ -39,6 +41,7 @@
   function errorsOf(state: SourcePool): Array<{ text: string; labels: string[]; at?: string }> {
     const found: Array<{ text: string; labels: string[]; at?: string }> = [];
     for (const [key, label] of classes) {
+      if (readOnly && key === 'write') continue;
       const part = state[key];
       if (!part.last_error) continue;
       const same = found.find((item) => item.text === part.last_error);

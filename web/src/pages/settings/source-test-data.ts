@@ -38,9 +38,10 @@ export const kinds: SourceList['kinds'] = [
     { key: 'key_file', label: 'Private key file', help: 'A file on this machine. NightAgent reads it when it connects and never stores its content.', type: 'path', default: '' },
     { key: 'key_env', label: 'Private key variable', help: 'The name of an environment variable that holds the key.', type: 'text', default: '' },
     { key: 'password', label: 'Password', help: 'The password of the user on the server.', type: 'text', default: '', secret: true },
-    { key: 'outputs', label: 'Answers folder', help: 'Leave it empty. An SFTP source is read only for now and copies no answers.', type: 'text', default: '' },
+    { key: 'outputs', label: 'Answers folder', help: 'A full path on the server for copies of the answers, such as /answers. It must be separate from the prompts folder. Leave it empty to copy nothing.', type: 'text', default: '' },
+    { key: 'claim_mode', label: 'Claiming prompts', help: 'How a start takes a prompt so that no other NightAgent runs it too. Use atomic to refuse a server that has no atomic rename.', type: 'choice', choices: ['auto', 'atomic'], default: 'auto' },
     { key: 'read_connections', label: 'Read connections', help: 'How many connections read prompts at once.', type: 'number', default: 3 },
-    { key: 'write_connections', label: 'Write connections', help: 'How many connections are kept for writing.', type: 'number', default: 2 },
+    { key: 'write_connections', label: 'Write connections', help: 'How many connections to the server write at the same time, from 1 to 4. None is used while the source is read only.', type: 'number', default: 2 },
     { key: 'refresh_interval', label: 'Refresh interval', help: 'How long the list of waiting prompts is kept.', type: 'duration', default: '1m' }
   ] }
 ];
@@ -88,8 +89,27 @@ export const depot: Source = {
   read_only: true, timeout: '30s', builtin: false,
   fields: {
     host: 'sftp.example.com', port: 22, user: 'night', path: '/prompts', host_key: HOST_KEY, auth: 'password', key_file: '', key_env: '',
-    password: MASK, outputs: '', read_connections: 3, write_connections: 2, refresh_interval: '1m0s'
+    password: MASK, outputs: '', claim_mode: 'auto', read_connections: 3, write_connections: 2, refresh_interval: '1m0s'
   }, environment: {}, status: { ...healthy, pool }
+};
+
+// A saved SFTP source that may write: it takes prompts by moving them, copies answers to /answers, and uses its write connections.
+export const writer: Source = {
+  id: 'writer', kind: 'sftp', name: 'Writer', enabled: true, priority: 30, schedule_by_name: true, snapshot: 'move',
+  read_only: false, timeout: '30s', builtin: false,
+  fields: {
+    host: 'sftp.example.com', port: 22, user: 'night', path: '/prompts', host_key: HOST_KEY, auth: 'key', key_file: '/home/night/key', key_env: '',
+    password: '', outputs: '/answers', claim_mode: 'atomic', read_connections: 3, write_connections: 1, refresh_interval: '1m0s'
+  }, environment: {},
+  status: {
+    ...healthy,
+    pool: {
+      state: 'ok',
+      read: { size: 3, in_use: 0, idle: 1, reconnecting: 0, waiting: 0 },
+      write: { size: 1, in_use: 1, idle: 0, reconnecting: 0, waiting: 2, last_error: 'the connection was lost', last_error_at: '2027-01-01T03:00:00Z' },
+      health: { size: 1, in_use: 0, idle: 1, reconnecting: 0, waiting: 0 }
+    }
+  }
 };
 
 export function json(body: unknown, status = 200) {
