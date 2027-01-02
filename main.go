@@ -11,11 +11,12 @@ import (
 	"os/signal"
 	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 	"time"
 )
 
-var commandsWithArguments = []string{"claude-setup", "claude-import", "schedule"}
+var commandsWithArguments = []string{"claude-setup", "claude-import", "schedule", "mcp"}
 
 func main() {
 	if err := cli(); err != nil {
@@ -31,7 +32,7 @@ func cli() error {
 	file := flags.String("config", "nightagent.yaml", "configuration file")
 	environment := flags.String("environment", "", "file with NAME=value lines to run with, such as the nightagent.env that systemd reads")
 	flags.Usage = func() {
-		fmt.Fprintln(os.Stderr, "Usage: nightagent [-config PATH] [-environment PATH] {serve|run-now|validate|doctor|diagnostics|claude-setup [-dry-run] [-settings PATH]|claude-import [-settings-from PATH] [-env-from PATH]|schedule {list|add|enable|disable}|version}")
+		fmt.Fprintln(os.Stderr, "Usage: nightagent [-config PATH] [-environment PATH] {serve|run-now|validate|doctor|diagnostics|claude-setup [-dry-run] [-settings PATH]|claude-import [-settings-from PATH] [-env-from PATH]|schedule {list|add|enable|disable}|mcp --url URL --token-file PATH|version}")
 		flags.PrintDefaults()
 	}
 	if err := flags.Parse(os.Args[1:]); err != nil {
@@ -48,6 +49,11 @@ func cli() error {
 	if command == "version" {
 		fmt.Println("NightAgent " + version)
 		return nil
+	}
+	if command == "mcp" { // It runs where the client is, which needs no configuration file.
+		ctx, cancel := stopContext()
+		defer cancel()
+		return runMCPBridge(ctx, flags.Args()[1:], os.Stdin, os.Stdout, os.Stderr)
 	}
 	path, err := filepath.Abs(*file)
 	if err != nil {
@@ -73,31 +79,7 @@ func cli() error {
 	case "run-now":
 		return runNow(ctx, s)
 	case "validate":
-		if err = s.dirs(); err != nil {
-			return err
-		}
-		list, err := scanPrompts(s, s.folder("inbox"))
-		if err != nil {
-			return err
-		}
-		failures := 0
-		for _, p := range list {
-			if p.Issue != "" {
-				fmt.Printf("%s: %s\n", p.Name, p.Issue)
-				if !p.Ignored {
-					failures++
-				}
-			}
-		}
-		invalid, err := validateSchedules(ctx, s)
-		if err != nil {
-			return err
-		}
-		if failures += invalid; failures != 0 {
-			return fmt.Errorf("%d invalid prompts", failures)
-		}
-		fmt.Println("Configuration and inbox valid")
-		return nil
+		return validateCommand(ctx, s)
 	case "doctor":
 		return doctor(ctx, s)
 	case "diagnostics":
@@ -110,6 +92,95 @@ func cli() error {
 		flags.Usage()
 		return fmt.Errorf("unknown command %q", command)
 	}
+}
+
+// validateCommand checks the configuration, the prompts and the schedules.
+func validateCommand(ctx context.Context, s *settings) error {
+	if err := validateSourceEnvironment(s); err != nil {
+		return err
+	}
+	warnOutputDir(s)
+	if err := s.dirs(); err != nil {
+		return err
+	}
+	issues, failures, err := validateSourcePrompts(ctx, s)
+	if err != nil {
+		return err
+	}
+	for _, issue := range issues {
+		fmt.Println(issue)
+	}
+	invalid, err := validateSchedules(ctx, s)
+	if err != nil {
+		return err
+	}
+	if failures += invalid; failures != 0 {
+		return fmt.Errorf("%d invalid prompts", failures)
+	}
+	if len(s.storedSources) == 0 {
+		fmt.Println("Configuration and inbox valid")
+	} else {
+		fmt.Println("Configuration and sources valid")
+	}
+	return nil
+}
+
+// warnOutputDir prints why harness.output_dir could not be checked. The service
+// starts with it, so it is no failure.
+func warnOutputDir(s *settings) {
+	if s.outputProblem != nil {
+		fmt.Println("WARN " + s.outputProblem.Error())
+	}
+}
+
+func validateSourceEnvironment(s *settings) error {
+	var problems []error
+	if len(s.unknownSourceEnv) > 0 {
+		problems = append(problems, fmt.Errorf("source environment variables do not match configured sources: %s", strings.Join(s.unknownSourceEnv, ", ")))
+	}
+	if len(s.unknownModelEnv) > 0 {
+		problems = append(problems, fmt.Errorf("model environment variables do not match configured models: %s", strings.Join(s.unknownModelEnv, ", ")))
+	}
+	return errors.Join(problems...)
+}
+
+func validateSourcePrompts(ctx context.Context, s *settings) ([]string, int, error) {
+	var issues []string
+	failures := 0
+	for _, config := range s.sourceList() {
+		if !config.Enabled || config.Kind != "folder" {
+			continue
+		}
+		src, err := openFolderSource(config, sourceEnv{Settings: s})
+		if err != nil {
+			return nil, failures, err
+		}
+		entries, err := src.List(ctx)
+		if err != nil {
+			return nil, failures, fmt.Errorf("source %s: %w", config.ID, err)
+		}
+		list, err := checkPrompts(s, entries, func(entry sourceEntry) ([]byte, error) {
+			raw, _, err := src.Read(ctx, entry)
+			return raw, err
+		}, src)
+		if err != nil {
+			return nil, failures, fmt.Errorf("source %s: %w", config.ID, err)
+		}
+		for _, p := range list {
+			if p.Issue == "" {
+				continue
+			}
+			name := p.Name
+			if config.ID != defaultSourceID {
+				name = config.ID + "/" + name
+			}
+			issues = append(issues, fmt.Sprintf("%s: %s", name, p.Issue))
+			if !p.Ignored {
+				failures++
+			}
+		}
+	}
+	return issues, failures, nil
 }
 
 // beforeStart is an error before the settings are known. For the service and
@@ -144,6 +215,10 @@ func doctor(ctx context.Context, s *settings) error {
 	if warning := harnessWarning(s); warning != "" {
 		fmt.Println("WARN " + warning)
 	}
+	if warning := modelURLCredentialWarning(s); warning != "" {
+		fmt.Println("WARN " + warning)
+	}
+	warnOutputDir(s)
 	if !otherHarness(s.list("harness", "command")) {
 		if target, err := settingsTarget(""); err != nil {
 			check("Claude settings", err)
@@ -160,6 +235,48 @@ func doctor(ctx context.Context, s *settings) error {
 			check(key+" writable", writable(s.folder(key)))
 		}
 	}
+	for _, folder := range checkFolders(ctx, s, s, s).Folders {
+		for _, issue := range folder.Issues {
+			fmt.Printf("WARN folders.%s: %s\n", folder.Key, issue.Text)
+		}
+	}
+	for _, config := range s.sourceList() {
+		if !config.Enabled {
+			continue
+		}
+		kind, ok := sourceKindNamed(config.Kind)
+		if !ok || kind.Open == nil {
+			check("source "+config.ID+" open", fmt.Errorf("kind %s is unavailable", config.Kind))
+			continue
+		}
+		src, openErr := kind.Open(config, sourceEnv{Settings: s, StateDir: filepath.Join(s.folder("results"), ".sources", config.ID)})
+		if openErr != nil {
+			check("source "+config.ID+" open", openErr)
+			continue
+		}
+		checkCtx, cancel := sourceTimeout(ctx, config.Timeout)
+		health := src.Check(checkCtx)
+		cancel()
+		failed := false
+		for _, result := range health.Checks {
+			var resultErr error
+			if !result.OK {
+				failed = true
+				detail := result.Detail
+				if detail == "" {
+					detail = "check failed"
+				}
+				resultErr = errors.New(detail)
+			}
+			check("source "+config.ID+" "+result.Name, resultErr)
+		}
+		if !health.OK && !failed {
+			check("source "+config.ID, errors.New("check failed"))
+		}
+		for _, warning := range health.Warnings {
+			fmt.Printf("WARN source %s: %s\n", config.ID, warning)
+		}
+	}
 	err = os.MkdirAll(s.folder("logs"), 0750) // The log makes its folder too, and runs without it.
 	if err == nil {
 		err = writable(s.folder("logs"))
@@ -172,21 +289,20 @@ func doctor(ctx context.Context, s *settings) error {
 		check("schedule scripts", checkScripts(ctx))
 	}
 	fmt.Printf("OK timezone: %s\n", s.zone)
-	for _, group := range []struct {
-		section string
-		keys    []string
-	}{{"harness", []string{"night_note", "continue_prompt"}}, {"claude", []string{"settings_wanted", "settings_prompt"}}, {"report", []string{"map_template", "reduce_template", "final_template", "html_template"}}} {
-		for _, key := range group.keys {
-			_, err := os.ReadFile(s.path(s.str(group.section, key)))
-			check(key, err)
+	for _, name := range templateSettings {
+		section, key, _ := strings.Cut(name, ".")
+		if s.str(section, key) == "" { // An empty note is no note.
+			continue
 		}
+		_, _, err := s.readTemplate(section, key)
+		check(name, err)
 	}
-	if s.str("report", "url") != "" {
+	if model, ok := s.modelFor("report"); ok {
 		start := time.Now()
 		_, err := testModel(ctx, s)
-		check(fmt.Sprintf("vLLM %s (%s)", s.str("report", "model"), time.Since(start).Round(time.Millisecond)), err)
+		check(fmt.Sprintf("model %s (%s)", model.Model, time.Since(start).Round(time.Millisecond)), err)
 	} else {
-		fmt.Println("vLLM URL is unset. Reports will remain queued.")
+		fmt.Println("No model is assigned to Report generation. Reports will remain queued.")
 	}
 	return errors.Join(failures...)
 }

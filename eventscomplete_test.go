@@ -27,7 +27,7 @@ const eventDocsPath = "docs/EVENTS.md"
 
 // TestEventsCovered: every event of eventList has a case in TestEveryEvent, and
 // no case is for an event that the registry does not know. The session.* rows
-// are not in eventList: the reader of the Logs page makes them, not the log.
+// are not in eventList: the reader of the Activity page makes them, not the log.
 func TestEventsCovered(t *testing.T) {
 	cased := map[string]bool{}
 	variants := map[string]bool{}
@@ -196,7 +196,9 @@ func markBlankUses(expr ast.Expr, marked map[*ast.Ident]bool) {
 // there, and the journal itself. Everything the service does is a record.
 var allowedOutput = map[string]string{
 	"main.go main":                          "errors of a command",
-	"main.go cli":                           "the usage text, version, validate, and the answer of the script child",
+	"main.go cli":                           "the usage text, version, and the answer of the script child",
+	"main.go validateCommand":               "validate",
+	"main.go warnOutputDir":                 "the warning about the output folder of doctor and validate",
 	"main.go doctor":                        "doctor",
 	"diagnostics.go diagnostics":            "diagnostics",
 	"claudesetup.go runClaudeSetup":         "claude-setup",
@@ -364,10 +366,12 @@ var eventSections = []struct{ title, areas string }{
 	{"Worktrees and Git", "worktree git"},
 	{"Prompts", "prompt"},
 	{"Queue", "queue"},
+	{"Projects", "project"},
 	{"History", "history"},
 	{"Reports, the model and the tests", "report model harness"},
-	{"The chat of the Logs page", "chat"},
+	{"The chat of the Activity page", "chat"},
 	{"Schedules", "schedule"},
+	{"MCP and hooks", "mcp hook"},
 	{"The log itself", "log"},
 }
 
@@ -402,7 +406,7 @@ Every record in NightAgent's log files names one of the events below. [LOGS.md](
 			writeEventDoc(&b, d)
 		}
 	}
-	fmt.Fprintf(&b, "\n## %s\n\nThe Logs page makes these rows from the lines of a step's session. They are never written to the log files, so they have no `err` and no hint.\n", sessionSection)
+	fmt.Fprintf(&b, "\n## %s\n\nThe Activity page makes these rows from the lines of a step's session. They are never written to the log files, so they have no `err` and no hint.\n", sessionSection)
 	for _, d := range sessionEvents {
 		writeEventDoc(&b, d)
 	}

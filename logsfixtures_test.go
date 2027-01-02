@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -13,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -41,6 +43,61 @@ var standinWork = []string{
 	"- read 2210: part 1 of 2",
 }
 
+func TestFixtureModelReportsChosenAddress(t *testing.T) {
+	binary := standinBinary(t, "fake-vllm")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	cmd := exec.CommandContext(ctx, binary, "-address", "127.0.0.1:0")
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		cancel()
+		if err := cmd.Wait(); err != nil {
+			var exitError *exec.ExitError
+			if !errors.As(err, &exitError) {
+				t.Errorf("wait for fake-vllm: %v", err)
+			}
+		}
+	})
+	type reportedAddress struct {
+		address string
+		err     error
+	}
+	reported := make(chan reportedAddress, 1)
+	go func() {
+		scanner := bufio.NewScanner(stdout)
+		if scanner.Scan() {
+			reported <- reportedAddress{address: scanner.Text()}
+			return
+		}
+		reported <- reportedAddress{err: scanner.Err()}
+	}()
+	var address string
+	select {
+	case result := <-reported:
+		if result.err != nil {
+			t.Fatalf("read fake-vllm address: %v", result.err)
+		}
+		address = result.address
+	case <-ctx.Done():
+		t.Fatalf("fake-vllm did not report its address: %s", strings.TrimSpace(stderr.String()))
+	}
+	_, portText, err := net.SplitHostPort(address)
+	if err != nil {
+		t.Fatalf("fake-vllm reported an invalid address %q", address)
+	}
+	port, err := strconv.Atoi(portText)
+	if err != nil || port == 0 {
+		t.Fatalf("fake-vllm reported an invalid port %q", portText)
+	}
+}
+
 // standinBinary gives the path of a stand-in program, or skips the test when
 // make fixtures has not built it.
 func standinBinary(t *testing.T, name string) string {
@@ -55,33 +112,76 @@ func standinBinary(t *testing.T, name string) string {
 	return path
 }
 
-// startStandinModel starts build/fake-vllm on a free port and gives its URL.
+// startStandinModel starts build/fake-vllm on a port it chooses and gives its URL.
 func startStandinModel(t *testing.T, args ...string) string {
 	t.Helper()
 	binary := standinBinary(t, "fake-vllm")
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	cmd := exec.Command(binary, append([]string{"-address", "127.0.0.1:0"}, args...)...)
+	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
 	}
-	address := listener.Addr().String()
-	listener.Close()
-	cmd := exec.Command(binary, append([]string{"-address", address}, args...)...)
-	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+	cmd.Stderr = os.Stderr
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
 	exited := make(chan error, 1)
 	go func() { exited <- cmd.Wait() }()
 	t.Cleanup(func() {
-		cmd.Process.Kill()
-		<-exited
+		if err := cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+			t.Errorf("stop fake-vllm: %v", err)
+		}
+		if err := <-exited; err != nil {
+			var exitError *exec.ExitError
+			if !errors.As(err, &exitError) {
+				t.Errorf("wait for fake-vllm: %v", err)
+			}
+		}
 	})
+	type addressResult struct {
+		address string
+		err     error
+	}
+	reported := make(chan addressResult, 1)
+	go func() {
+		scanner := bufio.NewScanner(stdout)
+		if scanner.Scan() {
+			reported <- addressResult{address: scanner.Text()}
+			return
+		}
+		if err := scanner.Err(); err != nil {
+			reported <- addressResult{err: err}
+			return
+		}
+		reported <- addressResult{err: io.EOF}
+	}()
+	var address string
+	timer := time.NewTimer(10 * time.Second)
+	defer timer.Stop()
+	select {
+	case result := <-reported:
+		if result.err != nil {
+			t.Fatalf("fake-vllm did not report its address: %v", result.err)
+		}
+		address = result.address
+	case result := <-exited:
+		exited <- result
+		t.Fatalf("fake-vllm %v ended before reporting its address: %v", args, result)
+	case <-timer.C:
+		t.Fatal("fake-vllm did not report its address")
+	}
+	_, port, err := net.SplitHostPort(address)
+	if err != nil || port == "0" {
+		t.Fatalf("fake-vllm reported an invalid address %q", address)
+	}
 	url := "http://" + address
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		response, err := http.Get(url + "/calls")
 		if err == nil {
-			response.Body.Close()
+			if err := response.Body.Close(); err != nil {
+				t.Fatal(err)
+			}
 			return url
 		}
 		select {

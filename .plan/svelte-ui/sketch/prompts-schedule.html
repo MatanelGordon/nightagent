@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Schedule a Prompt</title>
+<meta name="claude:search" content="A design sketch of the NightAgent Prompts page for scheduling one prompt file. You pick or drop a Markdown file, choose to schedule it or keep it waiting, and on a flow canvas pick the last step of one or more chains to run after, or start a new chain. Dark console look with amber accents.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;family=Space+Grotesk:wght@500;700&amp;display=swap">
+<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.3.5/dist/index.global.js"></script>
+<style type="text/tailwindcss">
+@theme {
+  --color-ink-950: #090b18; --color-ink-900: #0e1022; --color-ink-850: #11142b; --color-ink-800: #161936;
+  --color-ink-700: #1d2143; --color-ink-600: #262b52;
+  --color-line: #2b3055; --color-line-strong: #3a416c;
+  --color-fg: #ecedf6; --color-muted: #a3a7c7; --color-faint: #6f74a0;
+  --color-accent: #f2b84b; --color-accent-hi: #ffcd70; --color-accent-ink: #1a1722;
+  --color-info: #9b9fff; --color-ok: #4fd18b; --color-bad: #ffa1a9; --color-warn: #ffd37d;
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --font-display: "Space Grotesk", "Inter", ui-sans-serif, sans-serif;
+  --radius-ctl: 6px; --radius-panel: 10px; --radius-float: 14px;
+  --shadow-float: 0 24px 60px #000b, 0 0 0 1px #ffffff08;
+  --breakpoint-tab: 620px; --breakpoint-desk: 1100px;
+}
+@layer base {
+  :root { color-scheme: dark; }
+  html, body { background: var(--color-ink-900); color: var(--color-fg); }
+  body { font-family: var(--font-sans); font-size: 13px; line-height: 1.45; -webkit-font-smoothing: antialiased; }
+  :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; border-radius: 4px; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+}
+@layer components {
+  .i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .btn-primary { @apply inline-flex h-8 items-center gap-1.5 rounded-ctl bg-accent px-3 text-[13px] font-semibold text-accent-ink hover:bg-accent-hi; }
+  .btn { @apply inline-flex h-8 items-center gap-1.5 rounded-ctl border border-line px-3 text-[13px] font-medium text-fg hover:bg-ink-700; }
+  .btn-quiet { @apply inline-flex h-8 items-center gap-1.5 rounded-ctl px-2.5 text-[13px] font-medium text-muted hover:bg-ink-700 hover:text-fg; }
+  .btn-icon { @apply inline-grid size-8 place-items-center rounded-ctl text-muted hover:bg-ink-700 hover:text-fg; }
+  .seg { @apply inline-flex items-stretch rounded-ctl border border-line bg-ink-950/50 p-0.5; }
+  .seg-item { @apply inline-flex h-7 items-center gap-1.5 rounded-[5px] px-2.5 text-[12.5px] font-medium text-muted hover:text-fg; }
+  .seg-item[aria-pressed="true"] { @apply bg-ink-700 text-fg; }
+  .tabs { @apply flex gap-1 border-b border-line; }
+  .tab { @apply -mb-px inline-flex h-9 items-center gap-1.5 border-b-2 border-transparent px-3 text-[13px] font-medium text-muted hover:text-fg; }
+  .tab[aria-selected="true"] { @apply border-accent text-fg; }
+  .chip { @apply inline-flex h-7 items-center gap-1.5 rounded-full border border-line px-2.5 text-[12px] text-muted hover:border-line-strong hover:text-fg; }
+  .chip[aria-pressed="true"] { @apply border-accent/50 bg-accent/10 text-fg; }
+  .st { @apply inline-flex items-center gap-1.5 whitespace-nowrap text-[12px] text-muted; }
+  .dot { @apply inline-block size-1.5 flex-none rounded-full; }
+  .label { @apply text-[12px] font-medium text-muted; }
+  .input { @apply h-8 w-full rounded-ctl border border-line-strong bg-ink-950 px-2.5 text-[13px] text-fg placeholder:text-faint focus:border-accent/60 focus:outline-none; }
+  .help { @apply text-[12px] text-faint; }
+  .kv { @apply grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-1.5 text-[13px]; }
+  .kv dt { @apply text-faint; } .kv dd { @apply m-0 min-w-0 break-words text-fg; }
+  .tbl { @apply w-full border-collapse text-[13px]; }
+  .tbl th { @apply h-8 whitespace-nowrap border-b border-line px-3 text-left text-[11px] font-semibold uppercase tracking-wider text-faint; }
+  .tbl td { @apply h-9 border-b border-line/60 px-3 align-middle; }
+  .tbl tbody tr:hover { @apply bg-ink-800; }
+  .tbl tr[aria-selected="true"] { @apply bg-ink-700 shadow-[inset_2px_0_0_var(--color-accent)]; }
+  .panel { @apply rounded-panel border border-line bg-ink-800; }
+  .float { @apply rounded-float border border-line-strong bg-ink-800 shadow-float; }
+  .kbd { @apply inline-grid h-5 min-w-5 place-items-center rounded border border-line px-1 font-mono text-[11px] text-faint; }
+  .rail-link { @apply flex h-9 items-center gap-3 rounded-ctl px-2.5 text-[13px] font-medium text-muted hover:bg-ink-700 hover:text-fg; }
+  .rail-link[aria-current="page"] { @apply bg-ink-700 text-fg shadow-[inset_2px_0_0_var(--color-accent)]; }
+  .tabbar-link { @apply flex flex-1 flex-col items-center justify-center gap-1 text-[11px] font-medium text-faint; }
+  .tabbar-link[aria-current="page"] { @apply text-accent; }
+}
+</style>
+<body class="min-h-screen">
+<style>
+  .blk { position: absolute; width: 196px; height: 72px; }
+  .tail-ring { box-shadow: 0 0 0 1px var(--color-line-strong); }
+  .blk[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--color-accent); background: color-mix(in oklab, var(--color-accent) 9%, var(--color-ink-800)); }
+  .edge-dash { stroke-dasharray: 5 5; animation: flow 1.2s linear infinite; }
+  @keyframes flow { to { stroke-dashoffset: -20; } }
+  .sw { position: relative; width: 34px; height: 20px; border-radius: 999px; background: var(--color-ink-600); border: 1px solid var(--color-line-strong); flex: none; }
+  .sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 999px; background: var(--color-muted); transition: transform .15s; }
+  [aria-checked="true"] > .sw { background: color-mix(in oklab, var(--color-accent) 35%, var(--color-ink-700)); border-color: var(--color-accent); }
+  [aria-checked="true"] > .sw::after { transform: translateX(14px); background: var(--color-accent); }
+</style>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-tonight" viewBox="0 0 24 24"><path d="M20 15.5A8 8 0 0 1 8.5 4 8.2 8.2 0 1 0 20 15.5Z"/></symbol>
+  <symbol id="i-runs" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/><circle cx="19" cy="18" r="1.5"/></symbol>
+  <symbol id="i-logs" viewBox="0 0 24 24"><path d="M5 5h14M5 9.5h14M5 14h8M5 18.5h5"/><circle cx="17" cy="16.5" r="3"/><path d="m19.2 18.7 2 2"/></symbol>
+  <symbol id="i-prompts" viewBox="0 0 24 24"><path d="M6 3.5h8l4 4v13H6z"/><path d="M14 3.5v4h4M9 12h6M9 15.5h6"/></symbol>
+  <symbol id="i-schedules" viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4M8 14h3"/></symbol>
+  <symbol id="i-reports" viewBox="0 0 24 24"><path d="M5 4h14v16H5z"/><path d="M8.5 8.5h7M8.5 12h7M8.5 15.5h4"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="18.5" cy="12" r="1"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8v.1"/></symbol>
+  <symbol id="i-sources" viewBox="0 0 24 24"><ellipse cx="12" cy="6.5" rx="7" ry="2.5"/><path d="M5 6.5v11c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-11M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 7a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V4M7 8.5l5-5 5 5M5 19.5h14"/></symbol>
+  <symbol id="i-chain" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="18.5" cy="12" r="2"/><path d="M7.5 12h2.5M14 12h2.5"/></symbol>
+  <symbol id="i-join" viewBox="0 0 24 24"><path d="M4 6h5c3 0 4 6 7 6h4M4 18h5c3 0 4-6 7-6"/><path d="m17 9 3 3-3 3"/></symbol>
+  <symbol id="i-paperclip" viewBox="0 0 24 24"><path d="m20 11.5-7.8 7.8a5 5 0 0 1-7-7L13 4.5a3.4 3.4 0 0 1 4.8 4.8l-7.7 7.8a1.7 1.7 0 0 1-2.4-2.4l7-7"/></symbol>
+  <symbol id="i-moon-mark" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M19.1 15.2A8 8 0 0 1 8.8 4.9a8.2 8.2 0 1 0 10.3 10.3ZM17 3l.7 2.1L20 6l-2.3.8L17 9l-.8-2.2L14 6l2.2-.9L17 3Z"/></symbol>
+</svg>
+
+<div class="min-h-screen tab:grid tab:grid-cols-[64px_minmax(0,1fr)] desk:grid-cols-[232px_minmax(0,1fr)]">
+  <aside class="hidden border-r border-line bg-ink-850 tab:sticky tab:top-0 tab:flex tab:h-screen tab:flex-col tab:gap-6 tab:px-3 tab:py-4" aria-label="Main">
+    <span class="flex h-9 items-center gap-2.5 px-1.5">
+      <span class="grid size-8 place-items-center rounded-[9px] border border-[#625035] bg-[#2d2530] text-accent"><svg class="i size-5"><use href="#i-moon-mark"/></svg></span>
+      <span class="hidden font-display text-[17px] font-bold tracking-tight desk:inline">NightAgent</span>
+    </span>
+    <nav class="flex flex-col gap-0.5">
+      <span class="rail-link"><svg class="i"><use href="#i-tonight"/></svg><span class="hidden desk:inline">Tonight</span></span>
+      <span class="rail-link"><svg class="i"><use href="#i-runs"/></svg><span class="hidden desk:inline">Runs</span></span>
+      <span class="rail-link"><svg class="i"><use href="#i-logs"/></svg><span class="hidden desk:inline">Logs</span></span>
+      <span class="rail-link" aria-current="page"><svg class="i"><use href="#i-prompts"/></svg><span class="hidden desk:inline">Prompts</span><span class="ml-auto hidden font-mono text-[11px] text-faint desk:inline">5</span></span>
+      <span class="rail-link"><svg class="i"><use href="#i-schedules"/></svg><span class="hidden desk:inline">Schedules</span></span>
+      <span class="rail-link"><svg class="i"><use href="#i-reports"/></svg><span class="hidden desk:inline">Reports</span></span>
+    </nav>
+    <div class="mt-auto flex flex-col gap-1">
+      <span class="rail-link"><svg class="i"><use href="#i-settings"/></svg><span class="hidden desk:inline">Settings</span></span>
+      <p class="flex h-8 items-center gap-2 px-2.5 text-[12px] text-faint"><i class="dot bg-ok"></i><span class="hidden desk:inline">Service online · 0.3.0</span></p>
+    </div>
+  </aside>
+
+  <div class="min-w-0 pb-16 tab:pb-0">
+    <header class="sticky top-0 z-20 flex h-[52px] items-center gap-3 border-b border-line bg-ink-900/90 px-4 backdrop-blur tab:px-6">
+      <p class="min-w-0 flex-1 truncate text-[15px] font-semibold">Prompts</p>
+      <span class="hidden h-8 w-[300px] items-center gap-2 rounded-ctl border border-line bg-ink-950/60 px-2.5 text-[13px] text-faint desk:flex"><svg class="i"><use href="#i-search"/></svg><span class="flex-1">Go to a run, step, page…</span><span class="kbd">⌘K</span></span>
+    </header>
+
+    <main class="px-4 py-5 tab:px-6 tab:py-6">
+      <!-- The Prompts page gets three tabs. Queue is what the next run takes; Waiting is the library of every source; History is the history feature. -->
+      <div class="tabs" role="tablist">
+        <button class="tab" role="tab" aria-selected="false">Queue <span class="font-mono text-[11px] text-faint">5</span></button>
+        <button class="tab" role="tab" aria-selected="true">Waiting <span class="font-mono text-[11px] text-faint">12</span></button>
+        <button class="tab" role="tab" aria-selected="false">History</button>
+      </div>
+
+      <div class="mt-5 flex flex-wrap items-start gap-3">
+        <div class="min-w-0 flex-1">
+          <h1 class="font-display text-[20px] font-bold tracking-tight">Add a prompt</h1>
+          <p class="mt-1 max-w-[70ch] text-[13px] text-muted">A file in a folder or a bucket only waits. It runs when you schedule it here or through the API. Its name no longer decides its chain.</p>
+        </div>
+        <button type="button" class="btn-quiet"><svg class="i"><use href="#i-x"/></svg>Close</button>
+      </div>
+
+      <!-- 1 · The file -->
+      <section class="panel mt-5" aria-labelledby="s1">
+        <div class="flex items-center gap-2 border-b border-line px-4 py-3">
+          <span class="grid size-5 place-items-center rounded-full bg-ink-700 font-mono text-[11px]">1</span>
+          <h2 id="s1" class="text-[13px] font-semibold">The file</h2>
+          <span class="ml-auto text-[12px] text-faint">Drop one, or pick a waiting file</span>
+        </div>
+        <div class="grid gap-4 p-4 desk:grid-cols-[minmax(0,320px)_minmax(0,1fr)]">
+          <div class="flex min-h-[190px] flex-col items-center justify-center gap-2 rounded-panel border border-dashed border-line-strong bg-ink-950/40 px-4 py-6 text-center">
+            <svg class="i size-6 text-muted"><use href="#i-upload"/></svg>
+            <p class="text-[13px] font-medium">Drop a Markdown file here</p>
+            <p class="help max-w-[30ch]">Drop its folder of files with it: data, logs, screenshots. They travel and are kept with the prompt.</p>
+            <button type="button" class="btn mt-1">Choose a file…</button>
+          </div>
+
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-2">
+              <div class="seg" role="group" aria-label="Source" id="src">
+                <button class="seg-item" aria-pressed="true" data-src="inbox"><svg class="i size-3.5"><use href="#i-folder"/></svg>inbox</button>
+                <button class="seg-item" aria-pressed="false" data-src="team"><svg class="i size-3.5"><use href="#i-folder"/></svg>team-share</button>
+                <button class="seg-item" aria-pressed="false" data-src="s3"><svg class="i size-3.5"><use href="#i-sources"/></svg>minio-night</button>
+              </div>
+              <label class="relative min-w-[160px] flex-1">
+                <span class="sr-only">Filter waiting files</span>
+                <svg class="i pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-faint"><use href="#i-search"/></svg>
+                <input class="input pl-8" placeholder="Filter by name or first line">
+              </label>
+            </div>
+            <p class="help mt-2" id="src-where">Folder <span class="font-mono text-muted">share/inbox</span> · 7 waiting</p>
+            <ul class="mt-2 divide-y divide-line/60 overflow-hidden rounded-panel border border-line" role="listbox" aria-label="Waiting files" id="files"></ul>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2 · When -->
+      <section class="panel mt-4" aria-labelledby="s2">
+        <div class="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3">
+          <span class="grid size-5 place-items-center rounded-full bg-ink-700 font-mono text-[11px]">2</span>
+          <h2 id="s2" class="text-[13px] font-semibold">When it runs</h2>
+          <div class="seg ml-auto" role="group" aria-label="Schedule or keep waiting" id="when">
+            <button class="seg-item" aria-pressed="true" data-when="schedule">Schedule for the next run</button>
+            <button class="seg-item" aria-pressed="false" data-when="wait">Keep it waiting</button>
+          </div>
+        </div>
+        <p class="px-4 py-3 text-[12px] text-muted" id="when-help">The next nightly run starts <span class="text-fg">Wed 23 Dec at 22:30</span>. NightAgent copies the file now, byte for byte, so later edits to it change nothing.</p>
+      </section>
+
+      <!-- 3 · Where in the chains (only when scheduling) -->
+      <section class="panel mt-4" aria-labelledby="s3" id="where">
+        <div class="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3">
+          <span class="grid size-5 place-items-center rounded-full bg-ink-700 font-mono text-[11px]">3</span>
+          <h2 id="s3" class="text-[13px] font-semibold">What it waits for</h2>
+          <button type="button" role="switch" aria-checked="false" id="newchain" class="ml-auto inline-flex items-center gap-2 text-[13px] font-medium text-muted hover:text-fg">
+            <span class="sw" aria-hidden="true"></span>New chain
+          </button>
+        </div>
+        <p class="px-4 pt-3 text-[12px] text-muted" id="where-help">Pick the last step of one chain to run after it, or of several chains to join them. Only a chain's last step can be picked.</p>
+
+        <!-- Desktop and tablet: the flow (Svelte Flow in the build) -->
+        <div class="hidden overflow-x-auto px-4 pb-2 pt-3 tab:block">
+          <div class="relative h-[312px] w-[900px] rounded-panel border border-line bg-ink-950/50 [background-image:radial-gradient(var(--color-line)_1px,transparent_1px)] [background-size:18px_18px]" id="canvas">
+            <svg class="absolute inset-0 size-full" id="edges" aria-hidden="true"></svg>
+          </div>
+        </div>
+
+        <!-- Phone: the same choice as a list -->
+        <div class="px-4 pb-2 pt-3 tab:hidden" id="phonelist"></div>
+
+        <div class="flex flex-wrap items-center gap-3 border-t border-line px-4 py-3">
+          <p class="min-w-0 flex-1 text-[12.5px]" id="summary" aria-live="polite"></p>
+        </div>
+      </section>
+
+      <div class="mt-4 flex flex-wrap items-center justify-end gap-2">
+        <button type="button" class="btn-quiet">Cancel</button>
+        <button type="button" class="btn-primary" id="go">Schedule</button>
+      </div>
+      <p class="help mt-3 text-right">The API does the same: <span class="font-mono">POST /api/queue</span> with the file and <span class="font-mono">after: ["2a", "2b"]</span> or <span class="font-mono">new_chain: true</span>.</p>
+    </main>
+  </div>
+</div>
+
+<nav class="fixed inset-x-0 bottom-0 z-30 flex h-16 border-t border-line bg-ink-850/95 pb-[env(safe-area-inset-bottom)] backdrop-blur tab:hidden" aria-label="Main">
+  <span class="tabbar-link"><svg class="i size-5"><use href="#i-tonight"/></svg>Tonight</span>
+  <span class="tabbar-link"><svg class="i size-5"><use href="#i-runs"/></svg>Runs</span>
+  <span class="tabbar-link"><svg class="i size-5"><use href="#i-logs"/></svg>Logs</span>
+  <span class="tabbar-link" aria-current="page"><svg class="i size-5"><use href="#i-prompts"/></svg>Prompts</span>
+  <span class="tabbar-link"><svg class="i size-5"><use href="#i-more"/></svg>More</span>
+</nav>
+
+<script>
+(() => {
+  const FILES = {
+    inbox: { where: 'Folder <span class="font-mono text-muted">share/inbox</span> · 7 waiting', rows: [
+      ['merge-report.md', '2.1 KB · 21:40', 'Read what chains a and b changed and write one release note.', 2],
+      ['audit-deps.md', '1.4 KB · Mon', 'List every dependency older than two years and what replaces it.', 0],
+      ['cleanup-logs.md', '0.8 KB · Sun', 'Delete log files older than 30 days in /var/app/logs.', 0]] },
+    team: { where: 'Folder <span class="font-mono text-muted">/mnt/team/prompts</span> · 3 waiting', rows: [
+      ['perf-sweep.md', '3.0 KB · 18:02', 'Profile the import job and fix the slowest query.', 1]] },
+    s3: { where: 'Bucket <span class="font-mono text-muted">s3://minio-night/prompts/</span> · 2 waiting', rows: [
+      ['ingest-csv.md', '1.1 KB · 20:15', 'Load the attached CSV into the staging table and check totals.', 3]] },
+  };
+  let src = 'inbox', file = 'merge-report.md';
+  const files = document.getElementById('files');
+  function drawFiles() {
+    document.getElementById('src-where').innerHTML = FILES[src].where;
+    files.innerHTML = FILES[src].rows.map(([n, meta, line, att]) => `
+      <li role="option" aria-selected="${n === file}" data-file="${n}" class="flex cursor-pointer items-start gap-3 px-3 py-2.5 hover:bg-ink-700 ${n === file ? 'bg-ink-700 shadow-[inset_2px_0_0_var(--color-accent)]' : ''}">
+        <span class="mt-0.5 grid size-4 flex-none place-items-center rounded-full border ${n === file ? 'border-accent bg-accent text-accent-ink' : 'border-line-strong'}">${n === file ? '<svg class="i size-3"><use href="#i-check"/></svg>' : ''}</span>
+        <span class="min-w-0 flex-1">
+          <span class="flex flex-wrap items-center gap-x-2"><span class="truncate font-mono text-[13px]">${n}</span>
+          ${att ? `<span class="inline-flex items-center gap-1 text-[11.5px] text-faint"><svg class="i size-3.5"><use href="#i-paperclip"/></svg>${att} file${att > 1 ? 's' : ''}</span>` : ''}
+          <span class="ml-auto font-mono text-[11.5px] text-faint">${meta}</span></span>
+          <span class="mt-0.5 block truncate text-[12px] text-muted">${line}</span>
+        </span>
+      </li>`).join('');
+    files.querySelectorAll('[data-file]').forEach((li) => li.addEventListener('click', () => { file = li.dataset.file; drawFiles(); drawAll(); }));
+  }
+  document.querySelectorAll('[data-src]').forEach((b) => b.addEventListener('click', () => {
+    src = b.dataset.src; file = FILES[src].rows[0][0];
+    document.querySelectorAll('[data-src]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    drawFiles(); drawAll();
+  }));
+
+  // The scheduled queue as chains. Only the last step of each chain can be picked.
+  const CHAINS = [
+    { id: 'a', steps: [['1a', 'budget-fix.md', 'Waiting'], ['2a', 'follow-up.md', 'Waiting']] },
+    { id: 'b', steps: [['1b', 'refactor-retry.md', 'Waiting'], ['2b', 'retry-docs.md', 'Waiting']] },
+    { id: 'c', steps: [['1c', 'flaky-tests.md', 'Waiting']] },
+  ];
+  const picked = new Set(['2a', '2b']);
+  let newChain = false, scheduling = true;
+  const W = 196, H = 72, X0 = 24, DX = 236, Y0 = 26, DY = 98, NX = 676;
+  const canvas = document.getElementById('canvas'), edges = document.getElementById('edges');
+
+  function drawCanvas() {
+    canvas.querySelectorAll('.blk').forEach((n) => n.remove());
+    let paths = '';
+    CHAINS.forEach((c, ci) => {
+      const y = Y0 + ci * DY;
+      const lane = document.createElement('span');
+      lane.className = 'blk pointer-events-none !h-auto !w-auto font-mono text-[10.5px] text-faint';
+      lane.style.left = '6px'; lane.style.top = (y - 18) + 'px'; lane.textContent = 'chain ' + c.id;
+      canvas.appendChild(lane);
+      c.steps.forEach(([id, name, st], si) => {
+        const x = X0 + si * DX, tail = si === c.steps.length - 1;
+        const el = document.createElement(tail ? 'button' : 'div');
+        el.className = 'blk rounded-panel border border-line bg-ink-800 px-3 py-2 text-left ' + (tail ? 'tail-ring cursor-pointer hover:border-line-strong' : 'opacity-60');
+        el.style.left = x + 'px'; el.style.top = y + 'px';
+        if (tail) { el.type = 'button'; el.setAttribute('aria-pressed', String(picked.has(id) && !newChain)); el.disabled = newChain; el.setAttribute('aria-label', `Run after ${id} ${name}`); }
+        else el.setAttribute('aria-disabled', 'true');
+        el.innerHTML = `<span class="flex items-center gap-2"><span class="font-mono text-[11px] text-faint">${id}</span><span class="truncate font-mono text-[12.5px]">${name}</span>${tail ? `<span class="ml-auto grid size-4 place-items-center rounded-full border ${picked.has(id) && !newChain ? 'border-accent bg-accent text-accent-ink' : 'border-line-strong'}">${picked.has(id) && !newChain ? '<svg class="i size-3"><use href="#i-check"/></svg>' : ''}</span>` : ''}</span>
+          <span class="st mt-1.5"><i class="dot bg-faint"></i>${st} · next run</span>
+          <span class="mt-1 block text-[11px] text-faint">${tail ? 'last step · can be picked' : 'runs before ' + c.steps[si + 1][0]}</span>`;
+        if (tail) el.addEventListener('click', () => { picked.has(id) ? picked.delete(id) : picked.add(id); drawAll(); });
+        canvas.appendChild(el);
+        if (si > 0) paths += `<path d="M${x - DX + W} ${y + H / 2} H${x}" stroke="var(--color-line-strong)" stroke-width="1.5" fill="none"/>`;
+      });
+    });
+    // the lone new node
+    const ny = newChain ? Y0 + CHAINS.length * DY - 12 : (() => { const ys = CHAINS.map((c, i) => [c, Y0 + i * DY]).filter(([c]) => picked.has(c.steps.at(-1)[0])).map(([, y]) => y); return ys.length ? ys.reduce((a, b) => a + b, 0) / ys.length : Y0 + DY; })();
+    const nn = document.createElement('div');
+    nn.className = 'blk rounded-panel border border-accent/60 bg-ink-700 px-3 py-2 shadow-[0_0_0_4px_color-mix(in_oklab,var(--color-accent)_12%,transparent)]';
+    nn.style.left = NX + 'px'; nn.style.top = ny + 'px';
+    const pid = newChain ? '1' + String.fromCharCode(97 + CHAINS.length) : (picked.size > 1 ? 'join' : picked.size === 1 ? 'next' : '?');
+    nn.innerHTML = `<span class="flex items-center gap-2"><span class="rounded bg-accent px-1 font-mono text-[10.5px] font-semibold text-accent-ink">new</span><span class="truncate font-mono text-[12.5px]">${file}</span></span>
+      <span class="st mt-1.5">${picked.size > 1 && !newChain ? '<svg class="i size-3.5 text-accent"><use href="#i-join"/></svg>joins ' + [...picked].map((p) => p.slice(-1)).join(' + ') : newChain ? '<svg class="i size-3.5"><use href="#i-chain"/></svg>its own chain' : picked.size === 1 ? 'continues chain ' + [...picked][0].slice(-1) : 'pick a last step'}</span>
+      <span class="mt-1 block text-[11px] text-faint">${picked.size > 1 && !newChain ? 'new session · given every answer' : picked.size === 1 && !newChain ? 'continues that chain' : ''}</span>`;
+    canvas.appendChild(nn);
+    if (newChain) {
+      const lane = document.createElement('span');
+      lane.className = 'blk pointer-events-none !h-auto !w-auto font-mono text-[10.5px] text-accent';
+      lane.style.left = (NX) + 'px'; lane.style.top = (ny - 18) + 'px'; lane.textContent = 'chain ' + String.fromCharCode(97 + CHAINS.length) + ' (new)';
+      canvas.appendChild(lane);
+    } else {
+      CHAINS.forEach((c, ci) => {
+        const t = c.steps.at(-1)[0]; if (!picked.has(t)) return;
+        const x1 = X0 + (c.steps.length - 1) * DX + W, y1 = Y0 + ci * DY + H / 2, x2 = NX, y2 = ny + H / 2, mx = (x1 + x2) / 2;
+        paths += `<path class="edge-dash" d="M${x1} ${y1} C${mx} ${y1} ${mx} ${y2} ${x2} ${y2}" stroke="var(--color-accent)" stroke-width="1.75" fill="none"/>`;
+      });
+    }
+    canvas.style.height = (newChain ? Y0 + CHAINS.length * DY + H + 8 : 312) + 'px';
+    edges.innerHTML = paths;
+  }
+
+  function drawPhone() {
+    const box = document.getElementById('phonelist');
+    box.innerHTML = CHAINS.map((c) => { const [id, name] = c.steps.at(-1); const on = picked.has(id) && !newChain;
+      return `<button type="button" ${newChain ? 'disabled' : ''} data-tail="${id}" class="mb-2 flex w-full items-center gap-3 rounded-panel border ${on ? 'border-accent bg-ink-700' : 'border-line bg-ink-800'} px-3 py-2.5 text-left ${newChain ? 'opacity-50' : ''}">
+        <span class="grid size-5 place-items-center rounded-[5px] bg-ink-600 font-mono text-[11px]">${c.id}</span>
+        <span class="min-w-0 flex-1"><span class="block text-[12px] text-faint">${c.steps.length} step${c.steps.length > 1 ? 's' : ''} · last:</span><span class="block truncate font-mono text-[13px]">${id} ${name}</span></span>
+        <span class="grid size-5 place-items-center rounded-full border ${on ? 'border-accent bg-accent text-accent-ink' : 'border-line-strong'}">${on ? '<svg class="i size-3.5"><use href="#i-check"/></svg>' : ''}</span></button>`; }).join('');
+    box.querySelectorAll('[data-tail]').forEach((b) => b.addEventListener('click', () => { const id = b.dataset.tail; picked.has(id) ? picked.delete(id) : picked.add(id); drawAll(); }));
+  }
+
+  function drawSummary() {
+    const s = document.getElementById('summary'), go = document.getElementById('go');
+    if (!scheduling) { s.innerHTML = ''; go.textContent = 'Keep waiting'; go.disabled = false; return; }
+    const names = [...picked].map((id) => { const c = CHAINS.find((c) => c.steps.at(-1)[0] === id); return `<span class="font-mono text-fg">${id} ${c.steps.at(-1)[1]}</span>`; });
+    if (newChain) { s.innerHTML = `<span class="text-fg">${file}</span> starts chain ${String.fromCharCode(97 + CHAINS.length)}, side by side with the others, in a session of its own.`; go.textContent = 'Schedule as a new chain'; go.disabled = false; }
+    else if (picked.size === 0) { s.innerHTML = '<span class="text-warn">Pick at least one last step, or turn on New chain.</span>'; go.textContent = 'Schedule'; go.disabled = true; }
+    else if (picked.size === 1) { s.innerHTML = `Runs after ${names[0]} finishes, as the next step of its chain.`; go.textContent = 'Schedule after ' + [...picked][0]; go.disabled = false; }
+    else { s.innerHTML = `<svg class="i mr-1 inline size-4 align-[-3px] text-accent"><use href="#i-join"/></svg>A join. It waits for ${names.join(' and ')}, then starts a <span class="text-fg">new session</span> given every one of their answers. If one of them fails, the join is skipped, as any step after a failed one is.`; go.textContent = 'Schedule the join'; go.disabled = false; }
+  }
+
+  function drawAll() { document.getElementById('where').hidden = !scheduling; if (scheduling) { drawCanvas(); drawPhone(); } drawSummary(); }
+
+  document.getElementById('newchain').addEventListener('click', (e) => { newChain = !newChain; e.currentTarget.setAttribute('aria-checked', String(newChain)); drawAll(); });
+  document.querySelectorAll('[data-when]').forEach((b) => b.addEventListener('click', () => {
+    scheduling = b.dataset.when === 'schedule';
+    document.querySelectorAll('[data-when]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    document.getElementById('when-help').innerHTML = scheduling
+      ? 'The next nightly run starts <span class="text-fg">Wed 23 Dec at 22:30</span>. NightAgent copies the file now, byte for byte, so later edits to it change nothing.'
+      : 'It stays in its source as a waiting file. Nothing runs it until you schedule it, here or through the API.';
+    drawAll();
+  }));
+  drawFiles(); drawAll();
+})();
+</script>
+</body>
+</html>

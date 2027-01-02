@@ -2,16 +2,11 @@ package main
 
 import (
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
-	"sort"
-	"strings"
-	"time"
 )
 
 // queueSourceRead is a test hook: scheduling has read its prompts and has not
@@ -43,7 +38,7 @@ func waitingSourcesKept(inbox string, candidates []queueCandidate, entries []que
 			same = err == nil && sameFilesManifest(current, entries[i].Files)
 		}
 		if !same {
-			return invalidRequest("The waiting file or its files changed while they were being scheduled. Try again.")
+			return invalidRequest("The waiting file or its files changed while they were being added. Try again.")
 		}
 	}
 	return nil
@@ -106,71 +101,3 @@ func (e *engine) readWaitingPrompt(source, name string) ([]byte, fs.FileInfo, er
 
 // readWaitingFile reads an open waiting file. Tests replace it.
 var readWaitingFile = io.ReadAll
-
-type queueWaitingView struct {
-	Name     string    `json:"name"`
-	Bytes    int64     `json:"bytes"`
-	Modified time.Time `json:"modified"`
-	Title    string    `json:"title"`
-	Issue    string    `json:"issue"`
-	Queued   bool      `json:"queued"`
-	parsed   prompt
-}
-
-func (e *engine) queueWaiting(_ http.ResponseWriter, _ *http.Request, _ string) (any, int, error) {
-	e.mu.Lock()
-	q, s := cloneQueue(e.queue), e.s
-	e.mu.Unlock()
-	entries, err := os.ReadDir(s.folder("inbox"))
-	if err != nil {
-		return nil, 0, err
-	}
-	byName := s.flag("folders", "schedule_by_name")
-	pattern := regexp.MustCompile(s.str("chains", "pattern"))
-	items := make([]queueWaitingView, 0, len(entries))
-	for _, entry := range entries {
-		name := entry.Name()
-		info, infoErr := entry.Info()
-		if infoErr != nil || !safeName(name) || !strings.HasSuffix(strings.ToLower(name), ".md") || !info.Mode().IsRegular() {
-			continue
-		}
-		item := queueWaitingView{Name: name, Bytes: info.Size(), Modified: info.ModTime()}
-		raw, _, readErr := e.readWaitingPrompt("", name)
-		if readErr != nil {
-			item.Issue = oneLine(readErr.Error())
-			items = append(items, item)
-			continue
-		}
-		item.Title = promptTitle(raw)
-		if byName {
-			item.parsed = parsePrompt(pattern, name, raw)
-		} else {
-			item.parsed = parsePrompt(snapshotPattern, "0"+name, raw)
-		}
-		item.Issue = item.parsed.Issue
-		for _, queued := range q.Entries {
-			if queued.Source == "" && queued.File == name && queued.Digest == digest(raw) {
-				item.Queued = true
-			}
-		}
-		items = append(items, item)
-	}
-	if byName {
-		groups := map[string][]int{}
-		for i, item := range items {
-			if !item.parsed.Ignored {
-				key := fmt.Sprintf("%s/%d", item.parsed.Chain, item.parsed.Order)
-				groups[key] = append(groups[key], i)
-			}
-		}
-		for _, indexes := range groups {
-			if len(indexes) > 1 {
-				for _, i := range indexes {
-					items[i].Issue = fmt.Sprintf("Duplicate step %d in chain %s", items[i].parsed.Order, items[i].parsed.Chain)
-				}
-			}
-		}
-	}
-	sort.Slice(items, func(i, j int) bool { return items[i].Name < items[j].Name })
-	return map[string]any{"source": "", "by_name": byName, "items": items}, 0, nil
-}

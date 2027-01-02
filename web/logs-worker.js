@@ -18,7 +18,7 @@ create table logs (
   id integer primary key, ts integer not null, time text not null, level text not null, event text not null,
   area text not null, run text, step text, session text, schedule text, message text not null, src text,
   repeats integer not null default 0, data text not null default '{}', exact integer not null default 1,
-  bytes integer, ref text not null unique);
+  bytes integer, ref text not null unique, origin text);
 create table runs (run text primary key, schedule text, started integer, finished integer,
   paused integer, steps integer, done integer, failed integer, other integer);
 create table steps (run text, step text, chain text, status text, attempts integer, waits integer,
@@ -33,7 +33,7 @@ create index if not exists logs_step on logs(run, step, ts);
 create index if not exists logs_session on logs(session, ts);`;
 const RUN_COLUMNS = ['run', 'schedule', 'started', 'finished', 'paused', 'steps', 'done', 'failed', 'other'];
 const STEP_COLUMNS = ['run', 'step', 'chain', 'status', 'attempts', 'waits', 'started', 'finished', 'harness', 'branch', 'report', 'note', 'session'];
-const ROW_COLUMNS = ['ts', 'time', 'level', 'event', 'area', 'run', 'step', 'session', 'schedule', 'message', 'src', 'repeats', 'data', 'exact', 'bytes', 'ref'];
+const ROW_COLUMNS = ['ts', 'time', 'level', 'event', 'area', 'run', 'step', 'session', 'schedule', 'message', 'src', 'repeats', 'data', 'exact', 'bytes', 'ref', 'origin'];
 const CELL_CHARACTERS = 2000; // of one cell of a result, section 13
 const EXPORT_CHARACTERS = 200 * 1024 * 1024; // of a download
 const REFUSED = 'Only SELECT, WITH and EXPLAIN work here.';
@@ -90,6 +90,7 @@ function guarded(sql) {
 
 const shorten = value => typeof value === 'string' && value.length > CELL_CHARACTERS ? value.slice(0, CELL_CHARACTERS) + '…' : value;
 const sourceOf = ref => ref.startsWith('a:') ? 'app' : ref.slice(2).split(':').slice(0, -2).join(':');
+const originOf = item => item.event.startsWith('ui.') ? 'ui' : typeof item.origin === 'string' && item.origin ? item.origin : null;
 
 // The time of a row as text, '2026-12-18 21:04:05.123'. Formatting a date is
 // slow, so it is done once per second.
@@ -151,7 +152,7 @@ function addLine(line, insert, answer) {
   if (item?.end) { answer.end = item; return; }
   if (typeof item?.ref !== 'string' || !Number.isFinite(item.ts) || typeof item.event !== 'string') { answer.damaged++; return; }
   insert.run([item.ts, localTime(item.ts), item.level || 'info', item.event, item.event.split('.')[0], item.run ?? null, item.step ?? null, item.session ?? null, item.schedule ?? null,
-    item.message ?? '', item.src ?? null, item.repeats ?? 0, JSON.stringify(item.data ?? {}), item.exact === false ? 0 : 1, item.bytes ?? null, item.ref]);
+    item.message ?? '', item.src ?? null, item.repeats ?? 0, JSON.stringify(item.data ?? {}), item.exact === false ? 0 : 1, item.bytes ?? null, item.ref, originOf(item)]);
   if (!db.getRowsModified()) { answer.twice++; return; }
   answer.rows++;
   answer.bytes += Number.isFinite(item.bytes) ? item.bytes : 0; // the server's unit of max_bytes: the original line, for each of its parts

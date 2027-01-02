@@ -22,7 +22,7 @@ type historyRef struct{ Run, Step string }
 type historyHandler func(w http.ResponseWriter, req *http.Request, ref historyRef) (any, error)
 
 // historyStatuses are the states of a step that the list filters by.
-var historyStatuses = []string{"queued", "running", "retrying", "waiting_for_budget", "done", "failed", "skipped", "not_started", "canceled"}
+var historyStatuses = []string{"queued", "running", "retrying", "waiting_for_budget", "done", "failed", "skipped", "not_started", "moved", "canceled"}
 
 // historyAPI serves /api/history.
 func (e *engine) historyAPI(w http.ResponseWriter, req *http.Request, parts []string) {
@@ -57,6 +57,8 @@ func (e *engine) historyRoutes(parts []string) (map[string]historyHandler, histo
 	switch {
 	case len(parts) == 0:
 		return map[string]historyHandler{"GET": e.historyList}, historyRef{}, nil
+	case len(parts) == 1 && parts[0] == "storage":
+		return map[string]historyHandler{"GET": e.historyStorage}, historyRef{}, nil
 	case len(parts) == 1 && parts[0] == "enqueue":
 		return map[string]historyHandler{"POST": e.historyEnqueue}, historyRef{}, nil
 	case len(parts) == 2 || len(parts) == 3 && parts[2] == "raw":

@@ -104,7 +104,7 @@ func logSecretsPlant(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", claude)
 }
 
-// logSecretsGet answers a GET of the Logs page and fails unless it is 200.
+// logSecretsGet answers a GET of the Activity page and fails unless it is 200.
 func logSecretsGet(t *testing.T, e *engine, target string) string {
 	t.Helper()
 	response := send(e, "GET", target, "", nil)

@@ -232,7 +232,7 @@ func (r *recurring) noteResumed(now time.Time) {
 	if r.suspendedAt.IsZero() || r.outage != nil || r.failedStart.id != "" {
 		return
 	}
-	events.emit(scheduleResumed, where{}, "Recurring prompts start again", fields{"suspended_s": int(time.Since(r.suspendedAt).Seconds())})
+	events.emit(scheduleResumed, where{}, "Schedules start again", fields{"suspended_s": int(time.Since(r.suspendedAt).Seconds())})
 	r.suspendedAt = time.Time{}
 }
 
@@ -345,7 +345,7 @@ func (r *recurring) suspend(reason, message string, err error) {
 		return
 	}
 	r.suspendedAt = time.Now()
-	events.emit(scheduleSuspended, where{}, "Recurring prompts are suspended. "+message+" "+err.Error(), fields{"reason": reason, "err": err})
+	events.emit(scheduleSuspended, where{}, "Schedules are suspended. "+message+" "+err.Error(), fields{"reason": reason, "err": err})
 }
 
 // startCalculations works out missing due times outside the engine lock.
@@ -518,7 +518,7 @@ func (r *recurring) startRun(item *scheduleItem, d definition, now time.Time) {
 	again := r.failedStart.id == d.ID && r.failedStart.due.Equal(date.due)
 	at := where{Schedule: d.ID}
 	if !again {
-		events.emit(scheduleTriggered, at, fmt.Sprintf("The recurring prompt %s starts its run of %s", d.ID, source.ScheduledFor.Format(time.RFC3339)),
+		events.emit(scheduleTriggered, at, fmt.Sprintf("The schedule %s starts its run of %s", d.ID, source.ScheduledFor.Format(time.RFC3339)),
 			fields{"kind": "recurring", "due_at": source.ScheduledFor, "late_s": int(now.Sub(source.ScheduledFor) / time.Second), "revision": d.Revision})
 	}
 	audit := map[string][]byte{scheduleSettingsFile: d.Files.Settings}
@@ -554,5 +554,5 @@ func noteNotStarted(at where, err error) {
 			failed["leftover"] = start.Leftover
 		}
 	}
-	events.emit(runNotStarted, at, "The recurring prompt "+at.Schedule+" could not start its run: "+err.Error(), failed)
+	events.emit(runNotStarted, at, "The schedule "+at.Schedule+" could not start its run: "+err.Error(), failed)
 }

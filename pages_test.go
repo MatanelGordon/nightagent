@@ -57,8 +57,8 @@ func TestResponsePages(t *testing.T) {
 			}
 		}
 		for path, target := range map[string]string{
-			"/responses":       base + "/#responses",
-			"/responses/":      base + "/#responses",
+			"/responses":       base + "/#runs",
+			"/responses/":      base + "/#runs",
 			"/responses/" + id: base + "/responses/" + id + "/",
 		} {
 			response := get(path)
@@ -84,6 +84,8 @@ func TestResponsePages(t *testing.T) {
 		report := filepath.Join(e.s.folder("responses"), id, "1a-page.html")
 		before := get("/responses/" + id + "/1a-page.html")
 		write(t, report, "<h1>Report two</h1>")
+		later := time.Now().Add(time.Minute) // Both are the same size, and a fast disk gives them the same time.
+		must(t, os.Chtimes(report, later, later))
 		if after := get("/responses/" + id + "/1a-page.html"); after.Header().Get("Cache-Control") != "no-cache" || after.Header().Get("ETag") == before.Header().Get("ETag") {
 			t.Fatalf("a regenerated report can stay hidden behind a cached copy: %v", after.Header())
 		}
@@ -255,7 +257,7 @@ func TestLogTail(t *testing.T) {
 	}
 }
 
-// api/logs belongs to the Logs page and is routed before api(), which holds the
+// api/logs belongs to the Activity page and is routed before api(), which holds the
 // engine lock for a whole request. logsapi_test.go tests what it answers.
 func TestLogsAPIRoute(t *testing.T) {
 	for _, base := range []string{"", "/night"} {

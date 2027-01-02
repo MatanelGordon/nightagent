@@ -33,7 +33,8 @@ type stepLog struct {
 	files     []*os.File
 	path      string
 	at        where
-	limit     int64 // what this attempt may add, 0 for no limit
+	source    string // the source of the step, for its records
+	limit     int64  // what this attempt may add, 0 for no limit
 	added     int64
 	offset    int64 // where the next line begins
 	last      int64 // the time of the last line, so that no time goes back
@@ -113,7 +114,7 @@ func (l *stepLog) write(line string) {
 	if !l.cut && l.limit > 0 && l.added+int64(len(text)) > l.limit {
 		l.cut = true
 		l.put(fmt.Sprintf("[NightAgent] This attempt reached the limit of %s for its output, so the rest of it is not stored.\n", sizeText(l.limit)))
-		events.emit(stepLogFull, l.at, fmt.Sprintf("%s reached the limit of %s for the output of one attempt, so the rest of it is not stored", outputName(l.at.Step, ""), sizeText(l.limit)), fields{"limit_mb": int(l.limit >> 20), "err": fmt.Sprintf("limit of %s reached", sizeText(l.limit))})
+		events.emit(stepLogFull, l.at, fmt.Sprintf("%s reached the limit of %s for the output of one attempt, so the rest of it is not stored", outputName(l.at.Step, ""), sizeText(l.limit)), withSource(fields{"limit_mb": int(l.limit >> 20), "err": fmt.Sprintf("limit of %s reached", sizeText(l.limit))}, l.source))
 		if !own {
 			return
 		}
@@ -163,7 +164,7 @@ func (l *stepLog) close() error {
 		file, lost = timesPath(l.path), l.lostTimes
 	}
 	if lost > 0 || closeErr != nil {
-		events.emit(stepLogFailed, l.at, fmt.Sprintf("%d lines of %s could not be written, so its session is incomplete", lost, outputName(l.at.Step, "")), fields{"file": file, "lost_lines": lost, "err": firstError(l.failure, closeErr)})
+		events.emit(stepLogFailed, l.at, fmt.Sprintf("%d lines of %s could not be written, so its session is incomplete", lost, outputName(l.at.Step, "")), withSource(fields{"file": file, "lost_lines": lost, "err": firstError(l.failure, closeErr)}, l.source))
 	}
 	return closeErr
 }
@@ -226,7 +227,7 @@ func (e *engine) oldStepLogs(now time.Time) ([]stepOutput, int) {
 		return nil, 0
 	}
 	limit := now.AddDate(0, 0, -days)
-	reports := e.s.str("report", "url") != ""
+	_, reports := e.s.modelFor("report")
 	var due []stepOutput
 	for _, r := range e.runs {
 		if r.Finished.IsZero() || !r.Finished.Before(limit) {

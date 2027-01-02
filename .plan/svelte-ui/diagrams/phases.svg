@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 330" font-family="Inter, system-ui, sans-serif" font-size="13">
+  <title>Who builds what and in which order: foundation, five parallel workers, the two Logs parts, then finish and review</title>
+  <rect width="880" height="330" fill="#0e1022"/>
+  <text x="24" y="34" fill="#ecedf6" font-size="16" font-weight="600">Who builds what, and in which order</text>
+  <text x="24" y="58" fill="#a3a7c7">Boxes in one column run at the same time; each owns its own files.</text>
+
+  <rect x="24" y="84" width="170" height="200" rx="10" fill="#161936" stroke="#f2b84b"/>
+  <text x="40" y="110" fill="#f2b84b" font-weight="600">1 · foundation</text>
+  <text x="40" y="134" fill="#ecedf6">Vite, Svelte, Tailwind</text>
+  <text x="40" y="154" fill="#ecedf6">tokens + components</text>
+  <text x="40" y="174" fill="#ecedf6">shell, router, API</text>
+  <text x="40" y="194" fill="#ecedf6">Go serving + CSP</text>
+  <text x="40" y="214" fill="#ecedf6">Makefile, CI</text>
+  <text x="40" y="254" fill="#a3a7c7">one worker</text>
+
+  <rect x="224" y="84" width="200" height="40" rx="8" fill="#161936" stroke="#2b3055"/><text x="240" y="109" fill="#ecedf6">logs engine (TS port)</text>
+  <rect x="224" y="134" width="200" height="40" rx="8" fill="#161936" stroke="#2b3055"/><text x="240" y="159" fill="#ecedf6">run flow pages</text>
+  <rect x="224" y="184" width="200" height="40" rx="8" fill="#161936" stroke="#2b3055"/><text x="240" y="209" fill="#ecedf6">prompts, schedules, settings</text>
+  <rect x="224" y="234" width="200" height="40" rx="8" fill="#161936" stroke="#2b3055"/><text x="240" y="259" fill="#ecedf6">report · release + CI</text>
+
+  <rect x="454" y="84" width="180" height="40" rx="8" fill="#161936" stroke="#2b3055"/><text x="470" y="109" fill="#ecedf6">Logs page + list</text>
+  <rect x="454" y="134" width="180" height="40" rx="8" fill="#161936" stroke="#2b3055"/><text x="470" y="159" fill="#ecedf6">SQL + floating Ask</text>
+  <text x="454" y="200" fill="#a3a7c7">start when the logs</text>
+  <text x="454" y="218" fill="#a3a7c7">engine has merged</text>
+
+  <rect x="664" y="84" width="192" height="200" rx="10" fill="#161936" stroke="#4fd18b"/>
+  <text x="680" y="110" fill="#4fd18b" font-weight="600">finish and review</text>
+  <text x="680" y="134" fill="#ecedf6">old UI removed</text>
+  <text x="680" y="154" fill="#ecedf6">browser suites, both widths</text>
+  <text x="680" y="174" fill="#ecedf6">CSP audit under /night/</text>
+  <text x="680" y="194" fill="#ecedf6">both zips offline in the VM</text>
+  <text x="680" y="214" fill="#ecedf6">2 review rounds</text>
+  <text x="680" y="254" fill="#a3a7c7">then one pull request</text>
+
+  <path d="M194 184h26M424 104h26M424 154h26M634 184h26" stroke="#a3a7c7" stroke-width="1.6" fill="none"/>
+</svg>

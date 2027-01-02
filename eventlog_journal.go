@@ -11,7 +11,7 @@ import (
 )
 
 // A log that cannot be written, the system journal, and the health of the
-// log for the Logs page.
+// log for the Activity page.
 
 // health says whether the files can be written, since when, and which times
 // they hold.

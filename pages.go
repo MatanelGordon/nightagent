@@ -81,7 +81,8 @@ func serveResponse(w http.ResponseWriter, r *http.Request, s *settings, base str
 	name := "index.html"
 	switch {
 	case len(parts) == 0:
-		http.Redirect(w, r, base+"/#responses", http.StatusFound)
+		// The Reports page is gone: a run and its steps hold the reports.
+		http.Redirect(w, r, base+"/#runs", http.StatusFound)
 		return
 	case len(parts) == 2:
 		name = parts[1]
@@ -212,7 +213,7 @@ func (e *engine) runView(parts []string) func(*http.Request) (any, error) {
 	case len(parts) == 3 && strings.HasPrefix(path, "api/runs/"):
 		return func(*http.Request) (any, error) {
 			if run := e.getRun(parts[2]); run != nil {
-				return run, nil
+				return e.viewOfRun(run), nil
 			}
 			return nil, newScheduleError(http.StatusNotFound, "not_found", "run not found")
 		}
@@ -221,6 +222,7 @@ func (e *engine) runView(parts []string) func(*http.Request) (any, error) {
 }
 
 func (e *engine) statusView(r *http.Request) (any, error) {
+	start := e.startView(r.Context())
 	runs, err := e.recentRuns(r.URL.Query().Get("limit"))
 	if err != nil {
 		return nil, err
@@ -232,12 +234,21 @@ func (e *engine) statusView(r *http.Request) (any, error) {
 			queue["joins"]++
 		}
 	}
-	return map[string]any{"runs": runs, "next": s.next(now), "timezone": s.str("schedule", "timezone"), "pattern": s.str("chains", "pattern"), "healthy": e.fault == nil, "schedule": s.values["schedule"], "recurring": e.recurringOverview(now), "queue": queue}, nil
+	view := map[string]any{"runs": e.viewsOfRuns(runs), "timezone": s.str("schedule", "timezone"), "pattern": s.str("chains", "pattern"), "healthy": e.fault == nil, "schedule": s.values["schedule"], "recurring": e.recurringOverview(now), "queue": queue, "start": start}
+	if e.dataAtRisk(r.Context(), s) {
+		view["data_at_risk"] = true
+	}
+	nightly, next := e.nightlyView(now)
+	view["nightly"], view["hours"] = nightly, hoursView(s, now)
+	if nightly.OK {
+		view["next"] = next
+	}
+	return view, nil
 }
 
 func (e *engine) runsView(r *http.Request) (any, error) {
 	items, next, err := page(e.runs, func(r *run) string { return r.ID }, r.URL.Query())
-	return map[string]any{"items": items, "next_cursor": next}, err
+	return map[string]any{"items": e.viewsOfRuns(items), "next_cursor": next}, err
 }
 
 // readRuns answers the UI's poll and its requests for older runs. It encodes

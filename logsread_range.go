@@ -154,7 +154,7 @@ func (p logReadWork) open(q logQuery, stats *logReadStats) ([]logReadSource, err
 		afters[ref.Run+"/"+ref.Step] = &ref
 	}
 	var sources []logReadSource
-	if q.App {
+	if q.App || q.UI {
 		app, err := logReadAppOpen(p.logs, q, afters["/"], stats)
 		if err != nil {
 			return sources, err

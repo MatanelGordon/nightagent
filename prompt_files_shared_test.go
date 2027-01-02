@@ -139,7 +139,7 @@ func TestPromptFilesShared(t *testing.T) {
 		source := filepath.Join(t.TempDir(), "kept")
 		writeFilesTree(t, source, map[string][]byte{"data.txt": []byte("data")})
 		scheduleFile(t, s, "1a-again.txt", "Notes")
-		err := e.enqueuePrompt(context.Background(), "", "1a-again.md", []byte("Again"), source)
+		err := e.enqueuePrompt(context.Background(), "", "1a-again.md", []byte("Again"), source, false)
 		if !errors.Is(err, fs.ErrExist) || exists(promptFilesPath(s, "1a-again.md")) || exists(filepath.Join(s.folder("inbox"), "1a-again.md")) {
 			t.Fatalf("put back made a shared folder: %v", err)
 		}

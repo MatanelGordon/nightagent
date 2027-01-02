@@ -19,6 +19,8 @@ import (
 // requests, settings, prompts and the connection tests. The schedules are in
 // recurring_events_test.go.
 
+var _ = registerEventLines("settings.file_missing warn path", "settings.url_secret warn settings", "settings.output_dir warn path")
+
 var _ = addEventCases(
 	eventCase{event: "service.started", variant: "serve", cause: startServe},
 	eventCase{event: "service.started", variant: "run-now", cause: finishRunNow},
@@ -29,8 +31,22 @@ var _ = addEventCases(
 	eventCase{event: "service.failed", variant: "share_held", cause: failShareHeld},
 	eventCase{event: "service.failed", variant: "run_unreadable", cause: failRunUnreadable},
 	eventCase{event: "server.problem", cause: serverPanics},
+	eventCase{event: "settings.file_missing", cause: startWithoutSettingsFile},
+	eventCase{event: "settings.url_secret", cause: startWithURLSecret},
+	eventCase{event: "settings.output_dir", cause: startWithDeadOutputDir},
 	eventCase{event: "schedule.unavailable", cause: recurringUnavailable},
 )
+
+func startWithURLSecret(t *testing.T, got *capturedEvents) {
+	s := testSettings(t, func(c config) {
+		c["report"]["url"] = "http://url-user-value-4026@model.example"
+	})
+	idleEngine(t, s).started("", "started")
+	warnings := got.named("settings.url_secret")
+	if len(warnings) != 1 || !is(warnings[0], "settings", []string{"report.url"}) {
+		t.Fatalf("URL secret warning: %+v", warnings)
+	}
+}
 
 // startServe: service.started has the real port, and comes after the port is open.
 func startServe(t *testing.T, got *capturedEvents) {
@@ -57,6 +73,27 @@ func startServe(t *testing.T, got *capturedEvents) {
 	must(t, service.wait(t))
 }
 
+// startWithoutSettingsFile: a start on the defaults names the missing file once,
+// and a start with a file says nothing.
+func startWithoutSettingsFile(t *testing.T, got *capturedEvents) {
+	path := filepath.Join(t.TempDir(), "nightagent.yaml")
+	start := func() []record {
+		s, err := loadSettings(path)
+		must(t, err)
+		must(t, s.dirs())
+		idleEngine(t, s).started("", "started")
+		return got.named("settings.file_missing")
+	}
+	found := start()
+	if len(found) != 1 || found[0].Level != "warn" || !is(found[0], "path", path) || !strings.Contains(found[0].Message, path) || !strings.Contains(found[0].Message, "defaults") {
+		t.Fatalf("without a file: %+v", found)
+	}
+	write(t, path, "folders:\n  share: other\n")
+	if found = start(); len(found) != 1 {
+		t.Fatalf("with a file: %+v", found[1:])
+	}
+}
+
 // finishRunNow: run-now writes service.started without an address, and ends
 // with service.stopped, reason finished.
 func finishRunNow(t *testing.T, got *capturedEvents) {
@@ -78,10 +115,12 @@ func finishRunNow(t *testing.T, got *capturedEvents) {
 }
 
 // stopBySignal sends SIGTERM to the service, as systemd does, once or more.
+// Only stopContext listens: if it stopped listening after the first signal, the
+// next one would kill the tests. Its listening is never given back here, because
+// a signal can arrive after the service has ended, and would kill them too.
 func stopBySignal(t *testing.T, got *capturedEvents, times int) {
 	s := testSettings(t, func(c config) { c["report"]["url"] = "" })
-	ctx, stop := stopContext()
-	defer stop()
+	ctx, _ := stopContext()
 	service := startService(t, ctx, s, nil)
 	if _, ok := got.waitFor("service.started", 5*time.Second); !ok {
 		t.Fatal("no service.started")
@@ -92,6 +131,10 @@ func stopBySignal(t *testing.T, got *capturedEvents, times int) {
 		must(t, syscall.Kill(os.Getpid(), syscall.SIGTERM))
 	}
 	must(t, service.wait(t))
+	if times > 1 {
+		// By now a stopContext that lets go after the first signal has done so.
+		must(t, syscall.Kill(os.Getpid(), syscall.SIGTERM))
+	}
 	stopped := wantLast(t, got, "service.stopped")
 	if stopped.Data["mode"] != "serve" || stopped.Data["reason"] != "signal" {
 		t.Errorf("stopped: %+v", stopped.Data)
@@ -348,7 +391,7 @@ func failPromptSaves(t *testing.T, got *capturedEvents) {
 	send(e, "PUT", "/api/prompts/3a-folder.md", `{"content":"Work"}`, nil)
 	send(e, "DELETE", "/api/prompts/9a-missing.md", "", nil)
 	send(e, "POST", "/api/prompts/reorder", `{"first":"1a-first.md","second":"9a-missing.md"}`, nil)
-	wantStatus(t, send(e, "PUT", "/api/prompts/4a-broken.md", `{"content":"---\nmodel: [\nWork"}`, nil), 200)
+	wantStatus(t, send(e, "PUT", "/api/prompts/4a-broken.md", `{"content":"---\ntimeout: abc\n---\nWork"}`, nil), 422)
 	if failed := got.named("prompt.save_failed"); len(failed) != 0 {
 		t.Fatalf("mistakes of the request gave %+v", failed)
 	}

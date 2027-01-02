@@ -47,8 +47,10 @@ report:
 #   max_count: 1000
 
 folders:
-  # The share volume.
+  # The share volume. It is changed in docker-compose.yml, not here.
   share: /share
+  # History: an exact copy of every prompt that ran, see history.keep_days.
+  archive: history
   # Shared reference files on the NightAgent machine. The SSH harness does not copy them.
   context: context
   # Files wait until the Prompts page or API schedules them.

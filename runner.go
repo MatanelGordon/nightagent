@@ -4,9 +4,12 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -52,6 +55,30 @@ func killTogether(cmd *exec.Cmd, wait time.Duration) {
 	cmd.WaitDelay = wait
 }
 
+// launchError says why a program did not start. The system has the same words
+// for a missing working folder, a missing program and a script whose
+// interpreter is missing, and names the program in each, so they are told
+// apart here. Any other error stays as it is.
+func launchError(err error, program, dir string) error {
+	if info, statErr := os.Stat(dir); dir != "" && (errors.Is(statErr, fs.ErrNotExist) || statErr == nil && !info.IsDir()) {
+		what := "does not exist"
+		if statErr == nil {
+			what = "is not a folder"
+		}
+		return fmt.Errorf("the folder to work in %s: %s. Create it, or change workdir in the prompt or harness.workdir in the settings", what, dir)
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if !filepath.IsAbs(program) {
+		program = filepath.Join(dir, program)
+	}
+	if _, statErr := os.Stat(program); errors.Is(statErr, fs.ErrNotExist) {
+		return fmt.Errorf("the program of the harness does not exist: %s. Check harness.command in the settings", program)
+	}
+	return fmt.Errorf("%s is there but cannot start: the program named in its first line, or one that it needs to load, does not exist", program)
+}
+
 func execute(ctx context.Context, args []string, dir string, env []string, write func(string), saveSession func(string)) outcome {
 	result := outcome{code: -1}
 	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
@@ -72,7 +99,7 @@ func execute(ctx context.Context, args []string, dir string, env []string, write
 	if err = cmd.Start(); err != nil {
 		stdout.Close()
 		stderr.Close()
-		result.err = err
+		result.err = launchError(err, cmd.Path, dir)
 		return result
 	}
 	result.started = true

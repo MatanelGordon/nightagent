@@ -38,8 +38,14 @@ func (e *engine) launch(r *run, p *step, now time.Time) {
 	if p.Output != nil && p.Output.State == "removed" { // a rerun stores its output again
 		p.Output = nil
 	}
+	if p.Session == "" {
+		p.Told = nil // it belongs to the session
+	}
 	session := p.Session
 	p.Attempts++
+	if before.Attempts == 0 {
+		p.FailedParents = savedParents(r.ID, e.failedParents(stepParents(r, p)))
+	}
 	if p.Started.IsZero() {
 		p.Started = now
 	}
@@ -51,7 +57,7 @@ func (e *engine) launch(r *run, p *step, now time.Time) {
 		cancel()
 		return
 	}
-	var parents []string
+	var parents []stepRef
 	lanes := map[string]string{}
 	for _, step := range r.Steps {
 		lanes[step.Name] = step.Chain
@@ -61,11 +67,17 @@ func (e *engine) launch(r *run, p *step, now time.Time) {
 			continue
 		}
 		for _, parent := range runParents(r)[i] {
-			parents = append(parents, r.Steps[parent].Name)
+			parents = append(parents, stepRef{r.ID, r.Steps[parent].Name})
 		}
 		break
 	}
-	in := attemptInput{session: session, chain: p.Chain, digest: p.Digest, options: p.Options, files: p.Files, parents: parents, lanes: lanes, at: now, cancel: stop}
+	for _, ref := range p.AfterSteps {
+		parents = append(parents, ref)
+		if earlier := e.getRun(ref.Run); earlier != nil && earlier.getStep(ref.Step) != nil {
+			lanes[ref.Step] = earlier.getStep(ref.Step).Chain
+		}
+	}
+	in := attemptInput{session: session, branch: stepBranch(e.s, r, p), digest: p.Digest, source: p.Source, options: p.Options, files: p.Files, parents: parents, failed: e.failedParents(parents), lanes: lanes, at: now, cancel: stop, told: p.toldOutputDir(e.s)}
 	s := e.s
 	e.tasks.Add(1)
 	go func() {
@@ -79,13 +91,17 @@ func (e *engine) launch(r *run, p *step, now time.Time) {
 
 // attemptInput is what an attempt takes from its step under the lock.
 type attemptInput struct {
-	session, chain, digest string
-	options                overrides
-	files                  *filesManifest
-	parents                []string
-	lanes                  map[string]string
-	at                     time.Time
-	cancel                 context.CancelCauseFunc
+	session, branch, digest, source string
+	options                         overrides
+	files                           *filesManifest
+	parents                         []stepRef // the steps it waits for, in its run and in earlier ones
+	lanes                           map[string]string
+	at                              time.Time
+	cancel                          context.CancelCauseFunc
+	// failed are those of parents that failed (parent_note.go).
+	failed []parentEnd
+	// told is the output folder that the saved session was told, or nil.
+	told *toldOutput
 }
 
 var makeJoinNote = joinNote
@@ -97,6 +113,7 @@ func (e *engine) attempt(ctx context.Context, j job, s *settings, in attemptInpu
 	if err != nil {
 		return outcome{err: err}, end
 	}
+	steps.source = in.source
 	defer func() {
 		steps.close()
 		end.cut, end.limitMB = steps.cut, s.integer("logs", "step_max_mb")
@@ -112,11 +129,17 @@ func (e *engine) attempt(ctx context.Context, j job, s *settings, in attemptInpu
 		defer func() { _ = removeAttemptFiles(input.FilesPath) }()
 	}
 	input.ContextPath = availableContext(s)
+	// No retry: a person has to look at a refused folder first. The step keeps
+	// its session and its folder then. An attempt that was canceled meanwhile
+	// ends as any canceled one.
+	if err := checkedOutputDir(ctx, s, attemptOutputPlace(s, input, in.session, in.told)); err != nil {
+		return outcome{err: err, final: ctx.Err() == nil}, end
+	}
 	if in.session == "" {
-		if input.Preamble, err = joinPreamble(s, j, in); err != nil {
+		if input.Preamble, err = newSessionPreamble(s, j, input, in); err != nil {
 			return outcome{err: err}, end
 		}
-		if input.Preamble, err = filesPreamble(s, input, input.Preamble); err != nil {
+		if err := e.recordOutputDir(s, j, input, in); err != nil {
 			return outcome{err: err}, end
 		}
 	}
@@ -194,7 +217,7 @@ func joinPreamble(s *settings, j job, in attemptInput) (string, error) {
 	if len(in.parents) < 2 {
 		return "", nil
 	}
-	return makeJoinNote(s, j.run, in.parents, in.lanes)
+	return makeJoinNote(s, in.parents, in.lanes)
 }
 
 // stepWorkdir is the folder the harness works in: the workdir of the prompt, or
@@ -218,7 +241,7 @@ func archivedPrompt(s *settings, j job, in attemptInput) (prompt, error) {
 	input := parsePrompt(snapshotPattern, "0"+j.step, raw)
 	input.Name = j.step
 	input.Options = in.options
-	input.Branch, input.InRun = branchName(s, j.run, in.chain), true
+	input.Branch, input.InRun = in.branch, true
 	return input, nil
 }
 
@@ -235,7 +258,7 @@ func (e *engine) runHarness(ctx context.Context, s *settings, j job, input promp
 		}
 	}
 	run := func(session string) outcome {
-		args, err := commandArgs(s, input, session)
+		args, err := commandArgs(s, withOutputDir(s, input), session)
 		if err != nil {
 			return outcome{err: err}
 		}
@@ -244,15 +267,17 @@ func (e *engine) runHarness(ctx context.Context, s *settings, j job, input promp
 	o := run(in.session)
 	if in.session != "" && isLostSession(s, o) {
 		write("[NightAgent] Previous session is unavailable. Starting fresh.")
-		events.emit(stepSessionLost, where{Run: j.run, Step: j.step}, outputName(j.step, "")+" lost its saved session and starts over", fields{"harness": harnessName(s), "err": attemptError(o)})
+		events.emit(stepSessionLost, where{Run: j.run, Step: j.step}, outputName(j.step, "")+" lost its saved session and starts over", withSource(fields{"harness": harnessName(s), "err": attemptError(o)}, in.source))
 		save("")
 		// The fresh session of a join must be given its parents' answers too.
-		preamble, err := joinPreamble(s, j, in)
-		if err != nil {
+		if err := checkedOutputDir(ctx, s, attemptOutputPlace(s, input, "", nil)); err != nil {
+			return outcome{err: err, final: ctx.Err() == nil}
+		}
+		var err error
+		if input.Preamble, err = newSessionPreamble(s, j, input, in); err != nil {
 			return outcome{err: err}
 		}
-		input.Preamble, err = filesPreamble(s, input, preamble)
-		if err != nil {
+		if err := e.recordOutputDir(s, j, input, in); err != nil {
 			return outcome{err: err}
 		}
 		o = run("")

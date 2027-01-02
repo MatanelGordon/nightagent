@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/rand"
 	"os"
@@ -247,40 +248,33 @@ func TestHistoryArchiveExact(t *testing.T) {
 	}
 }
 
-// TestHistoryNightWaitsBehindRerun: the nightly snapshot is taken on time
-// while a rerun works, and waits behind it. Run now still refuses, and a
-// manual run still refuses the night.
-func TestHistoryNightWaitsBehindRerun(t *testing.T) {
-	s := quietSettings(t, nil)
-	e := idleEngine(t, s)
-	e.mu.Lock()
-	rerun, err := e.createRun(time.Now().Add(-time.Minute), []prompt{{Name: "1a-again.md", Chain: "a", Order: 1, Slug: "again", Raw: []byte("Again"), RerunOf: &rerunOf{Run: "2026-12-18_1700", Step: "1a-again.md"}}}, nil, nil, "rerun")
-	e.mu.Unlock()
-	must(t, err)
-	prompts(t, s, map[string]string{"1a-night.md": "Night"})
-	if _, err := triggered(e, "manual"); err == nil {
-		t.Fatal("Run now started beside an unfinished rerun")
-	}
-	night, err := triggered(e, "schedule")
-	if err != nil {
-		t.Fatalf("the nightly snapshot waited for a rerun: %v", err)
-	}
-	e.mu.Lock()
-	owner, inbox := e.slotOwner(), e.unfinishedInbox()
-	e.mu.Unlock()
-	if owner != rerun || inbox != night {
-		t.Errorf("the slot belongs to %v and the inbox run is %v, want the rerun %s and the night %s", owner, inbox, rerun.ID, night.ID)
-	}
-
-	// A manual run still refuses the night, as before.
-	s = quietSettings(t, nil)
-	e = idleEngine(t, s)
-	prompts(t, s, map[string]string{"1a-manual.md": "Manual"})
-	_, err = triggered(e, "manual")
-	must(t, err)
-	prompts(t, s, map[string]string{"1a-night.md": "Night"})
-	if _, err := triggered(e, "schedule"); err == nil {
-		t.Error("the night started beside an unfinished manual run")
+// TestHistoryChainWaitsForRerun: neither Run now nor a start of the chain
+// takes the prompts while a rerun works, or beside a manual run. They stay
+// for the start after it.
+func TestHistoryChainWaitsForRerun(t *testing.T) {
+	for _, by := range []string{"rerun", "manual"} {
+		s := quietSettings(t, nil)
+		e := idleEngine(t, s)
+		e.mu.Lock()
+		active, err := e.createRun(time.Now().Add(-time.Minute), []prompt{{Name: "1a-again.md", Chain: "a", Order: 1, Slug: "again", Raw: []byte("Again")}}, nil, nil, by)
+		e.mu.Unlock()
+		must(t, err)
+		prompts(t, s, map[string]string{"1a-night.md": "Night"})
+		for _, start := range []string{"manual", "schedule"} {
+			var refused *startError
+			if _, err := triggered(e, start); !errors.As(err, &refused) || refused.Reason != "run_active" {
+				t.Errorf("a %s start beside an unfinished %s run: %v", start, by, err)
+			}
+		}
+		e.mu.Lock()
+		owner, runs := e.slotOwner(), len(e.runs)
+		e.mu.Unlock()
+		if owner != active || runs != 1 {
+			t.Errorf("beside a %s run: %d runs, the slot belongs to %v", by, runs, owner)
+		}
+		if _, err := os.Stat(filepath.Join(s.folder("inbox"), "1a-night.md")); err != nil {
+			t.Errorf("beside a %s run the prompt left the Inbox: %v", by, err)
+		}
 	}
 }
 

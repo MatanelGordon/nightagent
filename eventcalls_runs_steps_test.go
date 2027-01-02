@@ -142,7 +142,7 @@ var _ = addEventCases(
 	}},
 	eventCase{event: "step.skipped", variant: "after a failure", cause: func(t *testing.T, got *capturedEvents) {
 		s := quietSettings(t, func(c config) { c["budget"]["max_retries"] = 0 })
-		e, id := startNight(t, s, map[string]string{"1a-fail.md": "[FAIL] Fail", "2a-next.md": "Next", "3a-last.md": "Last"})
+		e, id := startNight(t, s, map[string]string{"1a-fail.md": "[FAIL] Fail", "2a-next.md": "---\nrequires_success: true\n---\nNext", "3a-last.md": "Last"})
 		finish(t, e, id, ended)
 		for _, name := range []string{"2a-next.md", "3a-last.md"} {
 			if skipped := oneAbout(t, got, "step.skipped", name); !is(skipped, "because", "1a-fail.md") || !is(skipped, "chain", "a") {
@@ -169,7 +169,7 @@ var _ = addEventCases(
 		e.mu.Lock()
 		r, err := e.trigger("manual", time.Now())
 		if err == nil {
-			r.Stop = stop
+			r.Stop, r.Origin = stop, &origin{ScheduleID: "weekly"} // a recurring run: its steps do not go on in the chain
 		}
 		e.mu.Unlock()
 		must(t, err)
@@ -177,6 +177,28 @@ var _ = addEventCases(
 		late := oneAbout(t, got, "step.not_started", "1a-late.md")
 		if !isTime(late, "stop_at", stop) || !is(late, "chain", "a") || fieldText(late.Data["err"]) != "stop time reached" {
 			t.Fatalf("not started: %+v", late)
+		}
+	}},
+	eventCase{event: "step.moved", cause: func(t *testing.T, got *capturedEvents) {
+		s := quietSettings(t, nil)
+		prompts(t, s, map[string]string{"1a-late.md": "Too late"})
+		e := engineFor(t, s)
+		t.Cleanup(e.close)
+		stop := time.Now().Add(-time.Minute)
+		e.mu.Lock()
+		r, err := e.trigger("manual", time.Now())
+		if err == nil {
+			r.Stop = stop
+		}
+		e.mu.Unlock()
+		must(t, err)
+		finish(t, e, r.ID, ended)
+		moved := oneAbout(t, got, "step.moved", "1a-late.md")
+		e.mu.Lock()
+		entry := e.queue.Entries[0].ID
+		e.mu.Unlock()
+		if !isTime(moved, "stop_at", stop) || !is(moved, "chain", "a") || !is(moved, "entry", entry) {
+			t.Fatalf("moved: %+v", moved)
 		}
 	}},
 	eventCase{event: "step.canceled", cause: func(t *testing.T, got *capturedEvents) {
@@ -196,6 +218,18 @@ var _ = addEventCases(
 			t.Fatalf("canceled: %+v", canceled)
 		}
 		if names := stepRecords(got, "1a-slow.md"); strings.Join(names, " ") != "step.started step.canceled" {
+			t.Fatalf("records: %v", names)
+		}
+	}},
+	eventCase{event: "step.answer_not_saved", cause: func(t *testing.T, got *capturedEvents) {
+		e, s, id := canceledChain(t)
+		blockAnswer(t, s, id, "a.md")
+		e.complete(job{id, "a.md"}, s, outcome{answer: "partial"}, attemptEnd{})
+		saved := oneAbout(t, got, "step.answer_not_saved", "a.md")
+		if !is(saved, "file", "a.md") || saved.Data["err"] == nil {
+			t.Fatalf("saved: %+v", saved)
+		}
+		if names := stepRecords(got, "a.md"); strings.Join(names, " ") != "step.canceled step.answer_not_saved" {
 			t.Fatalf("records: %v", names)
 		}
 	}},

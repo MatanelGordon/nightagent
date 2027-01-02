@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -191,5 +192,31 @@ func TestScrubClaudeLater(t *testing.T) {
 	l.tick(noon.Add(20 * time.Second))
 	if got := l.scrubber().line("new-gateway-token-2222 not-read-token-3333333"); got != hidden+" not-read-token-3333333" {
 		t.Errorf("after a tick without a change: %q", got)
+	}
+}
+
+// TestScrubSFTPPassword: the password of an SFTP source is a secret of the
+// settings, from the file and from the environment, so every record, answer,
+// report and archive that is scrubbed hides it. Where the key is, is no secret.
+func TestScrubSFTPPassword(t *testing.T) {
+	password, fromEnvironment := sftpAuthTestPassword(t), sftpAuthTestPassword(t)
+	s, err := sftpAuthTestLoad(t, sftpAuthTestYAML(t, "auth: password", "password: "+password))
+	must(t, err)
+	if !slices.Contains(settingSecrets(s), password) {
+		t.Fatal("the password of the source is not among the secrets of the settings")
+	}
+	if got := newScrubber(settingSecrets(s)).line("sign in as night with " + password + " failed"); got != "sign in as night with "+hidden+" failed" {
+		t.Fatalf("scrubbed line = %q", got)
+	}
+	s, err = sftpAuthTestLoad(t, sftpAuthTestYAML(t, "key_file: /home/night/key"))
+	must(t, err)
+	if slices.Contains(settingSecrets(s), "/home/night/key") {
+		t.Fatal("the path of the key file is taken for a secret")
+	}
+	t.Setenv("NIGHTAGENT_SOURCE_VAULT_PASSWORD", fromEnvironment)
+	s, err = sftpAuthTestLoad(t, sftpAuthTestYAML(t, "auth: password"))
+	must(t, err)
+	if secrets := settingSecrets(s); !slices.Contains(secrets, fromEnvironment) || slices.Contains(secrets, password) {
+		t.Fatal("the password of the environment is not the secret of the settings")
 	}
 }

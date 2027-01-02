@@ -42,7 +42,8 @@ func testHarnessAPI(w http.ResponseWriter, r *http.Request, s *settings) {
 func testModelAPI(w http.ResponseWriter, r *http.Request, s *settings) {
 	start := time.Now()
 	out, err := testModel(r.Context(), s)
-	model := s.str("report", "model")
+	config, _ := s.modelFor("report")
+	model := config.Model
 	if err != nil {
 		if r.Context().Err() == nil { // Not when the browser went away.
 			failed := fields{"model": model, "duration_ms": time.Since(start).Milliseconds(), "err": err}
@@ -70,7 +71,11 @@ func testHarness(ctx context.Context, s *settings) outcome {
 	return execute(ctx, args, s.path(s.str("harness", "workdir")), os.Environ(), func(string) {}, func(string) {})
 }
 func testModel(ctx context.Context, s *settings) (string, error) {
-	model := newReportModel(s)
+	config, ok := s.modelFor("report")
+	if !ok {
+		return "", errors.New("choose a model for Report generation in Settings › LLM models")
+	}
+	model := newModelClient(config)
 	defer model.client.CloseIdleConnections()
 	return model.ask(ctx, "test", "Reply with exactly NIGHTAGENT_OK.")
 }

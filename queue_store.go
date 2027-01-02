@@ -7,10 +7,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
-const queueVersion = 1
+// queueVersion stays 2 with several prompts behind one: the file has no new
+// key, and a release that allows only one refuses such a chain by itself.
+const queueVersion = 2
 
 type queueDisk struct {
 	Version  int          `json:"version"`
@@ -23,6 +26,9 @@ var (
 	renameQueue     = os.Rename
 	writeQueue      = saveQueue
 	syncQueueFolder = syncFolder
+	// checkLoadedQueue checks the queue file at the start. Tests replace it with
+	// the rule of the release before.
+	checkLoadedQueue = queueCheck
 )
 
 func queuePath(s *settings) string { return filepath.Join(queueDir(s), "queue.json") }
@@ -39,7 +45,34 @@ func saveQueue(s *settings, q *queueState) error {
 	return atomic(queuePath(s), b, 0600)
 }
 
+// queueEntryDetached says whether the queued prompt id lost its source. The
+// caller holds e.mu.
+func (e *engine) queueEntryDetached(id string) bool {
+	if id == "" || e.queue == nil {
+		return false
+	}
+	entry, _ := queueFind(e.queue, id)
+	return entry.Detached
+}
+
+// loadQueue reads the queue at the start, before anything is dispatched. It also
+// finishes the removal of a source that a crash cut off.
 func (e *engine) loadQueue() error {
+	removal, err := e.unfinishedRemoval()
+	if err != nil {
+		e.failQueueState(err)
+		return err
+	}
+	if removal == nil {
+		return e.loadQueueState(nil)
+	}
+	if err = errors.Join(e.replayRemovalRuns(removal), e.loadQueueState(removal)); err != nil {
+		return err
+	}
+	return deleteRemoval(e.s)
+}
+
+func (e *engine) loadQueueState(removal *sourceRemoval) error {
 	dir := queueDir(e.s)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		e.failQueueState(err)
@@ -72,16 +105,24 @@ func (e *engine) loadQueue() error {
 		dec := json.NewDecoder(bytes.NewReader(b))
 		dec.DisallowUnknownFields()
 		err = dec.Decode(&disk)
-		if err == nil && disk.Version != queueVersion {
+		if err == nil && disk.Version != queueVersion && disk.Version != 1 {
 			err = fmt.Errorf("unsupported queue version %d", disk.Version)
 		}
 		q := &queueState{Revision: disk.Revision, Chains: disk.Chains, Entries: disk.Entries}
 		if err == nil {
-			err = queueCheck(q)
+			err = checkLoadedQueue(q)
+		}
+		if err == nil && disk.Version == 1 {
+			err = queueKeepsOldRule(e.s, q)
 		}
 		if err == nil {
 			e.queue = q
-			err = e.dropTakenQueueEntries()
+			if removal != nil {
+				err = e.replayRemovalQueue(removal)
+			}
+			if err == nil {
+				err = e.dropTakenQueueEntries()
+			}
 			if err == nil {
 				err = recoverQueueCopies(e.s, e.queue)
 			}
@@ -99,29 +140,30 @@ func (e *engine) failQueueState(err error) {
 	e.queueFault = err
 	path := queuePath(e.s)
 	e.queue = &queueState{Revision: newQueueRevision(), Chains: []string{}, Entries: []queueEntry{}}
-	events.emit(queueStateFailed, where{}, "The queue state could not be loaded, so no run starts until NightAgent is restarted", fields{"file": path, "err": savedError(path, err)})
+	events.emit(queueStateFailed, where{}, "The chain could not be loaded, so no run starts until NightAgent is restarted", fields{"file": path, "err": savedError(path, err)})
 }
 
+// dropTakenQueueEntries takes out of the chain the prompts that a run holds
+// already: NightAgent stopped after it saved the run and before it saved the
+// chain. It does what queueTake would have done.
 func (e *engine) dropTakenQueueEntries() error {
-	taken := map[string]bool{}
-	for _, r := range e.runs {
-		for _, step := range r.Steps {
-			if step.Entry != "" {
-				taken[step.Entry] = true
-			}
-		}
-	}
 	next := e.queue
 	var ids []string
-	for _, entry := range e.queue.Entries {
-		if taken[entry.ID] {
-			next = queueWithout(next, entry.ID)
-			ids = append(ids, entry.ID)
+	for _, r := range e.runs {
+		var took []string
+		for _, step := range r.Steps {
+			if slices.ContainsFunc(e.queue.Entries, func(entry queueEntry) bool { return entry.ID == step.Entry }) {
+				took = append(took, step.Entry)
+			}
+		}
+		if len(took) > 0 {
+			next, ids = queueLinked(next, took, r.ID), append(ids, took...)
 		}
 	}
 	if len(ids) == 0 {
 		return nil
 	}
+	next = queueWithout(next, ids...)
 	if err := writeQueue(e.s, next); err != nil {
 		return err
 	}
@@ -250,14 +292,17 @@ func (e *engine) queueCommit(next *queueState, staged map[string]string) error {
 	e.queue = next
 	labels := queueLabels(next)
 	for _, entry := range added {
-		data := fields{"entry": entry.ID, "file": entry.Name, "chain": entry.Chain, "from": entry.From, "join": len(entry.After) > 1}
+		data := fields{"entry": entry.ID, "file": entry.Name, "chain": entry.Chain, "from": entry.From, "join": len(entry.After) > 1, "requires_success": entry.RequiresSuccess}
 		if entry.Source != "" {
 			data["source"] = entry.Source
 		}
 		for _, parent := range entry.After {
 			data["after"] = appendField(data["after"], labels[parent])
 		}
-		events.emit(queueAdded, where{}, entry.Name+" was added to the queue", data)
+		for _, ref := range entry.AfterSteps {
+			data["after_steps"] = appendField(data["after_steps"], ref.Run+"/"+ref.Step)
+		}
+		events.emit(queueAdded, where{}, entry.Name+" was added to the chain", data)
 	}
 	return nil
 }
@@ -327,7 +372,10 @@ func (e *engine) queueReplace(next *queueState, id, staged string) error {
 	if before.Name != after.Name {
 		data["was"] = before.Name
 	}
-	events.emit(queueChanged, where{}, after.Name+" changed in the queue", data)
+	if before.RequiresSuccess != after.RequiresSuccess {
+		data["requires_success"] = after.RequiresSuccess
+	}
+	events.emit(queueChanged, where{}, after.Name+" changed in the chain", data)
 	return nil
 }
 
@@ -343,10 +391,17 @@ func queueTemporary(s *settings, pattern string) (string, error) {
 }
 
 func (e *engine) queueDrop(ids []string) ([]string, error) { return e.queueRemove(ids, false) }
-func (e *engine) queueTake(ids []string) ([]string, error) { return e.queueRemove(ids, true) }
-
 func (e *engine) queueRemove(ids []string, take bool) ([]string, error) {
-	next := e.queue
+	return e.queueRemoveFrom(e.queue, ids, take)
+}
+
+// queueTake removes the prompts that run took. A prompt that stays behind one
+// of them waits for that step of the run from now on.
+func (e *engine) queueTake(ids []string, run string) ([]string, error) {
+	return e.queueRemoveFrom(queueLinked(e.queue, ids, run), ids, true)
+}
+
+func (e *engine) queueRemoveFrom(next *queueState, ids []string, take bool) ([]string, error) {
 	removed := map[string]queueEntry{}
 	for _, id := range ids {
 		for _, entry := range next.Entries {
@@ -358,8 +413,8 @@ func (e *engine) queueRemove(ids []string, take bool) ([]string, error) {
 		if _, ok := removed[id]; !ok {
 			return nil, fmt.Errorf("queue entry %s not found", id)
 		}
-		next = queueWithout(next, id)
 	}
+	next = queueWithoutSteps(next, e.stepsBefore, ids...)
 	action := "remove"
 	if take {
 		action = "take"
@@ -386,7 +441,7 @@ func (e *engine) queueRemove(ids []string, take bool) ([]string, error) {
 		}
 		if !take {
 			entry := removed[id]
-			events.emit(queueRemoved, where{}, entry.Name+" was removed from the queue", fields{"entry": id, "file": entry.Name, "spliced": len(entry.After)})
+			events.emit(queueRemoved, where{}, entry.Name+" was removed from the chain", fields{"entry": id, "file": entry.Name, "spliced": len(entry.After)})
 		}
 	}
 	return folders, nil
@@ -408,5 +463,5 @@ func (e *engine) queueUnsettled(next *queueState, err error) bool {
 
 func (e *engine) noteQueueSave(action string, err error) {
 	path := queuePath(e.s)
-	events.emit(queueSaveFailed, where{}, "The queue could not be saved", fields{"file": path, "action": action, "err": savedError(path, err)})
+	events.emit(queueSaveFailed, where{}, "The chain could not be saved", fields{"file": path, "action": action, "err": savedError(path, err)})
 }

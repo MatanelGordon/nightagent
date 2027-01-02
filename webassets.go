@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"net/http"
 	"path"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -14,7 +15,11 @@ import (
 // which type, cache and policy, is decided here, so a new file needs no change
 // to the routes.
 
-//go:embed web
+// The app is served only from Vite's production directory. The favicon stays
+// separately embedded for the unauthenticated icon route, and Inter because
+// generated reports include it as a data URL.
+//
+//go:embed web/dist web/favicon.svg web/fonts/inter.woff2
 var assets embed.FS
 
 // webAsset says how a file of web/ is served. An empty Cache sends no
@@ -31,9 +36,9 @@ var assetKinds = map[string]webAsset{
 	".svg":   {Type: "image/svg+xml"},
 }
 
-// vendorCache keeps SQLite and Monaco for a year. Their folders carry the
-// version, so a new version is a new address.
-const vendorCache = "public, max-age=31536000, immutable"
+const immutableCache = "public, max-age=31536000, immutable"
+
+var hashedAsset = regexp.MustCompile(`^assets/(?:.*/)?[^/]+-[A-Za-z0-9_-]{8,}\.[A-Za-z0-9]+$`)
 
 // workerPolicy is the policy of the SQLite worker, the only file that may
 // compile WebAssembly. The page itself keeps script-src 'self'.
@@ -42,16 +47,18 @@ var workerPolicy = strings.Replace(appPolicy, "script-src 'self';", "script-src 
 // assetFor says how the file name of web/ is served, and false when it is not.
 func assetFor(name string) (webAsset, bool) {
 	kind, known := assetKinds[path.Ext(name)]
-	if strings.HasPrefix(name, "vendor/") {
-		kind.Cache = vendorCache
+	if name == "index.html" {
+		kind.Cache = "no-cache"
+	} else if hashedAsset.MatchString(name) {
+		kind.Cache = immutableCache
 	}
-	if name == "logs-worker.js" {
+	if name == "assets/logs-worker.js" {
 		kind.Policy = workerPolicy
 	}
 	return kind, known
 }
 
-// serveAsset answers a request for a file of web/. address is the path below the
+// serveAsset answers a request for a file of web/dist. address is the path below the
 // base path, and / is the page itself. It reports false for anything else,
 // folders included, so nothing lists a folder.
 func serveAsset(w http.ResponseWriter, r *http.Request, address string) bool {
@@ -69,7 +76,7 @@ func serveAsset(w http.ResponseWriter, r *http.Request, address string) bool {
 	if !known {
 		return false
 	}
-	file, err := assets.Open("web/" + name)
+	file, err := assets.Open("web/dist/" + name)
 	if err != nil {
 		return false
 	}

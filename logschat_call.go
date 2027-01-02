@@ -49,6 +49,7 @@ var (
 // logChatCall is one call of the browser on its way to the model server.
 type logChatCall struct {
 	s         *settings
+	config    modelConfig
 	info      logChatInfo
 	ask       logChatAsk
 	prompt    string
@@ -121,7 +122,7 @@ func (c *logChatCall) run(w http.ResponseWriter, r *http.Request) {
 // template adds; without /tokenize it estimates and adds a quarter.
 func (c *logChatCall) count(ctx context.Context) (int, bool) {
 	_, form := logChatRemembered(c.s)
-	model := c.s.str("report", "model")
+	model := c.config.Model
 	if form == "messages" {
 		n, err := c.tokenize(ctx, map[string]any{"model": model, "messages": []map[string]string{{"role": "user", "content": c.prompt}}})
 		if err == nil {
@@ -177,13 +178,13 @@ func logChatTokenizer(err error, refused string) string {
 
 // estimate is the tokens of the prompt by report.chars_per_token, and a quarter more.
 func (c *logChatCall) estimate() int {
-	return int(math.Ceil(float64(utf8.RuneCountInString(c.prompt)) / c.s.decimal("report", "chars_per_token") * logChatGuess))
+	return int(math.Ceil(float64(utf8.RuneCountInString(c.prompt)) / c.config.CharsPerToken * logChatGuess))
 }
 
 // input is the body of the call (section 9.6).
 func (c *logChatCall) input() map[string]any {
-	input := map[string]any{"model": c.s.str("report", "model"), "messages": []map[string]string{{"role": "user", "content": c.prompt}},
-		"max_tokens": c.info.Reply, "temperature": c.s.decimal("report", "temperature")}
+	input := map[string]any{"model": c.config.Model, "messages": []map[string]string{{"role": "user", "content": c.prompt}},
+		"max_tokens": c.info.Reply, "temperature": c.config.Temperature}
 	switch c.ask.Kind {
 	case "action":
 		input["temperature"] = 0
@@ -194,7 +195,7 @@ func (c *logChatCall) input() map[string]any {
 		input["stream"] = true
 		input["stream_options"] = map[string]any{"include_usage": true}
 	}
-	if effort := c.s.str("report", "reasoning_effort"); effort != "" {
+	if effort := c.config.ReasoningEffort; effort != "" {
 		// vLLM reads reasoning_effort, the Responses style of OpenAI reads reasoning, as the reports send them.
 		input["reasoning_effort"] = effort
 		input["reasoning"] = map[string]string{"effort": effort}
@@ -225,7 +226,7 @@ func (c *logChatCall) usage(reply modelReply) (logChatUsage, bool) {
 	if reply.usage.PromptTokens > 0 || reply.usage.CompletionTokens > 0 {
 		return logChatUsage{Prompt: reply.usage.PromptTokens, Completion: reply.usage.CompletionTokens}, c.estimated
 	}
-	written := math.Ceil(float64(utf8.RuneCountInString(reply.text)) / c.s.decimal("report", "chars_per_token"))
+	written := math.Ceil(float64(utf8.RuneCountInString(reply.text)) / c.config.CharsPerToken)
 	return logChatUsage{Prompt: c.tokens, Completion: int(written)}, true
 }
 

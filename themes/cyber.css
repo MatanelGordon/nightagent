@@ -1,0 +1,68 @@
+/* Cyber */
+
+/* A terminal: near black, phosphor green, one monospace, sharp corners, thin lines instead of filled surfaces.
+   To make your own theme, copy this file to a new name in this folder and change the values. */
+
+:root {
+  /* Grounds. A panel is hardly lighter than the page: its line shows where it is. The last two are a chosen row. */
+  --color-ink-950: #020402;
+  --color-ink-900: #040704;
+  --color-ink-850: #050905;
+  --color-ink-800: #060b06;
+  --color-ink-700: #0f2a16;
+  --color-ink-600: #17401f;
+
+  /* Lines: between things, and around a field. */
+  --color-line: #1c4a26;
+  --color-line-strong: #2e8b43;
+
+  /* Text: main, quieter, quietest. */
+  --color-fg: #c9f7d0;
+  --color-muted: #86c794;
+  --color-faint: #5fa870;
+
+  /* The accent is the phosphor. The ink is the text on it. */
+  --color-accent: #33ff66;
+  --color-accent-hi: #8cffaa;
+  --color-accent-ink: #001a06;
+
+  /* States. Done is cyan, so that it is not taken for the phosphor. */
+  --color-info: #9aa8ff;
+  --color-ok: #2ee6d6;
+  --color-bad: #ff6b5e;
+  --color-warn: #ffb000;
+
+  /* One monospace for everything. */
+  --font-sans: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  --font-display: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+
+  /* No corner is round. */
+  --radius-ctl: 0px;
+  --radius-panel: 0px;
+  --radius-float: 0px;
+
+  /* What floats has a line of phosphor and no glow. */
+  --shadow-float: 0 0 0 1px #33ff66, 0 24px 60px #000;
+}
+
+/* Sharp everywhere, also what is a pill or a dot in other themes. */
+*,
+*::before,
+*::after {
+  border-radius: 0 !important;
+}
+
+/* The chosen thing is inverted, as the line of the cursor, with all that stands in it. */
+.rail-link[aria-current='page'],
+.seg-item[aria-pressed='true'],
+.seg-item[aria-selected='true'],
+nav[aria-label='Settings sections'] [aria-selected='true'],
+::selection {
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+  box-shadow: none;
+}
+:is(.seg-item, nav[aria-label='Settings sections'] button)[aria-pressed='true'] *,
+:is(.seg-item, nav[aria-label='Settings sections'] button)[aria-selected='true'] * {
+  color: inherit;
+}

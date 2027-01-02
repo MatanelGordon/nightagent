@@ -1,0 +1,146 @@
+<title>NightAgent design draft</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;family=Space+Grotesk:wght@500;700&amp;display=swap">
+<style>
+/* Layout: a single dark column; each screen shown as a desktop frame beside a phone frame, both live pages scaled to fit, each labelled below its frame so no label covers the page. */
+:root {
+  color-scheme: dark;
+  --ground: #0e1022; --surface: #161936; --raised: #1d2143; --line: #2b3055; --line-strong: #3a416c;
+  --fg: #ecedf6; --muted: #a3a7c7; --faint: #6f74a0; --accent: #f2b84b; --info: #9b9fff; --ok: #4fd18b; --bad: #ffa1a9; --warn: #ffd37d; --deep: #090b18;
+  --sans: "Inter", ui-sans-serif, system-ui, sans-serif; --mono: "JetBrains Mono", ui-monospace, Menlo, monospace; --display: "Space Grotesk", "Inter", sans-serif;
+}
+body { background: var(--ground); color: var(--fg); font-family: var(--sans); font-size: 14px; line-height: 1.55; }
+.wrap { max-width: 1280px; margin: 0 auto; padding-block: 40px 96px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: grid; gap: 56px; }
+a { color: var(--info); }
+a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.mark { display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; border: 1px solid #625035; background: #2d2530; color: var(--accent); }
+.mark svg { width: 22px; height: 22px; }
+header.top { display: grid; gap: 18px; }
+.brand { display: flex; align-items: center; gap: 12px; font-family: var(--display); font-weight: 700; font-size: 18px; letter-spacing: -0.02em; }
+h1 { margin: 0; font-family: var(--display); font-weight: 700; font-size: clamp(30px, 5vw, 44px); line-height: 1.05; letter-spacing: -0.03em; text-wrap: balance; max-width: 22ch; }
+.lede { margin: 0; color: var(--muted); max-width: 68ch; font-size: 15px; }
+.meta { font-family: var(--mono); font-size: 12px; color: var(--faint); letter-spacing: 0.02em; }
+h2 { margin: 0; font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--faint); }
+.rules { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 12px 28px; }
+.rules p { margin: 0; color: var(--muted); }
+.rules strong { color: var(--fg); font-weight: 600; display: block; margin-bottom: 2px; }
+.tokens { display: flex; flex-wrap: wrap; gap: 10px; }
+.sw { display: grid; gap: 6px; width: 116px; font-size: 12px; }
+.sw i { display: block; height: 40px; border-radius: 8px; border: 1px solid var(--line); }
+.sw b { font-weight: 500; } .sw code { font-family: var(--mono); color: var(--faint); font-size: 11px; }
+.toc { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; }
+.toc a { color: var(--muted); text-decoration: none; } .toc a:hover { color: var(--fg); }
+.group { display: grid; gap: 28px; }
+.screen { display: grid; gap: 12px; scroll-margin-top: 24px; }
+.screen-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; }
+.screen-head h3 { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
+.screen-head p { margin: 0; color: var(--muted); flex: 1 1 320px; min-width: 0; }
+.screen-head a { font-size: 13px; text-decoration: none; }
+.frames { display: grid; grid-template-columns: minmax(0, 1fr) 236px; gap: 16px; align-items: start; }
+@media (max-width: 760px) { .frames { grid-template-columns: minmax(0, 1fr); } figure.shot:last-child { max-width: 236px; } }
+.frame { position: relative; overflow: hidden; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--deep); }
+.frame.desk { aspect-ratio: 1440 / 900; }
+.frame.phone { aspect-ratio: 390 / 844; border-radius: 22px; }
+.frame iframe { position: absolute; top: 0; left: 0; border: 0; transform-origin: 0 0; background: var(--ground); }
+figure.shot { margin: 0; display: grid; gap: 6px; min-width: 0; }
+figure.shot figcaption { font-family: var(--mono); font-size: 11px; color: var(--faint); }
+footer { color: var(--faint); font-size: 13px; }
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <div class="brand"><span class="mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19.1 15.2A8 8 0 0 1 8.8 4.9a8.2 8.2 0 1 0 10.3 10.3ZM17 3l.7 2.1L20 6l-2.3.8L17 9l-.8-2.2L14 6l2.2-.9L17 3Z"/></svg></span>NightAgent</div>
+    <h1>A calm night console</h1>
+    <p class="lede">A redesign of every page for the Svelte and Tailwind rewrite. Operators glance at it at night to see that it runs, and read it closely in the morning to find what failed and why. Each screen below is a live page at desktop width, 1440 px, and phone width, 390 px; open any of them full size.</p>
+    <p class="meta">SKETCH · DARK ONLY · TAILWIND v4 TOKENS · 13 SCREENS</p>
+  </header>
+
+  <section class="group" aria-labelledby="rules-h">
+    <h2 id="rules-h">Rules every page follows</h2>
+    <div class="rules">
+      <p><strong>Now, then the list, then details</strong>What is running or needs attention leads; details open in a drawer or sheet.</p>
+      <p><strong>One action is amber</strong>At most one primary action per screen. Everything else is quiet text with an icon.</p>
+      <p><strong>State is a dot and a word</strong>Running, Waiting, Done, Failed: the same six words and colours everywhere.</p>
+      <p><strong>No tiles, no boxes in boxes</strong>Counts live in context: the flow, progress bars, table columns.</p>
+    </div>
+  </section>
+
+  <section class="group" aria-labelledby="tokens-h">
+    <h2 id="tokens-h">Palette</h2>
+    <div class="tokens">
+      <div class="sw"><i style="background:#0e1022"></i><b>Ground</b><code>ink-900</code></div>
+      <div class="sw"><i style="background:#161936"></i><b>Surface</b><code>ink-800</code></div>
+      <div class="sw"><i style="background:#1d2143"></i><b>Raised</b><code>ink-700</code></div>
+      <div class="sw"><i style="background:#2b3055"></i><b>Hairline</b><code>line</code></div>
+      <div class="sw"><i style="background:#f2b84b"></i><b>Now, act</b><code>accent</code></div>
+      <div class="sw"><i style="background:#9b9fff"></i><b>Running</b><code>info</code></div>
+      <div class="sw"><i style="background:#ffd37d"></i><b>Waiting</b><code>warn</code></div>
+      <div class="sw"><i style="background:#4fd18b"></i><b>Done</b><code>ok</code></div>
+      <div class="sw"><i style="background:#ffa1a9"></i><b>Failed</b><code>bad</code></div>
+    </div>
+  </section>
+
+  <nav class="toc" aria-label="Screens">
+    <a href="#tonight">Tonight</a><a href="#runs">Runs</a><a href="#run">Run</a><a href="#step">Step</a><a href="#report">Report</a>
+    <a href="#logs">Logs</a><a href="#logs-sql">Logs · SQL</a><a href="#logs-ask">Logs · Ask</a>
+    <a href="#prompts">Prompts</a><a href="#schedules">Schedules</a><a href="#schedule-edit">Schedule editor</a><a href="#reports">Reports</a><a href="#settings">Settings</a>
+  </nav>
+
+  <section class="group" aria-labelledby="g-operate"><h2 id="g-operate">Operate</h2><div class="group" data-screens="tonight runs run step"></div></section>
+  <section class="group" aria-labelledby="g-logs"><h2 id="g-logs">Logs</h2><div class="group" data-screens="logs logs-sql logs-ask"></div></section>
+  <section class="group" aria-labelledby="g-prepare"><h2 id="g-prepare">Prepare</h2><div class="group" data-screens="prompts schedules schedule-edit"></div></section>
+  <section class="group" aria-labelledby="g-read"><h2 id="g-read">Read and configure</h2><div class="group" data-screens="reports report settings"></div></section>
+
+  <footer>Sample data only: run ids, steps and messages are made up for the sketch.</footer>
+</div>
+
+<script>
+// Each screen: a desktop frame and a phone frame of the same live page, scaled to the frame's width.
+const SCREENS = {
+  'tonight': ['Tonight', 'tonight.html', 'The run in progress: chains as a left-to-right flow, what needs attention, what comes next.'],
+  'runs': ['Runs', 'runs.html', 'Every night and manual run, with the state of its steps at a glance.'],
+  'run': ['Run', 'run.html', 'One run: its flow, with a planned dependency between chains, then Steps and Events as tabs, and what to retry.'],
+  'step': ['Step', 'step.html', 'One step: the live log, attempts, waits, the answer and the report.'],
+  'report': ['Report', 'report.html', 'The report the model writes for a step: dark, precise, easy to read.'],
+  'logs': ['Logs', 'logs.html', 'One time bar, one quiet filter line, the list, and a row in the details drawer.'],
+  'logs-sql': ['Logs · SQL', 'logs-sql.html', 'SQLite over the loaded rows, with the editor and the result.'],
+  'logs-ask': ['Logs · Ask', 'logs-ask.html', 'The report model answers questions in a floating panel.'],
+  'prompts': ['Prompts', 'prompts.html', 'Tonight’s queue, grouped by chain, with the editor beside it.'],
+  'schedules': ['Schedules', 'schedules.html', 'Recurring prompts: rule, next run, last result, on or off.'],
+  'schedule-edit': ['Schedule editor', 'schedule-edit.html', 'A side sheet with the rule and a preview of the next runs.'],
+  'reports': ['Reports', 'responses.html', 'Nights, their reports, and the selected report.'],
+  'settings': ['Settings', 'settings.html', 'Sections on the left, a calm form, a save bar only when something changed.']
+};
+const scaleAll = () => {
+  for (const frame of document.querySelectorAll('.frame')) {
+    const iframe = frame.querySelector('iframe');
+    const s = frame.clientWidth / Number(iframe.getAttribute('width'));
+    iframe.style.transform = 'scale(' + s + ')';
+  }
+};
+for (const holder of document.querySelectorAll('[data-screens]')) {
+  for (const key of holder.dataset.screens.split(' ')) {
+    const [name, file, text] = SCREENS[key];
+    const screen = document.createElement('article');
+    screen.className = 'screen';
+    screen.id = key;
+    screen.innerHTML =
+      '<div class="screen-head"><h3></h3><p></p><a target="_blank" rel="noopener">Open full size</a></div>' +
+      '<div class="frames">' +
+      '<figure class="shot"><div class="frame desk"><iframe width="1440" height="900" loading="lazy"></iframe></div><figcaption>Desktop · 1440 px</figcaption></figure>' +
+      '<figure class="shot"><div class="frame phone"><iframe width="390" height="844" loading="lazy"></iframe></div><figcaption>Phone · 390 px</figcaption></figure>' +
+      '</div>';
+    screen.querySelector('h3').textContent = name;
+    screen.querySelector('p').textContent = text;
+    screen.querySelector('a').href = file;
+    for (const iframe of screen.querySelectorAll('iframe')) {
+      iframe.src = file;
+      iframe.title = name + ' at ' + iframe.getAttribute('width') + ' px';
+    }
+    holder.append(screen);
+  }
+}
+scaleAll();
+new ResizeObserver(scaleAll).observe(document.body);
+</script>

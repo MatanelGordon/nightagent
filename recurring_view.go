@@ -197,7 +197,7 @@ func (r *recurring) capabilities() map[string]any {
 	s := r.e.s
 	return map[string]any{
 		"enabled": s.flag("recurring", "enabled"), "scripts_enabled": s.flag("recurring", "scripts_enabled"),
-		"service_timezone": s.str("schedule", "timezone"), "default_time": s.str("schedule", "start"),
+		"service_timezone": s.str("schedule", "timezone"), "default_time": s.firstStart(),
 		"scan_interval": s.str("recurring", "scan_interval"), "last_scan_at": optionalTime(r.lastScan),
 		"scan_issues": append([]scanIssue{}, r.scanIssues...), "issue": r.outage,
 	}

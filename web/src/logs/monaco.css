@@ -1,0 +1,9 @@
+@font-face {
+  font-family: 'nightagent-codicon';
+  src: url('../../node_modules/monaco-editor/esm/vs/base/browser/ui/codicons/codicon/codicon.ttf?inline') format('truetype');
+  font-display: block;
+}
+
+.codicon {
+  font-family: 'nightagent-codicon' !important;
+}

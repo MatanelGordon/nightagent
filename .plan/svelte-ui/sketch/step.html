@@ -1,0 +1,437 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Step · NightAgent</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;family=Space+Grotesk:wght@500;700&amp;display=swap">
+<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.3.5/dist/index.global.js"></script>
+<style type="text/tailwindcss">
+@theme {
+  --color-ink-950: #090b18; --color-ink-900: #0e1022; --color-ink-850: #11142b; --color-ink-800: #161936;
+  --color-ink-700: #1d2143; --color-ink-600: #262b52;
+  --color-line: #2b3055; --color-line-strong: #3a416c;
+  --color-fg: #ecedf6; --color-muted: #a3a7c7; --color-faint: #6f74a0;
+  --color-accent: #f2b84b; --color-accent-hi: #ffcd70; --color-accent-ink: #1a1722;
+  --color-info: #9b9fff; --color-ok: #4fd18b; --color-bad: #ffa1a9; --color-warn: #ffd37d;
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --font-display: "Space Grotesk", "Inter", ui-sans-serif, sans-serif;
+  --radius-ctl: 6px; --radius-panel: 10px; --radius-float: 14px;
+  --shadow-float: 0 24px 60px #000b, 0 0 0 1px #ffffff08;
+  --breakpoint-tab: 620px; --breakpoint-desk: 1100px;
+}
+@layer base {
+  :root { color-scheme: dark; }
+  html, body { background: var(--color-ink-900); color: var(--color-fg); }
+  body { font-family: var(--font-sans); font-size: 13px; line-height: 1.45; -webkit-font-smoothing: antialiased; }
+  :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; border-radius: 4px; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+}
+@layer components {
+  .i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .btn-primary { @apply inline-flex h-8 items-center gap-1.5 rounded-ctl bg-accent px-3 text-[13px] font-semibold text-accent-ink hover:bg-accent-hi; }
+  .btn { @apply inline-flex h-8 items-center gap-1.5 rounded-ctl border border-line px-3 text-[13px] font-medium text-fg hover:bg-ink-700; }
+  .btn-quiet { @apply inline-flex h-8 items-center gap-1.5 rounded-ctl px-2.5 text-[13px] font-medium text-muted hover:bg-ink-700 hover:text-fg; }
+  .btn-icon { @apply inline-grid size-8 place-items-center rounded-ctl text-muted hover:bg-ink-700 hover:text-fg; }
+  .seg { @apply inline-flex items-stretch rounded-ctl border border-line bg-ink-950/50 p-0.5; }
+  .seg-item { @apply inline-flex h-7 items-center gap-1.5 rounded-[5px] px-2.5 text-[12.5px] font-medium text-muted hover:text-fg; }
+  .seg-item[aria-pressed="true"] { @apply bg-ink-700 text-fg; }
+  .tabs { @apply flex gap-1 border-b border-line; }
+  .tab { @apply -mb-px inline-flex h-9 items-center gap-1.5 border-b-2 border-transparent px-3 text-[13px] font-medium text-muted hover:text-fg; }
+  .tab[aria-selected="true"] { @apply border-accent text-fg; }
+  .chip { @apply inline-flex h-7 items-center gap-1.5 rounded-full border border-line px-2.5 text-[12px] text-muted hover:border-line-strong hover:text-fg; }
+  .chip[aria-pressed="true"] { @apply border-accent/50 bg-accent/10 text-fg; }
+  .st { @apply inline-flex items-center gap-1.5 whitespace-nowrap text-[12px] text-muted; }
+  .dot { @apply inline-block size-1.5 flex-none rounded-full; }
+  .label { @apply text-[12px] font-medium text-muted; }
+  .input { @apply h-8 w-full rounded-ctl border border-line-strong bg-ink-950 px-2.5 text-[13px] text-fg placeholder:text-faint focus:border-accent/60 focus:outline-none; }
+  .help { @apply text-[12px] text-faint; }
+  .kv { @apply grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-1.5 text-[13px]; }
+  .kv dt { @apply text-faint; } .kv dd { @apply m-0 min-w-0 break-words text-fg; }
+  .tbl { @apply w-full border-collapse text-[13px]; }
+  .tbl th { @apply h-8 whitespace-nowrap border-b border-line px-3 text-left text-[11px] font-semibold uppercase tracking-wider text-faint; }
+  .tbl td { @apply h-9 border-b border-line/60 px-3 align-middle; }
+  .tbl tbody tr:hover { @apply bg-ink-800; }
+  .tbl tr[aria-selected="true"] { @apply bg-ink-700 shadow-[inset_2px_0_0_var(--color-accent)]; }
+  .panel { @apply rounded-panel border border-line bg-ink-800; }
+  .float { @apply rounded-float border border-line-strong bg-ink-800 shadow-float; }
+  .kbd { @apply inline-grid h-5 min-w-5 place-items-center rounded border border-line px-1 font-mono text-[11px] text-faint; }
+  .rail-link { @apply flex h-9 items-center gap-3 rounded-ctl px-2.5 text-[13px] font-medium text-muted hover:bg-ink-700 hover:text-fg; }
+  .rail-link[aria-current="page"] { @apply bg-ink-700 text-fg shadow-[inset_2px_0_0_var(--color-accent)]; }
+  .tabbar-link { @apply flex flex-1 flex-col items-center justify-center gap-1 text-[11px] font-medium text-faint; }
+  .tabbar-link[aria-current="page"] { @apply text-accent; }
+}
+</style>
+</head>
+<body class="min-h-screen">
+<!-- One icon set for every page: 24 px, 1.6 stroke, round caps. Use <svg class="i"><use href="#i-name"/></svg>. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-tonight" viewBox="0 0 24 24"><path d="M20 15.5A8 8 0 0 1 8.5 4 8.2 8.2 0 1 0 20 15.5Z"/></symbol>
+  <symbol id="i-runs" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/><circle cx="19" cy="18" r="1.5"/></symbol>
+  <symbol id="i-logs" viewBox="0 0 24 24"><path d="M5 5h14M5 9.5h14M5 14h8M5 18.5h5"/><circle cx="17" cy="16.5" r="3"/><path d="m19.2 18.7 2 2"/></symbol>
+  <symbol id="i-prompts" viewBox="0 0 24 24"><path d="M6 3.5h8l4 4v13H6z"/><path d="M14 3.5v4h4M9 12h6M9 15.5h6"/></symbol>
+  <symbol id="i-schedules" viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4M8 14h3"/></symbol>
+  <symbol id="i-reports" viewBox="0 0 24 24"><path d="M5 4h14v16H5z"/><path d="M8.5 8.5h7M8.5 12h7M8.5 15.5h4"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="18.5" cy="12" r="1"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="m8 5.5 11 6.5-11 6.5z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8.5 5.5v13M15.5 5.5v13"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="1.5"/></symbol>
+  <symbol id="i-retry" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 0 1 13-5.1L20 9.5M20 4.5v5h-5M19.5 12a7.5 7.5 0 0 1-13 5.1L4 14.5M4 19.5v-5h5"/></symbol>
+  <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 5h16l-6 7.5V19l-4-2v-4.5z"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m8 10 4 4 4-4"/></symbol>
+  <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m10 8 4 4-4 4"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></symbol>
+  <symbol id="i-ask" viewBox="0 0 24 24"><path d="M5 19V7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H8z"/><path d="M9 9.5h6M9 12.5h4"/></symbol>
+  <symbol id="i-open" viewBox="0 0 24 24"><path d="M8 16 16 8M10 8h6v6"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="m7.5 10 2.5 2-2.5 2M12.5 14.5h4"/></symbol>
+  <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M14 7l5 5-5 5"/></symbol>
+  <symbol id="i-event" viewBox="0 0 24 24"><path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/></symbol>
+  <symbol id="i-step" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v6M12 15v6"/></symbol>
+  <symbol id="i-chain" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="18.5" cy="12" r="2"/><path d="M7.5 12h2.5M14 12h2.5"/></symbol>
+  <symbol id="i-sources" viewBox="0 0 24 24"><ellipse cx="12" cy="6.5" rx="7" ry="2.5"/><path d="M5 6.5v11c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-11M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14"/></symbol>
+  <symbol id="i-follow" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-grip" viewBox="0 0 24 24"><circle cx="9" cy="7" r="1"/><circle cx="15" cy="7" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="17" r="1"/><circle cx="15" cy="17" r="1"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8v.1"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17v.1"/></symbol>
+  <symbol id="i-git" viewBox="0 0 24 24"><circle cx="6.5" cy="6" r="2"/><circle cx="6.5" cy="18" r="2"/><circle cx="17.5" cy="9" r="2"/><path d="M6.5 8v8M17.5 11c0 3-3 4-9 5"/></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24"><path d="m9 8-4 4 4 4M15 8l4 4-4 4"/></symbol>
+  <symbol id="i-sql" viewBox="0 0 24 24"><ellipse cx="12" cy="6.5" rx="7" ry="2.5"/><path d="M5 6.5v11c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-11"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.1M4.5 12h.1M4.5 18h.1"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M5 19h4l10-10-4-4L5 15z"/><path d="m13.5 6.5 4 4"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13"/></symbol>
+  <symbol id="i-moon-mark" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M19.1 15.2A8 8 0 0 1 8.8 4.9a8.2 8.2 0 1 0 10.3 10.3ZM17 3l.7 2.1L20 6l-2.3.8L17 9l-.8-2.2L14 6l2.2-.9L17 3Z"/></symbol>
+</svg>
+
+<div class="min-h-screen tab:grid tab:grid-cols-[64px_minmax(0,1fr)] desk:grid-cols-[232px_minmax(0,1fr)]">
+  <!-- Rail: icons from 620 px, labels from 1100 px; the bottom tab bar replaces it on a phone. -->
+  <aside class="hidden border-r border-line bg-ink-850 tab:sticky tab:top-0 tab:flex tab:h-screen tab:flex-col tab:gap-6 tab:px-3 tab:py-4" aria-label="Main">
+    <a href="tonight.html" class="flex h-9 items-center gap-2.5 px-1.5" aria-label="NightAgent">
+      <span class="grid size-8 place-items-center rounded-[9px] border border-[#625035] bg-[#2d2530] text-accent"><svg class="i size-5"><use href="#i-moon-mark"/></svg></span>
+      <span class="hidden font-display text-[17px] font-bold tracking-tight desk:inline">NightAgent</span>
+    </a>
+    <nav class="flex flex-col gap-0.5">
+      <a class="rail-link" href="tonight.html"><svg class="i"><use href="#i-tonight"/></svg><span class="hidden desk:inline">Tonight</span></a>
+      <a class="rail-link" href="runs.html" aria-current="page"><svg class="i"><use href="#i-runs"/></svg><span class="hidden desk:inline">Runs</span></a>
+      <a class="rail-link" href="logs.html"><svg class="i"><use href="#i-logs"/></svg><span class="hidden desk:inline">Logs</span></a>
+      <a class="rail-link" href="prompts.html"><svg class="i"><use href="#i-prompts"/></svg><span class="hidden desk:inline">Prompts</span><span class="ml-auto hidden font-mono text-[11px] text-faint desk:inline">5</span></a>
+      <a class="rail-link" href="schedules.html"><svg class="i"><use href="#i-schedules"/></svg><span class="hidden desk:inline">Schedules</span></a>
+      <a class="rail-link" href="responses.html"><svg class="i"><use href="#i-reports"/></svg><span class="hidden desk:inline">Reports</span></a>
+    </nav>
+    <div class="mt-auto flex flex-col gap-1">
+      <a class="rail-link" href="settings.html"><svg class="i"><use href="#i-settings"/></svg><span class="hidden desk:inline">Settings</span></a>
+      <p class="flex h-8 items-center gap-2 px-2.5 text-[12px] text-faint"><i class="dot bg-ok"></i><span class="hidden desk:inline">Service online · 0.2.0</span></p>
+    </div>
+  </aside>
+
+  <div class="min-w-0 pb-16 tab:pb-0">
+    <!-- Top bar: where you are, the palette, the live run. -->
+    <header class="sticky top-0 z-20 flex h-[52px] items-center gap-3 border-b border-line bg-ink-900/90 px-4 backdrop-blur tab:px-6">
+      <div class="min-w-0 flex-1">
+        <p class="truncate text-[15px] font-semibold"><a href="run.html" class="mr-1 inline-grid size-8 place-items-center rounded-ctl align-middle text-muted hover:bg-ink-700 hover:text-fg tab:hidden" aria-label="Back"><svg class="i"><use href="#i-back"/></svg></a><a href="runs.html" class="hidden text-muted hover:text-fg tab:inline ">Runs</a><span class="mx-2 hidden text-faint tab:inline">/</span><a href="run.html" class="hidden text-muted hover:text-fg tab:inline font-mono font-medium">2026-12-21_2239</a><span class="mx-2 hidden text-faint tab:inline">/</span><span class="font-mono font-medium">1b-refactor.md</span></p>
+      </div>
+      <button type="button" class="hidden h-8 w-[300px] items-center gap-2 rounded-ctl border border-line bg-ink-950/60 px-2.5 text-[13px] text-faint hover:border-line-strong desk:flex">
+        <svg class="i"><use href="#i-search"/></svg><span class="flex-1 text-left">Go to a run, step, page…</span><span class="kbd">⌘K</span>
+      </button>
+      <a href="run.html" class="hidden h-8 items-center gap-2 rounded-full border border-line px-3 text-[12px] hover:border-line-strong tab:flex">
+        <i class="dot animate-pulse bg-info"></i><span class="font-mono">2026-12-21_2239</span><span class="text-faint">3/5</span>
+      </a>
+      <button type="button" class="btn-icon desk:hidden" aria-label="Search"><svg class="i"><use href="#i-search"/></svg></button>
+    </header>
+
+    <main class="px-4 py-5 tab:px-6 tab:py-6">
+      <!-- Header: the step, its state and why, the attempt, and what you can do.
+           Below 1100 px it stacks: the name on one line, the state, the actions, then why.
+           From 1100 px: name and state on one line, the actions at the right, why below. -->
+      <header class="grid gap-y-2 border-b border-line pb-5 desk:grid-cols-[minmax(0,max-content)_minmax(0,1fr)_auto] desk:items-center desk:gap-x-3 desk:gap-y-0">
+        <h1 class="min-w-0 truncate font-mono text-[18px] font-medium tracking-tight desk:col-start-1 desk:row-start-1" title="1b-refactor.md">1b-refactor.md</h1>
+        <p class="flex flex-wrap items-center gap-x-3 gap-y-1 desk:col-start-2 desk:row-start-1">
+          <span class="st text-[13px]"><i class="dot bg-bad"></i>Failed</span>
+          <span class="text-[12px] text-faint">Attempt <span class="font-mono text-muted">2</span> of <span class="font-mono text-muted">3</span></span>
+        </p>
+        <div class="mt-1 flex flex-wrap items-center gap-1 desk:col-start-3 desk:row-span-3 desk:row-start-1 desk:mt-0 desk:ml-5 desk:self-start">
+          <button type="button" class="btn-primary max-tab:h-11 max-tab:px-4"><svg class="i"><use href="#i-retry"/></svg>Retry</button>
+          <button type="button" class="btn-quiet max-tab:h-11 disabled:pointer-events-none disabled:opacity-40" disabled title="The step has ended"><svg class="i"><use href="#i-x"/></svg>Cancel</button>
+          <a href="logs.html" class="btn-quiet max-tab:h-11"><svg class="i"><use href="#i-logs"/></svg>Open in Logs</a>
+        </div>
+        <p class="mt-1 max-w-[80ch] text-[13px] text-muted desk:col-span-2 desk:mt-2">Reached max turns (40) and exited 1. The type check fails in <span class="font-mono text-[12px] text-fg">src/budget/index.ts</span> and 3 tests fail in <span class="font-mono text-[12px] text-fg">limits.test.ts</span>.</p>
+        <p class="text-[12px] text-faint desk:col-span-2 desk:mt-1">Chain b · step 1 of 2 · ended <span class="font-mono">00:44:43</span> after <span class="font-mono">4m 12s</span> · run <a href="run.html" class="font-mono text-muted hover:text-fg">2026-12-21_2239</a></p>
+      </header>
+
+      <div class="mt-4 grid gap-8 desk:grid-cols-[minmax(0,1fr)_300px] desk:gap-10">
+        <div class="min-w-0">
+          <div class="tabs overflow-x-auto" role="tablist" aria-label="Step views">
+            <button type="button" class="tab" role="tab" id="t-log" aria-controls="p-log" aria-selected="true">Log <span class="font-mono text-[11px] text-faint">1,482</span></button>
+            <button type="button" class="tab" role="tab" id="t-answer" aria-controls="p-answer" aria-selected="false" tabindex="-1">Answer</button>
+            <button type="button" class="tab" role="tab" id="t-report" aria-controls="p-report" aria-selected="false" tabindex="-1">Report</button>
+            <button type="button" class="tab" role="tab" id="t-details" aria-controls="p-details" aria-selected="false" tabindex="-1">Details</button>
+          </div>
+
+          <!-- Log: toolbar, a window onto the lines, the end marker. -->
+          <section id="p-log" role="tabpanel" aria-labelledby="t-log" class="mt-4">
+            <div class="overflow-hidden rounded-panel border border-line bg-ink-950">
+              <div class="flex flex-wrap items-center gap-2 border-b border-line bg-ink-850 p-2">
+                <div class="flex min-w-0 flex-1 basis-60 items-center gap-0.5">
+                  <label class="relative flex min-w-0 flex-1 items-center">
+                    <span class="sr-only">Search the log</span>
+                    <svg class="i pointer-events-none absolute left-2 text-faint"><use href="#i-search"/></svg>
+                    <input type="search" class="input h-7 pr-16 pl-8 font-mono text-[12px]" value="limits.test">
+                    <span class="pointer-events-none absolute right-2 font-mono text-[11px] text-faint">4 of 9</span>
+                  </label>
+                  <button type="button" class="btn-icon size-7" aria-label="Previous match"><svg class="i rotate-180"><use href="#i-chevron"/></svg></button>
+                  <button type="button" class="btn-icon size-7" aria-label="Next match"><svg class="i"><use href="#i-chevron"/></svg></button>
+                </div>
+                <div class="seg" role="group" aria-label="Attempt">
+                  <button type="button" class="seg-item h-6" aria-pressed="false">Attempt 1</button>
+                  <button type="button" class="seg-item h-6" aria-pressed="true">Attempt 2</button>
+                </div>
+                <div class="ml-auto flex items-center gap-0.5">
+                  <button type="button" class="btn-quiet h-7 px-2 aria-pressed:bg-ink-700 aria-pressed:text-fg" aria-pressed="false" data-toggle="follow"><svg class="i"><use href="#i-follow"/></svg>Follow</button>
+                  <button type="button" class="btn-quiet h-7 px-2 aria-pressed:bg-ink-700 aria-pressed:text-fg" aria-pressed="false" data-toggle="wrap"><svg class="i"><use href="#i-list"/></svg>Wrap</button>
+                  <button type="button" class="btn-icon size-7" aria-label="Download the log"><svg class="i"><use href="#i-download"/></svg></button>
+                </div>
+              </div>
+              <div class="flex items-center justify-between gap-3 border-b border-line/60 px-3 py-1.5 text-[11.5px] text-faint">
+                <span>Lines <span class="font-mono text-muted">1,441–1,482</span> of <span class="font-mono text-muted">1,482</span><span class="hidden tab:inline"> · attempt 2 · <span class="font-mono">00:40:31–00:44:43</span></span></span>
+                <button type="button" class="inline-flex items-center gap-1 hover:text-fg"><svg class="i size-3.5 rotate-180"><use href="#i-chevron"/></svg>Jump to start</button>
+              </div>
+              <div id="log" data-wrap="false" class="group h-[62vh] min-h-[320px] overflow-auto py-1 font-mono text-[12px] leading-5 desk:h-[540px]" tabindex="0" aria-label="Log lines">
+                <div class="w-max min-w-full group-data-[wrap=true]:w-full">
+              <div class="flex hover:bg-ink-800/70"><span class="w-14 flex-none pr-3 text-right text-faint/60 select-none">1441</span><span class="hidden w-[104px] flex-none text-faint tab:block">00:43:41.882</span><span class="w-14 flex-none text-info">tool</span><span class="pr-6 whitespace-pre text-muted group-data-[wrap=true]:min-w-0 group-data-[wrap=true]:flex-1 group-data-[wrap=true]:whitespace-pre-wrap group-data-[wrap=true]:[overflow-wrap:anywhere]">Bash · pnpm test</span></div>
+              <div class="flex hover:bg-ink-800/70"><span class="w-14 flex-none pr-3 text-right text-faint/60 select-none">1442</span><span class="hidden w-[104px] flex-none text-faint tab:block">00:43:42.310</span><span class="w-14 flex-none text-faint">out</span><span class="pr-6 whitespace-pre text-muted group-data-[wrap=true]:min-w-0 group-data-[wrap=true]:flex-1 group-data-[wrap=true]:whitespace-pre-wrap group-data-[wrap=true]:[overflow-wrap:anywhere]">&gt; nightagent-budget@0.4.0 test</span></div>
+              <div class="flex hover:bg-ink-800/70"><span class="w-14 flex-none pr-3 text-right text-faint/60 select-none">1443</span><span class="hidden w-[104px] flex-none text-faint tab:block">00:43:42.311</span><span class="w-14 flex-none text-faint">out</span><span class="pr-6 whitespace-pre text-muted group-data-[wrap=true]:min-w-0 group-data-[wrap=true]:flex-1 group-data-[wrap=true]:whitespace-pre-wrap group-data-[wrap=true]:[overflow-wrap:anywhere]">&gt; vitest run</span></div>
+              <div class="flex hover:bg-ink-800/70"><span class="w-14 flex-none pr-3 text-right text-faint/60 select-none">1444</span><span class="hidden w-[104px] flex-none text-faint tab:block">00:43:43.902</span><span class="w-14 flex-none text-faint">out</span><span class="pr-6 whitespace-pre text-muted group-data-[wrap=true]:min-w-0 group-data-[wrap=true]:flex-1 group-data-[wrap=true]:whitespace-pre-wrap group-data-[wrap=true]:[overflow-wrap:anywhere]"> RUN  v3.2.4 /srv/work/budget-service</span></div>
+              <div class="flex hover:bg-ink-800/70"><span class="w-14 flex-none pr-3 text-right text-faint/60 select-none">1445</span><span class="hidden w-[104px] flex-none text-faint tab:block">00:43:45.118</span><span class="w-14 flex-none text-faint">out</span><span class="pr-6 whitespace-pre text-muted group-data-[wrap=true]:min-w-0 group-data-[wrap=true]:flex-1 group-data-[wrap=true]:whitespace-pre-wrap group-data-[wrap=true]:[overflow-wrap:anywhere]"> ✓ test/budget/ledger.test.ts (14 tests) 212ms</span></div>
+              <div class="flex hover:bg-ink-800/70"><span class="w-14 flex-none pr-3 text-right text-faint/60 select-none">1446</span><span class="hidden w-[104px] flex-none text-faint tab:block">00:43:45.240</span><span class="w-14 flex-none text-faint">out</span><span class="pr-6 whitespace-pre text-muted group-data-[wrap=true]:min-w-0 group-data-[wrap=true]:flex-1 group-data-[wrap=true]:whitespace-pre-wrap group-data-[wrap=true]:[overflow-wrap:anywhere]"> ✓ test/budget/spend.test.ts (22 tests) 188ms</span></div>
+              <div class="flex hover:bg-ink-800/70"><span class="w-14 flex-none pr-3 text-right text-faint/60 select-none">1447</span><span class="hidden w-[104px] flex-none text-faint tab:block">00:43:45.377</span><span class="w-14 flex-none text-faint">out</span><span class="pr-6 whitespace-pre text-muted group-data-[wrap=true]:min-w-0 group-data-[wrap=true]:flex-1 group-data-[wrap=true]:whitespace-pre-wrap group-data-[wrap=true]:[overflow-wrap:anywhere]"> ✓ test/budget/format.test.ts (11 tests) 64ms</span></div>
+              <div class="flex hover:bg-ink-800/70 bg-bad/[0.07]"><span class="w-14 flex-none pr-3 text-right text-faint/60 select-none">1448</span><span class="hidden w-[104px] flex-none text-faint tab:block">00:43:45.603</span><span class="w-14 flex-none text-bad">err</span><span class="pr-6 whitespace-pre text-bad group-data-[wrap=true]:min-w-0 group-data-[wrap=true]:flex-1 group-data-[wrap=true]:whitespace-pre-wrap group-data-[wrap=true]:[overflow-wrap:anywhere]"> × test/budget/<mark class="rounded-[2px] bg-accent/25 text-fg">limits.test</mark>.ts &gt; resets at the window boundary 7ms</span></div>
+              <div class="flex hover:bg-ink-800/70 bg-bad/[0.07]"><span class="w-14 flex-none pr-3 text-right text-faint/60 select-none">1449</span><span class="hidden w-[104px] flex-none text-faint tab:block">00:43:45.603</span><span class="w-14 flex-none text-bad">err</span><span class="pr-6 whitespace-pre text-bad group-data-[wrap=true]:min-w-0 group-data-[wrap=true]:flex-1 group-data-[wrap=true]:whitespace-pre-wrap group-data-[wrap=true]:[overflow-wrap:anywhere]">   → expected 1766356800000 to be 1766356799999</span></div>
+              <div class="flex hover:bg-ink-800/70 bg-bad/[0.07]"><span class="w-14 flex-none pr-3 text-right text-faint/60 select-none">1450</span><span class="hidden w-[104px] flex-none text-faint tab:block">00:43:45.604</span><span class="w-14 flex-none text-bad">err</span><span class="pr-6 whitespace-pre text-bad group-data-[wrap=true]:min-w-0 group-data-[wrap=true]:flex-1 group-data-[wrap=true]:whitespace-pre-wrap group-data-[wrap=true]:[overflow-wrap:anywhere]"> × test/budget/<mark class="rounded-[2px] bg-accent/25 text-fg">limits.test</mark>.ts &gt; carries unused budget to the next window 3ms</span></div>
+              <div class="flex hover:bg-ink-800/70 bg-bad/[0.07]"><span class="w-14 flex-none pr-3 text-right text-faint/60 select-none">1451</span><span class="hidden w-[104px] flex-none text-faint tab:block">00:43:45.604</span><span class="w-14 flex-none text-bad">err</span><span class="pr-6 whitespace-pre text-bad group-data-[wrap=true]:min-w-0 group-data-[wrap=true]:flex-1 group-data-[wrap=true]:whitespace-pre-wrap group-data-[wrap=true]:[overflow-wrap:anywhere]">   → expected 0 to be 1800</span></div>
+              <div class="flex hover:bg-ink-800/70 bg-bad/[0.07]"><span class="w-14 flex-none pr-3 text-right text-faint/60 select-none">1452</span><span class="hidden w-[104px] flex-none text-faint tab:block">00:43:45.605</span><span class="w-14 flex-none text-bad">err</span><span class="pr-6 whitespace-pre text-bad group-data-[wrap=true]:min-w-0 group-data-[wrap=true]:flex-1 group-data-[wrap=true]:whitespace-pre-wrap group-data-[wrap=true]:[overflow-wrap:anywhere]"> × test/budget/<mark class="rounded-[2px] bg-accent/25 text-fg">limits.test</mark>.ts &gt; rejects a negative allowance 2ms</span></div>
+              <div class="flex hover:bg-ink-800/70 bg-bad/[0.07]"><span class="w-14 flex-none pr-3 text-right text-faint/60 select-none">1453</span><span class="hidden w-[104px] flex-none text-faint tab:block">00:43:45.605</span><span class="w-14 flex-none text-bad">err</span><span class="pr-6 whitespace-pre text-bad group-data-[wrap=true]:min-w-0 group-data-[wrap=true]:flex-1 group-data-[wrap=true]:whitespace-pre-wrap group-data-[wrap=true]:[overflow-wrap:anywhere]">   → expected [Function] to throw "negative allowance"</span></div>
+              <div class="flex hover:bg-ink-800/70"><span class="w-14 flex-none pr-3 text-right text-faint/60 select-none">1454</span><span class="hidden w-[104px] flex-none text-faint tab:block">00:43:46.988</span><span class="w-14 flex-none text-faint">out</span><span class="pr-6 whitespace-pre text-muted group-data-[wrap=true]:min-w-0 group-data-[wrap=true]:flex-1 group-data-[wrap=true]:whitespace-pre-wrap group-data-[wrap=true]:[overflow-wrap:anywhere]"> ✓ test/report/render.test.ts (9 tests) 96ms</span></div>
+              <div class="flex hover:bg-ink-800/70"><span class="w-14 flex-none pr-3 text-right text-faint/60 select-none">1455</span><span class="hidden w-[104px] flex-none text-faint tab:block">00:43:47.551</span><span class="w-14 flex-none text-faint">out</span><span class="pr-6 whitespace-pre text-muted group-data-[wrap=true]:min-w-0 group-data-[wrap=true]:flex-1 group-data-[wrap=true]:whitespace-pre-wrap group-data-[wrap=true]:[overflow-wrap:anywhere]"> Test Files  1 failed | 18 passed (19)</span></div>
+              <div class="flex hover:bg-ink-800/70"><span class="w-14 flex-none pr-3 text-right text-faint/60 select-none">1456</span><span class="hidden w-[104px] flex-none text-faint tab:block">00:43:47.551</span><span class="w-14 flex-none text-faint">out</span><span class="pr-6 whitespace-pre text-muted group-data-[wrap=true]:min-w-0 group-data-[wrap=true]:flex-1 group-data-[wrap=true]:whitespace-pre-wrap group-data-[wrap=true]:[overflow-wrap:anywhere]">      Tests  3 failed | 128 passed (131)</span></div>
+              <div class="flex hover:bg-ink-800/70"><span class="w-14 flex-none pr-3 text-right text-faint/60 select-none">1457</span><span class="hidden w-[104px] flex-none text-faint tab:block">00:43:47.552</span><span class="w-14 flex-none text-faint">out</span><span class="pr-6 whitespace-pre text-muted group-data-[wrap=true]:min-w-0 group-data-[wrap=true]:flex-1 group-data-[wrap=true]:whitespace-pre-wrap group-data-[wrap=true]:[overflow-wrap:anywhere]">   Duration  3.65s</span></div>
+              <div class="flex hover:bg-ink-800/70"><span class="w-14 flex-none pr-3 text-right text-faint/60 select-none">1458</span><span class="hidden w-[104px] flex-none text-faint tab:block">00:43:47.601</span><span class="w-14 flex-none text-warn">event</span><span class="pr-6 whitespace-pre text-fg group-data-[wrap=true]:min-w-0 group-data-[wrap=true]:flex-1 group-data-[wrap=true]:whitespace-pre-wrap group-data-[wrap=true]:[overflow-wrap:anywhere]">session.tool_failed · Bash "pnpm test" exited 1</span></div>
+              <div class="flex hover:bg-ink-800/70"><span class="w-14 flex-none pr-3 text-right text-faint/60 select-none">1459</span><span class="hidden w-[104px] flex-none text-faint tab:block">00:43:52.430</span><span class="w-14 flex-none text-fg">agent</span><span class="pr-6 whitespace-pre text-fg group-data-[wrap=true]:min-w-0 group-data-[wrap=true]:flex-1 group-data-[wrap=true]:whitespace-pre-wrap group-data-[wrap=true]:[overflow-wrap:anywhere]">The three failures are in <mark class="rounded-[2px] bg-accent text-accent-ink">limits.test</mark>.ts. They stub Date.now, but limits.ts now reads the time from the injected clock. I'll pass a fixed clock in the tests.</span></div>
+              <div class="flex hover:bg-ink-800/70"><span class="w-14 flex-none pr-3 text-right text-faint/60 select-none">1460</span><span class="hidden w-[104px] flex-none text-faint tab:block">00:43:53.012</span><span class="w-14 flex-none text-info">tool</span><span class="pr-6 whitespace-pre text-muted group-data-[wrap=true]:min-w-0 group-data-[wrap=true]:flex-1 group-data-[wrap=true]:whitespace-pre-wrap group-data-[wrap=true]:[overflow-wrap:anywhere]">Read · test/budget/<mark class="rounded-[2px] bg-accent/25 text-fg">limits.test</mark>.ts (1–96)</span></div>
+              <div class="flex hover:bg-ink-800/70"><span class="w-14 flex-none pr-3 text-right text-faint/60 select-none">1461</span><span class="hidden w-[104px] flex-none text-faint tab:block">00:44:01.774</span><span class="w-14 flex-none text-info">tool</span><span class="pr-6 whitespace-pre text-muted group-data-[wrap=true]:min-w-0 group-data-[wrap=true]:flex-1 group-data-[wrap=true]:whitespace-pre-wrap group-data-[wrap=true]:[overflow-wrap:anywhere]">Edit · test/budget/<mark class="rounded-[2px] bg-accent/25 text-fg">limits.test</mark>.ts (+13 −5)</span></div>
+              <div class="flex hover:bg-ink-800/70"><span class="w-14 flex-none pr-3 text-right text-faint/60 select-none">1462</span><span class="hidden w-[104px] flex-none text-faint tab:block">00:44:02.120</span><span class="w-14 flex-none text-info">tool</span><span class="pr-6 whitespace-pre text-muted group-data-[wrap=true]:min-w-0 group-data-[wrap=true]:flex-1 group-data-[wrap=true]:whitespace-pre-wrap group-data-[wrap=true]:[overflow-wrap:anywhere]">Edit · test/budget/ledger.test.ts (+31 −18)</span></div>
+              <div class="flex hover:bg-ink-800/70"><span class="w-14 flex-none pr-3 text-right text-faint/60 select-none">1463</span><span class="hidden w-[104px] flex-none text-faint tab:block">00:44:02.904</span><span class="w-14 flex-none text-info">tool</span><span class="pr-6 whitespace-pre text-muted group-data-[wrap=true]:min-w-0 group-data-[wrap=true]:flex-1 group-data-[wrap=true]:whitespace-pre-wrap group-data-[wrap=true]:[overflow-wrap:anywhere]">Bash · pnpm test test/budget</span></div>
+              <div class="flex hover:bg-ink-800/70"><span class="w-14 flex-none pr-3 text-right text-faint/60 select-none">1464</span><span class="hidden w-[104px] flex-none text-faint tab:block">00:44:04.661</span><span class="w-14 flex-none text-faint">out</span><span class="pr-6 whitespace-pre text-muted group-data-[wrap=true]:min-w-0 group-data-[wrap=true]:flex-1 group-data-[wrap=true]:whitespace-pre-wrap group-data-[wrap=true]:[overflow-wrap:anywhere]"> ✓ test/budget/ledger.test.ts (14 tests) 201ms</span></div>
+              <div class="flex hover:bg-ink-800/70 bg-bad/[0.07]"><span class="w-14 flex-none pr-3 text-right text-faint/60 select-none">1465</span><span class="hidden w-[104px] flex-none text-faint tab:block">00:44:04.902</span><span class="w-14 flex-none text-bad">err</span><span class="pr-6 whitespace-pre text-bad group-data-[wrap=true]:min-w-0 group-data-[wrap=true]:flex-1 group-data-[wrap=true]:whitespace-pre-wrap group-data-[wrap=true]:[overflow-wrap:anywhere]"> × test/budget/<mark class="rounded-[2px] bg-accent/25 text-fg">limits.test</mark>.ts &gt; resets at the window boundary</span></div>
+              <div class="flex hover:bg-ink-800/70 bg-bad/[0.07]"><span class="w-14 flex-none pr-3 text-right text-faint/60 select-none">1466</span><span class="hidden w-[104px] flex-none text-faint tab:block">00:44:04.902</span><span class="w-14 flex-none text-bad">err</span><span class="pr-6 whitespace-pre text-bad group-data-[wrap=true]:min-w-0 group-data-[wrap=true]:flex-1 group-data-[wrap=true]:whitespace-pre-wrap group-data-[wrap=true]:[overflow-wrap:anywhere]"> × test/budget/<mark class="rounded-[2px] bg-accent/25 text-fg">limits.test</mark>.ts &gt; carries unused budget to the next window</span></div>
+              <div class="flex hover:bg-ink-800/70 bg-bad/[0.07]"><span class="w-14 flex-none pr-3 text-right text-faint/60 select-none">1467</span><span class="hidden w-[104px] flex-none text-faint tab:block">00:44:04.903</span><span class="w-14 flex-none text-bad">err</span><span class="pr-6 whitespace-pre text-bad group-data-[wrap=true]:min-w-0 group-data-[wrap=true]:flex-1 group-data-[wrap=true]:whitespace-pre-wrap group-data-[wrap=true]:[overflow-wrap:anywhere]"> × test/budget/<mark class="rounded-[2px] bg-accent/25 text-fg">limits.test</mark>.ts &gt; rejects a negative allowance</span></div>
+              <div class="flex hover:bg-ink-800/70"><span class="w-14 flex-none pr-3 text-right text-faint/60 select-none">1468</span><span class="hidden w-[104px] flex-none text-faint tab:block">00:44:05.010</span><span class="w-14 flex-none text-faint">out</span><span class="pr-6 whitespace-pre text-muted group-data-[wrap=true]:min-w-0 group-data-[wrap=true]:flex-1 group-data-[wrap=true]:whitespace-pre-wrap group-data-[wrap=true]:[overflow-wrap:anywhere]">      Tests  3 failed | 45 passed (48)</span></div>
+              <div class="flex hover:bg-ink-800/70"><span class="w-14 flex-none pr-3 text-right text-faint/60 select-none">1469</span><span class="hidden w-[104px] flex-none text-faint tab:block">00:44:05.011</span><span class="w-14 flex-none text-warn">event</span><span class="pr-6 whitespace-pre text-fg group-data-[wrap=true]:min-w-0 group-data-[wrap=true]:flex-1 group-data-[wrap=true]:whitespace-pre-wrap group-data-[wrap=true]:[overflow-wrap:anywhere]">session.tool_failed · Bash "pnpm test test/budget" exited 1</span></div>
+              <div class="flex hover:bg-ink-800/70"><span class="w-14 flex-none pr-3 text-right text-faint/60 select-none">1470</span><span class="hidden w-[104px] flex-none text-faint tab:block">00:44:11.338</span><span class="w-14 flex-none text-fg">agent</span><span class="pr-6 whitespace-pre text-fg group-data-[wrap=true]:min-w-0 group-data-[wrap=true]:flex-1 group-data-[wrap=true]:whitespace-pre-wrap group-data-[wrap=true]:[overflow-wrap:anywhere]">Still failing: limits.ts builds its clock when the module loads, so the clock from the test arrives too late. I'll export a createLimits factory and wire it in index.ts.</span></div>
+              <div class="flex hover:bg-ink-800/70"><span class="w-14 flex-none pr-3 text-right text-faint/60 select-none">1471</span><span class="hidden w-[104px] flex-none text-faint tab:block">00:44:12.002</span><span class="w-14 flex-none text-info">tool</span><span class="pr-6 whitespace-pre text-muted group-data-[wrap=true]:min-w-0 group-data-[wrap=true]:flex-1 group-data-[wrap=true]:whitespace-pre-wrap group-data-[wrap=true]:[overflow-wrap:anywhere]">Read · src/budget/index.ts (1–58)</span></div>
+              <div class="flex hover:bg-ink-800/70"><span class="w-14 flex-none pr-3 text-right text-faint/60 select-none">1472</span><span class="hidden w-[104px] flex-none text-faint tab:block">00:44:20.115</span><span class="w-14 flex-none text-info">tool</span><span class="pr-6 whitespace-pre text-muted group-data-[wrap=true]:min-w-0 group-data-[wrap=true]:flex-1 group-data-[wrap=true]:whitespace-pre-wrap group-data-[wrap=true]:[overflow-wrap:anywhere]">Edit · src/budget/index.ts (+9 −31)</span></div>
+              <div class="flex hover:bg-ink-800/70"><span class="w-14 flex-none pr-3 text-right text-faint/60 select-none">1473</span><span class="hidden w-[104px] flex-none text-faint tab:block">00:44:21.400</span><span class="w-14 flex-none text-info">tool</span><span class="pr-6 whitespace-pre text-muted group-data-[wrap=true]:min-w-0 group-data-[wrap=true]:flex-1 group-data-[wrap=true]:whitespace-pre-wrap group-data-[wrap=true]:[overflow-wrap:anywhere]">Bash · pnpm tsc --noEmit</span></div>
+              <div class="flex hover:bg-ink-800/70 bg-bad/[0.07]"><span class="w-14 flex-none pr-3 text-right text-faint/60 select-none">1474</span><span class="hidden w-[104px] flex-none text-faint tab:block">00:44:26.982</span><span class="w-14 flex-none text-bad">err</span><span class="pr-6 whitespace-pre text-bad group-data-[wrap=true]:min-w-0 group-data-[wrap=true]:flex-1 group-data-[wrap=true]:whitespace-pre-wrap group-data-[wrap=true]:[overflow-wrap:anywhere]">src/budget/index.ts(14,10): error TS2305: Module "./limits" has no exported member "createLimits".</span></div>
+              <div class="flex hover:bg-ink-800/70"><span class="w-14 flex-none pr-3 text-right text-faint/60 select-none">1475</span><span class="hidden w-[104px] flex-none text-faint tab:block">00:44:27.010</span><span class="w-14 flex-none text-warn">event</span><span class="pr-6 whitespace-pre text-fg group-data-[wrap=true]:min-w-0 group-data-[wrap=true]:flex-1 group-data-[wrap=true]:whitespace-pre-wrap group-data-[wrap=true]:[overflow-wrap:anywhere]">session.tool_failed · Bash "pnpm tsc --noEmit" exited 2</span></div>
+              <div class="flex hover:bg-ink-800/70"><span class="w-14 flex-none pr-3 text-right text-faint/60 select-none">1476</span><span class="hidden w-[104px] flex-none text-faint tab:block">00:44:33.540</span><span class="w-14 flex-none text-fg">agent</span><span class="pr-6 whitespace-pre text-fg group-data-[wrap=true]:min-w-0 group-data-[wrap=true]:flex-1 group-data-[wrap=true]:whitespace-pre-wrap group-data-[wrap=true]:[overflow-wrap:anywhere]">index.ts now imports createLimits, which limits.ts does not export yet. Next I'll add the factory to limits.ts.</span></div>
+              <div class="flex hover:bg-ink-800/70"><span class="w-14 flex-none pr-3 text-right text-faint/60 select-none">1477</span><span class="hidden w-[104px] flex-none text-faint tab:block">00:44:42.905</span><span class="w-14 flex-none text-muted">night</span><span class="pr-6 whitespace-pre text-muted group-data-[wrap=true]:min-w-0 group-data-[wrap=true]:flex-1 group-data-[wrap=true]:whitespace-pre-wrap group-data-[wrap=true]:[overflow-wrap:anywhere]">harness result: error_max_turns (40 turns) · 41,208 tokens in, 1,936 out</span></div>
+              <div class="flex hover:bg-ink-800/70"><span class="w-14 flex-none pr-3 text-right text-faint/60 select-none">1478</span><span class="hidden w-[104px] flex-none text-faint tab:block">00:44:42.950</span><span class="w-14 flex-none text-muted">night</span><span class="pr-6 whitespace-pre text-muted group-data-[wrap=true]:min-w-0 group-data-[wrap=true]:flex-1 group-data-[wrap=true]:whitespace-pre-wrap group-data-[wrap=true]:[overflow-wrap:anywhere]">harness exited 1 after 4m 12s</span></div>
+              <div class="flex hover:bg-ink-800/70"><span class="w-14 flex-none pr-3 text-right text-faint/60 select-none">1479</span><span class="hidden w-[104px] flex-none text-faint tab:block">00:44:42.951</span><span class="w-14 flex-none text-warn">event</span><span class="pr-6 whitespace-pre text-fg group-data-[wrap=true]:min-w-0 group-data-[wrap=true]:flex-1 group-data-[wrap=true]:whitespace-pre-wrap group-data-[wrap=true]:[overflow-wrap:anywhere]">step.failed · 1b-refactor.md · attempt 2 of 3 · exit 1</span></div>
+              <div class="flex hover:bg-ink-800/70"><span class="w-14 flex-none pr-3 text-right text-faint/60 select-none">1480</span><span class="hidden w-[104px] flex-none text-faint tab:block">00:44:42.990</span><span class="w-14 flex-none text-muted">night</span><span class="pr-6 whitespace-pre text-muted group-data-[wrap=true]:min-w-0 group-data-[wrap=true]:flex-1 group-data-[wrap=true]:whitespace-pre-wrap group-data-[wrap=true]:[overflow-wrap:anywhere]">left in /srv/work/budget-service on night/2026-12-21_2239/chain-b (6 files changed, not committed)</span></div>
+              <div class="flex hover:bg-ink-800/70"><span class="w-14 flex-none pr-3 text-right text-faint/60 select-none">1481</span><span class="hidden w-[104px] flex-none text-faint tab:block">00:44:43.004</span><span class="w-14 flex-none text-warn">event</span><span class="pr-6 whitespace-pre text-fg group-data-[wrap=true]:min-w-0 group-data-[wrap=true]:flex-1 group-data-[wrap=true]:whitespace-pre-wrap group-data-[wrap=true]:[overflow-wrap:anywhere]">step.skipped · 2b-docs.md · after 1b-refactor.md failed</span></div>
+              <div class="flex hover:bg-ink-800/70"><span class="w-14 flex-none pr-3 text-right text-faint/60 select-none">1482</span><span class="hidden w-[104px] flex-none text-faint tab:block">00:44:43.120</span><span class="w-14 flex-none text-muted">night</span><span class="pr-6 whitespace-pre text-muted group-data-[wrap=true]:min-w-0 group-data-[wrap=true]:flex-1 group-data-[wrap=true]:whitespace-pre-wrap group-data-[wrap=true]:[overflow-wrap:anywhere]">report queued for qwen3.8-27b</span></div>
+                  <div class="flex items-center gap-2 border-t border-line/60 px-3 pt-2 pb-1 font-sans text-[11.5px] text-faint"><i class="dot bg-bad"></i>End of attempt 2 · failed at <span class="font-mono">00:44:43</span></div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Answer: the harness's final answer, or why there is none. -->
+          <section id="p-answer" role="tabpanel" aria-labelledby="t-answer" class="mt-5 max-w-[68ch]" hidden>
+            <p class="flex items-start gap-2 text-[13px] text-muted"><svg class="i mt-0.5 text-warn"><use href="#i-info"/></svg>No final answer: the session reached its turn limit before the agent wrote one. Its last message is below.</p>
+            <figure class="mt-5">
+              <figcaption class="text-[12px] text-faint"><span class="font-mono">00:44:33</span> · last message from claude</figcaption>
+              <blockquote class="mt-2 border-l-2 border-line-strong pl-4 text-[14px] leading-[1.7] text-fg">
+                <p>index.ts now imports <span class="font-mono text-[13px]">createLimits</span>, which limits.ts does not export yet. Next I'll add the factory to limits.ts.</p>
+              </blockquote>
+            </figure>
+            <p class="mt-6 text-[12px] text-faint">Attempt 1 ended without an answer too: its session was lost after the usage-limit wait.</p>
+          </section>
+
+          <!-- Report: the model's report, inside the viewer. -->
+          <section id="p-report" role="tabpanel" aria-labelledby="t-report" class="mt-4" hidden>
+            <div class="mb-2 flex items-center justify-between gap-3">
+              <p class="text-[12px] text-faint">Written by qwen3.8-27b at <span class="font-mono">00:45:31</span></p>
+              <a href="report.html" class="btn-quiet h-7"><svg class="i"><use href="#i-open"/></svg>Open full page</a>
+            </div>
+            <iframe src="report.html" title="Report for 1b-refactor.md, attempt 2" class="block h-[72vh] w-full rounded-panel border border-line bg-ink-950"></iframe>
+          </section>
+
+          <!-- Details: the prompt that ran; on narrow screens also the facts and timeline from the side column. -->
+          <section id="p-details" role="tabpanel" aria-labelledby="t-details" class="mt-5" hidden>
+            <div class="mb-8 grid gap-8 tab:grid-cols-2 desk:hidden">
+              <div>
+                <h2 class="mb-3 text-[11px] font-semibold tracking-wider text-faint uppercase">Details</h2>
+          <dl class="kv text-[12.5px]">
+            <dt>Run</dt><dd><a href="run.html" class="font-mono text-info hover:underline">2026-12-21_2239</a></dd>
+            <dt>Chain</dt><dd>b · step 1 of 2</dd>
+            <dt>Harness</dt><dd class="font-mono">claude</dd>
+            <dt>Attempt</dt><dd>2 of 3 · <span class="font-mono">00:40:31–00:44:43</span></dd>
+            <dt>Ran</dt><dd>4m 12s · 38m 14s in all</dd>
+            <dt>Waited</dt><dd>1h 27m · 17 retries</dd>
+            <dt>Exit</dt><dd><span class="font-mono">1</span> · <span class="font-mono">error_max_turns</span></dd>
+            <dt>Session</dt><dd class="font-mono">e0a95b14</dd>
+            <dt>Working folder</dt><dd class="font-mono text-[12px]">/srv/work/budget-service</dd>
+            <dt>Branch</dt><dd class="font-mono text-[12px]">night/2026-12-21/chain-b</dd>
+          </dl>
+              </div>
+              <div>
+                <h2 class="mb-3 text-[11px] font-semibold tracking-wider text-faint uppercase">Timeline</h2>
+          <ol class="ml-[3px] border-l border-line pl-4">
+            <li class="relative pb-4 last:pb-0">
+              <i class="dot absolute top-[6px] -left-[19.5px] border border-faint bg-ink-900 ring-4 ring-ink-900"></i>
+              <div class="flex items-baseline justify-between gap-3"><span class="min-w-0 text-[12.5px] font-medium text-fg">Queued</span><time class="flex-none font-mono text-[11.5px] text-faint">22:39:02</time></div>
+              <p class="mt-0.5 text-[12px] text-muted">From tonight's inbox snapshot. Chain b, step 1 of 2.</p>
+            </li>
+            <li class="relative pb-4 last:pb-0">
+              <i class="dot absolute top-[6px] -left-[19.5px] bg-info ring-4 ring-ink-900"></i>
+              <div class="flex items-baseline justify-between gap-3"><span class="min-w-0 text-[12.5px] font-medium text-fg">Running</span><time class="flex-none font-mono text-[11.5px] text-faint">22:39:04</time></div>
+              <p class="mt-0.5 text-[12px] text-muted">Attempt 1 · session c71f3e22</p>
+            </li>
+            <li class="relative pb-4 last:pb-0">
+              <i class="dot absolute top-[6px] -left-[19.5px] bg-warn ring-4 ring-ink-900"></i>
+              <div class="flex items-baseline justify-between gap-3"><span class="min-w-0 text-[12.5px] font-medium text-fg">Waiting for budget</span><time class="flex-none font-mono text-[11.5px] text-faint">23:12:40</time></div>
+              <p class="mt-0.5 text-[12px] text-muted">The harness reported its usage limit. Retried every 5 min, 17 times, for 1h 27m.</p>
+            </li>
+            <li class="relative pb-4 last:pb-0">
+              <i class="dot absolute top-[6px] -left-[19.5px] bg-info ring-4 ring-ink-900"></i>
+              <div class="flex items-baseline justify-between gap-3"><span class="min-w-0 text-[12.5px] font-medium text-fg">Retrying</span><time class="flex-none font-mono text-[11.5px] text-faint">00:40:05</time></div>
+              <p class="mt-0.5 text-[12px] text-muted">Resume failed: session not found. Started a fresh session.</p>
+            </li>
+            <li class="relative pb-4 last:pb-0">
+              <i class="dot absolute top-[6px] -left-[19.5px] bg-info ring-4 ring-ink-900"></i>
+              <div class="flex items-baseline justify-between gap-3"><span class="min-w-0 text-[12.5px] font-medium text-fg">Running</span><time class="flex-none font-mono text-[11.5px] text-faint">00:40:31</time></div>
+              <p class="mt-0.5 text-[12px] text-muted">Attempt 2 of 3 · session e0a95b14</p>
+            </li>
+            <li class="relative pb-4 last:pb-0">
+              <i class="dot absolute top-[6px] -left-[19.5px] bg-bad ring-4 ring-ink-900"></i>
+              <div class="flex items-baseline justify-between gap-3"><span class="min-w-0 text-[12.5px] font-medium text-fg">Failed</span><time class="flex-none font-mono text-[11.5px] text-faint">00:44:43</time></div>
+              <p class="mt-0.5 text-[12px] text-muted">Reached max turns (40) and exited 1 after 4m 12s.</p>
+            </li>
+            <li class="relative pb-4 last:pb-0">
+              <i class="dot absolute top-[6px] -left-[19.5px] bg-faint ring-4 ring-ink-900"></i>
+              <div class="flex items-baseline justify-between gap-3"><span class="min-w-0 text-[12.5px] font-medium text-fg">Report written</span><time class="flex-none font-mono text-[11.5px] text-faint">00:45:31</time></div>
+              <p class="mt-0.5 text-[12px] text-muted">qwen3.8-27b, from the log in 2 chunks</p>
+            </li>
+          </ol>
+              </div>
+            </div>
+            <h2 class="text-[11px] font-semibold tracking-wider text-faint uppercase">Prompt</h2>
+            <p class="mt-1 font-mono text-[12px] text-faint">archive/2026-12-21_2239/1b-refactor.md</p>
+            <pre class="mt-3 overflow-x-auto rounded-panel border border-line bg-ink-950 p-4 font-mono text-[12px] leading-relaxed text-muted"><span class="text-faint">---
+chain: b
+max_retries: 2
+---</span>
+<span class="text-fg">Split src/budget into pure functions.</span>
+
+- Move every read of the current time behind one clock that callers pass in.
+- Keep the public API in src/budget/index.ts unchanged.
+- Run pnpm tsc --noEmit and pnpm test; both must pass before you finish.
+- Do not commit.</pre>
+          </section>
+        </div>
+
+        <!-- Desktop side column: facts, then how the step got here. -->
+        <aside class="hidden min-w-0 desk:block" aria-label="Step details">
+          <h2 class="mb-3 text-[11px] font-semibold tracking-wider text-faint uppercase">Details</h2>
+          <dl class="kv text-[12.5px]">
+            <dt>Run</dt><dd><a href="run.html" class="font-mono text-info hover:underline">2026-12-21_2239</a></dd>
+            <dt>Chain</dt><dd>b · step 1 of 2</dd>
+            <dt>Harness</dt><dd class="font-mono">claude</dd>
+            <dt>Attempt</dt><dd>2 of 3 · <span class="font-mono">00:40:31–00:44:43</span></dd>
+            <dt>Ran</dt><dd>4m 12s · 38m 14s in all</dd>
+            <dt>Waited</dt><dd>1h 27m · 17 retries</dd>
+            <dt>Exit</dt><dd><span class="font-mono">1</span> · <span class="font-mono">error_max_turns</span></dd>
+            <dt>Session</dt><dd class="font-mono">e0a95b14</dd>
+            <dt>Working folder</dt><dd class="font-mono text-[12px]">/srv/work/budget-service</dd>
+            <dt>Branch</dt><dd class="font-mono text-[12px]">night/2026-12-21/chain-b</dd>
+          </dl>
+          <h2 class="mt-8 mb-3 text-[11px] font-semibold tracking-wider text-faint uppercase">Timeline</h2>
+          <ol class="ml-[3px] border-l border-line pl-4">
+            <li class="relative pb-4 last:pb-0">
+              <i class="dot absolute top-[6px] -left-[19.5px] border border-faint bg-ink-900 ring-4 ring-ink-900"></i>
+              <div class="flex items-baseline justify-between gap-3"><span class="min-w-0 text-[12.5px] font-medium text-fg">Queued</span><time class="flex-none font-mono text-[11.5px] text-faint">22:39:02</time></div>
+              <p class="mt-0.5 text-[12px] text-muted">From tonight's inbox snapshot. Chain b, step 1 of 2.</p>
+            </li>
+            <li class="relative pb-4 last:pb-0">
+              <i class="dot absolute top-[6px] -left-[19.5px] bg-info ring-4 ring-ink-900"></i>
+              <div class="flex items-baseline justify-between gap-3"><span class="min-w-0 text-[12.5px] font-medium text-fg">Running</span><time class="flex-none font-mono text-[11.5px] text-faint">22:39:04</time></div>
+              <p class="mt-0.5 text-[12px] text-muted">Attempt 1 · session c71f3e22</p>
+            </li>
+            <li class="relative pb-4 last:pb-0">
+              <i class="dot absolute top-[6px] -left-[19.5px] bg-warn ring-4 ring-ink-900"></i>
+              <div class="flex items-baseline justify-between gap-3"><span class="min-w-0 text-[12.5px] font-medium text-fg">Waiting for budget</span><time class="flex-none font-mono text-[11.5px] text-faint">23:12:40</time></div>
+              <p class="mt-0.5 text-[12px] text-muted">The harness reported its usage limit. Retried every 5 min, 17 times, for 1h 27m.</p>
+            </li>
+            <li class="relative pb-4 last:pb-0">
+              <i class="dot absolute top-[6px] -left-[19.5px] bg-info ring-4 ring-ink-900"></i>
+              <div class="flex items-baseline justify-between gap-3"><span class="min-w-0 text-[12.5px] font-medium text-fg">Retrying</span><time class="flex-none font-mono text-[11.5px] text-faint">00:40:05</time></div>
+              <p class="mt-0.5 text-[12px] text-muted">Resume failed: session not found. Started a fresh session.</p>
+            </li>
+            <li class="relative pb-4 last:pb-0">
+              <i class="dot absolute top-[6px] -left-[19.5px] bg-info ring-4 ring-ink-900"></i>
+              <div class="flex items-baseline justify-between gap-3"><span class="min-w-0 text-[12.5px] font-medium text-fg">Running</span><time class="flex-none font-mono text-[11.5px] text-faint">00:40:31</time></div>
+              <p class="mt-0.5 text-[12px] text-muted">Attempt 2 of 3 · session e0a95b14</p>
+            </li>
+            <li class="relative pb-4 last:pb-0">
+              <i class="dot absolute top-[6px] -left-[19.5px] bg-bad ring-4 ring-ink-900"></i>
+              <div class="flex items-baseline justify-between gap-3"><span class="min-w-0 text-[12.5px] font-medium text-fg">Failed</span><time class="flex-none font-mono text-[11.5px] text-faint">00:44:43</time></div>
+              <p class="mt-0.5 text-[12px] text-muted">Reached max turns (40) and exited 1 after 4m 12s.</p>
+            </li>
+            <li class="relative pb-4 last:pb-0">
+              <i class="dot absolute top-[6px] -left-[19.5px] bg-faint ring-4 ring-ink-900"></i>
+              <div class="flex items-baseline justify-between gap-3"><span class="min-w-0 text-[12.5px] font-medium text-fg">Report written</span><time class="flex-none font-mono text-[11.5px] text-faint">00:45:31</time></div>
+              <p class="mt-0.5 text-[12px] text-muted">qwen3.8-27b, from the log in 2 chunks</p>
+            </li>
+          </ol>
+        </aside>
+      </div>
+
+      <script>
+        // Tabs, and the log's Follow and Wrap toggles.
+        const tabs = document.querySelectorAll('[role="tab"]');
+        tabs.forEach((tab) => tab.addEventListener('click', () => tabs.forEach((t) => {
+          const on = t === tab;
+          t.setAttribute('aria-selected', on);
+          t.tabIndex = on ? 0 : -1;
+          document.getElementById(t.getAttribute('aria-controls')).hidden = !on;
+        })));
+        document.querySelectorAll('[data-toggle]').forEach((b) => b.addEventListener('click', () => {
+          const on = b.getAttribute('aria-pressed') !== 'true';
+          b.setAttribute('aria-pressed', on);
+          if (b.dataset.toggle === 'wrap') document.getElementById('log').dataset.wrap = on;
+        }));
+      </script>
+    </main>
+  </div>
+</div>
+
+<!-- Phone: bottom tabs. -->
+<nav class="fixed inset-x-0 bottom-0 z-30 flex h-16 border-t border-line bg-ink-850/95 pb-[env(safe-area-inset-bottom)] backdrop-blur tab:hidden" aria-label="Main">
+  <a class="tabbar-link" href="tonight.html"><svg class="i size-5"><use href="#i-tonight"/></svg>Tonight</a>
+  <a class="tabbar-link" href="runs.html" aria-current="page"><svg class="i size-5"><use href="#i-runs"/></svg>Runs</a>
+  <a class="tabbar-link" href="logs.html"><svg class="i size-5"><use href="#i-logs"/></svg>Logs</a>
+  <a class="tabbar-link" href="prompts.html"><svg class="i size-5"><use href="#i-prompts"/></svg>Prompts</a>
+  <a class="tabbar-link" href="settings.html"><svg class="i size-5"><use href="#i-more"/></svg>More</a>
+</nav>
+</body>
+</html>

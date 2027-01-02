@@ -1,0 +1,136 @@
+<script lang="ts">
+  import Dialog from '../../lib/ui/Dialog.svelte';
+  import { onMount } from 'svelte';
+  import { requestJSON } from '../../lib/api';
+  import { nightly, relative } from '../../lib/format';
+  import { notify, resolve, resolveLoadsOnDestroy } from '../../lib/notices';
+  import Empty from '../../lib/ui/Empty.svelte';
+  import Notice from '../../lib/ui/Notice.svelte';
+  import Icon from '../../lib/ui/Icon.svelte';
+  import SearchField from '../../lib/ui/SearchField.svelte';
+  import Status from '../../lib/ui/Status.svelte';
+  import Switch from '../../lib/ui/Switch.svelte';
+  import { listSchedules, readSchedule, toggleProblem, uiState, type ScheduleList, type ScheduleSummary } from './api';
+
+  export let title = 'Schedules';
+  const pageActive = resolveLoadsOnDestroy('schedules');
+  let data: ScheduleList | null = null;
+  let loading = true;
+  let error = '';
+  let q = '';
+  let state = '';
+  const states = [{ value: '', label: 'All' }, { value: 'problem', label: 'Problems' }, { value: 'waiting', label: 'Waiting' }, { value: 'scheduled', label: 'Scheduled' }, { value: 'disabled', label: 'Disabled' }];
+  let type = '';
+  let confirm: ScheduleSummary | null = null;
+  let wantedEnabled: boolean | null = null;
+  let saving = false;
+  let toggleError = '';
+  let poll: ReturnType<typeof setInterval> | undefined;
+  $: filtered = !!(q || state || type);
+  // No schedule at all: the page is then one invitation, without a count or filters.
+  // It follows the filters that gave data, not what is being typed.
+  let applied = false;
+  $: first = !applied && !!data && data.items.length === 0;
+
+  async function load(background = false) {
+    if (!background) loading = true;
+    try {
+      const asked = filtered;
+      const next = await listSchedules({ q, state, type });
+      if (!pageActive()) return;
+      data = next;
+      applied = asked;
+      error = '';
+      resolve('load:schedules');
+    } catch (reason) {
+      if (!pageActive()) return;
+      if (data) notify({ tone: 'error', text: 'Schedules could not be updated. Try again or check the Activity page.', key: 'load:schedules' });
+      else error = reason instanceof Error ? reason.message : String(reason);
+    } finally { if (pageActive()) loading = false; }
+  }
+
+  function openToggle(item: ScheduleSummary) {
+    confirm = item;
+    wantedEnabled = !item.enabled;
+  }
+
+  function closeToggle() {
+    confirm = null;
+    wantedEnabled = null;
+    toggleError = '';
+  }
+
+  async function toggle() {
+    if (!confirm || wantedEnabled === null) return;
+    const item = confirm;
+    saving = true;
+    toggleError = '';
+    try {
+      const { definition, etag } = await readSchedule(item.id);
+      if (!definition.settings) { toggleError = 'This schedule has invalid settings and must be repaired first.'; return; }
+      const changed = { ...definition, settings: { ...definition.settings, enabled: wantedEnabled } };
+      await requestJSON(`schedules/${encodeURIComponent(item.id)}`, { method: 'PUT', body: changed, etag });
+      closeToggle();
+      await load(true);
+    } catch (reason) { toggleError = toggleProblem(reason); }
+    finally { saving = false; }
+  }
+
+  onMount(() => {
+    load();
+    poll = setInterval(() => load(true), 5000);
+    return () => { if (poll) clearInterval(poll); };
+  });
+</script>
+
+<section data-route="schedules" aria-label={title} class="min-w-0 overflow-x-hidden">
+  <h1 class="sr-only">{title}</h1>
+  {#if data && !first}
+    <div class="flex items-start justify-between gap-4">
+      <p class="pt-1.5 text-sm text-muted">{data.items.filter((item) => item.enabled).length} of {data.items.length} enabled</p>
+      <a href="#schedules/new" class="btn-primary shrink-0"><Icon name="plus" />New schedule</a>
+    </div>
+    <div class="mt-4 grid grid-cols-2 gap-2 tab:flex tab:flex-wrap tab:items-center" role="search" aria-label="Filter schedules">
+      <SearchField class="col-span-2 tab:max-w-[420px] tab:flex-1" label="Search by name or ID" placeholder="Search by name or ID" bind:value={q} on:change={() => load()} />
+      <!-- Five choices or fewer that exclude each other are chips; a longer list is a select. -->
+      <div class="col-span-2 flex flex-wrap items-center gap-1.5" role="group" aria-label="State">
+        {#each states as choice (choice.value)}<button type="button" class="chip" aria-pressed={state === choice.value} on:click={() => { state = choice.value; void load(); }}>{choice.label}</button>{/each}
+      </div>
+      <label class="col-span-2"><span class="sr-only">Rule type</span><select class="input tab:w-auto" bind:value={type} on:change={() => load()}><option value="">All rule types</option><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="cron">Cron</option><option value="interval">Interval</option><option value="script">Script</option></select></label>
+    </div>
+  {/if}
+  {#if loading}<Empty title="Loading schedules…" state="loading" />
+  {:else if error && !data}<Notice class="mt-4" action="Try again" onclick={() => load()}><p>{error}</p></Notice>
+  {:else if first}<Empty title="No schedules yet" description="A schedule runs a prompt on its own timetable."><a class="btn-primary mt-4" href="#schedules/new">New schedule</a></Empty>
+  {:else if data && data.items.length === 0}<Empty title="No schedule matches" />
+  {:else if data}
+    {#if !data.capabilities.enabled}<p class="mt-4 rounded-panel border border-warn/40 bg-warn/10 px-4 py-3 text-warn" role="status">Automatic scheduling is off. Saved prompts will wait.</p>{/if}
+    <ul class="mt-5 divide-y divide-line border-y border-line tab:hidden" aria-label="Schedules">
+      {#each data.items as item (item.id)}
+        <li class="relative py-3">
+          <div class="flex min-w-0 items-start gap-3">
+            <a class="min-h-11 min-w-0 flex-1 after:absolute after:inset-0" href={`#schedules/${encodeURIComponent(item.id)}`}><span class="link block truncate font-medium">{item.name}</span><span class="block truncate font-mono text-xs text-faint">{item.id}</span></a>
+            <Switch class="relative z-10" label={`${item.name} enabled`} checked={item.enabled} onchange={() => openToggle(item)} />
+          </div>
+          <p class="mt-1 text-xs text-muted">{item.summary || '—'}{#if item.issue}<span class="ml-2 text-bad">{item.issue.error}</span>{/if}</p>
+          <p class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs"><span>{item.next_at ? relative(item.next_at) : item.state}</span><span class="font-mono text-faint">{nightly(item.next_at, { timeZone: item.timezone }) || '—'}</span>{#if item.last_run}<Status state={uiState(item.last_run.status)} />{:else}<span class="text-faint">No runs yet</span>{/if}</p>
+        </li>
+      {/each}
+    </ul>
+    <div class="mt-5 hidden overflow-x-auto tab:block">
+      <table class="tbl min-w-[620px]" aria-label="Schedules">
+        <thead><tr><th>Name</th><th>Rule</th><th>Next due</th><th>Last run</th><th class="text-center">On</th></tr></thead>
+        <tbody>{#each data.items as item (item.id)}<tr>
+          <td class="relative py-2"><a class="link font-medium after:absolute after:inset-0" href={`#schedules/${encodeURIComponent(item.id)}`}>{item.name}</a><span class="ml-2 font-mono text-xs text-faint">{item.id}</span></td>
+          <td class="py-2 text-muted">{item.summary || '—'}{#if item.issue}<span class="mt-1 block text-xs text-bad">{item.issue.error}</span>{/if}</td>
+          <td class="py-2"><span class:item-state-bad={item.issue}>{item.next_at ? relative(item.next_at) : item.state}</span><span class="block font-mono text-xs text-faint">{nightly(item.next_at, { timeZone: item.timezone }) || '—'}</span></td>
+          <td class="py-2">{#if item.last_run}<a class="relative z-10" href={`#step/${encodeURIComponent(item.last_run.id)}/${encodeURIComponent(item.last_run.step)}`}><Status state={uiState(item.last_run.status)} /></a>{:else}<span class="text-faint">No runs yet</span>{/if}</td>
+          <td class="py-2 text-center"><Switch class="relative z-10" label={`${item.name} enabled`} checked={item.enabled} onchange={() => openToggle(item)} /><span class="sr-only">{uiState(item.state)}</span></td>
+        </tr>{/each}</tbody>
+      </table>
+    </div>
+    {#if data.capabilities.scan_issues.length}<section class="panel mt-5 p-4" aria-labelledby="scan-issues"><h2 id="scan-issues" class="heading">Entries that need attention</h2>{#each data.capabilities.scan_issues as issue}<p class="mt-2"><span class="font-mono">{issue.entry}</span> · <span class="text-bad">{issue.issue.error}</span></p>{/each}</section>{/if}
+  {/if}
+
+  {#if confirm && wantedEnabled !== null}<Dialog title={wantedEnabled ? 'Enable schedule' : 'Disable schedule'} confirm={wantedEnabled ? 'Enable' : 'Disable'} busy={saving} error={toggleError} onclose={closeToggle} onconfirm={toggle}><p class="mt-2 text-muted">{wantedEnabled ? 'The next occurrence will be calculated before this schedule is enabled.' : 'Future runs will stop. An active run can finish.'}</p></Dialog>{/if}
+</section>

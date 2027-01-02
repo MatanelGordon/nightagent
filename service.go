@@ -39,7 +39,7 @@ func serve(ctx context.Context, s *settings, listen func(network, address string
 	e.started(listener.Addr().String(), fmt.Sprintf("NightAgent %s listening on %s%s", version, listener.Addr(), s.str("server", "base_path")))
 	e.startLoop()
 	if err = e.startRecurring(); err != nil { // The inbox must keep working.
-		events.emit(scheduleUnavailable, where{}, "Recurring prompts are off until NightAgent is restarted: "+err.Error(), fields{"err": err})
+		events.emit(scheduleUnavailable, where{}, "Schedules are off until NightAgent is restarted: "+err.Error(), fields{"err": err})
 	}
 	serving, stopServing := context.WithCancel(ctx)
 	srv := &http.Server{ErrorLog: serverLog, Handler: e.handler(), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second, BaseContext: func(net.Listener) context.Context { return serving }}
@@ -70,7 +70,32 @@ func serve(ctx context.Context, s *settings, listen func(network, address string
 // recovery, and before any work.
 func (e *engine) started(address, message string) {
 	events.emit(serviceStarted, where{}, message, fields{"version": version, "mode": e.mode, "address": address, "previous_stop": e.previous.Stop, "runs": len(e.runs)})
+	e.noteMissingSettings()
+	e.noteUncheckedOutputDir()
+	e.noteModelURLCredential()
 	noteRemoved(where{}, e.s.removed)
+}
+
+func (e *engine) noteModelURLCredential() {
+	if warning := modelURLCredentialWarning(e.s); warning != "" {
+		events.emit(settingsURLSecret, where{}, warning, fields{"settings": modelURLCredentialFields(e.s), "err": warning})
+	}
+}
+
+// noteMissingSettings warns when there is no settings file. That is allowed,
+// but it is also how an unmounted configuration folder looks.
+func (e *engine) noteMissingSettings() {
+	if err := e.s.missing; err != nil {
+		events.emit(settingsFileMissing, where{}, "There is no settings file at "+e.s.file+", so the defaults are used", fields{"path": e.s.file, "err": err})
+	}
+}
+
+// noteUncheckedOutputDir warns when harness.output_dir could not be checked. Its
+// disk may come later, so the start goes on.
+func (e *engine) noteUncheckedOutputDir() {
+	if problem := e.s.outputProblem; problem != nil {
+		events.emit(settingsOutputDir, where{}, "NightAgent started, but prompts that are told its output folder fail until it is repaired: "+problem.Error(), fields{"path": outputDir(e.s), "err": problem})
+	}
 }
 
 // startFailed records an error that came before there was an engine. Without
@@ -197,7 +222,7 @@ func (e *engine) await(ctx context.Context, r *run) error {
 		case <-tick.C:
 			e.mu.Lock()
 			finished := !r.Finished.IsZero()
-			if e.s.str("report", "url") != "" {
+			if _, reports := e.s.modelFor("report"); reports {
 				for _, p := range r.Steps {
 					if p.Report == "generating" || p.Report == "queued" && p.ReportNext.IsZero() {
 						finished = false
@@ -266,14 +291,22 @@ func (e *engine) shutdown(reason string, err error) {
 		}
 		e.mu.Unlock()
 		e.tasks.Wait()
+		// After the last task, so that no call of a run is cut short: the
+		// connections of the sources end here. A source that did not close
+		// is named in the last record.
+		closeErr := e.closeAllSources()
 		if err != nil {
 			phase := "running"
 			if !looping {
 				phase = "start"
 			}
-			events.close(serviceFailed, "NightAgent stopped because of an error: "+err.Error(), fields{"phase": phase, "err": err})
+			cause := err
+			if closeErr != nil {
+				cause = errors.Join(err, closeErr)
+			}
+			events.close(serviceFailed, "NightAgent stopped because of an error: "+err.Error(), fields{"phase": phase, "err": cause})
 		} else {
-			events.close(serviceStopped, "NightAgent stopped", fields{"mode": e.mode, "reason": reason, "uptime_s": int(time.Since(e.opened).Seconds())})
+			events.close(serviceStopped, stoppedMessage(closeErr), fields{"mode": e.mode, "reason": reason, "uptime_s": int(time.Since(e.opened).Seconds())})
 		}
 		e.lock.Close()
 	})

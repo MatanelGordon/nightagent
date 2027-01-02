@@ -176,7 +176,7 @@ func (e *engine) filesReadRoot(ref filesAPIRef) (*filesDir, *settings, error) {
 			if e.queueFault != nil {
 				err = queueUnavailableError(e.queueFault)
 			} else if _, ok := queueFind(e.queue, ref.name); !ok {
-				err = filesNotFound("This queue entry does not exist.")
+				err = filesNotFound("This prompt is not in the chain.")
 			} else {
 				s = e.s
 			}
@@ -278,6 +278,8 @@ func (e *engine) uploadPromptFile(r *http.Request, ref filesAPIRef) error {
 		return newScheduleError(http.StatusRequestEntityTooLarge, "too_large", fmt.Sprintf("The file is larger than files.max_mb (%d MiB).", limit>>20))
 	}
 
+	e.draftMu.RLock()
+	defer e.draftMu.RUnlock()
 	e.mu.Lock()
 	s, err = e.promptFilesWritableLocked(ref.name)
 	if err == nil {
@@ -347,6 +349,8 @@ func uploadTarget(root *filesDir, rel string) (fs.FileInfo, error) {
 }
 
 func (e *engine) deletePromptFiles(ctx context.Context, ref filesAPIRef) error {
+	e.draftMu.RLock()
+	defer e.draftMu.RUnlock()
 	e.mu.Lock()
 	s, err := e.promptFilesWritableLocked(ref.name)
 	var root *filesDir

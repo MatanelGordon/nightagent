@@ -13,22 +13,65 @@ import (
 // The prompt API: one prompt read, saved, renamed or deleted, and two prompts
 // swapped in their chain order.
 
+func (e *engine) promptListAPI(w http.ResponseWriter, r *http.Request, s *settings) {
+	list, err := scanPrompts(s, s.folder("inbox"))
+	if err != nil {
+		failedRequest(r, 500, err)
+		apiError(w, 500, err)
+		return
+	}
+	respond(w, list)
+}
+
+func (e *engine) promptReorderAPI(w http.ResponseWriter, r *http.Request) {
+	var input struct{ First, Second string }
+	if err := readJSON(w, r, &input); err != nil {
+		apiError(w, 400, err)
+		return
+	}
+	e.draftMu.RLock()
+	defer e.draftMu.RUnlock()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if err := swapPrompts(e.s, input.First, input.Second); err != nil {
+		var wrong wrongInput
+		if !errors.As(err, &wrong) {
+			promptFailed(input.First, "reorder", err)
+		}
+		apiError(w, 409, err)
+		return
+	}
+	events.emit(promptReordered, where{}, fmt.Sprintf("The prompts %s and %s changed places", input.First, input.Second), fields{"first": input.First, "second": input.Second})
+	respond(w, map[string]bool{"ok": true})
+}
+
+type promptInput struct {
+	Content, Original string
+	Draft             bool
+}
+
 func (e *engine) promptAPI(w http.ResponseWriter, r *http.Request, name string) {
 	if !safeName(name) {
 		apiError(w, 400, errors.New("invalid prompt filename"))
 		return
 	}
+	var input promptInput
+	if r.Method == http.MethodPut {
+		if err := readJSON(w, r, &input); err != nil {
+			apiError(w, 400, err)
+			return
+		}
+	}
+	if r.Method != http.MethodGet {
+		e.draftMu.RLock()
+		defer e.draftMu.RUnlock()
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
 	dir := e.s.folder("inbox")
 	path := filepath.Join(dir, name)
-	info, existsErr := os.Lstat(path)
-	if existsErr != nil && !errors.Is(existsErr, fs.ErrNotExist) { // Not a wrong name: the inbox cannot be searched.
-		failedRequest(r, 500, existsErr)
-		apiError(w, 500, existsErr)
-		return
-	}
-	exists := existsErr == nil && info.Mode().IsRegular()
-	if existsErr == nil && !exists {
-		apiError(w, 400, errors.New("prompt must be a regular file"))
+	exists, ok := promptExists(w, r, path)
+	if !ok {
 		return
 	}
 	switch r.Method {
@@ -43,7 +86,7 @@ func (e *engine) promptAPI(w http.ResponseWriter, r *http.Request, name string) 
 		}
 		respond(w, map[string]string{"name": name, "content": string(b)})
 	case "PUT":
-		e.putPrompt(w, r, dir, name, exists)
+		e.putPrompt(w, r, dir, name, exists, input)
 	case "DELETE":
 		// The files folder is set aside before the prompt goes and put back if
 		// it cannot go (prompt_files_remove.go). A folder that another waiting
@@ -77,13 +120,42 @@ func (e *engine) promptAPI(w http.ResponseWriter, r *http.Request, name string) 
 	}
 }
 
+// promptExists says whether a prompt has this path. When that cannot be told,
+// or something else has it, it answers the request and is not ok.
+func promptExists(w http.ResponseWriter, r *http.Request, path string) (exists, ok bool) {
+	info, err := os.Lstat(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return false, true
+	case err != nil: // Not a wrong name: the inbox cannot be searched.
+		failedRequest(r, 500, err)
+		apiError(w, 500, err)
+	case !info.Mode().IsRegular():
+		apiError(w, 400, errors.New("prompt must be a regular file"))
+	default:
+		return true, true
+	}
+	return false, false
+}
+
 // putPrompt creates, changes or renames a prompt. original in the body is the
-// name before a rename.
-func (e *engine) putPrompt(w http.ResponseWriter, r *http.Request, dir, name string, exists bool) {
-	var input struct{ Content, Original string }
-	if err := readJSON(w, r, &input); err != nil {
-		apiError(w, 400, err)
+// name before a rename. draft creates the prompt under its draft name.
+func (e *engine) putPrompt(w http.ResponseWriter, r *http.Request, dir, name string, exists bool, input promptInput) {
+	if issue := promptSaveIssue(input.Content); issue != nil {
+		respondError(w, r, issue)
 		return
+	}
+	if input.Draft {
+		if input.Original != "" {
+			respondError(w, r, invalidRequest("Only a new prompt can be saved as a draft. Leave original empty."))
+			return
+		}
+		pattern, byName := regexp.MustCompile(e.s.str("chains", "pattern")), e.s.flag("folders", "schedule_by_name")
+		name = draftName(pattern, byName, name)
+		var ok bool
+		if exists, ok = promptExists(w, r, filepath.Join(dir, name)); !ok {
+			return
+		}
 	}
 	saved := fields{"file": name, "created": !exists, "bytes": len(input.Content)}
 	switch {
@@ -155,10 +227,28 @@ func (e *engine) putPrompt(w http.ResponseWriter, r *http.Request, dir, name str
 			return
 		}
 		saved["was"], saved["created"] = input.Original, false
-	case input.Original == "" && exists:
-		apiError(w, 409, errors.New("prompt already exists"))
-		return
-	case input.Original != "" && !exists:
+	case input.Original == "":
+		raw := []byte(input.Content)
+		var err error
+		switch {
+		case exists:
+			err = fs.ErrExist
+		case input.Draft:
+			e.mu.Unlock()
+			err = e.enqueuePrompt(r.Context(), "", name, raw, "", true)
+			e.mu.Lock()
+		default:
+			inbox := folderSource{inbox: dir}
+			err = inbox.Put(r.Context(), name, raw, false)
+			if err != nil && !errors.Is(err, fs.ErrExist) {
+				promptFailed(name, "save", err)
+			}
+		}
+		if err != nil {
+			respondError(w, r, draftWriteError(name, "", err))
+			return
+		}
+	case !exists:
 		apiError(w, 404, errors.New("original prompt no longer exists"))
 		return
 	default:
@@ -169,7 +259,7 @@ func (e *engine) putPrompt(w http.ResponseWriter, r *http.Request, dir, name str
 		}
 	}
 	events.emit(promptSaved, where{}, "The prompt "+name+" was saved", saved)
-	respond(w, map[string]bool{"ok": true})
+	respond(w, map[string]any{"ok": true, "name": name})
 }
 
 // renamePrompt writes the prompt under its new name and removes the old one.
@@ -196,15 +286,31 @@ type wrongInput struct{ error }
 func (w wrongInput) Unwrap() error { return w.error }
 
 func swapPrompts(s *settings, first, second string) error {
+	return swapPromptsPattern(s.folder("inbox"), regexp.MustCompile(s.str("chains", "pattern")), first, second)
+}
+
+// swappedNames gives the names of two prompts with their order numbers exchanged.
+func swappedNames(pattern *regexp.Regexp, first, second string) (newFirst, newSecond string, err error) {
 	if !safeName(first) || !safeName(second) || first == second {
-		return wrongInput{errors.New("select two distinct prompt files")}
+		return "", "", wrongInput{errors.New("select two distinct prompt files")}
 	}
-	pattern := regexp.MustCompile(s.str("chains", "pattern"))
 	a, b := pattern.FindStringSubmatchIndex(first), pattern.FindStringSubmatchIndex(second)
 	if a == nil || b == nil || a[2] < 0 || b[2] < 0 {
-		return wrongInput{errors.New("filenames must match the chain pattern")}
+		return "", "", wrongInput{errors.New("filenames must match the chain pattern")}
 	}
-	dir := s.folder("inbox")
+	newFirst = first[:a[2]] + second[b[2]:b[3]] + first[a[3]:]
+	newSecond = second[:b[2]] + first[a[2]:a[3]] + second[b[3]:]
+	if !safeName(newFirst) || !safeName(newSecond) || newFirst == newSecond {
+		return "", "", wrongInput{errors.New("cannot reorder these names")}
+	}
+	return newFirst, newSecond, nil
+}
+
+func swapPromptsPattern(dir string, pattern *regexp.Regexp, first, second string) error {
+	newFirst, newSecond, err := swappedNames(pattern, first, second)
+	if err != nil {
+		return err
+	}
 	firstPath, secondPath := filepath.Join(dir, first), filepath.Join(dir, second)
 	for _, path := range []string{firstPath, secondPath} {
 		info, err := os.Lstat(path)
@@ -217,11 +323,6 @@ func swapPrompts(s *settings, first, second string) error {
 		if !info.Mode().IsRegular() {
 			return wrongInput{errors.New("prompt must be a regular file")}
 		}
-	}
-	newFirst := first[:a[2]] + second[b[2]:b[3]] + first[a[3]:]
-	newSecond := second[:b[2]] + first[a[2]:a[3]] + second[b[3]:]
-	if !safeName(newFirst) || !safeName(newSecond) || newFirst == newSecond {
-		return wrongInput{errors.New("cannot reorder these names")}
 	}
 	for _, name := range []string{newFirst, newSecond} {
 		if name == first || name == second {

@@ -1,0 +1,810 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Run · NightAgent</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;family=Space+Grotesk:wght@500;700&amp;display=swap">
+<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.3.5/dist/index.global.js"></script>
+<style type="text/tailwindcss">
+@theme {
+  --color-ink-950: #090b18; --color-ink-900: #0e1022; --color-ink-850: #11142b; --color-ink-800: #161936;
+  --color-ink-700: #1d2143; --color-ink-600: #262b52;
+  --color-line: #2b3055; --color-line-strong: #3a416c;
+  --color-fg: #ecedf6; --color-muted: #a3a7c7; --color-faint: #6f74a0;
+  --color-accent: #f2b84b; --color-accent-hi: #ffcd70; --color-accent-ink: #1a1722;
+  --color-info: #9b9fff; --color-ok: #4fd18b; --color-bad: #ffa1a9; --color-warn: #ffd37d;
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --font-display: "Space Grotesk", "Inter", ui-sans-serif, sans-serif;
+  --radius-ctl: 6px; --radius-panel: 10px; --radius-float: 14px;
+  --shadow-float: 0 24px 60px #000b, 0 0 0 1px #ffffff08;
+  --breakpoint-tab: 620px; --breakpoint-desk: 1100px;
+}
+@layer base {
+  :root { color-scheme: dark; }
+  html, body { background: var(--color-ink-900); color: var(--color-fg); }
+  body { font-family: var(--font-sans); font-size: 13px; line-height: 1.45; -webkit-font-smoothing: antialiased; }
+  :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; border-radius: 4px; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+}
+@layer components {
+  .i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .btn-primary { @apply inline-flex h-8 items-center gap-1.5 rounded-ctl bg-accent px-3 text-[13px] font-semibold text-accent-ink hover:bg-accent-hi; }
+  .btn { @apply inline-flex h-8 items-center gap-1.5 rounded-ctl border border-line px-3 text-[13px] font-medium text-fg hover:bg-ink-700; }
+  .btn-quiet { @apply inline-flex h-8 items-center gap-1.5 rounded-ctl px-2.5 text-[13px] font-medium text-muted hover:bg-ink-700 hover:text-fg; }
+  .btn-icon { @apply inline-grid size-8 place-items-center rounded-ctl text-muted hover:bg-ink-700 hover:text-fg; }
+  .seg { @apply inline-flex items-stretch rounded-ctl border border-line bg-ink-950/50 p-0.5; }
+  .seg-item { @apply inline-flex h-7 items-center gap-1.5 rounded-[5px] px-2.5 text-[12.5px] font-medium text-muted hover:text-fg; }
+  .seg-item[aria-pressed="true"] { @apply bg-ink-700 text-fg; }
+  .tabs { @apply flex gap-1 border-b border-line; }
+  .tab { @apply -mb-px inline-flex h-9 items-center gap-1.5 border-b-2 border-transparent px-3 text-[13px] font-medium text-muted hover:text-fg; }
+  .tab[aria-selected="true"] { @apply border-accent text-fg; }
+  .chip { @apply inline-flex h-7 items-center gap-1.5 rounded-full border border-line px-2.5 text-[12px] text-muted hover:border-line-strong hover:text-fg; }
+  .chip[aria-pressed="true"] { @apply border-accent/50 bg-accent/10 text-fg; }
+  .st { @apply inline-flex items-center gap-1.5 whitespace-nowrap text-[12px] text-muted; }
+  .dot { @apply inline-block size-1.5 flex-none rounded-full; }
+  .label { @apply text-[12px] font-medium text-muted; }
+  .input { @apply h-8 w-full rounded-ctl border border-line-strong bg-ink-950 px-2.5 text-[13px] text-fg placeholder:text-faint focus:border-accent/60 focus:outline-none; }
+  .help { @apply text-[12px] text-faint; }
+  .kv { @apply grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-1.5 text-[13px]; }
+  .kv dt { @apply text-faint; } .kv dd { @apply m-0 min-w-0 break-words text-fg; }
+  .tbl { @apply w-full border-collapse text-[13px]; }
+  .tbl th { @apply h-8 whitespace-nowrap border-b border-line px-3 text-left text-[11px] font-semibold uppercase tracking-wider text-faint; }
+  .tbl td { @apply h-9 border-b border-line/60 px-3 align-middle; }
+  .tbl tbody tr:hover { @apply bg-ink-800; }
+  .tbl tr[aria-selected="true"] { @apply bg-ink-700 shadow-[inset_2px_0_0_var(--color-accent)]; }
+  .panel { @apply rounded-panel border border-line bg-ink-800; }
+  .float { @apply rounded-float border border-line-strong bg-ink-800 shadow-float; }
+  .kbd { @apply inline-grid h-5 min-w-5 place-items-center rounded border border-line px-1 font-mono text-[11px] text-faint; }
+  .rail-link { @apply flex h-9 items-center gap-3 rounded-ctl px-2.5 text-[13px] font-medium text-muted hover:bg-ink-700 hover:text-fg; }
+  .rail-link[aria-current="page"] { @apply bg-ink-700 text-fg shadow-[inset_2px_0_0_var(--color-accent)]; }
+  .tabbar-link { @apply flex flex-1 flex-col items-center justify-center gap-1 text-[11px] font-medium text-faint; }
+  .tabbar-link[aria-current="page"] { @apply text-accent; }
+}
+</style>
+<style>
+/* Lanes: the running step's slow diagonal sweep. The template's reduced-motion rule stops it too. */
+.lane-run {
+  --sweep: color-mix(in srgb, var(--color-info) 9%, transparent);
+  background-image: linear-gradient(135deg, var(--sweep) 25%, transparent 25% 50%, var(--sweep) 50% 75%, transparent 75%);
+  background-size: 20px 20px;
+  animation: lane-sweep 1.8s linear infinite;
+}
+@keyframes lane-sweep { to { background-position: 20px 0; } }
+@media (prefers-reduced-motion: reduce) { .lane-run { animation: none; } }
+/* Chains flow: the running edge's flowing dash, the blocked and planned dashes. */
+.edge-flow { stroke-dasharray: 6 4; animation: edge-flow 0.9s linear infinite; }
+@keyframes edge-flow { to { stroke-dashoffset: -10; } }
+.edge-dash { stroke-dasharray: 4 4; }
+.edge-dep { stroke-dasharray: 5 4; }
+/* Phone: 2 px vertical connectors between stacked nodes, a 5 px handle at each end. */
+.conn { position: relative; z-index: 1; width: 2px; margin-inline: auto; }
+.conn::before, .conn::after { content: ""; position: absolute; left: -1.5px; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+.conn::before { top: -2.5px; }
+.conn::after { bottom: -2.5px; }
+.conn-ok { color: var(--color-ok); background: color-mix(in srgb, var(--color-ok) 60%, transparent); }
+.conn-flow { color: var(--color-info); background: repeating-linear-gradient(to bottom, var(--color-info) 0 6px, transparent 6px 10px); animation: conn-flow 0.9s linear infinite; }
+@keyframes conn-flow { to { background-position: 0 10px; } }
+.conn-bad { color: var(--color-bad); background: repeating-linear-gradient(to bottom, var(--color-bad) 0 4px, transparent 4px 8px); }
+.conn-faint { color: var(--color-faint); background: var(--color-line-strong); }
+/* A node is one link (its name, stretched over the node): show the focus ring on the whole node. */
+.flow-node:has(.flow-link:focus-visible) { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.flow-link:focus-visible { outline: none; }
+@media (prefers-reduced-motion: reduce) { .edge-flow, .conn-flow { animation: none; } }
+</style>
+</head>
+<body class="min-h-screen">
+<!-- One icon set for every page: 24 px, 1.6 stroke, round caps. Use <svg class="i"><use href="#i-name"/></svg>. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-tonight" viewBox="0 0 24 24"><path d="M20 15.5A8 8 0 0 1 8.5 4 8.2 8.2 0 1 0 20 15.5Z"/></symbol>
+  <symbol id="i-runs" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/><circle cx="19" cy="18" r="1.5"/></symbol>
+  <symbol id="i-logs" viewBox="0 0 24 24"><path d="M5 5h14M5 9.5h14M5 14h8M5 18.5h5"/><circle cx="17" cy="16.5" r="3"/><path d="m19.2 18.7 2 2"/></symbol>
+  <symbol id="i-prompts" viewBox="0 0 24 24"><path d="M6 3.5h8l4 4v13H6z"/><path d="M14 3.5v4h4M9 12h6M9 15.5h6"/></symbol>
+  <symbol id="i-schedules" viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4M8 14h3"/></symbol>
+  <symbol id="i-reports" viewBox="0 0 24 24"><path d="M5 4h14v16H5z"/><path d="M8.5 8.5h7M8.5 12h7M8.5 15.5h4"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="18.5" cy="12" r="1"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="m8 5.5 11 6.5-11 6.5z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8.5 5.5v13M15.5 5.5v13"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="1.5"/></symbol>
+  <symbol id="i-retry" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 0 1 13-5.1L20 9.5M20 4.5v5h-5M19.5 12a7.5 7.5 0 0 1-13 5.1L4 14.5M4 19.5v-5h5"/></symbol>
+  <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 5h16l-6 7.5V19l-4-2v-4.5z"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m8 10 4 4 4-4"/></symbol>
+  <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m10 8 4 4-4 4"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></symbol>
+  <symbol id="i-ask" viewBox="0 0 24 24"><path d="M5 19V7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H8z"/><path d="M9 9.5h6M9 12.5h4"/></symbol>
+  <symbol id="i-open" viewBox="0 0 24 24"><path d="M8 16 16 8M10 8h6v6"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="m7.5 10 2.5 2-2.5 2M12.5 14.5h4"/></symbol>
+  <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M14 7l5 5-5 5"/></symbol>
+  <symbol id="i-event" viewBox="0 0 24 24"><path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/></symbol>
+  <symbol id="i-step" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v6M12 15v6"/></symbol>
+  <symbol id="i-chain" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="18.5" cy="12" r="2"/><path d="M7.5 12h2.5M14 12h2.5"/></symbol>
+  <symbol id="i-sources" viewBox="0 0 24 24"><ellipse cx="12" cy="6.5" rx="7" ry="2.5"/><path d="M5 6.5v11c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-11M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14"/></symbol>
+  <symbol id="i-follow" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-grip" viewBox="0 0 24 24"><circle cx="9" cy="7" r="1"/><circle cx="15" cy="7" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="17" r="1"/><circle cx="15" cy="17" r="1"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8v.1"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17v.1"/></symbol>
+  <symbol id="i-git" viewBox="0 0 24 24"><circle cx="6.5" cy="6" r="2"/><circle cx="6.5" cy="18" r="2"/><circle cx="17.5" cy="9" r="2"/><path d="M6.5 8v8M17.5 11c0 3-3 4-9 5"/></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24"><path d="m9 8-4 4 4 4M15 8l4 4-4 4"/></symbol>
+  <symbol id="i-sql" viewBox="0 0 24 24"><ellipse cx="12" cy="6.5" rx="7" ry="2.5"/><path d="M5 6.5v11c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-11"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.1M4.5 12h.1M4.5 18h.1"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M5 19h4l10-10-4-4L5 15z"/><path d="m13.5 6.5 4 4"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4.5 9V6A1.5 1.5 0 0 1 6 4.5h3M15 4.5h3A1.5 1.5 0 0 1 19.5 6v3M19.5 15v3a1.5 1.5 0 0 1-1.5 1.5h-3M9 19.5H6A1.5 1.5 0 0 1 4.5 18v-3"/></symbol>
+  <symbol id="i-moon-mark" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M19.1 15.2A8 8 0 0 1 8.8 4.9a8.2 8.2 0 1 0 10.3 10.3ZM17 3l.7 2.1L20 6l-2.3.8L17 9l-.8-2.2L14 6l2.2-.9L17 3Z"/></symbol>
+</svg>
+
+<div class="min-h-screen tab:grid tab:grid-cols-[64px_minmax(0,1fr)] desk:grid-cols-[232px_minmax(0,1fr)]">
+  <!-- Rail: icons from 620 px, labels from 1100 px; the bottom tab bar replaces it on a phone. -->
+  <aside class="hidden border-r border-line bg-ink-850 tab:sticky tab:top-0 tab:flex tab:h-screen tab:flex-col tab:gap-6 tab:px-3 tab:py-4" aria-label="Main">
+    <a href="tonight.html" class="flex h-9 items-center gap-2.5 px-1.5" aria-label="NightAgent">
+      <span class="grid size-8 place-items-center rounded-[9px] border border-[#625035] bg-[#2d2530] text-accent"><svg class="i size-5"><use href="#i-moon-mark"/></svg></span>
+      <span class="hidden font-display text-[17px] font-bold tracking-tight desk:inline">NightAgent</span>
+    </a>
+    <nav class="flex flex-col gap-0.5">
+      <a class="rail-link" href="tonight.html"><svg class="i"><use href="#i-tonight"/></svg><span class="hidden desk:inline">Tonight</span></a>
+      <a class="rail-link" href="runs.html" aria-current="page"><svg class="i"><use href="#i-runs"/></svg><span class="hidden desk:inline">Runs</span></a>
+      <a class="rail-link" href="logs.html"><svg class="i"><use href="#i-logs"/></svg><span class="hidden desk:inline">Logs</span></a>
+      <a class="rail-link" href="prompts.html"><svg class="i"><use href="#i-prompts"/></svg><span class="hidden desk:inline">Prompts</span><span class="ml-auto hidden font-mono text-[11px] text-faint desk:inline">5</span></a>
+      <a class="rail-link" href="schedules.html"><svg class="i"><use href="#i-schedules"/></svg><span class="hidden desk:inline">Schedules</span></a>
+      <a class="rail-link" href="responses.html"><svg class="i"><use href="#i-reports"/></svg><span class="hidden desk:inline">Reports</span></a>
+    </nav>
+    <div class="mt-auto flex flex-col gap-1">
+      <a class="rail-link" href="settings.html"><svg class="i"><use href="#i-settings"/></svg><span class="hidden desk:inline">Settings</span></a>
+      <p class="flex h-8 items-center gap-2 px-2.5 text-[12px] text-faint"><i class="dot bg-ok"></i><span class="hidden desk:inline">Service online · 0.2.0</span></p>
+    </div>
+  </aside>
+
+  <div class="min-w-0 pb-16 tab:pb-0">
+    <!-- Top bar: where you are, the palette, the live run. -->
+    <header class="sticky top-0 z-20 flex h-[52px] items-center gap-3 border-b border-line bg-ink-900/90 px-4 backdrop-blur tab:px-6">
+      <div class="min-w-0 flex-1">
+        <p class="truncate text-[15px] font-semibold"><a href="runs.html" class="mr-1 inline-grid size-8 place-items-center rounded-ctl align-middle text-muted hover:bg-ink-700 hover:text-fg tab:hidden" aria-label="Back"><svg class="i"><use href="#i-back"/></svg></a><a href="runs.html" class="hidden text-muted hover:text-fg tab:inline ">Runs</a><span class="mx-2 hidden text-faint tab:inline">/</span><span class="font-mono font-medium">2026-12-21_2239</span></p>
+      </div>
+      <button type="button" class="hidden h-8 w-[300px] items-center gap-2 rounded-ctl border border-line bg-ink-950/60 px-2.5 text-[13px] text-faint hover:border-line-strong desk:flex">
+        <svg class="i"><use href="#i-search"/></svg><span class="flex-1 text-left">Go to a run, step, page…</span><span class="kbd">⌘K</span>
+      </button>
+      <a href="run.html" class="hidden h-8 items-center gap-2 rounded-full border border-line px-3 text-[12px] hover:border-line-strong tab:flex">
+        <i class="dot animate-pulse bg-info"></i><span class="font-mono">2026-12-21_2239</span><span class="text-faint">3/5</span>
+      </a>
+      <button type="button" class="btn-icon desk:hidden" aria-label="Search"><svg class="i"><use href="#i-search"/></svg></button>
+    </header>
+
+    <main class="px-4 py-5 tab:px-6 tab:py-6">
+      <!-- Header: which run, its state, the facts, and what you can do. -->
+      <header class="flex flex-wrap items-start gap-x-8 gap-y-4 border-b border-line pb-5">
+        <div class="min-w-0 flex-1">
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <h1 class="font-mono text-[18px] font-medium tracking-tight">2026-12-21_2239</h1>
+            <span class="st text-[13px]"><i class="dot animate-pulse bg-info"></i>Running</span>
+          </div>
+          <dl class="mt-2.5 flex flex-wrap gap-x-6 gap-y-1.5 text-[12px]">
+            <div class="flex gap-1.5"><dt class="text-faint">Started</dt><dd class="text-muted">Mon 21 Dec <span class="font-mono text-fg">22:39</span></dd></div>
+            <div class="flex gap-1.5"><dt class="text-faint">Finished</dt><dd class="text-muted">not yet · window until <span class="font-mono text-fg">06:00</span></dd></div>
+            <div class="flex gap-1.5"><dt class="text-faint">Duration</dt><dd class="font-mono text-fg">2h 25m</dd></div>
+            <div class="flex gap-1.5"><dt class="text-faint">Trigger</dt><dd class="text-muted">nightly</dd></div>
+            <div class="flex gap-1.5"><dt class="text-faint">Steps</dt><dd class="text-muted"><span class="font-mono text-fg">3/5</span> finished · <span class="text-bad">1 failed</span></dd></div>
+          </dl>
+        </div>
+        <div class="flex flex-wrap items-center gap-1">
+          <button type="button" class="btn-primary"><svg class="i"><use href="#i-retry"/></svg>Retry failed</button>
+          <a href="responses.html" class="btn-quiet"><svg class="i"><use href="#i-reports"/></svg>Open report</a>
+          <button type="button" class="btn-quiet"><svg class="i"><use href="#i-x"/></svg>Cancel</button>
+        </div>
+      </header>
+
+      <!-- The flow spans the page; below it, the steps table and the events column. -->
+      <section aria-labelledby="chains-h" class="mt-6">
+            <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+              <div class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+                <h2 id="chains-h" class="text-[11px] font-semibold tracking-wider text-faint uppercase">Chains</h2>
+                <p class="text-[12px] text-faint">Steps run in order · 2 at a time</p>
+              </div>
+              <div class="flex items-center gap-1">
+                <div class="seg" role="group" aria-label="Show chains as">
+                  <button type="button" class="seg-item" aria-pressed="true" data-view="flow">Flow</button>
+                  <button type="button" class="seg-item" aria-pressed="false" data-view="list">List</button>
+                </div>
+                <div id="flow-zoom" class="hidden items-center tab:flex">
+                  <button type="button" class="btn-icon" aria-label="Zoom out"><svg class="i"><use href="#i-minus"/></svg></button>
+                  <button type="button" class="btn-icon" aria-label="Zoom in"><svg class="i"><use href="#i-plus"/></svg></button>
+                  <button type="button" class="btn-icon" aria-label="Fit to view"><svg class="i"><use href="#i-fit"/></svg></button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Flow view. From 620 px: left to right on a fixed grid (lanes 156 high at x 176 to 776, caption on top; nodes 232 x 108 at x 208 and 512), scrolling
+                 sideways inside its box when the column is narrower. Below 620 px: the same flow top to bottom. -->
+            <div id="chains-flow" class="mt-3">
+              <div class="hidden tab:block">
+                <div class="overflow-x-auto rounded-panel border border-line bg-ink-950/50 [background-image:radial-gradient(var(--color-line)_1px,transparent_1px)] [background-size:16px_16px]" role="group" aria-label="Run 2026-12-21_2239 as a flow, left to right: 3 chains, 5 steps">
+                  <div class="relative isolate mx-auto h-[500px] w-[952px]">
+                    <!-- Edges, under the nodes: after Done stroke-ok at .6; into Running edge-flow stroke-info; after Failed edge-dash stroke-bad
+                         with a "blocked" pill; to queued or skipped stroke-line-strong. Each runs from a right middle to the next left middle. -->
+                    <svg class="pointer-events-none absolute top-0 left-0 z-[1]" width="952" height="500" fill="none" stroke-width="1.5" aria-hidden="true">
+                      <defs>
+                        <marker id="dep-arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto">
+                          <path class="stroke-info" d="M2.5 1.5 8.5 5l-6 3.5" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+                        </marker>
+                      </defs>
+                      <path class="stroke-ok" stroke-opacity=".6" d="M144 262C176 262 176 98 208 98"/>
+                      <path class="stroke-ok" stroke-opacity=".6" d="M144 262H208"/>
+                      <path class="stroke-ok" stroke-opacity=".6" d="M144 262C176 262 176 426 208 426"/>
+                      <path class="edge-flow stroke-info" d="M440 98H512"/>
+                      <path class="edge-dash stroke-bad" stroke-opacity=".8" d="M440 262H512"/>
+                      <path class="stroke-line-strong" d="M744 98C776 98 776 262 808 262"/>
+                      <path class="stroke-line-strong" d="M744 262H808"/>
+                      <path class="stroke-line-strong" d="M440 426H744C776 426 776 262 808 262"/>
+                      <!-- Planned: 2b-docs.md waits for 1a-budget.md's output. Bottom handle of 1a to the top of 2b. -->
+                      <path class="edge-dep stroke-info" stroke-opacity=".75" d="M324 152C324 166 330 166 344 166H604C620 166 628 178 628 208" marker-end="url(#dep-arrow)"/>
+                    </svg>
+                    <div class="absolute top-[248px] left-4 z-[2] flex h-7 w-32 items-center justify-center gap-1.5 rounded-full border border-line-strong bg-ink-800 text-[12px] text-muted">
+                      <svg class="i size-3.5"><use href="#i-tonight"/></svg><span class="sr-only">Run start</span><span><span class="font-mono text-fg">22:39</span> · nightly</span>
+                    </div>
+                    <!-- Node states: Done border-t-ok · Running border-t-info, ring-info/15, lane-run · Waiting border-t-warn, countdown replaces the note ·
+                         Failed border-bad/40 border-t-bad · Skipped border-dashed border-line-strong opacity-60 · Queued border-t-line-strong, hollow dot, text-faint. -->
+                    <div class="absolute top-2 left-[176px] h-[156px] w-[600px] rounded-panel bg-ink-850/70">
+                      <h3 class="absolute top-3 left-8 text-[11px] leading-4 text-faint"><span class="font-semibold tracking-wider uppercase">Chain a</span> · 1 of 2 done</h3>
+                      <ol aria-label="Chain a steps, in order">
+                        <li class="flow-node absolute top-9 left-8 z-[2] flex h-[108px] w-[232px] flex-col rounded-panel border border-t-[3px] border-line border-t-ok bg-ink-800 px-3 pt-3 pb-2.5 hover:bg-ink-700">
+                          <div class="flex items-center justify-between gap-2">
+                            <a href="step.html" class="flow-link min-w-0 truncate font-mono text-[12.5px] font-semibold text-fg after:absolute after:inset-0" aria-label="1a-budget.md, chain a, done, attempt 1 of 3">1a-budget.md</a>
+                            <span class="st"><i class="dot bg-ok"></i>Done</span>
+                          </div>
+                          <p class="mt-1 truncate text-[12px] text-faint">report ready</p>
+                          <div class="mt-auto flex items-center justify-between gap-1.5">
+                            <p class="flex min-w-0 items-center gap-x-2 overflow-hidden font-mono text-[11.5px] whitespace-nowrap text-faint">
+                              <span class="inline-flex items-center gap-0.5" title="Attempt 1 of 3"><svg class="i size-3"><use href="#i-retry"/></svg><span class="sr-only">Attempt</span>1/3</span>
+                              <span class="text-muted"><span class="sr-only">Duration</span>6m 48s</span>
+                            </p>
+                            <span class="-mr-1.5 flex flex-none">
+                              <a href="step.html" class="relative z-[1] inline-grid size-6 place-items-center rounded-[5px] text-faint hover:bg-ink-600 hover:text-fg" aria-label="Log of 1a-budget.md" title="Log"><svg class="i size-3.5"><use href="#i-terminal"/></svg></a>
+                              <a href="report.html" class="relative z-[1] inline-grid size-6 place-items-center rounded-[5px] text-faint hover:bg-ink-600 hover:text-fg" aria-label="Report of 1a-budget.md" title="Report"><svg class="i size-3.5"><use href="#i-reports"/></svg></a>
+                            </span>
+                          </div>
+                        </li>
+                        <li class="flow-node lane-run absolute top-9 left-[336px] z-[2] flex h-[108px] w-[232px] flex-col rounded-panel border border-t-[3px] border-line border-t-info ring-[3px] ring-info/15 bg-ink-800 px-3 pt-3 pb-2.5 hover:bg-ink-700">
+                          <div class="flex items-center justify-between gap-2">
+                            <a href="step.html" class="flow-link min-w-0 truncate font-mono text-[12.5px] font-semibold text-fg after:absolute after:inset-0" aria-label="2a-follow-up.md, chain a, running, attempt 1 of 3">2a-follow-up.md</a>
+                            <span class="st"><i class="dot animate-pulse bg-info"></i>Running</span>
+                          </div>
+                          <p class="mt-1 truncate text-[12px] text-faint">resumed 00:40 after a usage limit</p>
+                          <div class="mt-auto flex items-center justify-between gap-1.5">
+                            <p class="flex min-w-0 items-center gap-x-2 overflow-hidden font-mono text-[11.5px] whitespace-nowrap text-faint">
+                              <span class="inline-flex items-center gap-0.5" title="Attempt 1 of 3"><svg class="i size-3"><use href="#i-retry"/></svg><span class="sr-only">Attempt</span>1/3</span>
+                              <span class="text-muted"><span class="sr-only">Duration</span>50m 41s</span>
+                              <span class="inline-flex items-center gap-0.5" title="Waited 1h 27m for usage limits"><svg class="i size-3"><use href="#i-clock"/></svg><span class="sr-only">Waited</span>1h 27m</span>
+                            </p>
+                            <span class="-mr-1.5 flex flex-none">
+                              <a href="step.html" class="relative z-[1] inline-grid size-6 place-items-center rounded-[5px] text-faint hover:bg-ink-600 hover:text-fg" aria-label="Log of 2a-follow-up.md" title="Log"><svg class="i size-3.5"><use href="#i-terminal"/></svg></a>
+                            </span>
+                          </div>
+                        </li>
+                      </ol>
+                    </div>
+                    <div class="absolute top-[172px] left-[176px] h-[156px] w-[600px] rounded-panel bg-ink-850/70">
+                      <h3 class="absolute top-3 left-8 text-[11px] leading-4 text-faint"><span class="font-semibold tracking-wider uppercase">Chain b</span> · stopped after 1b failed</h3>
+                      <ol aria-label="Chain b steps, in order">
+                        <li class="flow-node absolute top-9 left-8 z-[2] flex h-[108px] w-[232px] flex-col rounded-panel border border-t-[3px] border-bad/40 border-t-bad bg-ink-800 px-3 pt-3 pb-2.5 hover:bg-ink-700">
+                          <div class="flex items-center justify-between gap-2">
+                            <a href="step.html" class="flow-link min-w-0 truncate font-mono text-[12.5px] font-semibold text-fg after:absolute after:inset-0" aria-label="1b-refactor.md, chain b, failed, attempt 2 of 3">1b-refactor.md</a>
+                            <span class="st"><i class="dot bg-bad"></i>Failed</span>
+                          </div>
+                          <p class="mt-1 truncate text-[12px] text-faint">max turns, type check fails</p>
+                          <div class="mt-auto flex items-center justify-between gap-1.5">
+                            <p class="flex min-w-0 items-center gap-x-2 overflow-hidden font-mono text-[11.5px] whitespace-nowrap text-faint">
+                              <span class="inline-flex items-center gap-0.5" title="Attempt 2 of 3"><svg class="i size-3"><use href="#i-retry"/></svg><span class="sr-only">Attempt</span>2/3</span>
+                              <span class="text-muted"><span class="sr-only">Duration</span>38m 14s</span>
+                              <span class="inline-flex items-center gap-0.5" title="Waited 1h 27m for usage limits"><svg class="i size-3"><use href="#i-clock"/></svg><span class="sr-only">Waited</span>1h 27m</span>
+                            </p>
+                            <span class="-mr-1.5 flex flex-none">
+                              <a href="step.html" class="relative z-[1] inline-grid size-6 place-items-center rounded-[5px] text-faint hover:bg-ink-600 hover:text-fg" aria-label="Log of 1b-refactor.md" title="Log"><svg class="i size-3.5"><use href="#i-terminal"/></svg></a>
+                              <a href="report.html" class="relative z-[1] inline-grid size-6 place-items-center rounded-[5px] text-faint hover:bg-ink-600 hover:text-fg" aria-label="Report of 1b-refactor.md" title="Report"><svg class="i size-3.5"><use href="#i-reports"/></svg></a>
+                            </span>
+                          </div>
+                        </li>
+                        <li class="flow-node absolute top-9 left-[336px] z-[2] flex h-[108px] w-[232px] flex-col rounded-panel border border-t-[3px] border-dashed border-line-strong opacity-60 bg-ink-800 px-3 pt-3 pb-2.5 hover:bg-ink-700">
+                          <div class="flex items-center justify-between gap-2">
+                            <a href="step.html" class="flow-link min-w-0 truncate font-mono text-[12.5px] font-semibold text-muted after:absolute after:inset-0" aria-label="2b-docs.md, chain b, skipped because 1b-refactor.md failed">2b-docs.md</a>
+                            <span class="st"><i class="dot bg-faint"></i>Skipped</span>
+                          </div>
+                          <p class="mt-1 truncate text-[12px] text-faint">1b-refactor failed</p>
+                          <div class="mt-auto flex items-center justify-between gap-1.5">
+                            <p class="flex min-w-0 items-center gap-x-2 overflow-hidden font-mono text-[11.5px] whitespace-nowrap text-faint">
+                              <span class="inline-flex items-center gap-0.5" title="Attempt 0 of 3"><svg class="i size-3"><use href="#i-retry"/></svg><span class="sr-only">Attempt</span>0/3</span>
+                              <span><span aria-hidden="true">—</span><span class="sr-only">Did not run</span></span>
+                            </p>
+                          </div>
+                        </li>
+                      </ol>
+                    </div>
+                    <div class="absolute top-[336px] left-[176px] h-[156px] w-[600px] rounded-panel bg-ink-850/70">
+                      <h3 class="absolute top-3 left-8 text-[11px] leading-4 text-faint"><span class="font-semibold tracking-wider uppercase">Chain c</span> · 0 of 1 done</h3>
+                      <ol aria-label="Chain c steps, in order">
+                        <li class="flow-node absolute top-9 left-8 z-[2] flex h-[108px] w-[232px] flex-col rounded-panel border border-t-[3px] border-line border-t-warn bg-ink-800 px-3 pt-3 pb-2.5 hover:bg-ink-700">
+                          <div class="flex items-center justify-between gap-2">
+                            <a href="step.html" class="flow-link min-w-0 truncate font-mono text-[12.5px] font-semibold text-fg after:absolute after:inset-0" aria-label="1c-tests.md, chain c, waiting, retries in 04:12, attempt 1 of 3">1c-tests.md</a>
+                            <span class="st"><i class="dot bg-warn"></i>Waiting</span>
+                          </div>
+                          <p class="mt-1 truncate font-mono text-[12px] text-warn">retries 04:12</p>
+                          <div class="mt-auto flex items-center justify-between gap-1.5">
+                            <p class="flex min-w-0 items-center gap-x-2 overflow-hidden font-mono text-[11.5px] whitespace-nowrap text-faint">
+                              <span class="inline-flex items-center gap-0.5" title="Attempt 1 of 3"><svg class="i size-3"><use href="#i-retry"/></svg><span class="sr-only">Attempt</span>1/3</span>
+                              <span class="text-muted"><span class="sr-only">Duration</span>13m 26s</span>
+                              <span class="inline-flex items-center gap-0.5" title="Waited 5m 48s so far"><svg class="i size-3"><use href="#i-clock"/></svg><span class="sr-only">Waited</span>5m 48s</span>
+                            </p>
+                            <span class="-mr-1.5 flex flex-none">
+                              <a href="step.html" class="relative z-[1] inline-grid size-6 place-items-center rounded-[5px] text-faint hover:bg-ink-600 hover:text-fg" aria-label="Log of 1c-tests.md" title="Log"><svg class="i size-3.5"><use href="#i-terminal"/></svg></a>
+                            </span>
+                          </div>
+                        </li>
+                      </ol>
+                    </div>
+                    <a href="responses.html" class="absolute top-[238px] left-[808px] z-[2] flex h-12 w-32 items-center gap-2 rounded-panel border border-line bg-ink-800 px-2.5 hover:bg-ink-700" aria-label="Night report, 2 of 5 reports written">
+                      <svg class="i text-muted"><use href="#i-reports"/></svg>
+                      <span class="min-w-0 leading-4">
+                        <span class="block truncate text-[12px] font-medium text-fg">Night report</span>
+                        <span class="block text-[11px] text-faint"><span class="font-mono">2</span> of <span class="font-mono">5</span> reports</span>
+                      </span>
+                    </a>
+                    <!-- Handles (5 px) and edge labels sit above the nodes. -->
+                    <svg class="pointer-events-none absolute top-0 left-0 z-[3]" width="952" height="500" aria-hidden="true">
+                      <circle class="fill-ok" cx="144" cy="262" r="2.5"/><circle class="fill-ok" cx="208" cy="98" r="2.5"/><circle class="fill-ok" cx="208" cy="262" r="2.5"/><circle class="fill-ok" cx="208" cy="426" r="2.5"/>
+                      <circle class="fill-info" cx="440" cy="98" r="2.5"/><circle class="fill-info" cx="512" cy="98" r="2.5"/>
+                      <circle class="fill-bad" cx="440" cy="262" r="2.5"/><circle class="fill-bad" cx="512" cy="262" r="2.5"/>
+                      <circle class="fill-faint" cx="744" cy="98" r="2.5"/><circle class="fill-faint" cx="744" cy="262" r="2.5"/><circle class="fill-faint" cx="440" cy="426" r="2.5"/><circle class="fill-faint" cx="808" cy="262" r="2.5"/>
+                      <circle class="fill-info" cx="324" cy="152" r="2.5"/>
+                    </svg>
+                    <span class="absolute top-[262px] left-[476px] z-[3] -translate-x-1/2 -translate-y-1/2 rounded-full border border-bad/40 bg-ink-900 px-1.5 text-[10.5px] leading-4 font-medium text-bad" aria-hidden="true">blocked</span>
+                    <span class="absolute top-[166px] left-[476px] z-[3] -translate-x-1/2 -translate-y-1/2 rounded-full border border-info/40 bg-ink-900 px-2 text-[11px] leading-4 whitespace-nowrap text-info"><span class="sr-only">Planned dependency: 2b-docs.md </span>needs 1a's output · planned</span>
+                  </div>
+                </div>
+                <ul class="mt-2.5 flex flex-wrap items-center gap-x-5 gap-y-1 text-[12px] text-faint" aria-label="Legend">
+                  <li class="inline-flex items-center gap-2"><svg width="24" height="8" fill="none" stroke-width="1.5" aria-hidden="true"><path class="stroke-ok" stroke-opacity=".6" d="M1 4h22"/></svg>Done</li>
+                  <li class="inline-flex items-center gap-2"><svg width="24" height="8" fill="none" stroke-width="1.5" aria-hidden="true"><path class="edge-flow stroke-info" d="M1 4h22"/></svg>Running</li>
+                  <li class="inline-flex items-center gap-2"><svg width="24" height="8" fill="none" stroke-width="1.5" aria-hidden="true"><path class="edge-dash stroke-bad" stroke-opacity=".8" d="M1 4h22"/></svg>Blocked</li>
+                  <li class="inline-flex items-center gap-2"><svg width="24" height="8" fill="none" stroke-width="1.5" aria-hidden="true"><path class="edge-dep stroke-info" stroke-opacity=".75" d="M1 4h19"/><path class="stroke-info" d="M18 1.5 21.5 4 18 6.5" stroke-linecap="round" stroke-linejoin="round"/></svg>Dependency (planned)</li>
+                </ul>
+              </div>
+              <div class="tab:hidden" role="group" aria-label="Run 2026-12-21_2239 as a flow, top to bottom: 3 chains, 5 steps">
+                <div class="mx-auto flex h-7 w-fit items-center gap-1.5 rounded-full border border-line-strong bg-ink-800 px-3 text-[12px] text-muted">
+                  <svg class="i size-3.5"><use href="#i-tonight"/></svg><span class="sr-only">Run start</span><span><span class="font-mono text-fg">22:39</span> · nightly</span>
+                </div>
+                <div class="conn conn-ok h-4" aria-hidden="true"></div>
+                <ol class="overflow-hidden rounded-panel border border-line bg-ink-950/50">
+                  <li class="bg-ink-850/80 p-3">
+                    <h3 class="text-[11px] leading-4 text-faint"><span class="font-semibold tracking-wider uppercase">Chain a</span> · 1 of 2 done</h3>
+                    <ol class="mt-2" aria-label="Chain a steps, in order">
+                      <li>
+                        <div class="flow-node relative flex flex-col rounded-panel border border-t-[3px] border-line border-t-ok bg-ink-800 px-3 pt-2 pb-1.5 hover:bg-ink-700">
+                          <div class="flex items-center justify-between gap-2">
+                            <a href="step.html" class="flow-link min-w-0 truncate font-mono text-[12.5px] font-semibold text-fg after:absolute after:inset-0" aria-label="1a-budget.md, chain a, done, attempt 1 of 3">1a-budget.md</a>
+                            <span class="st"><i class="dot bg-ok"></i>Done</span>
+                          </div>
+                          <p class="mt-0.5 truncate text-[12px] text-faint">report ready</p>
+                          <div class="mt-1.5 flex items-center justify-between gap-2">
+                            <p class="flex min-w-0 items-center gap-x-3 overflow-hidden font-mono text-[11.5px] whitespace-nowrap text-faint">
+                              <span class="inline-flex items-center gap-0.5" title="Attempt 1 of 3"><svg class="i size-3"><use href="#i-retry"/></svg><span class="sr-only">Attempt</span>1/3</span>
+                              <span class="text-muted"><span class="sr-only">Duration</span>6m 48s</span>
+                            </p>
+                            <span class="-mr-1 flex flex-none gap-2">
+                              <a href="step.html" class="relative z-[1] inline-grid size-7 after:absolute after:-inset-2 place-items-center rounded-[5px] text-faint hover:bg-ink-600 hover:text-fg" aria-label="Log of 1a-budget.md" title="Log"><svg class="i size-3.5"><use href="#i-terminal"/></svg></a>
+                              <a href="report.html" class="relative z-[1] inline-grid size-7 after:absolute after:-inset-2 place-items-center rounded-[5px] text-faint hover:bg-ink-600 hover:text-fg" aria-label="Report of 1a-budget.md" title="Report"><svg class="i size-3.5"><use href="#i-reports"/></svg></a>
+                            </span>
+                          </div>
+                        </div>
+                      </li>
+                      <li>
+                        <div class="conn conn-flow h-5" aria-hidden="true"></div>
+                        <div class="flow-node lane-run relative flex flex-col rounded-panel border border-t-[3px] border-line border-t-info ring-[3px] ring-info/15 bg-ink-800 px-3 pt-2 pb-1.5 hover:bg-ink-700">
+                          <div class="flex items-center justify-between gap-2">
+                            <a href="step.html" class="flow-link min-w-0 truncate font-mono text-[12.5px] font-semibold text-fg after:absolute after:inset-0" aria-label="2a-follow-up.md, chain a, running, attempt 1 of 3">2a-follow-up.md</a>
+                            <span class="st"><i class="dot animate-pulse bg-info"></i>Running</span>
+                          </div>
+                          <p class="mt-0.5 truncate text-[12px] text-faint">resumed 00:40 after a usage limit</p>
+                          <div class="mt-1.5 flex items-center justify-between gap-2">
+                            <p class="flex min-w-0 items-center gap-x-3 overflow-hidden font-mono text-[11.5px] whitespace-nowrap text-faint">
+                              <span class="inline-flex items-center gap-0.5" title="Attempt 1 of 3"><svg class="i size-3"><use href="#i-retry"/></svg><span class="sr-only">Attempt</span>1/3</span>
+                              <span class="text-muted"><span class="sr-only">Duration</span>50m 41s</span>
+                              <span class="inline-flex items-center gap-0.5" title="Waited 1h 27m for usage limits"><svg class="i size-3"><use href="#i-clock"/></svg><span class="sr-only">Waited</span>1h 27m</span>
+                            </p>
+                            <span class="-mr-1 flex flex-none gap-2">
+                              <a href="step.html" class="relative z-[1] inline-grid size-7 after:absolute after:-inset-2 place-items-center rounded-[5px] text-faint hover:bg-ink-600 hover:text-fg" aria-label="Log of 2a-follow-up.md" title="Log"><svg class="i size-3.5"><use href="#i-terminal"/></svg></a>
+                            </span>
+                          </div>
+                        </div>
+                      </li>
+                    </ol>
+                  </li>
+                  <li class="p-3">
+                    <h3 class="text-[11px] leading-4 text-faint"><span class="font-semibold tracking-wider uppercase">Chain b</span> · stopped after 1b failed</h3>
+                    <ol class="mt-2" aria-label="Chain b steps, in order">
+                      <li>
+                        <div class="flow-node relative flex flex-col rounded-panel border border-t-[3px] border-bad/40 border-t-bad bg-ink-800 px-3 pt-2 pb-1.5 hover:bg-ink-700">
+                          <div class="flex items-center justify-between gap-2">
+                            <a href="step.html" class="flow-link min-w-0 truncate font-mono text-[12.5px] font-semibold text-fg after:absolute after:inset-0" aria-label="1b-refactor.md, chain b, failed, attempt 2 of 3">1b-refactor.md</a>
+                            <span class="st"><i class="dot bg-bad"></i>Failed</span>
+                          </div>
+                          <p class="mt-0.5 truncate text-[12px] text-faint">max turns, type check fails</p>
+                          <div class="mt-1.5 flex items-center justify-between gap-2">
+                            <p class="flex min-w-0 items-center gap-x-3 overflow-hidden font-mono text-[11.5px] whitespace-nowrap text-faint">
+                              <span class="inline-flex items-center gap-0.5" title="Attempt 2 of 3"><svg class="i size-3"><use href="#i-retry"/></svg><span class="sr-only">Attempt</span>2/3</span>
+                              <span class="text-muted"><span class="sr-only">Duration</span>38m 14s</span>
+                              <span class="inline-flex items-center gap-0.5" title="Waited 1h 27m for usage limits"><svg class="i size-3"><use href="#i-clock"/></svg><span class="sr-only">Waited</span>1h 27m</span>
+                            </p>
+                            <span class="-mr-1 flex flex-none gap-2">
+                              <a href="step.html" class="relative z-[1] inline-grid size-7 after:absolute after:-inset-2 place-items-center rounded-[5px] text-faint hover:bg-ink-600 hover:text-fg" aria-label="Log of 1b-refactor.md" title="Log"><svg class="i size-3.5"><use href="#i-terminal"/></svg></a>
+                              <a href="report.html" class="relative z-[1] inline-grid size-7 after:absolute after:-inset-2 place-items-center rounded-[5px] text-faint hover:bg-ink-600 hover:text-fg" aria-label="Report of 1b-refactor.md" title="Report"><svg class="i size-3.5"><use href="#i-reports"/></svg></a>
+                            </span>
+                          </div>
+                        </div>
+                      </li>
+                      <li>
+                        <div class="conn conn-bad h-10" aria-hidden="true"><span class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-bad/40 bg-ink-900 px-1.5 text-[10.5px] leading-4 font-medium whitespace-nowrap text-bad">blocked</span></div>
+                        <div class="flow-node relative flex flex-col rounded-panel border border-t-[3px] border-dashed border-line-strong opacity-60 bg-ink-800 px-3 pt-2 pb-1.5 hover:bg-ink-700">
+                          <div class="flex items-center justify-between gap-2">
+                            <a href="step.html" class="flow-link min-w-0 truncate font-mono text-[12.5px] font-semibold text-muted after:absolute after:inset-0" aria-label="2b-docs.md, chain b, skipped because 1b-refactor.md failed">2b-docs.md</a>
+                            <span class="st"><i class="dot bg-faint"></i>Skipped</span>
+                          </div>
+                          <p class="mt-0.5 truncate text-[12px] text-faint">1b-refactor failed</p>
+                          <div class="mt-1.5 flex items-center justify-between gap-2">
+                            <p class="flex min-w-0 items-center gap-x-3 overflow-hidden font-mono text-[11.5px] whitespace-nowrap text-faint">
+                              <span class="inline-flex items-center gap-0.5" title="Attempt 0 of 3"><svg class="i size-3"><use href="#i-retry"/></svg><span class="sr-only">Attempt</span>0/3</span>
+                              <span><span aria-hidden="true">—</span><span class="sr-only">Did not run</span></span>
+                            </p>
+                          </div>
+                        </div>
+                      </li>
+                    </ol>
+                  </li>
+                  <li class="bg-ink-850/80 p-3">
+                    <h3 class="text-[11px] leading-4 text-faint"><span class="font-semibold tracking-wider uppercase">Chain c</span> · 0 of 1 done</h3>
+                    <ol class="mt-2" aria-label="Chain c steps, in order">
+                      <li>
+                        <div class="flow-node relative flex flex-col rounded-panel border border-t-[3px] border-line border-t-warn bg-ink-800 px-3 pt-2 pb-1.5 hover:bg-ink-700">
+                          <div class="flex items-center justify-between gap-2">
+                            <a href="step.html" class="flow-link min-w-0 truncate font-mono text-[12.5px] font-semibold text-fg after:absolute after:inset-0" aria-label="1c-tests.md, chain c, waiting, retries in 04:12, attempt 1 of 3">1c-tests.md</a>
+                            <span class="st"><i class="dot bg-warn"></i>Waiting</span>
+                          </div>
+                          <p class="mt-0.5 truncate font-mono text-[12px] text-warn">retries 04:12</p>
+                          <div class="mt-1.5 flex items-center justify-between gap-2">
+                            <p class="flex min-w-0 items-center gap-x-3 overflow-hidden font-mono text-[11.5px] whitespace-nowrap text-faint">
+                              <span class="inline-flex items-center gap-0.5" title="Attempt 1 of 3"><svg class="i size-3"><use href="#i-retry"/></svg><span class="sr-only">Attempt</span>1/3</span>
+                              <span class="text-muted"><span class="sr-only">Duration</span>13m 26s</span>
+                              <span class="inline-flex items-center gap-0.5" title="Waited 5m 48s so far"><svg class="i size-3"><use href="#i-clock"/></svg><span class="sr-only">Waited</span>5m 48s</span>
+                            </p>
+                            <span class="-mr-1 flex flex-none gap-2">
+                              <a href="step.html" class="relative z-[1] inline-grid size-7 after:absolute after:-inset-2 place-items-center rounded-[5px] text-faint hover:bg-ink-600 hover:text-fg" aria-label="Log of 1c-tests.md" title="Log"><svg class="i size-3.5"><use href="#i-terminal"/></svg></a>
+                            </span>
+                          </div>
+                        </div>
+                      </li>
+                    </ol>
+                  </li>
+                </ol>
+                <div class="conn conn-faint h-4" aria-hidden="true"></div>
+                <a href="responses.html" class="mx-auto flex w-fit items-center gap-2 rounded-panel border border-line bg-ink-800 px-3 py-2 hover:bg-ink-700" aria-label="Night report, 2 of 5 reports written">
+                  <svg class="i text-muted"><use href="#i-reports"/></svg>
+                  <span class="min-w-0 leading-4">
+                    <span class="block truncate text-[12px] font-medium text-fg">Night report</span>
+                    <span class="block text-[11px] text-faint"><span class="font-mono">2</span> of <span class="font-mono">5</span> reports</span>
+                  </span>
+                </a>
+              </div>
+            </div>
+
+            <!-- List view: the plain lanes, shown by the List toggle. -->
+            <div id="chains-list" hidden>
+              <ol class="mt-3 flex flex-col gap-5">
+                <li>
+                  <div class="mb-2 flex items-baseline gap-2.5">
+                    <h3 class="text-[12.5px] font-semibold text-fg">Chain a</h3>
+                    <p class="text-[12px] text-faint">1 of 2 done</p>
+                  </div>
+                  <ol class="grid gap-0.5 overflow-hidden rounded-[8px] tab:grid-cols-2" aria-label="Chain a steps, in order">
+                    <li class="relative min-w-0 bg-ink-800 py-2.5 pr-3 pl-4 hover:bg-ink-700 tab:px-3 tab:pt-3.5 tab:pb-3">
+                      <span class="absolute inset-y-0 left-0 w-[3px] bg-ok tab:right-0 tab:bottom-auto tab:h-[3px] tab:w-auto" aria-hidden="true"></span>
+                      <div class="flex items-baseline justify-between gap-3">
+                        <a href="step.html" class="min-w-0 truncate font-mono text-[12.5px] text-fg after:absolute after:inset-0">1a-budget.md</a>
+                        <span class="flex-none font-mono text-[11.5px] text-muted">6m 48s</span>
+                      </div>
+                      <div class="mt-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                        <span class="st"><i class="dot bg-ok"></i>Done</span>
+                        <span class="flex flex-none items-center gap-1 font-mono text-[11.5px] text-faint" title="Attempt 1/3"><svg class="i size-3"><use href="#i-retry"/></svg><span class="sr-only">Attempt</span>1/3</span>
+                      </div>
+                      <p class="mt-1 truncate text-[12px] text-faint">report ready</p>
+                    </li>
+                    <li class="relative min-w-0 bg-ink-800 py-2.5 pr-3 pl-4 hover:bg-ink-700 tab:px-3 tab:pt-3.5 tab:pb-3 lane-run">
+                      <span class="absolute inset-y-0 left-0 w-[3px] bg-info tab:right-0 tab:bottom-auto tab:h-[3px] tab:w-auto" aria-hidden="true"></span>
+                      <div class="flex items-baseline justify-between gap-3">
+                        <a href="step.html" class="min-w-0 truncate font-mono text-[12.5px] text-fg after:absolute after:inset-0">2a-follow-up.md</a>
+                        <span class="flex-none font-mono text-[11.5px] text-muted">50m 41s</span>
+                      </div>
+                      <div class="mt-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                        <span class="st"><i class="dot animate-pulse bg-info"></i>Running</span>
+                        <span class="flex flex-none items-center gap-1 font-mono text-[11.5px] text-faint" title="Attempt 1/3"><svg class="i size-3"><use href="#i-retry"/></svg><span class="sr-only">Attempt</span>1/3</span>
+                      </div>
+                      <p class="mt-1 truncate text-[12px] text-faint">resumed 00:40 after a usage limit</p>
+                    </li>
+                  </ol>
+                </li>
+                <li>
+                  <div class="mb-2 flex items-baseline gap-2.5">
+                    <h3 class="text-[12.5px] font-semibold text-fg">Chain b</h3>
+                    <p class="text-[12px] text-faint">stopped after 1b failed</p>
+                  </div>
+                  <ol class="grid gap-0.5 overflow-hidden rounded-[8px] tab:grid-cols-2" aria-label="Chain b steps, in order">
+                    <li class="relative min-w-0 bg-ink-800 py-2.5 pr-3 pl-4 hover:bg-ink-700 tab:px-3 tab:pt-3.5 tab:pb-3">
+                      <span class="absolute inset-y-0 left-0 w-[3px] bg-bad tab:right-0 tab:bottom-auto tab:h-[3px] tab:w-auto" aria-hidden="true"></span>
+                      <div class="flex items-baseline justify-between gap-3">
+                        <a href="step.html" class="min-w-0 truncate font-mono text-[12.5px] text-fg after:absolute after:inset-0">1b-refactor.md</a>
+                        <span class="flex-none font-mono text-[11.5px] text-muted">38m 14s</span>
+                      </div>
+                      <div class="mt-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                        <span class="st"><i class="dot bg-bad"></i>Failed</span>
+                        <span class="flex flex-none items-center gap-1 font-mono text-[11.5px] text-faint" title="Attempt 2/3"><svg class="i size-3"><use href="#i-retry"/></svg><span class="sr-only">Attempt</span>2/3</span>
+                      </div>
+                      <p class="mt-1 truncate text-[12px] text-faint">max turns, type check fails</p>
+                    </li>
+                    <li class="relative min-w-0 bg-ink-800 py-2.5 pr-3 pl-4 hover:bg-ink-700 tab:px-3 tab:pt-3.5 tab:pb-3">
+                      <span class="absolute inset-y-0 left-0 w-[3px] bg-faint/50 tab:right-0 tab:bottom-auto tab:h-[3px] tab:w-auto" aria-hidden="true"></span>
+                      <div class="flex items-baseline justify-between gap-3">
+                        <a href="step.html" class="min-w-0 truncate font-mono text-[12.5px] text-muted after:absolute after:inset-0">2b-docs.md</a>
+                        <span class="flex-none font-mono text-[11.5px] text-muted">—</span>
+                      </div>
+                      <div class="mt-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                        <span class="st"><i class="dot bg-faint"></i>Skipped</span>
+                        <span class="flex flex-none items-center gap-1 font-mono text-[11.5px] text-faint" title="Attempt 0/3"><svg class="i size-3"><use href="#i-retry"/></svg><span class="sr-only">Attempt</span>0/3</span>
+                      </div>
+                      <p class="mt-1 truncate text-[12px] text-faint">1b-refactor failed</p>
+                    </li>
+                  </ol>
+                </li>
+                <li>
+                  <div class="mb-2 flex items-baseline gap-2.5">
+                    <h3 class="text-[12.5px] font-semibold text-fg">Chain c</h3>
+                    <p class="text-[12px] text-faint">0 of 1 done</p>
+                  </div>
+                  <ol class="grid gap-0.5 overflow-hidden rounded-[8px] tab:grid-cols-2" aria-label="Chain c steps, in order">
+                    <li class="relative min-w-0 bg-ink-800 py-2.5 pr-3 pl-4 hover:bg-ink-700 tab:px-3 tab:pt-3.5 tab:pb-3">
+                      <span class="absolute inset-y-0 left-0 w-[3px] bg-warn tab:right-0 tab:bottom-auto tab:h-[3px] tab:w-auto" aria-hidden="true"></span>
+                      <div class="flex items-baseline justify-between gap-3">
+                        <a href="step.html" class="min-w-0 truncate font-mono text-[12.5px] text-fg after:absolute after:inset-0">1c-tests.md</a>
+                        <span class="flex-none font-mono text-[11.5px] text-muted">13m 26s</span>
+                      </div>
+                      <div class="mt-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                        <span class="st"><i class="dot bg-warn"></i>Waiting · retries <span class="font-mono text-warn">04:12</span></span>
+                        <span class="flex flex-none items-center gap-1 font-mono text-[11.5px] text-faint" title="Attempt 1/3"><svg class="i size-3"><use href="#i-retry"/></svg><span class="sr-only">Attempt</span>1/3</span>
+                      </div>
+                      <p class="mt-1 truncate text-[12px] text-faint">opus usage limit</p>
+                    </li>
+                    <li class="relative hidden tab:block" aria-hidden="true"><span class="absolute inset-x-0 top-0 border-t-2 border-dashed border-line"></span></li>
+                  </ol>
+                </li>
+              </ol>
+            </div>
+          </section>
+
+      <!-- Below the flow, full width: Steps and Events as tabs (the owner's call: not side by side). -->
+      <div class="mt-10">
+        <div class="tabs overflow-x-auto" role="tablist" aria-label="Run details">
+          <button type="button" class="tab" role="tab" id="t-steps" aria-controls="p-steps" aria-selected="true">Steps <span class="font-mono text-[11px] text-faint">5</span></button>
+          <button type="button" class="tab" role="tab" id="t-events" aria-controls="p-events" aria-selected="false" tabindex="-1">Events <span class="font-mono text-[11px] text-faint">16</span></button>
+        </div>
+
+        <!-- Steps: the table, one row per step; a row opens the step. -->
+        <section id="p-steps" role="tabpanel" aria-labelledby="t-steps" tabindex="0" class="focus-visible:outline-offset-4">
+          <p class="py-2.5 text-[12px] text-faint">Duration is running time; waits are usage-limit pauses</p>
+          <div class="relative overflow-x-auto">
+              <table class="tbl">
+                <caption class="sr-only">Steps of run 2026-12-21_2239. Each row opens the step.</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Step</th>
+                    <th scope="col" class="hidden tab:table-cell">Chain</th>
+                    <th scope="col">State</th>
+                    <th scope="col" class="text-right">Attempts</th>
+                    <th scope="col" class="hidden text-right tab:table-cell">Waits</th>
+                    <th scope="col" class="hidden text-right tab:table-cell">Duration</th>
+                    <th scope="col"><span class="sr-only">Report</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr class="relative">
+                    <td><a href="step.html" class="font-mono whitespace-nowrap text-fg after:absolute after:inset-0 hover:text-accent">1a-budget.md</a></td>
+                    <td class="hidden font-mono text-muted tab:table-cell">a</td>
+                    <td><span class="st"><i class="dot bg-ok"></i>Done</span></td>
+                    <td class="text-right font-mono text-muted">1/3</td>
+                    <td class="hidden text-right font-mono text-faint tab:table-cell">—</td>
+                    <td class="hidden text-right font-mono tab:table-cell">6m 48s</td>
+                    <td class="text-right"><a href="report.html" class="relative z-10 text-[12px] text-info hover:underline">Report</a></td>
+                  </tr>
+                  <tr class="relative">
+                    <td><a href="step.html" class="font-mono whitespace-nowrap text-fg after:absolute after:inset-0 hover:text-accent">2a-follow-up.md</a></td>
+                    <td class="hidden font-mono text-muted tab:table-cell">a</td>
+                    <td><span class="st"><i class="dot animate-pulse bg-info"></i>Running</span></td>
+                    <td class="text-right font-mono text-muted">1/3</td>
+                    <td class="hidden text-right font-mono text-muted tab:table-cell" title="17 retries">1h 27m</td>
+                    <td class="hidden text-right font-mono tab:table-cell">50m 41s</td>
+                    <td class="text-right text-[12px] text-faint">—</td>
+                  </tr>
+                  <tr class="relative">
+                    <td><a href="step.html" class="font-mono whitespace-nowrap text-fg after:absolute after:inset-0 hover:text-accent">1b-refactor.md</a></td>
+                    <td class="hidden font-mono text-muted tab:table-cell">b</td>
+                    <td><span class="st"><i class="dot bg-bad"></i>Failed</span></td>
+                    <td class="text-right font-mono text-muted">2/3</td>
+                    <td class="hidden text-right font-mono text-muted tab:table-cell" title="17 retries">1h 27m</td>
+                    <td class="hidden text-right font-mono tab:table-cell">38m 14s</td>
+                    <td class="text-right"><a href="report.html" class="relative z-10 text-[12px] text-info hover:underline">Report</a></td>
+                  </tr>
+                  <tr class="relative">
+                    <td><a href="step.html" class="font-mono text-muted after:absolute after:inset-0 hover:text-accent">2b-docs.md</a></td>
+                    <td class="hidden font-mono text-muted tab:table-cell">b</td>
+                    <td><span class="st"><i class="dot bg-faint"></i>Skipped</span></td>
+                    <td class="text-right font-mono text-faint">0/3</td>
+                    <td class="hidden text-right font-mono text-faint tab:table-cell">—</td>
+                    <td class="hidden text-right font-mono text-faint tab:table-cell">—</td>
+                    <td class="text-right text-[12px] text-faint">—</td>
+                  </tr>
+                  <tr class="relative">
+                    <td><a href="step.html" class="font-mono whitespace-nowrap text-fg after:absolute after:inset-0 hover:text-accent">1c-tests.md</a></td>
+                    <td class="hidden font-mono text-muted tab:table-cell">c</td>
+                    <td><span class="st"><i class="dot bg-warn"></i>Waiting · retries <span class="font-mono text-warn">04:12</span></span></td>
+                    <td class="text-right font-mono text-muted">1/3</td>
+                    <td class="hidden text-right font-mono text-muted tab:table-cell" title="1 retry so far">5m 48s</td>
+                    <td class="hidden text-right font-mono tab:table-cell">13m 26s</td>
+                    <td class="text-right text-[12px] text-faint">—</td>
+                  </tr>
+                </tbody>
+              </table>
+          </div>
+        </section>
+
+        <!-- Events: the run's timeline, oldest first; two columns on a desktop. -->
+        <section id="p-events" role="tabpanel" aria-labelledby="t-events" tabindex="0" class="focus-visible:outline-offset-4" hidden>
+          <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-1.5">
+            <p class="text-[12px] text-faint">Oldest first</p>
+            <a href="logs.html" class="btn-quiet -mr-2.5 max-tab:h-11">Open in Logs<svg class="i size-3.5" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+          </div>
+          <ol class="mt-2 max-w-2xl desk:max-w-none desk:columns-2 desk:gap-x-14" aria-label="Events of run 2026-12-21_2239, oldest first">
+              <li class="relative ml-[3px] break-inside-avoid border-l border-line pb-4 pl-4 last:pb-0 desk:max-w-[30rem]">
+                <i class="dot absolute top-[6px] -left-[3.5px] bg-info ring-4 ring-ink-900"></i>
+                <div class="flex items-baseline justify-between gap-3"><span class="min-w-0 text-[12.5px] font-medium text-fg"><span class="font-mono text-[12px]">run.started</span></span><time class="flex-none font-mono text-[11.5px] text-faint">22:39:02</time></div>
+                <p class="mt-0.5 text-[12px] text-muted">nightly · 5 steps in 3 chains, 2 at a time</p>
+              </li>
+              <li class="relative ml-[3px] break-inside-avoid border-l border-line pb-4 pl-4 last:pb-0 desk:max-w-[30rem]">
+                <i class="dot absolute top-[6px] -left-[3.5px] bg-info ring-4 ring-ink-900"></i>
+                <div class="flex items-baseline justify-between gap-3"><span class="min-w-0 text-[12.5px] font-medium text-fg"><span class="font-mono text-[12px]">step.started</span></span><time class="flex-none font-mono text-[11.5px] text-faint">22:39:04</time></div>
+                <p class="mt-0.5 text-[12px] text-muted">1a-budget.md and 1b-refactor.md; chain c waits for a slot</p>
+              </li>
+              <li class="relative ml-[3px] break-inside-avoid border-l border-line pb-4 pl-4 last:pb-0 desk:max-w-[30rem]">
+                <i class="dot absolute top-[6px] -left-[3.5px] bg-ok ring-4 ring-ink-900"></i>
+                <div class="flex items-baseline justify-between gap-3"><span class="min-w-0 text-[12.5px] font-medium text-fg"><span class="font-mono text-[12px]">step.done</span></span><time class="flex-none font-mono text-[11.5px] text-faint">22:45:52</time></div>
+                <p class="mt-0.5 text-[12px] text-muted">1a-budget.md after 6m 48s</p>
+              </li>
+              <li class="relative ml-[3px] break-inside-avoid border-l border-line pb-4 pl-4 last:pb-0 desk:max-w-[30rem]">
+                <i class="dot absolute top-[6px] -left-[3.5px] bg-info ring-4 ring-ink-900"></i>
+                <div class="flex items-baseline justify-between gap-3"><span class="min-w-0 text-[12.5px] font-medium text-fg"><span class="font-mono text-[12px]">step.started</span></span><time class="flex-none font-mono text-[11.5px] text-faint">22:45:54</time></div>
+                <p class="mt-0.5 text-[12px] text-muted">2a-follow-up.md</p>
+              </li>
+              <li class="relative ml-[3px] break-inside-avoid border-l border-line pb-4 pl-4 last:pb-0 desk:max-w-[30rem]">
+                <i class="dot absolute top-[6px] -left-[3.5px] bg-faint ring-4 ring-ink-900"></i>
+                <div class="flex items-baseline justify-between gap-3"><span class="min-w-0 text-[12.5px] font-medium text-fg"><span class="font-mono text-[12px]">model.called</span></span><time class="flex-none font-mono text-[11.5px] text-faint">22:46:39</time></div>
+                <p class="mt-0.5 text-[12px] text-muted">Report for 1a-budget.md · qwen3.8-27b</p>
+              </li>
+              <li class="relative ml-[3px] break-inside-avoid border-l border-line pb-4 pl-4 last:pb-0 desk:max-w-[30rem]">
+                <i class="dot absolute top-[6px] -left-[3.5px] bg-warn ring-4 ring-ink-900"></i>
+                <div class="flex items-baseline justify-between gap-3"><span class="min-w-0 text-[12.5px] font-medium text-fg"><span class="font-mono text-[12px]">step.waiting</span></span><time class="flex-none font-mono text-[11.5px] text-faint">23:12:40</time></div>
+                <p class="mt-0.5 text-[12px] text-muted">2a-follow-up.md and 1b-refactor.md hit the usage limit; retry every 5 min</p>
+              </li>
+              <li class="relative ml-[3px] break-inside-avoid border-l border-line pb-4 pl-4 last:pb-0 desk:max-w-[30rem]">
+                <i class="dot absolute top-[6px] -left-[3.5px] bg-info ring-4 ring-ink-900"></i>
+                <div class="flex items-baseline justify-between gap-3"><span class="min-w-0 text-[12.5px] font-medium text-fg"><span class="font-mono text-[12px]">session.resume</span></span><time class="flex-none font-mono text-[11.5px] text-faint">00:40:05</time></div>
+                <p class="mt-0.5 text-[12px] text-muted">2a-follow-up.md picks up its session</p>
+              </li>
+              <li class="relative ml-[3px] break-inside-avoid border-l border-line pb-4 pl-4 last:pb-0 desk:max-w-[30rem]">
+                <i class="dot absolute top-[6px] -left-[3.5px] bg-bad ring-4 ring-ink-900"></i>
+                <div class="flex items-baseline justify-between gap-3"><span class="min-w-0 text-[12.5px] font-medium text-fg"><span class="font-mono text-[12px]">session.error</span></span><time class="flex-none font-mono text-[11.5px] text-faint">00:40:05</time></div>
+                <p class="mt-0.5 text-[12px] text-muted">1b-refactor.md: resume failed, session not found</p>
+              </li>
+              <li class="relative ml-[3px] break-inside-avoid border-l border-line pb-4 pl-4 last:pb-0 desk:max-w-[30rem]">
+                <i class="dot absolute top-[6px] -left-[3.5px] bg-info ring-4 ring-ink-900"></i>
+                <div class="flex items-baseline justify-between gap-3"><span class="min-w-0 text-[12.5px] font-medium text-fg"><span class="font-mono text-[12px]">step.started</span></span><time class="flex-none font-mono text-[11.5px] text-faint">00:40:31</time></div>
+                <p class="mt-0.5 text-[12px] text-muted">1b-refactor.md, attempt 2 in a fresh session</p>
+              </li>
+              <li class="relative ml-[3px] break-inside-avoid border-l border-line pb-4 pl-4 last:pb-0 desk:max-w-[30rem]">
+                <i class="dot absolute top-[6px] -left-[3.5px] bg-bad ring-4 ring-ink-900"></i>
+                <div class="flex items-baseline justify-between gap-3"><span class="min-w-0 text-[12.5px] font-medium text-fg"><span class="font-mono text-[12px]">session.tool_failed</span></span><time class="flex-none font-mono text-[11.5px] text-faint">00:43:47</time></div>
+                <p class="mt-0.5 text-[12px] text-muted">1b-refactor.md: <code class="font-mono text-[11.5px]">pnpm test</code> exited 1</p>
+              </li>
+              <li class="relative ml-[3px] break-inside-avoid border-l border-line pb-4 pl-4 last:pb-0 desk:max-w-[30rem]">
+                <i class="dot absolute top-[6px] -left-[3.5px] bg-bad ring-4 ring-ink-900"></i>
+                <div class="flex items-baseline justify-between gap-3"><span class="min-w-0 text-[12.5px] font-medium text-fg"><span class="font-mono text-[12px]">step.failed</span></span><time class="flex-none font-mono text-[11.5px] text-faint">00:44:43</time></div>
+                <p class="mt-0.5 text-[12px] text-muted">1b-refactor.md: max turns (40), exit 1</p>
+              </li>
+              <li class="relative ml-[3px] break-inside-avoid border-l border-line pb-4 pl-4 last:pb-0 desk:max-w-[30rem]">
+                <i class="dot absolute top-[6px] -left-[3.5px] bg-faint ring-4 ring-ink-900"></i>
+                <div class="flex items-baseline justify-between gap-3"><span class="min-w-0 text-[12.5px] font-medium text-fg"><span class="font-mono text-[12px]">step.skipped</span></span><time class="flex-none font-mono text-[11.5px] text-faint">00:44:43</time></div>
+                <p class="mt-0.5 text-[12px] text-muted">2b-docs.md, because 1b-refactor.md failed</p>
+              </li>
+              <li class="relative ml-[3px] break-inside-avoid border-l border-line pb-4 pl-4 last:pb-0 desk:max-w-[30rem]">
+                <i class="dot absolute top-[6px] -left-[3.5px] bg-info ring-4 ring-ink-900"></i>
+                <div class="flex items-baseline justify-between gap-3"><span class="min-w-0 text-[12.5px] font-medium text-fg"><span class="font-mono text-[12px]">step.started</span></span><time class="flex-none font-mono text-[11.5px] text-faint">00:44:46</time></div>
+                <p class="mt-0.5 text-[12px] text-muted">1c-tests.md takes chain b's slot</p>
+              </li>
+              <li class="relative ml-[3px] break-inside-avoid border-l border-line pb-4 pl-4 last:pb-0 desk:max-w-[30rem]">
+                <i class="dot absolute top-[6px] -left-[3.5px] bg-faint ring-4 ring-ink-900"></i>
+                <div class="flex items-baseline justify-between gap-3"><span class="min-w-0 text-[12.5px] font-medium text-fg"><span class="font-mono text-[12px]">model.called</span></span><time class="flex-none font-mono text-[11.5px] text-faint">00:45:31</time></div>
+                <p class="mt-0.5 text-[12px] text-muted">Report for 1b-refactor.md · qwen3.8-27b</p>
+              </li>
+              <li class="relative ml-[3px] break-inside-avoid border-l border-line pb-4 pl-4 last:pb-0 desk:max-w-[30rem]">
+                <i class="dot absolute top-[6px] -left-[3.5px] bg-warn ring-4 ring-ink-900"></i>
+                <div class="flex items-baseline justify-between gap-3"><span class="min-w-0 text-[12.5px] font-medium text-fg"><span class="font-mono text-[12px]">step.waiting</span></span><time class="flex-none font-mono text-[11.5px] text-faint">00:58:12</time></div>
+                <p class="mt-0.5 text-[12px] text-muted">1c-tests.md hit the opus usage limit</p>
+              </li>
+              <li class="relative ml-[3px] break-inside-avoid border-l border-line pb-4 pl-4 last:pb-0 desk:max-w-[30rem]">
+                <i class="dot absolute top-[6px] -left-[3.5px] bg-warn ring-4 ring-ink-900"></i>
+                <div class="flex items-baseline justify-between gap-3"><span class="min-w-0 text-[12.5px] font-medium text-fg"><span class="font-mono text-[12px]">budget.retry</span></span><time class="flex-none font-mono text-[11.5px] text-faint">01:03:12</time></div>
+                <p class="mt-0.5 text-[12px] text-muted">1c-tests.md still limited; next try 01:08:12</p>
+              </li>
+              <li class="relative ml-[3px] break-inside-avoid border-l border-line pb-4 pl-4 last:pb-0 desk:max-w-[30rem]">
+                <i class="dot absolute top-[6px] -left-[3.5px] bg-accent ring-4 ring-ink-900"></i>
+                <div class="flex items-baseline justify-between gap-3"><span class="min-w-0 text-[12.5px] font-medium text-fg"><span class="text-accent">Now</span></span><time class="flex-none font-mono text-[11.5px] text-faint">01:04</time></div>
+                <p class="mt-0.5 text-[12px] text-muted">2a-follow-up.md running · 1c-tests.md retries in 04:12</p>
+              </li>
+          </ol>
+        </section>
+      </div>
+    </main>
+  </div>
+</div>
+
+<!-- Phone: bottom tabs. -->
+<nav class="fixed inset-x-0 bottom-0 z-30 flex h-16 border-t border-line bg-ink-850/95 pb-[env(safe-area-inset-bottom)] backdrop-blur tab:hidden" aria-label="Main">
+  <a class="tabbar-link" href="tonight.html"><svg class="i size-5"><use href="#i-tonight"/></svg>Tonight</a>
+  <a class="tabbar-link" href="runs.html" aria-current="page"><svg class="i size-5"><use href="#i-runs"/></svg>Runs</a>
+  <a class="tabbar-link" href="logs.html"><svg class="i size-5"><use href="#i-logs"/></svg>Logs</a>
+  <a class="tabbar-link" href="prompts.html"><svg class="i size-5"><use href="#i-prompts"/></svg>Prompts</a>
+  <a class="tabbar-link" href="settings.html"><svg class="i size-5"><use href="#i-more"/></svg>More</a>
+</nav>
+<script>
+// Chains: Flow or List (the list is the plain lanes markup).
+document.querySelectorAll('[data-view]').forEach((button) => button.addEventListener('click', () => {
+  const isList = button.dataset.view === 'list';
+  document.querySelectorAll('[data-view]').forEach((other) => other.setAttribute('aria-pressed', String(other === button)));
+  for (const id of ['chains-flow', 'flow-zoom']) document.getElementById(id).hidden = isList;
+  document.getElementById('chains-list').hidden = !isList;
+}));
+// Steps · Events tabs: click, or arrow keys, Home and End (selection follows focus).
+const runTabs = [...document.querySelectorAll('[role="tablist"] [role="tab"]')];
+const selectTab = (tab) => runTabs.forEach((t) => {
+  const on = t === tab;
+  t.setAttribute('aria-selected', String(on));
+  t.tabIndex = on ? 0 : -1;
+  document.getElementById(t.getAttribute('aria-controls')).hidden = !on;
+});
+runTabs.forEach((tab, i) => {
+  tab.addEventListener('click', () => selectTab(tab));
+  tab.addEventListener('keydown', (e) => {
+    const n = runTabs.length;
+    const to = {ArrowRight: (i + 1) % n, ArrowLeft: (i - 1 + n) % n, Home: 0, End: n - 1}[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    runTabs[to].focus();
+    selectTab(runTabs[to]);
+  });
+});
+</script>
+</body>
+</html>

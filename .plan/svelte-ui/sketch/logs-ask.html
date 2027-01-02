@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Logs · Ask · NightAgent</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;family=Space+Grotesk:wght@500;700&amp;display=swap">
+<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.3.5/dist/index.global.js"></script>
+<style type="text/tailwindcss">
+@theme {
+  --color-ink-950: #090b18; --color-ink-900: #0e1022; --color-ink-850: #11142b; --color-ink-800: #161936;
+  --color-ink-700: #1d2143; --color-ink-600: #262b52;
+  --color-line: #2b3055; --color-line-strong: #3a416c;
+  --color-fg: #ecedf6; --color-muted: #a3a7c7; --color-faint: #6f74a0;
+  --color-accent: #f2b84b; --color-accent-hi: #ffcd70; --color-accent-ink: #1a1722;
+  --color-info: #9b9fff; --color-ok: #4fd18b; --color-bad: #ffa1a9; --color-warn: #ffd37d;
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --font-display: "Space Grotesk", "Inter", ui-sans-serif, sans-serif;
+  --radius-ctl: 6px; --radius-panel: 10px; --radius-float: 14px;
+  --shadow-float: 0 24px 60px #000b, 0 0 0 1px #ffffff08;
+  --breakpoint-tab: 620px; --breakpoint-desk: 1100px;
+}
+@layer base {
+  :root { color-scheme: dark; }
+  html, body { background: var(--color-ink-900); color: var(--color-fg); }
+  body { font-family: var(--font-sans); font-size: 13px; line-height: 1.45; -webkit-font-smoothing: antialiased; }
+  :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; border-radius: 4px; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+}
+@layer components {
+  .i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .btn-primary { @apply inline-flex h-8 items-center gap-1.5 rounded-ctl bg-accent px-3 text-[13px] font-semibold text-accent-ink hover:bg-accent-hi; }
+  .btn { @apply inline-flex h-8 items-center gap-1.5 rounded-ctl border border-line px-3 text-[13px] font-medium text-fg hover:bg-ink-700; }
+  .btn-quiet { @apply inline-flex h-8 items-center gap-1.5 rounded-ctl px-2.5 text-[13px] font-medium text-muted hover:bg-ink-700 hover:text-fg; }
+  .btn-icon { @apply inline-grid size-8 place-items-center rounded-ctl text-muted hover:bg-ink-700 hover:text-fg; }
+  .seg { @apply inline-flex items-stretch rounded-ctl border border-line bg-ink-950/50 p-0.5; }
+  .seg-item { @apply inline-flex h-7 items-center gap-1.5 rounded-[5px] px-2.5 text-[12.5px] font-medium text-muted hover:text-fg; }
+  .seg-item[aria-pressed="true"] { @apply bg-ink-700 text-fg; }
+  .tabs { @apply flex gap-1 border-b border-line; }
+  .tab { @apply -mb-px inline-flex h-9 items-center gap-1.5 border-b-2 border-transparent px-3 text-[13px] font-medium text-muted hover:text-fg; }
+  .tab[aria-selected="true"] { @apply border-accent text-fg; }
+  .chip { @apply inline-flex h-7 items-center gap-1.5 rounded-full border border-line px-2.5 text-[12px] text-muted hover:border-line-strong hover:text-fg; }
+  .chip[aria-pressed="true"] { @apply border-accent/50 bg-accent/10 text-fg; }
+  .st { @apply inline-flex items-center gap-1.5 whitespace-nowrap text-[12px] text-muted; }
+  .dot { @apply inline-block size-1.5 flex-none rounded-full; }
+  .label { @apply text-[12px] font-medium text-muted; }
+  .input { @apply h-8 w-full rounded-ctl border border-line-strong bg-ink-950 px-2.5 text-[13px] text-fg placeholder:text-faint focus:border-accent/60 focus:outline-none; }
+  .help { @apply text-[12px] text-faint; }
+  .kv { @apply grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-1.5 text-[13px]; }
+  .kv dt { @apply text-faint; } .kv dd { @apply m-0 min-w-0 break-words text-fg; }
+  .tbl { @apply w-full border-collapse text-[13px]; }
+  .tbl th { @apply h-8 whitespace-nowrap border-b border-line px-3 text-left text-[11px] font-semibold uppercase tracking-wider text-faint; }
+  .tbl td { @apply h-9 border-b border-line/60 px-3 align-middle; }
+  .tbl tbody tr:hover { @apply bg-ink-800; }
+  .tbl tr[aria-selected="true"] { @apply bg-ink-700 shadow-[inset_2px_0_0_var(--color-accent)]; }
+  .panel { @apply rounded-panel border border-line bg-ink-800; }
+  .float { @apply rounded-float border border-line-strong bg-ink-800 shadow-float; }
+  .kbd { @apply inline-grid h-5 min-w-5 place-items-center rounded border border-line px-1 font-mono text-[11px] text-faint; }
+  .rail-link { @apply flex h-9 items-center gap-3 rounded-ctl px-2.5 text-[13px] font-medium text-muted hover:bg-ink-700 hover:text-fg; }
+  .rail-link[aria-current="page"] { @apply bg-ink-700 text-fg shadow-[inset_2px_0_0_var(--color-accent)]; }
+  .tabbar-link { @apply flex flex-1 flex-col items-center justify-center gap-1 text-[11px] font-medium text-faint; }
+  .tabbar-link[aria-current="page"] { @apply text-accent; }
+}
+</style>
+</head>
+<body class="min-h-screen">
+<!-- One icon set for every page: 24 px, 1.6 stroke, round caps. Use <svg class="i"><use href="#i-name"/></svg>. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-tonight" viewBox="0 0 24 24"><path d="M20 15.5A8 8 0 0 1 8.5 4 8.2 8.2 0 1 0 20 15.5Z"/></symbol>
+  <symbol id="i-runs" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/><circle cx="19" cy="18" r="1.5"/></symbol>
+  <symbol id="i-logs" viewBox="0 0 24 24"><path d="M5 5h14M5 9.5h14M5 14h8M5 18.5h5"/><circle cx="17" cy="16.5" r="3"/><path d="m19.2 18.7 2 2"/></symbol>
+  <symbol id="i-prompts" viewBox="0 0 24 24"><path d="M6 3.5h8l4 4v13H6z"/><path d="M14 3.5v4h4M9 12h6M9 15.5h6"/></symbol>
+  <symbol id="i-schedules" viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4M8 14h3"/></symbol>
+  <symbol id="i-reports" viewBox="0 0 24 24"><path d="M5 4h14v16H5z"/><path d="M8.5 8.5h7M8.5 12h7M8.5 15.5h4"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="18.5" cy="12" r="1"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="m8 5.5 11 6.5-11 6.5z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8.5 5.5v13M15.5 5.5v13"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="1.5"/></symbol>
+  <symbol id="i-retry" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 0 1 13-5.1L20 9.5M20 4.5v5h-5M19.5 12a7.5 7.5 0 0 1-13 5.1L4 14.5M4 19.5v-5h5"/></symbol>
+  <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 5h16l-6 7.5V19l-4-2v-4.5z"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m8 10 4 4 4-4"/></symbol>
+  <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m10 8 4 4-4 4"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></symbol>
+  <symbol id="i-ask" viewBox="0 0 24 24"><path d="M5 19V7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H8z"/><path d="M9 9.5h6M9 12.5h4"/></symbol>
+  <symbol id="i-open" viewBox="0 0 24 24"><path d="M8 16 16 8M10 8h6v6"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="m7.5 10 2.5 2-2.5 2M12.5 14.5h4"/></symbol>
+  <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M14 7l5 5-5 5"/></symbol>
+  <symbol id="i-event" viewBox="0 0 24 24"><path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/></symbol>
+  <symbol id="i-step" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v6M12 15v6"/></symbol>
+  <symbol id="i-chain" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="18.5" cy="12" r="2"/><path d="M7.5 12h2.5M14 12h2.5"/></symbol>
+  <symbol id="i-sources" viewBox="0 0 24 24"><ellipse cx="12" cy="6.5" rx="7" ry="2.5"/><path d="M5 6.5v11c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-11M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14"/></symbol>
+  <symbol id="i-follow" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-grip" viewBox="0 0 24 24"><circle cx="9" cy="7" r="1"/><circle cx="15" cy="7" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="17" r="1"/><circle cx="15" cy="17" r="1"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8v.1"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17v.1"/></symbol>
+  <symbol id="i-git" viewBox="0 0 24 24"><circle cx="6.5" cy="6" r="2"/><circle cx="6.5" cy="18" r="2"/><circle cx="17.5" cy="9" r="2"/><path d="M6.5 8v8M17.5 11c0 3-3 4-9 5"/></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24"><path d="m9 8-4 4 4 4M15 8l4 4-4 4"/></symbol>
+  <symbol id="i-sql" viewBox="0 0 24 24"><ellipse cx="12" cy="6.5" rx="7" ry="2.5"/><path d="M5 6.5v11c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-11"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.1M4.5 12h.1M4.5 18h.1"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M5 19h4l10-10-4-4L5 15z"/><path d="m13.5 6.5 4 4"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13"/></symbol>
+  <symbol id="i-moon-mark" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M19.1 15.2A8 8 0 0 1 8.8 4.9a8.2 8.2 0 1 0 10.3 10.3ZM17 3l.7 2.1L20 6l-2.3.8L17 9l-.8-2.2L14 6l2.2-.9L17 3Z"/></symbol>
+</svg>
+
+<div class="min-h-screen tab:grid tab:grid-cols-[64px_minmax(0,1fr)] desk:grid-cols-[232px_minmax(0,1fr)]">
+  <!-- Rail: icons from 620 px, labels from 1100 px; the bottom tab bar replaces it on a phone. -->
+  <aside class="hidden border-r border-line bg-ink-850 tab:sticky tab:top-0 tab:flex tab:h-screen tab:flex-col tab:gap-6 tab:px-3 tab:py-4" aria-label="Main">
+    <a href="tonight.html" class="flex h-9 items-center gap-2.5 px-1.5" aria-label="NightAgent">
+      <span class="grid size-8 place-items-center rounded-[9px] border border-[#625035] bg-[#2d2530] text-accent"><svg class="i size-5"><use href="#i-moon-mark"/></svg></span>
+      <span class="hidden font-display text-[17px] font-bold tracking-tight desk:inline">NightAgent</span>
+    </a>
+    <nav class="flex flex-col gap-0.5">
+      <a class="rail-link" href="tonight.html"><svg class="i"><use href="#i-tonight"/></svg><span class="hidden desk:inline">Tonight</span></a>
+      <a class="rail-link" href="runs.html"><svg class="i"><use href="#i-runs"/></svg><span class="hidden desk:inline">Runs</span></a>
+      <a class="rail-link" href="logs.html" aria-current="page"><svg class="i"><use href="#i-logs"/></svg><span class="hidden desk:inline">Logs</span></a>
+      <a class="rail-link" href="prompts.html"><svg class="i"><use href="#i-prompts"/></svg><span class="hidden desk:inline">Prompts</span><span class="ml-auto hidden font-mono text-[11px] text-faint desk:inline">5</span></a>
+      <a class="rail-link" href="schedules.html"><svg class="i"><use href="#i-schedules"/></svg><span class="hidden desk:inline">Schedules</span></a>
+      <a class="rail-link" href="responses.html"><svg class="i"><use href="#i-reports"/></svg><span class="hidden desk:inline">Reports</span></a>
+    </nav>
+    <div class="mt-auto flex flex-col gap-1">
+      <a class="rail-link" href="settings.html"><svg class="i"><use href="#i-settings"/></svg><span class="hidden desk:inline">Settings</span></a>
+      <p class="flex h-8 items-center gap-2 px-2.5 text-[12px] text-faint"><i class="dot bg-ok"></i><span class="hidden desk:inline">Service online · 0.2.0</span></p>
+    </div>
+  </aside>
+
+  <div class="min-w-0 pb-16 tab:pb-0">
+    <!-- Top bar: where you are, the palette, the live run. -->
+    <header class="sticky top-0 z-20 flex h-[52px] items-center gap-3 border-b border-line bg-ink-900/90 px-4 backdrop-blur tab:px-6">
+      <div class="min-w-0 flex-1">
+        <p class="truncate text-[15px] font-semibold">Logs</p>
+      </div>
+      <button type="button" class="hidden h-8 w-[300px] items-center gap-2 rounded-ctl border border-line bg-ink-950/60 px-2.5 text-[13px] text-faint hover:border-line-strong desk:flex">
+        <svg class="i"><use href="#i-search"/></svg><span class="flex-1 text-left">Go to a run, step, page…</span><span class="kbd">⌘K</span>
+      </button>
+      <a href="run.html" class="hidden h-8 items-center gap-2 rounded-full border border-line px-3 text-[12px] hover:border-line-strong tab:flex">
+        <i class="dot animate-pulse bg-info"></i><span class="font-mono">2026-12-21_2239</span><span class="text-faint">3/5</span>
+      </a>
+      <button type="button" class="btn-icon desk:hidden" aria-label="Search"><svg class="i"><use href="#i-search"/></svg></button>
+    </header>
+
+    <main class="px-4 py-5 tab:px-6 tab:py-6">
+      <!-- Header: view switch, the range as one time-picker bar, then Ask, Follow and Download. -->
+      <div class="mb-3 flex flex-wrap items-center gap-2">
+        <nav class="seg" aria-label="View">
+          <a class="seg-item aria-[current=page]:bg-ink-700 aria-[current=page]:text-fg max-tab:h-9" href="logs.html" aria-current="page"><svg class="i" aria-hidden="true"><use href="#i-list"/></svg>List</a>
+          <a class="seg-item aria-[current=page]:bg-ink-700 aria-[current=page]:text-fg max-tab:h-9" href="logs-sql.html"><svg class="i" aria-hidden="true"><use href="#i-sql"/></svg>SQL</a>
+        </nav>
+        <div class="ml-auto flex items-center gap-1 desk:order-last">
+          <a href="logs-ask.html" class="btn-quiet max-tab:size-10 max-tab:justify-center max-tab:px-0 aria-[current=true]:bg-ink-700 aria-[current=true]:text-fg" aria-label="Ask about these rows" aria-current="true"><svg class="i text-accent" aria-hidden="true"><use href="#i-ask"/></svg><span class="sr-only tab:not-sr-only">Ask</span></a>
+          <button type="button" class="btn-quiet max-tab:size-10 max-tab:justify-center max-tab:px-0" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-follow"/></svg><span class="sr-only tab:not-sr-only">Follow</span></button>
+          <button type="button" class="btn-icon max-tab:size-10" aria-label="Download this range" title="Download this range"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg></button>
+        </div>
+        <div role="group" aria-label="Time range" class="grid w-full grid-cols-2 gap-px rounded-ctl border border-line-strong bg-line tab:grid-cols-[auto_minmax(0,1fr)] desk:flex desk:w-auto">
+          <button type="button" aria-haspopup="menu" aria-expanded="false" class="flex h-11 min-w-0 items-center bg-ink-950 px-3 tab:h-9 gap-2 col-span-2 rounded-t-[5px] text-left font-medium text-fg hover:bg-ink-800 tab:col-span-1 tab:rounded-tr-none desk:rounded-bl-[5px]"><svg class="i text-muted" aria-hidden="true"><use href="#i-calendar"/></svg><span class="flex-1">Last run</span><svg class="i size-3.5 text-faint" aria-hidden="true"><use href="#i-chevron"/></svg></button>
+          <div class="flex h-11 min-w-0 items-center bg-ink-950 px-3 tab:h-9 col-span-2 gap-1.5 tab:col-span-1 tab:rounded-tr-[5px] desk:rounded-tr-none">
+            <label class="sr-only" for="range-start">Start</label>
+            <input id="range-start" class="h-7 w-0 min-w-0 flex-1 rounded bg-transparent px-1.5 font-mono text-[12.5px] text-fg hover:bg-ink-800 focus:bg-ink-800 tab:w-[108px] tab:flex-none" value="21 Dec 22:38" autocomplete="off">
+            <svg class="i size-3.5 text-faint" aria-hidden="true"><use href="#i-arrow"/></svg>
+            <label class="sr-only" for="range-end">End</label>
+            <input id="range-end" class="h-7 w-0 min-w-0 flex-1 rounded bg-transparent px-1.5 font-mono text-[12.5px] text-fg hover:bg-ink-800 focus:bg-ink-800 tab:w-[108px] tab:flex-none" value="now" autocomplete="off">
+            <details class="relative inline-block align-middle" data-tz>
+              <summary class="grid size-7 cursor-pointer list-none place-items-center rounded-ctl text-faint hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="Time zone" title="Time zone"><svg class="i size-3.5"><use href="#i-clock"/></svg></summary>
+              <div class="float absolute right-0 top-8 z-30 w-[264px] p-3 text-[12.5px] leading-relaxed text-muted">
+                <p>Times show in your device's zone, Asia/Jerusalem.</p>
+                <label class="label mt-2.5 block" for="tz-logs">Time zone</label>
+                <select id="tz-logs" class="input mt-1"><option selected>Asia/Jerusalem</option><option>UTC</option><option>Europe/London</option><option>America/New_York</option></select>
+              </div>
+            </details>
+          </div>
+          <!-- Sources: two independent toggles, both on by default; the last one on cannot be turned off. -->
+          <div role="group" aria-label="Sources" class="col-span-2 grid grid-cols-2 gap-px desk:flex">
+            <button type="button" data-source="system" aria-pressed="true" title="System: NightAgent's own records (steps, budget waits, model calls, reports)" class="group/src flex h-11 min-w-0 items-center justify-center gap-1.5 bg-ink-950 px-3 text-faint hover:bg-ink-800 hover:text-muted aria-pressed:bg-ink-700 aria-pressed:text-fg aria-pressed:hover:bg-ink-600 aria-disabled:cursor-not-allowed aria-disabled:aria-pressed:hover:bg-ink-700 tab:h-9 rounded-bl-[5px] desk:rounded-bl-none"><svg class="i size-3.5 group-aria-pressed/src:text-accent" aria-hidden="true"><use href="#i-tonight"/></svg>System</button>
+            <button type="button" data-source="agent" aria-pressed="true" title="Agent: what the coding agents did, every session in the range" class="group/src flex h-11 min-w-0 items-center justify-center gap-1.5 bg-ink-950 px-3 text-faint hover:bg-ink-800 hover:text-muted aria-pressed:bg-ink-700 aria-pressed:text-fg aria-pressed:hover:bg-ink-600 aria-disabled:cursor-not-allowed aria-disabled:aria-pressed:hover:bg-ink-700 tab:h-9 rounded-br-[5px] desk:rounded-tr-[5px]"><svg class="i size-3.5 group-aria-pressed/src:text-accent" aria-hidden="true"><use href="#i-code"/></svg>Agent</button>
+          </div>
+        </div>
+      </div>
+      <!-- Filters: from 1100 px ONE line, every control 36 px tall on one centre line: the level control
+           with counts, the run / step / events menus as one group, then search taking the rest of the width.
+           Narrower, the two groups wrap as whole rows and search takes a full row of its own;
+           on a phone the level control and the menus scroll sideways in one row. -->
+      <div data-filters class="mb-3 flex flex-col gap-2 tab:flex-row tab:flex-wrap tab:items-center">
+        <div class="-mx-4 overflow-x-auto px-4 [scrollbar-width:none] tab:contents">
+          <div class="flex w-max items-center gap-2 tab:contents">
+            <div class="seg flex-none" role="group" aria-label="Level">
+              <button type="button" class="seg-item gap-1 max-tab:h-9 tab:h-[30px] tab:px-[7px]" aria-pressed="true">All<span class="font-mono text-[10.5px] text-faint">2,946</span></button>
+              <button type="button" class="seg-item gap-1 max-tab:h-9 tab:h-[30px] tab:px-[7px]" aria-pressed="false"><span class="flex -space-x-0.5" aria-hidden="true"><i class="dot bg-bad"></i><i class="dot bg-warn"></i></span>Problems<span class="font-mono text-[10.5px] text-faint">30</span></button>
+              <button type="button" class="seg-item gap-1 max-tab:h-9 tab:h-[30px] tab:px-[7px]" aria-pressed="false"><i class="dot bg-bad" aria-hidden="true"></i>error<span class="font-mono text-[10.5px] text-faint">4</span></button>
+              <button type="button" class="seg-item gap-1 max-tab:h-9 tab:h-[30px] tab:px-[7px]" aria-pressed="false"><i class="dot bg-warn" aria-hidden="true"></i>warn<span class="font-mono text-[10.5px] text-faint">26</span></button>
+              <button type="button" class="seg-item gap-1 max-tab:h-9 tab:h-[30px] tab:px-[7px]" aria-pressed="false"><i class="dot bg-info" aria-hidden="true"></i>info<span class="font-mono text-[10.5px] text-faint">2,431</span></button>
+              <button type="button" class="seg-item gap-1 max-tab:h-9 tab:h-[30px] tab:px-[7px]" aria-pressed="false"><i class="dot bg-faint" aria-hidden="true"></i>debug<span class="font-mono text-[10.5px] text-faint">485</span></button>
+            </div>
+            <div class="flex flex-none items-center gap-2">
+              <span class="chip h-9 gap-1 border-accent/50 bg-accent/10 pr-1.5 text-fg hover:border-accent/70">
+                <button type="button" aria-haspopup="menu" aria-expanded="false" class="inline-flex items-center gap-1.5"><svg class="i size-3.5 text-muted" aria-hidden="true"><use href="#i-runs"/></svg><span class="text-muted">Run</span><span class="font-mono">2026-12-21_2239</span></button>
+                <button type="button" class="grid size-6 place-items-center rounded-full text-faint hover:bg-ink-700 hover:text-fg" aria-label="Clear the run filter"><svg class="i size-3.5" aria-hidden="true"><use href="#i-x"/></svg></button>
+              </span>
+              <button type="button" class="chip h-9" aria-haspopup="menu" aria-expanded="false"><svg class="i size-3.5" aria-hidden="true"><use href="#i-step"/></svg>Step<svg class="i size-3.5 text-faint" aria-hidden="true"><use href="#i-chevron"/></svg></button>
+              <button type="button" class="chip h-9" aria-haspopup="menu" aria-expanded="false"><svg class="i size-3.5" aria-hidden="true"><use href="#i-event"/></svg>Events<svg class="i size-3.5 text-faint" aria-hidden="true"><use href="#i-chevron"/></svg></button>
+            </div>
+          </div>
+        </div>
+        <div class="relative tab:basis-full desk:min-w-[13rem] desk:flex-1 desk:basis-0">
+          <label for="log-search" class="sr-only">Search the rows</label>
+          <svg class="i pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-faint" aria-hidden="true"><use href="#i-search"/></svg>
+          <input id="log-search" type="search" class="input h-10 pl-8 tab:h-9 desk:pr-8" placeholder="Search messages and fields">
+          <span class="kbd pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 desk:inline-grid" aria-hidden="true">/</span>
+        </div>
+      </div>
+      <div id="logs-layout" class="desk:grid desk:h-[calc(100dvh-196px)] desk:min-h-[440px] desk:gap-4 desk:grid-cols-1">
+          <!-- The list: dense mono rows on the deepest ink; it scrolls inside its box on a desktop. -->
+          <div class="-mx-4 flex min-h-0 flex-col overflow-hidden border-y border-line bg-ink-950 tab:mx-0 tab:rounded-panel tab:border">
+            <div role="grid" aria-readonly="true" aria-label="Log rows" aria-rowcount="2947" class="flex min-h-0 flex-1 flex-col">
+              <div role="rowgroup" class="sr-only desk:not-sr-only">
+                <div role="row" class="grid h-8 items-center gap-x-3 border-b border-line px-3 text-[11px] font-semibold uppercase tracking-wider text-faint grid-cols-[60px_48px_minmax(0,1fr)] desk:grid-cols-[92px_56px_160px_120px_76px_minmax(0,1fr)]"><span role="columnheader">Time</span><span role="columnheader">Level</span><span role="columnheader">Event</span><span role="columnheader">Step</span><span role="columnheader" class="hidden desk:block">Session</span><span role="columnheader">Message</span></div>
+              </div>
+              <div role="rowgroup" class="min-h-0 flex-1 desk:overflow-y-auto">
+              <div role="row" tabindex="0" data-row aria-selected="false" data-id="2174" class="grid cursor-pointer items-baseline gap-x-3 gap-y-0.5 border-b border-line/50 px-4 py-2 font-mono text-[12px] hover:bg-ink-800 focus-visible:outline-offset-[-2px] aria-selected:bg-ink-700 aria-selected:shadow-[inset_2px_0_0_var(--color-accent)] tab:px-3 desk:h-9 desk:items-center desk:py-0 grid-cols-[60px_48px_minmax(0,1fr)] desk:grid-cols-[92px_56px_160px_120px_76px_minmax(0,1fr)]"><span role="gridcell" class="text-faint">23:21:12<span class="hidden text-faint/70 desk:inline">.406</span></span><span role="gridcell" class="inline-flex items-center gap-1.5 text-muted"><i class="dot bg-info" aria-hidden="true"></i>info</span><span role="gridcell" class="truncate text-fg">session.said</span><span role="gridcell" class="col-span-2 truncate text-muted desk:col-span-1">1b-refactor.md</span><span role="gridcell" data-col="session" class="hidden truncate text-muted desk:block">e0a95b14</span><span role="gridcell" class="truncate text-muted">I will run the budget tests once more to confirm the split.</span></div>
+              <div role="row" tabindex="0" data-row aria-selected="false" data-id="2175" class="grid cursor-pointer items-baseline gap-x-3 gap-y-0.5 border-b border-line/50 px-4 py-2 font-mono text-[12px] hover:bg-ink-800 focus-visible:outline-offset-[-2px] aria-selected:bg-ink-700 aria-selected:shadow-[inset_2px_0_0_var(--color-accent)] tab:px-3 desk:h-9 desk:items-center desk:py-0 grid-cols-[60px_48px_minmax(0,1fr)] desk:grid-cols-[92px_56px_160px_120px_76px_minmax(0,1fr)]"><span role="gridcell" class="text-faint">23:21:12<span class="hidden text-faint/70 desk:inline">.913</span></span><span role="gridcell" class="inline-flex items-center gap-1.5 text-muted"><i class="dot bg-info" aria-hidden="true"></i>info</span><span role="gridcell" class="truncate text-fg">session.tool_called</span><span role="gridcell" class="col-span-2 truncate text-muted desk:col-span-1">1b-refactor.md</span><span role="gridcell" data-col="session" class="hidden truncate text-muted desk:block">e0a95b14</span><span role="gridcell" class="truncate text-muted">Bash: go test ./internal/budget/... <span class="text-faint">tool=Bash</span></span></div>
+              <div role="row" tabindex="0" data-row aria-selected="false" data-id="2176" class="grid cursor-pointer items-baseline gap-x-3 gap-y-0.5 border-b border-line/50 px-4 py-2 font-mono text-[12px] hover:bg-ink-800 focus-visible:outline-offset-[-2px] aria-selected:bg-ink-700 aria-selected:shadow-[inset_2px_0_0_var(--color-accent)] tab:px-3 desk:h-9 desk:items-center desk:py-0 grid-cols-[60px_48px_minmax(0,1fr)] desk:grid-cols-[92px_56px_160px_120px_76px_minmax(0,1fr)]"><span role="gridcell" class="text-faint">23:21:14<span class="hidden text-faint/70 desk:inline">.201</span></span><span role="gridcell" class="inline-flex items-center gap-1.5 text-faint"><i class="dot bg-faint" aria-hidden="true"></i>debug</span><span role="gridcell" class="truncate text-muted">session.tool_result</span><span role="gridcell" class="col-span-2 truncate text-muted desk:col-span-1">1b-refactor.md</span><span role="gridcell" data-col="session" class="hidden truncate text-muted desk:block">e0a95b14</span><span role="gridcell" class="truncate text-muted">Bash: --- FAIL: TestBudgetSplit (0.02s)</span></div>
+              <div role="row" tabindex="0" data-row aria-selected="false" data-id="2177" class="grid cursor-pointer items-baseline gap-x-3 gap-y-0.5 border-b border-line/50 px-4 py-2 font-mono text-[12px] hover:bg-ink-800 focus-visible:outline-offset-[-2px] aria-selected:bg-ink-700 aria-selected:shadow-[inset_2px_0_0_var(--color-accent)] tab:px-3 desk:h-9 desk:items-center desk:py-0 grid-cols-[60px_48px_minmax(0,1fr)] desk:grid-cols-[92px_56px_160px_120px_76px_minmax(0,1fr)]"><span role="gridcell" class="text-faint">23:21:15<span class="hidden text-faint/70 desk:inline">.660</span></span><span role="gridcell" class="inline-flex items-center gap-1.5 text-faint"><i class="dot bg-faint" aria-hidden="true"></i>debug</span><span role="gridcell" class="truncate text-muted">request.handled</span><span role="gridcell" class="col-span-2 truncate text-muted desk:col-span-1"><span class="text-faint">—</span></span><span role="gridcell" data-col="session" class="hidden truncate text-faint desk:block">—</span><span role="gridcell" class="truncate text-muted">GET /api/runs/2026-12-21_2239 200 in 4 ms <span class="text-faint">status=200 duration_ms=4</span></span></div>
+              <div role="row" tabindex="0" data-row aria-selected="false" data-id="2178" class="grid cursor-pointer items-baseline gap-x-3 gap-y-0.5 border-b border-line/50 px-4 py-2 font-mono text-[12px] hover:bg-ink-800 focus-visible:outline-offset-[-2px] aria-selected:bg-ink-700 aria-selected:shadow-[inset_2px_0_0_var(--color-accent)] tab:px-3 desk:h-9 desk:items-center desk:py-0 grid-cols-[60px_48px_minmax(0,1fr)] desk:grid-cols-[92px_56px_160px_120px_76px_minmax(0,1fr)]"><span role="gridcell" class="text-faint">23:21:18<span class="hidden text-faint/70 desk:inline">.032</span></span><span role="gridcell" class="inline-flex items-center gap-1.5 text-faint"><i class="dot bg-faint" aria-hidden="true"></i>debug</span><span role="gridcell" class="truncate text-muted">session.thought</span><span role="gridcell" class="col-span-2 truncate text-muted desk:col-span-1">1b-refactor.md</span><span role="gridcell" data-col="session" class="hidden truncate text-muted desk:block">e0a95b14</span><span role="gridcell" class="truncate text-muted">The test still expects two chains; the split counts chain c even when it is empty.</span></div>
+              <div role="row" tabindex="0" data-row aria-selected="false" data-id="2179" class="grid cursor-pointer items-baseline gap-x-3 gap-y-0.5 border-b border-line/50 px-4 py-2 font-mono text-[12px] hover:bg-ink-800 focus-visible:outline-offset-[-2px] aria-selected:bg-ink-700 aria-selected:shadow-[inset_2px_0_0_var(--color-accent)] tab:px-3 desk:h-9 desk:items-center desk:py-0 grid-cols-[60px_48px_minmax(0,1fr)] desk:grid-cols-[92px_56px_160px_120px_76px_minmax(0,1fr)]"><span role="gridcell" class="text-faint">23:21:21<span class="hidden text-faint/70 desk:inline">.554</span></span><span role="gridcell" class="inline-flex items-center gap-1.5 text-muted"><i class="dot bg-info" aria-hidden="true"></i>info</span><span role="gridcell" class="truncate text-fg">session.tool_called</span><span role="gridcell" class="col-span-2 truncate text-muted desk:col-span-1">1c-tests.md</span><span role="gridcell" data-col="session" class="hidden truncate text-muted desk:block">3fa8d6c9</span><span role="gridcell" class="truncate text-muted">Bash: npx vitest run src/queue <span class="text-faint">tool=Bash</span></span></div>
+              <div role="row" tabindex="0" data-row aria-selected="false" data-id="2180" class="grid cursor-pointer items-baseline gap-x-3 gap-y-0.5 border-b border-line/50 px-4 py-2 font-mono text-[12px] hover:bg-ink-800 focus-visible:outline-offset-[-2px] aria-selected:bg-ink-700 aria-selected:shadow-[inset_2px_0_0_var(--color-accent)] tab:px-3 desk:h-9 desk:items-center desk:py-0 grid-cols-[60px_48px_minmax(0,1fr)] desk:grid-cols-[92px_56px_160px_120px_76px_minmax(0,1fr)]"><span role="gridcell" class="text-faint">23:21:24<span class="hidden text-faint/70 desk:inline">.870</span></span><span role="gridcell" class="inline-flex items-center gap-1.5 text-faint"><i class="dot bg-faint" aria-hidden="true"></i>debug</span><span role="gridcell" class="truncate text-muted">model.called</span><span role="gridcell" class="col-span-2 truncate text-muted desk:col-span-1">2a-follow-up.md</span><span role="gridcell" data-col="session" class="hidden truncate text-faint desk:block">—</span><span role="gridcell" class="truncate text-muted">POST /v1/chat/completions 200 in 3.1 s <span class="text-faint">purpose=report prompt_tokens=6120 completion_tokens=412</span></span></div>
+              <div role="row" tabindex="0" data-row aria-selected="false" data-id="2181" class="grid cursor-pointer items-baseline gap-x-3 gap-y-0.5 border-b border-line/50 px-4 py-2 font-mono text-[12px] hover:bg-ink-800 focus-visible:outline-offset-[-2px] aria-selected:bg-ink-700 aria-selected:shadow-[inset_2px_0_0_var(--color-accent)] tab:px-3 desk:h-9 desk:items-center desk:py-0 grid-cols-[60px_48px_minmax(0,1fr)] desk:grid-cols-[92px_56px_160px_120px_76px_minmax(0,1fr)]"><span role="gridcell" class="text-faint">23:21:29<span class="hidden text-faint/70 desk:inline">.317</span></span><span role="gridcell" class="inline-flex items-center gap-1.5 text-muted"><i class="dot bg-info" aria-hidden="true"></i>info</span><span role="gridcell" class="truncate text-fg">session.said</span><span role="gridcell" class="col-span-2 truncate text-muted desk:col-span-1">1b-refactor.md</span><span role="gridcell" data-col="session" class="hidden truncate text-muted desk:block">e0a95b14</span><span role="gridcell" class="truncate text-muted">The tests still fail. I cannot fix this without changing what the test expects.</span></div>
+              <div role="row" tabindex="0" data-row aria-selected="false" data-id="2182" class="grid cursor-pointer items-baseline gap-x-3 gap-y-0.5 border-b border-line/50 px-4 py-2 font-mono text-[12px] hover:bg-ink-800 focus-visible:outline-offset-[-2px] aria-selected:bg-ink-700 aria-selected:shadow-[inset_2px_0_0_var(--color-accent)] tab:px-3 desk:h-9 desk:items-center desk:py-0 grid-cols-[60px_48px_minmax(0,1fr)] desk:grid-cols-[92px_56px_160px_120px_76px_minmax(0,1fr)]"><span role="gridcell" class="text-faint">23:21:35<span class="hidden text-faint/70 desk:inline">.775</span></span><span role="gridcell" class="inline-flex items-center gap-1.5 text-muted"><i class="dot bg-info" aria-hidden="true"></i>info</span><span role="gridcell" class="truncate text-fg">session.tool_called</span><span role="gridcell" class="col-span-2 truncate text-muted desk:col-span-1">1c-tests.md</span><span role="gridcell" data-col="session" class="hidden truncate text-muted desk:block">3fa8d6c9</span><span role="gridcell" class="truncate text-muted">Read: src/queue/worker.test.ts <span class="text-faint">tool=Read</span></span></div>
+              <div role="row" tabindex="0" data-row aria-selected="false" data-id="2183" class="grid cursor-pointer items-baseline gap-x-3 gap-y-0.5 border-b border-line/50 px-4 py-2 font-mono text-[12px] hover:bg-ink-800 focus-visible:outline-offset-[-2px] aria-selected:bg-ink-700 aria-selected:shadow-[inset_2px_0_0_var(--color-accent)] tab:px-3 desk:h-9 desk:items-center desk:py-0 grid-cols-[60px_48px_minmax(0,1fr)] desk:grid-cols-[92px_56px_160px_120px_76px_minmax(0,1fr)]"><span role="gridcell" class="text-faint">23:21:39<span class="hidden text-faint/70 desk:inline">.140</span></span><span role="gridcell" class="inline-flex items-center gap-1.5 text-faint"><i class="dot bg-faint" aria-hidden="true"></i>debug</span><span role="gridcell" class="truncate text-muted">model.called</span><span role="gridcell" class="col-span-2 truncate text-muted desk:col-span-1">2a-follow-up.md</span><span role="gridcell" data-col="session" class="hidden truncate text-faint desk:block">—</span><span role="gridcell" class="truncate text-muted">POST /v1/chat/completions 200 in 6.8 s <span class="text-faint">purpose=report completion_tokens=688</span></span></div>
+              <div role="row" tabindex="0" data-row aria-selected="false" data-id="2184" class="grid cursor-pointer items-baseline gap-x-3 gap-y-0.5 border-b border-line/50 px-4 py-2 font-mono text-[12px] hover:bg-ink-800 focus-visible:outline-offset-[-2px] aria-selected:bg-ink-700 aria-selected:shadow-[inset_2px_0_0_var(--color-accent)] tab:px-3 desk:h-9 desk:items-center desk:py-0 grid-cols-[60px_48px_minmax(0,1fr)] desk:grid-cols-[92px_56px_160px_120px_76px_minmax(0,1fr)]"><span role="gridcell" class="text-faint">23:21:41<span class="hidden text-faint/70 desk:inline">.002</span></span><span role="gridcell" class="inline-flex items-center gap-1.5 text-muted"><i class="dot bg-info" aria-hidden="true"></i>info</span><span role="gridcell" class="truncate text-fg">report.ready</span><span role="gridcell" class="col-span-2 truncate text-muted desk:col-span-1">2a-follow-up.md</span><span role="gridcell" data-col="session" class="hidden truncate text-faint desk:block">—</span><span role="gridcell" class="truncate text-muted">Report written in 19 s with 3 calls <span class="text-faint">model=qwen3.8-27b</span></span></div>
+              <div role="row" tabindex="0" data-row aria-selected="false" data-id="2185" class="grid cursor-pointer items-baseline gap-x-3 gap-y-0.5 border-b border-line/50 px-4 py-2 font-mono text-[12px] hover:bg-ink-800 focus-visible:outline-offset-[-2px] aria-selected:bg-ink-700 aria-selected:shadow-[inset_2px_0_0_var(--color-accent)] tab:px-3 desk:h-9 desk:items-center desk:py-0 grid-cols-[60px_48px_minmax(0,1fr)] desk:grid-cols-[92px_56px_160px_120px_76px_minmax(0,1fr)]"><span role="gridcell" class="text-faint">23:21:44<span class="hidden text-faint/70 desk:inline">.229</span></span><span role="gridcell" class="inline-flex items-center gap-1.5 text-faint"><i class="dot bg-faint" aria-hidden="true"></i>debug</span><span role="gridcell" class="truncate text-muted">session.tool_result</span><span role="gridcell" class="col-span-2 truncate text-muted desk:col-span-1">1c-tests.md</span><span role="gridcell" data-col="session" class="hidden truncate text-muted desk:block">3fa8d6c9</span><span role="gridcell" class="truncate text-muted">Read: 212 lines</span></div>
+              <div role="row" tabindex="0" data-row aria-selected="false" data-id="2186" class="grid cursor-pointer items-baseline gap-x-3 gap-y-0.5 border-b border-line/50 px-4 py-2 font-mono text-[12px] hover:bg-ink-800 focus-visible:outline-offset-[-2px] aria-selected:bg-ink-700 aria-selected:shadow-[inset_2px_0_0_var(--color-accent)] tab:px-3 desk:h-9 desk:items-center desk:py-0 grid-cols-[60px_48px_minmax(0,1fr)] desk:grid-cols-[92px_56px_160px_120px_76px_minmax(0,1fr)]"><span role="gridcell" class="text-faint">23:21:47<span class="hidden text-faint/70 desk:inline">.118</span></span><span role="gridcell" class="inline-flex items-center gap-1.5 text-muted"><i class="dot bg-warn" aria-hidden="true"></i>warn</span><span role="gridcell" class="truncate text-fg">session.stderr</span><span role="gridcell" class="col-span-2 truncate text-muted desk:col-span-1">1b-refactor.md</span><span role="gridcell" data-col="session" class="hidden truncate text-muted desk:block">e0a95b14</span><span role="gridcell" class="truncate text-muted">FAIL nightagent/internal/budget 0.412s</span></div>
+              <div role="row" tabindex="0" data-row aria-selected="true" data-id="2187" class="grid cursor-pointer items-baseline gap-x-3 gap-y-0.5 border-b border-line/50 px-4 py-2 font-mono text-[12px] hover:bg-ink-800 focus-visible:outline-offset-[-2px] aria-selected:bg-ink-700 aria-selected:shadow-[inset_2px_0_0_var(--color-accent)] tab:px-3 desk:h-9 desk:items-center desk:py-0 grid-cols-[60px_48px_minmax(0,1fr)] desk:grid-cols-[92px_56px_160px_120px_76px_minmax(0,1fr)]"><span role="gridcell" class="text-faint">23:21:47<span class="hidden text-faint/70 desk:inline">.660</span></span><span role="gridcell" class="inline-flex items-center gap-1.5 text-bad"><i class="dot bg-bad" aria-hidden="true"></i>error</span><span role="gridcell" class="truncate text-fg">session.failed</span><span role="gridcell" class="col-span-2 truncate text-muted desk:col-span-1">1b-refactor.md</span><span role="gridcell" data-col="session" class="hidden truncate text-muted desk:block">e0a95b14</span><span role="gridcell" class="truncate text-muted">Failed: tests failed <span class="text-faint">turns=27</span></span></div>
+              <div role="row" tabindex="0" data-row aria-selected="false" data-id="2188" class="grid cursor-pointer items-baseline gap-x-3 gap-y-0.5 border-b border-line/50 px-4 py-2 font-mono text-[12px] hover:bg-ink-800 focus-visible:outline-offset-[-2px] aria-selected:bg-ink-700 aria-selected:shadow-[inset_2px_0_0_var(--color-accent)] tab:px-3 desk:h-9 desk:items-center desk:py-0 grid-cols-[60px_48px_minmax(0,1fr)] desk:grid-cols-[92px_56px_160px_120px_76px_minmax(0,1fr)]"><span role="gridcell" class="text-faint">23:21:48<span class="hidden text-faint/70 desk:inline">.302</span></span><span role="gridcell" class="inline-flex items-center gap-1.5 text-bad"><i class="dot bg-bad" aria-hidden="true"></i>error</span><span role="gridcell" class="truncate text-fg">step.failed</span><span role="gridcell" class="col-span-2 truncate text-muted desk:col-span-1">1b-refactor.md</span><span role="gridcell" data-col="session" class="hidden truncate text-faint desk:block">—</span><span role="gridcell" class="truncate text-muted">1b-refactor failed after 3 attempts: the harness reported: tests failed <span class="text-faint">exit_code=1 attempts=3</span></span></div>
+              <div role="row" tabindex="0" data-row aria-selected="false" data-id="2189" class="grid cursor-pointer items-baseline gap-x-3 gap-y-0.5 border-b border-line/50 px-4 py-2 font-mono text-[12px] hover:bg-ink-800 focus-visible:outline-offset-[-2px] aria-selected:bg-ink-700 aria-selected:shadow-[inset_2px_0_0_var(--color-accent)] tab:px-3 desk:h-9 desk:items-center desk:py-0 grid-cols-[60px_48px_minmax(0,1fr)] desk:grid-cols-[92px_56px_160px_120px_76px_minmax(0,1fr)]"><span role="gridcell" class="text-faint">23:21:48<span class="hidden text-faint/70 desk:inline">.310</span></span><span role="gridcell" class="inline-flex items-center gap-1.5 text-muted"><i class="dot bg-info" aria-hidden="true"></i>info</span><span role="gridcell" class="truncate text-fg">step.skipped</span><span role="gridcell" class="col-span-2 truncate text-muted desk:col-span-1">2b-docs.md</span><span role="gridcell" data-col="session" class="hidden truncate text-faint desk:block">—</span><span role="gridcell" class="truncate text-muted">Skipped because 1b-refactor.md failed <span class="text-faint">chain=b</span></span></div>
+              <div role="row" tabindex="0" data-row aria-selected="false" data-id="2190" class="grid cursor-pointer items-baseline gap-x-3 gap-y-0.5 border-b border-line/50 px-4 py-2 font-mono text-[12px] hover:bg-ink-800 focus-visible:outline-offset-[-2px] aria-selected:bg-ink-700 aria-selected:shadow-[inset_2px_0_0_var(--color-accent)] tab:px-3 desk:h-9 desk:items-center desk:py-0 grid-cols-[60px_48px_minmax(0,1fr)] desk:grid-cols-[92px_56px_160px_120px_76px_minmax(0,1fr)]"><span role="gridcell" class="text-faint">23:21:48<span class="hidden text-faint/70 desk:inline">.455</span></span><span role="gridcell" class="inline-flex items-center gap-1.5 text-faint"><i class="dot bg-faint" aria-hidden="true"></i>debug</span><span role="gridcell" class="truncate text-muted">git.command</span><span role="gridcell" class="col-span-2 truncate text-muted desk:col-span-1">1b-refactor.md</span><span role="gridcell" data-col="session" class="hidden truncate text-faint desk:block">—</span><span role="gridcell" class="truncate text-muted">git diff ran in 38 ms <span class="text-faint">command=diff ok=true</span></span></div>
+              <div role="row" tabindex="0" data-row aria-selected="false" data-id="2191" class="grid cursor-pointer items-baseline gap-x-3 gap-y-0.5 border-b border-line/50 px-4 py-2 font-mono text-[12px] hover:bg-ink-800 focus-visible:outline-offset-[-2px] aria-selected:bg-ink-700 aria-selected:shadow-[inset_2px_0_0_var(--color-accent)] tab:px-3 desk:h-9 desk:items-center desk:py-0 grid-cols-[60px_48px_minmax(0,1fr)] desk:grid-cols-[92px_56px_160px_120px_76px_minmax(0,1fr)]"><span role="gridcell" class="text-faint">23:21:52<span class="hidden text-faint/70 desk:inline">.640</span></span><span role="gridcell" class="inline-flex items-center gap-1.5 text-muted"><i class="dot bg-info" aria-hidden="true"></i>info</span><span role="gridcell" class="truncate text-fg">session.tool_called</span><span role="gridcell" class="col-span-2 truncate text-muted desk:col-span-1">1c-tests.md</span><span role="gridcell" data-col="session" class="hidden truncate text-muted desk:block">3fa8d6c9</span><span role="gridcell" class="truncate text-muted">Edit: src/queue/worker.ts <span class="text-faint">tool=Edit</span></span></div>
+              <div role="row" tabindex="0" data-row aria-selected="false" data-id="2192" class="grid cursor-pointer items-baseline gap-x-3 gap-y-0.5 border-b border-line/50 px-4 py-2 font-mono text-[12px] hover:bg-ink-800 focus-visible:outline-offset-[-2px] aria-selected:bg-ink-700 aria-selected:shadow-[inset_2px_0_0_var(--color-accent)] tab:px-3 desk:h-9 desk:items-center desk:py-0 grid-cols-[60px_48px_minmax(0,1fr)] desk:grid-cols-[92px_56px_160px_120px_76px_minmax(0,1fr)]"><span role="gridcell" class="text-faint">23:21:58<span class="hidden text-faint/70 desk:inline">.118</span></span><span role="gridcell" class="inline-flex items-center gap-1.5 text-faint"><i class="dot bg-faint" aria-hidden="true"></i>debug</span><span role="gridcell" class="truncate text-muted">request.handled</span><span role="gridcell" class="col-span-2 truncate text-muted desk:col-span-1"><span class="text-faint">—</span></span><span role="gridcell" data-col="session" class="hidden truncate text-faint desk:block">—</span><span role="gridcell" class="truncate text-muted">GET /api/runs/2026-12-21_2239/steps 200 in 6 ms <span class="text-faint">status=200 duration_ms=6</span></span></div>
+              <div role="row" tabindex="0" data-row aria-selected="false" data-id="2193" class="grid cursor-pointer items-baseline gap-x-3 gap-y-0.5 border-b border-line/50 px-4 py-2 font-mono text-[12px] hover:bg-ink-800 focus-visible:outline-offset-[-2px] aria-selected:bg-ink-700 aria-selected:shadow-[inset_2px_0_0_var(--color-accent)] tab:px-3 desk:h-9 desk:items-center desk:py-0 grid-cols-[60px_48px_minmax(0,1fr)] desk:grid-cols-[92px_56px_160px_120px_76px_minmax(0,1fr)]"><span role="gridcell" class="text-faint">23:22:03<span class="hidden text-faint/70 desk:inline">.511</span></span><span role="gridcell" class="inline-flex items-center gap-1.5 text-muted"><i class="dot bg-info" aria-hidden="true"></i>info</span><span role="gridcell" class="truncate text-fg">session.tool_called</span><span role="gridcell" class="col-span-2 truncate text-muted desk:col-span-1">1c-tests.md</span><span role="gridcell" data-col="session" class="hidden truncate text-muted desk:block">3fa8d6c9</span><span role="gridcell" class="truncate text-muted">Bash: npx vitest run src/queue <span class="text-faint">tool=Bash</span></span></div>
+              <div role="row" tabindex="0" data-row aria-selected="false" data-id="2194" class="grid cursor-pointer items-baseline gap-x-3 gap-y-0.5 border-b border-line/50 px-4 py-2 font-mono text-[12px] hover:bg-ink-800 focus-visible:outline-offset-[-2px] aria-selected:bg-ink-700 aria-selected:shadow-[inset_2px_0_0_var(--color-accent)] tab:px-3 desk:h-9 desk:items-center desk:py-0 grid-cols-[60px_48px_minmax(0,1fr)] desk:grid-cols-[92px_56px_160px_120px_76px_minmax(0,1fr)]"><span role="gridcell" class="text-faint">23:22:09<span class="hidden text-faint/70 desk:inline">.874</span></span><span role="gridcell" class="inline-flex items-center gap-1.5 text-faint"><i class="dot bg-faint" aria-hidden="true"></i>debug</span><span role="gridcell" class="truncate text-muted">session.tool_result</span><span role="gridcell" class="col-span-2 truncate text-muted desk:col-span-1">1c-tests.md</span><span role="gridcell" data-col="session" class="hidden truncate text-muted desk:block">3fa8d6c9</span><span role="gridcell" class="truncate text-muted">Bash: Test Files 1 passed (1), Tests 14 passed (14)</span></div>
+              <div role="row" tabindex="0" data-row aria-selected="false" data-id="2195" class="grid cursor-pointer items-baseline gap-x-3 gap-y-0.5 border-b border-line/50 px-4 py-2 font-mono text-[12px] hover:bg-ink-800 focus-visible:outline-offset-[-2px] aria-selected:bg-ink-700 aria-selected:shadow-[inset_2px_0_0_var(--color-accent)] tab:px-3 desk:h-9 desk:items-center desk:py-0 grid-cols-[60px_48px_minmax(0,1fr)] desk:grid-cols-[92px_56px_160px_120px_76px_minmax(0,1fr)]"><span role="gridcell" class="text-faint">23:22:12<span class="hidden text-faint/70 desk:inline">.300</span></span><span role="gridcell" class="inline-flex items-center gap-1.5 text-muted"><i class="dot bg-info" aria-hidden="true"></i>info</span><span role="gridcell" class="truncate text-fg">session.said</span><span role="gridcell" class="col-span-2 truncate text-muted desk:col-span-1">1c-tests.md</span><span role="gridcell" data-col="session" class="hidden truncate text-muted desk:block">3fa8d6c9</span><span role="gridcell" class="truncate text-muted">The queue tests pass now. Running the whole suite next.</span></div>
+              <div role="row" tabindex="0" data-row aria-selected="false" data-id="2196" class="grid cursor-pointer items-baseline gap-x-3 gap-y-0.5 border-b border-line/50 px-4 py-2 font-mono text-[12px] hover:bg-ink-800 focus-visible:outline-offset-[-2px] aria-selected:bg-ink-700 aria-selected:shadow-[inset_2px_0_0_var(--color-accent)] tab:px-3 desk:h-9 desk:items-center desk:py-0 grid-cols-[60px_48px_minmax(0,1fr)] desk:grid-cols-[92px_56px_160px_120px_76px_minmax(0,1fr)]"><span role="gridcell" class="text-faint">23:22:12<span class="hidden text-faint/70 desk:inline">.977</span></span><span role="gridcell" class="inline-flex items-center gap-1.5 text-muted"><i class="dot bg-info" aria-hidden="true"></i>info</span><span role="gridcell" class="truncate text-fg">session.tool_called</span><span role="gridcell" class="col-span-2 truncate text-muted desk:col-span-1">1c-tests.md</span><span role="gridcell" data-col="session" class="hidden truncate text-muted desk:block">3fa8d6c9</span><span role="gridcell" class="truncate text-muted">Bash: npx vitest run <span class="text-faint">tool=Bash</span></span></div>
+              <div role="row" tabindex="0" data-row aria-selected="false" data-id="2197" class="grid cursor-pointer items-baseline gap-x-3 gap-y-0.5 border-b border-line/50 px-4 py-2 font-mono text-[12px] hover:bg-ink-800 focus-visible:outline-offset-[-2px] aria-selected:bg-ink-700 aria-selected:shadow-[inset_2px_0_0_var(--color-accent)] tab:px-3 desk:h-9 desk:items-center desk:py-0 grid-cols-[60px_48px_minmax(0,1fr)] desk:grid-cols-[92px_56px_160px_120px_76px_minmax(0,1fr)]"><span role="gridcell" class="text-faint">23:22:30<span class="hidden text-faint/70 desk:inline">.415</span></span><span role="gridcell" class="inline-flex items-center gap-1.5 text-faint"><i class="dot bg-faint" aria-hidden="true"></i>debug</span><span role="gridcell" class="truncate text-muted">model.called</span><span role="gridcell" class="col-span-2 truncate text-muted desk:col-span-1">1b-refactor.md</span><span role="gridcell" data-col="session" class="hidden truncate text-faint desk:block">—</span><span role="gridcell" class="truncate text-muted">POST /v1/chat/completions 503 in 0.2 s <span class="text-faint">purpose=report status=503</span></span></div>
+              </div>
+            </div>
+            <p class="flex h-10 flex-none items-center gap-2 border-t border-line px-4 text-[12px] text-faint tab:px-3 desk:h-8">
+              <span><span class="font-mono text-muted">2,946</span> rows</span><span aria-hidden="true">·</span><span class="truncate">loaded 22:38 → 23:47 in 0.6 s</span>
+            </p>
+          </div>
+      </div>
+      <!-- Ask: floats at the bottom right with a capped height; a full-screen sheet on a phone. -->
+      <section id="ask" role="dialog" aria-modal="false" aria-labelledby="ask-title" class="fixed inset-0 z-50 flex flex-col bg-ink-800 pb-[env(safe-area-inset-bottom)] tab:inset-auto tab:bottom-6 tab:right-6 tab:max-h-[min(700px,calc(100dvh-96px))] tab:w-[440px] tab:rounded-float tab:border tab:border-line-strong tab:pb-0 tab:shadow-float">
+        <header class="flex h-12 flex-none items-center gap-2 border-b border-line pl-4 pr-2">
+          <svg class="i text-accent" aria-hidden="true"><use href="#i-ask"/></svg>
+          <h2 id="ask-title" class="text-[14px] font-semibold text-fg">Ask</h2>
+          <span class="truncate font-mono text-[11px] text-faint">qwen3.8-27b</span>
+          <button type="button" class="btn-quiet ml-auto px-2" aria-label="Clear the conversation">Clear</button>
+          <a class="btn-icon" href="logs.html" aria-label="Close Ask"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></a>
+        </header>
+        <div class="min-h-0 flex-1 overflow-y-auto px-4 py-4">
+          <p class="flex gap-2 text-[12px] leading-snug text-faint"><svg class="i mt-px size-3.5" aria-hidden="true"><use href="#i-info"/></svg><span>Your question and excerpts of the loaded rows go to the report model at <span class="font-mono">vllm.lan:8000</span>. Answers link the rows they used.</span></p>
+          <div class="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="Suggested questions">
+                <button type="button" class="chip">Why did 1b-refactor.md fail?</button>
+                <button type="button" class="chip">What took the longest?</button>
+                <button type="button" class="chip">Which Git commands failed?</button>
+                <button type="button" class="chip">When did usage limits hit?</button>
+          </div>
+          <div class="mt-6 flex justify-end">
+            <p class="max-w-[85%] rounded-panel rounded-br-[4px] bg-ink-700 px-3 py-2 text-[14px] text-fg">Why did 1b-refactor.md fail?</p>
+          </div>
+          <div class="mt-4" role="group" aria-label="Lookups">
+              <details class="group">
+                <summary class="flex h-8 cursor-pointer list-none items-center gap-2 rounded-ctl px-2 text-[12.5px] text-muted hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden"><svg class="i size-3.5 text-faint transition-transform group-open:rotate-90" aria-hidden="true"><use href="#i-chevron-right"/></svg><svg class="i size-3.5" aria-hidden="true"><use href="#i-sql"/></svg><span>Ran SQL: 1 row</span><span class="ml-auto font-mono text-[11px] text-faint">6 ms</span></summary>
+              </details>
+              <details class="group" open>
+                <summary class="flex h-8 cursor-pointer list-none items-center gap-2 rounded-ctl px-2 text-[12.5px] text-muted hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden"><svg class="i size-3.5 text-faint transition-transform group-open:rotate-90" aria-hidden="true"><use href="#i-chevron-right"/></svg><svg class="i size-3.5" aria-hidden="true"><use href="#i-sql"/></svg><span>Ran SQL: 3 rows</span><span class="ml-auto font-mono text-[11px] text-faint">9 ms</span></summary>
+                <div class="mb-2 ml-[30px] mt-1 space-y-2">
+                  <pre class="overflow-x-auto rounded-ctl border border-line bg-ink-950 px-3 py-2 font-mono text-[11.5px] leading-[18px] text-fg"><span class="text-info">select</span> id, <span class="text-warn">substr</span><span class="text-muted">(</span>time, <span class="text-ok">12</span>, <span class="text-ok">8</span><span class="text-muted">)</span> <span class="text-info">as</span> time, event,
+       data <span class="text-muted">-&gt;&gt;</span> <span class="text-ok">'exit_code'</span> <span class="text-info">as</span> exit_code
+<span class="text-info">from</span> logs
+<span class="text-info">where</span> step <span class="text-muted">=</span> <span class="text-ok">'1b-refactor.md'</span>
+  <span class="text-info">and</span> event <span class="text-info">in</span> <span class="text-muted">(</span><span class="text-ok">'step.retrying'</span>, <span class="text-ok">'step.failed'</span><span class="text-muted">)</span>
+<span class="text-info">order by</span> ts;</pre>
+                  <div class="overflow-x-auto">
+                    <table class="w-full font-mono text-[11.5px]">
+                      <thead><tr class="text-left text-faint"><th class="pb-1 pr-3 font-normal">id</th><th class="pb-1 pr-3 font-normal">time</th><th class="pb-1 pr-3 font-normal">event</th><th class="pb-1 text-right font-normal">exit_code</th></tr></thead>
+                      <tbody>
+                      <tr class="border-t border-line/60"><td class="py-1 pr-3"><a href="logs.html" class="font-mono text-[11.5px] text-info hover:underline">#1204</a></td><td class="py-1 pr-3 text-muted">22:58:40</td><td class="py-1 pr-3">step.retrying</td><td class="py-1 text-right">1</td></tr>
+                      <tr class="border-t border-line/60"><td class="py-1 pr-3"><a href="logs.html" class="font-mono text-[11.5px] text-info hover:underline">#1763</a></td><td class="py-1 pr-3 text-muted">23:11:52</td><td class="py-1 pr-3">step.retrying</td><td class="py-1 text-right">1</td></tr>
+                      <tr class="border-t border-line/60"><td class="py-1 pr-3"><a href="logs.html" class="font-mono text-[11.5px] text-info hover:underline">#2188</a></td><td class="py-1 pr-3 text-muted">23:21:48</td><td class="py-1 pr-3">step.failed</td><td class="py-1 text-right">1</td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                  <div class="-ml-2 flex">
+                    <a class="btn-quiet h-7 px-2 text-[12px]" href="logs.html"><svg class="i size-3.5" aria-hidden="true"><use href="#i-list"/></svg>Show in list</a>
+                    <a class="btn-quiet h-7 px-2 text-[12px]" href="logs-sql.html"><svg class="i size-3.5" aria-hidden="true"><use href="#i-code"/></svg>Open in editor</a>
+                  </div>
+                </div>
+              </details>
+              <details class="group">
+                <summary class="flex h-8 cursor-pointer list-none items-center gap-2 rounded-ctl px-2 text-[12.5px] text-muted hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden"><svg class="i size-3.5 text-faint transition-transform group-open:rotate-90" aria-hidden="true"><use href="#i-chevron-right"/></svg><svg class="i size-3.5" aria-hidden="true"><use href="#i-list"/></svg><span>Looked over 446 rows</span><span class="ml-auto font-mono text-[11px] text-faint">6.1 s</span></summary>
+              </details>
+          </div>
+          <div class="mt-3 space-y-2.5 text-[14px] leading-relaxed text-fg">
+            <p><strong class="font-semibold">1b-refactor.md</strong> failed because the same test failed in all 3 attempts: <code class="rounded bg-ink-950 px-1 py-px font-mono text-[12.5px] text-fg [overflow-wrap:anywhere]">TestBudgetSplit</code> expects 2 chains and gets 3 (<code class="rounded bg-ink-950 px-1 py-px font-mono text-[12.5px] text-fg [overflow-wrap:anywhere]">budget_test.go:88</code>) <a href="logs.html" class="font-mono text-[12.5px] text-info hover:underline">#2041</a>.</p>
+            <ul class="list-disc space-y-1 pl-5 marker:text-faint">
+              <li>Attempt 1 ended at 22:58 when <code class="rounded bg-ink-950 px-1 py-px font-mono text-[12.5px] text-fg [overflow-wrap:anywhere]">go test ./internal/budget/...</code> exited 1 <a href="logs.html" class="font-mono text-[12.5px] text-info hover:underline">#1204</a>.</li>
+              <li>Attempt 2 ran in a fresh session, <code class="rounded bg-ink-950 px-1 py-px font-mono text-[12.5px] text-fg [overflow-wrap:anywhere]">e0a95b14</code>, broke <code class="rounded bg-ink-950 px-1 py-px font-mono text-[12.5px] text-fg [overflow-wrap:anywhere]">go vet</code> with an unused variable in <code class="rounded bg-ink-950 px-1 py-px font-mono text-[12.5px] text-fg [overflow-wrap:anywhere]">split.go</code> <a href="logs.html" class="font-mono text-[12.5px] text-info hover:underline">#1403</a>, then failed the same test <a href="logs.html" class="font-mono text-[12.5px] text-info hover:underline">#1763</a>.</li>
+              <li>Attempt 3 resumed that session and changed <code class="rounded bg-ink-950 px-1 py-px font-mono text-[12.5px] text-fg [overflow-wrap:anywhere]">split.go</code> twice but not how chains are counted; the harness gave up at 23:21 <a href="logs.html" class="font-mono text-[12.5px] text-info hover:underline">#2188</a>.</li>
+            </ul>
+            <p>Because of it, <code class="rounded bg-ink-950 px-1 py-px font-mono text-[12.5px] text-fg [overflow-wrap:anywhere]">2b-docs.md</code> was skipped. Fix the split in <code class="rounded bg-ink-950 px-1 py-px font-mono text-[12.5px] text-fg [overflow-wrap:anywhere]">internal/budget/split.go</code> or the test's expectation, then retry the step.</p>
+          </div>
+          <p class="mt-3 text-[11.5px] text-faint">3 lookups, 5 calls, 8,381 tokens · 14.6 s</p>
+        </div>
+        <form class="flex-none border-t border-line p-3" onsubmit="return false">
+          <label for="ask-question" class="sr-only">Your question</label>
+          <div class="rounded-ctl border border-line-strong bg-ink-950 focus-within:border-accent/60">
+            <textarea id="ask-question" rows="2" class="block w-full resize-none bg-transparent px-3 pt-2 text-[13px] text-fg placeholder:text-faint focus-visible:outline-none" placeholder="Ask a follow-up about these rows"></textarea>
+            <div class="flex items-center gap-2 px-2 pb-2">
+              <span class="hidden pl-1 text-[11px] text-faint tab:inline">↵ to ask · ⇧↵ new line</span>
+              <button type="submit" class="btn-primary ml-auto h-7 gap-1 px-2.5 text-[12px]">Ask<svg class="i size-3.5" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+            </div>
+          </div>
+        </form>
+      </section>
+      <script>
+        {
+          // Sources toggle on their own; the last one on stays on and says why.
+          const sources = [...document.querySelectorAll('[data-source]')];
+          const LAST_ON = 'At least one source stays on';
+          const isOn = (b) => b.getAttribute('aria-pressed') === 'true';
+          const sync = () => {
+            const on = sources.filter(isOn);
+            for (const b of sources) {
+              const isLast = on.length === 1 && on[0] === b;
+              if (isLast) b.setAttribute('aria-disabled', 'true'); else b.removeAttribute('aria-disabled');
+              b.title = isLast ? `${b.dataset.title} · ${LAST_ON}` : b.dataset.title;
+            }
+          };
+          for (const b of sources) {
+            b.dataset.title = b.title;
+            b.addEventListener('click', () => {
+              if (b.getAttribute('aria-disabled') === 'true') return;
+              b.setAttribute('aria-pressed', String(!isOn(b)));
+              sync();
+            });
+          }
+          sync();
+        }
+      </script>
+    </main>
+  </div>
+</div>
+
+<!-- Phone: bottom tabs. -->
+<nav class="fixed inset-x-0 bottom-0 z-30 flex h-16 border-t border-line bg-ink-850/95 pb-[env(safe-area-inset-bottom)] backdrop-blur tab:hidden" aria-label="Main">
+  <a class="tabbar-link" href="tonight.html"><svg class="i size-5"><use href="#i-tonight"/></svg>Tonight</a>
+  <a class="tabbar-link" href="runs.html"><svg class="i size-5"><use href="#i-runs"/></svg>Runs</a>
+  <a class="tabbar-link" href="logs.html" aria-current="page"><svg class="i size-5"><use href="#i-logs"/></svg>Logs</a>
+  <a class="tabbar-link" href="prompts.html"><svg class="i size-5"><use href="#i-prompts"/></svg>Prompts</a>
+  <a class="tabbar-link" href="settings.html"><svg class="i size-5"><use href="#i-more"/></svg>More</a>
+</nav>
+</body>
+</html>

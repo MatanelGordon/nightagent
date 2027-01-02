@@ -70,7 +70,7 @@ func logsFailed(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, errLogGone):
 		apiError(w, http.StatusNotFound, err)
 	default:
-		events.emit(requestFailed, where{}, "A request of the Logs page failed: "+err.Error(),
+		events.emit(requestFailed, where{}, "A request of the Activity page failed: "+err.Error(),
 			fields{"method": r.Method, "path": r.URL.Path, "status": http.StatusInternalServerError, "err": err})
 		apiError(w, http.StatusInternalServerError, err)
 	}

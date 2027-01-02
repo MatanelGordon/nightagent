@@ -147,7 +147,7 @@ func persistedGraphRun(t *testing.T, e *engine, s *settings) *run {
 	items := []prompt{
 		{Name: "1a-left.md", Chain: "a", Raw: []byte("Left")},
 		{Name: "1b-right.md", Chain: "b", Raw: []byte("Right")},
-		{Name: "join.md", Chain: "a", After: []string{"1a-left.md", "1b-right.md"}, Raw: []byte("Join")},
+		{Name: "join.md", Chain: "a", After: []string{"1a-left.md", "1b-right.md"}, Raw: []byte("Join"), RequiresSuccess: true},
 		{Name: "after.md", Chain: "a", After: []string{"join.md"}, Raw: []byte("After")},
 	}
 	r, err := e.createRun(time.Now(), items, nil, nil, "manual")
@@ -190,6 +190,7 @@ func TestRunGraphJoinSkips(t *testing.T) {
 	}
 
 	r = persistedGraphRun(t, e, s)
+	r.Origin = &origin{ScheduleID: "weekly"} // a recurring run: its steps do not go on in the chain
 	r.Stop = time.Now().Add(-time.Second)
 	r.Steps[0].Status = "not_started"
 	r.Steps[1].Status = "done"

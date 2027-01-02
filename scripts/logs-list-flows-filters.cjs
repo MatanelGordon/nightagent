@@ -37,7 +37,22 @@ async function filters(t, width) {
   const items = lines.map(line => JSON.parse(line));
   const times = {started: start, finished: start + HOUR};
   page.serve('range', () => body(stateLine(runs[0], times, STEPS.map(step => ({step, status: 'done', session: 'kept'}))), lines));
-  await page.goto(t.url + '#logs');
+  await page.goto(t.url + '#activity');
+  // Before Level or Filters is opened the page shows eight controls at most, wide and on a phone.
+  await page.waitForSelector('[data-log-page][data-scope-loaded="true"]');
+  const size = page.viewportSize();
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({width, height: 900});
+    const seen = await page.locator('[data-log-page]').evaluate(root => ({
+      controls: [...root.querySelectorAll('button, select, input, summary, a[href]')]
+        .filter(item => !item.closest('.logs-viewport') && item.checkVisibility({visibilityProperty: true}))
+        .map(item => item.getAttribute('aria-label') || item.textContent.trim()),
+      wide: document.documentElement.scrollWidth - window.innerWidth
+    }));
+    assert.ok(seen.controls.length <= 8, 'At ' + width + ' px the page shows ' + seen.controls.length + ' controls: ' + seen.controls.join(', '));
+    assert.ok(seen.wide <= 0, 'At ' + width + ' px the page is ' + seen.wide + ' px wider than the window');
+  }
+  await page.setViewportSize(size);
   await settled(page);
   await page.evaluate(() => logsPage.register('sql', {show: input => { window.shownSql = input; }}));
   await listed(page, 300);
@@ -52,7 +67,7 @@ async function filters(t, width) {
   await list.getByRole('button', {name: 'Problems'}).click();
   await listed(page, where(item => ['error', 'warn'].includes(item.level)));
   assert.equal(await list.getByRole('button', {name: 'Problems'}).getAttribute('aria-pressed'), 'true');
-  assert.deepEqual(await list.locator('[role=row][data-id] .logs-level').evaluateAll(cells => [...new Set(cells.map(cell => cell.textContent))].sort()), ['ERROR', 'WARN']);
+  assert.deepEqual(await list.locator('[role=row][data-id] .logs-level').evaluateAll(cells => [...new Set(cells.map(cell => cell.innerText))].sort()), ['ERROR', 'WARN']);
   await sameAsSql(page, 'Problems');
   await list.getByRole('button', {name: 'Problems'}).click();
   await list.getByRole('button', {name: /^debug \d+$/}).click();
@@ -96,9 +111,9 @@ async function filters(t, width) {
   // Leaving the page and coming back in the same tab keeps the rows and the filter.
   const kept = await page.evaluate(() => logsDB.state.shown);
   const requests = page.seen.ranges.length;
-  await page.locator('.sidebar a[data-page=runs]').click();
+  await page.getByRole('link', {name: 'Runs', exact: true}).click();
   await page.getByRole('heading', {name: 'Runs', exact: true}).first().waitFor();
-  await page.locator('.sidebar a[data-page=logs]').click();
+  await page.getByRole('link', {name: 'Activity', exact: true}).click();
   await listed(page, kept);
   assert.equal(await list.getByLabel('Step', {exact: true}).inputValue(), runs[1] + '/' + STEPS[2]);
   assert.equal(await list.locator('summary', {hasText: 'Events'}).innerText(), 'Events: 2');
@@ -130,8 +145,8 @@ async function filters(t, width) {
   await listed(page, calm.length);
   const newest = Date.now() - 3 * 24 * HOUR;
   page.serve('info', real => ({...real, log: {...real.log, newest: new Date(newest).toISOString()}}));
-  await page.reload();
   page.serve('range', () => body(stateLine(runs[0], times), []));
+  await page.reload();
   await settled(page);
   const range = await state(page);
   await list.getByRole('heading', {name: 'No records between ' + whenText(range.range.from) + ' and ' + whenText(range.range.to) + '.'}).waitFor();

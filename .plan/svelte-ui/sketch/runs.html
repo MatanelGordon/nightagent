@@ -1,0 +1,456 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Runs · NightAgent</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;family=Space+Grotesk:wght@500;700&amp;display=swap">
+<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.3.5/dist/index.global.js"></script>
+<style type="text/tailwindcss">
+@theme {
+  --color-ink-950: #090b18; --color-ink-900: #0e1022; --color-ink-850: #11142b; --color-ink-800: #161936;
+  --color-ink-700: #1d2143; --color-ink-600: #262b52;
+  --color-line: #2b3055; --color-line-strong: #3a416c;
+  --color-fg: #ecedf6; --color-muted: #a3a7c7; --color-faint: #6f74a0;
+  --color-accent: #f2b84b; --color-accent-hi: #ffcd70; --color-accent-ink: #1a1722;
+  --color-info: #9b9fff; --color-ok: #4fd18b; --color-bad: #ffa1a9; --color-warn: #ffd37d;
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --font-display: "Space Grotesk", "Inter", ui-sans-serif, sans-serif;
+  --radius-ctl: 6px; --radius-panel: 10px; --radius-float: 14px;
+  --shadow-float: 0 24px 60px #000b, 0 0 0 1px #ffffff08;
+  --breakpoint-tab: 620px; --breakpoint-desk: 1100px;
+}
+@layer base {
+  :root { color-scheme: dark; }
+  html, body { background: var(--color-ink-900); color: var(--color-fg); }
+  body { font-family: var(--font-sans); font-size: 13px; line-height: 1.45; -webkit-font-smoothing: antialiased; }
+  :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; border-radius: 4px; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+}
+@layer components {
+  .i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .btn-primary { @apply inline-flex h-8 items-center gap-1.5 rounded-ctl bg-accent px-3 text-[13px] font-semibold text-accent-ink hover:bg-accent-hi; }
+  .btn { @apply inline-flex h-8 items-center gap-1.5 rounded-ctl border border-line px-3 text-[13px] font-medium text-fg hover:bg-ink-700; }
+  .btn-quiet { @apply inline-flex h-8 items-center gap-1.5 rounded-ctl px-2.5 text-[13px] font-medium text-muted hover:bg-ink-700 hover:text-fg; }
+  .btn-icon { @apply inline-grid size-8 place-items-center rounded-ctl text-muted hover:bg-ink-700 hover:text-fg; }
+  .seg { @apply inline-flex items-stretch rounded-ctl border border-line bg-ink-950/50 p-0.5; }
+  .seg-item { @apply inline-flex h-7 items-center gap-1.5 rounded-[5px] px-2.5 text-[12.5px] font-medium text-muted hover:text-fg; }
+  .seg-item[aria-pressed="true"] { @apply bg-ink-700 text-fg; }
+  .tabs { @apply flex gap-1 border-b border-line; }
+  .tab { @apply -mb-px inline-flex h-9 items-center gap-1.5 border-b-2 border-transparent px-3 text-[13px] font-medium text-muted hover:text-fg; }
+  .tab[aria-selected="true"] { @apply border-accent text-fg; }
+  .chip { @apply inline-flex h-7 items-center gap-1.5 rounded-full border border-line px-2.5 text-[12px] text-muted hover:border-line-strong hover:text-fg; }
+  .chip[aria-pressed="true"] { @apply border-accent/50 bg-accent/10 text-fg; }
+  .st { @apply inline-flex items-center gap-1.5 whitespace-nowrap text-[12px] text-muted; }
+  .dot { @apply inline-block size-1.5 flex-none rounded-full; }
+  .label { @apply text-[12px] font-medium text-muted; }
+  .input { @apply h-8 w-full rounded-ctl border border-line-strong bg-ink-950 px-2.5 text-[13px] text-fg placeholder:text-faint focus:border-accent/60 focus:outline-none; }
+  .help { @apply text-[12px] text-faint; }
+  .kv { @apply grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-1.5 text-[13px]; }
+  .kv dt { @apply text-faint; } .kv dd { @apply m-0 min-w-0 break-words text-fg; }
+  .tbl { @apply w-full border-collapse text-[13px]; }
+  .tbl th { @apply h-8 whitespace-nowrap border-b border-line px-3 text-left text-[11px] font-semibold uppercase tracking-wider text-faint; }
+  .tbl td { @apply h-9 border-b border-line/60 px-3 align-middle; }
+  .tbl tbody tr:hover { @apply bg-ink-800; }
+  .tbl tr[aria-selected="true"] { @apply bg-ink-700 shadow-[inset_2px_0_0_var(--color-accent)]; }
+  .panel { @apply rounded-panel border border-line bg-ink-800; }
+  .float { @apply rounded-float border border-line-strong bg-ink-800 shadow-float; }
+  .kbd { @apply inline-grid h-5 min-w-5 place-items-center rounded border border-line px-1 font-mono text-[11px] text-faint; }
+  .rail-link { @apply flex h-9 items-center gap-3 rounded-ctl px-2.5 text-[13px] font-medium text-muted hover:bg-ink-700 hover:text-fg; }
+  .rail-link[aria-current="page"] { @apply bg-ink-700 text-fg shadow-[inset_2px_0_0_var(--color-accent)]; }
+  .tabbar-link { @apply flex flex-1 flex-col items-center justify-center gap-1 text-[11px] font-medium text-faint; }
+  .tabbar-link[aria-current="page"] { @apply text-accent; }
+}
+</style>
+</head>
+<body class="min-h-screen">
+<!-- One icon set for every page: 24 px, 1.6 stroke, round caps. Use <svg class="i"><use href="#i-name"/></svg>. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-tonight" viewBox="0 0 24 24"><path d="M20 15.5A8 8 0 0 1 8.5 4 8.2 8.2 0 1 0 20 15.5Z"/></symbol>
+  <symbol id="i-runs" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/><circle cx="19" cy="18" r="1.5"/></symbol>
+  <symbol id="i-logs" viewBox="0 0 24 24"><path d="M5 5h14M5 9.5h14M5 14h8M5 18.5h5"/><circle cx="17" cy="16.5" r="3"/><path d="m19.2 18.7 2 2"/></symbol>
+  <symbol id="i-prompts" viewBox="0 0 24 24"><path d="M6 3.5h8l4 4v13H6z"/><path d="M14 3.5v4h4M9 12h6M9 15.5h6"/></symbol>
+  <symbol id="i-schedules" viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4M8 14h3"/></symbol>
+  <symbol id="i-reports" viewBox="0 0 24 24"><path d="M5 4h14v16H5z"/><path d="M8.5 8.5h7M8.5 12h7M8.5 15.5h4"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="18.5" cy="12" r="1"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="m8 5.5 11 6.5-11 6.5z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8.5 5.5v13M15.5 5.5v13"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="1.5"/></symbol>
+  <symbol id="i-retry" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 0 1 13-5.1L20 9.5M20 4.5v5h-5M19.5 12a7.5 7.5 0 0 1-13 5.1L4 14.5M4 19.5v-5h5"/></symbol>
+  <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 5h16l-6 7.5V19l-4-2v-4.5z"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m8 10 4 4 4-4"/></symbol>
+  <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m10 8 4 4-4 4"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></symbol>
+  <symbol id="i-ask" viewBox="0 0 24 24"><path d="M5 19V7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H8z"/><path d="M9 9.5h6M9 12.5h4"/></symbol>
+  <symbol id="i-open" viewBox="0 0 24 24"><path d="M8 16 16 8M10 8h6v6"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="m7.5 10 2.5 2-2.5 2M12.5 14.5h4"/></symbol>
+  <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M14 7l5 5-5 5"/></symbol>
+  <symbol id="i-event" viewBox="0 0 24 24"><path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/></symbol>
+  <symbol id="i-step" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v6M12 15v6"/></symbol>
+  <symbol id="i-chain" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="18.5" cy="12" r="2"/><path d="M7.5 12h2.5M14 12h2.5"/></symbol>
+  <symbol id="i-sources" viewBox="0 0 24 24"><ellipse cx="12" cy="6.5" rx="7" ry="2.5"/><path d="M5 6.5v11c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-11M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14"/></symbol>
+  <symbol id="i-follow" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-grip" viewBox="0 0 24 24"><circle cx="9" cy="7" r="1"/><circle cx="15" cy="7" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="17" r="1"/><circle cx="15" cy="17" r="1"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8v.1"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17v.1"/></symbol>
+  <symbol id="i-git" viewBox="0 0 24 24"><circle cx="6.5" cy="6" r="2"/><circle cx="6.5" cy="18" r="2"/><circle cx="17.5" cy="9" r="2"/><path d="M6.5 8v8M17.5 11c0 3-3 4-9 5"/></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24"><path d="m9 8-4 4 4 4M15 8l4 4-4 4"/></symbol>
+  <symbol id="i-sql" viewBox="0 0 24 24"><ellipse cx="12" cy="6.5" rx="7" ry="2.5"/><path d="M5 6.5v11c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-11"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.1M4.5 12h.1M4.5 18h.1"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M5 19h4l10-10-4-4L5 15z"/><path d="m13.5 6.5 4 4"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13"/></symbol>
+  <symbol id="i-moon-mark" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M19.1 15.2A8 8 0 0 1 8.8 4.9a8.2 8.2 0 1 0 10.3 10.3ZM17 3l.7 2.1L20 6l-2.3.8L17 9l-.8-2.2L14 6l2.2-.9L17 3Z"/></symbol>
+</svg>
+
+<div class="min-h-screen tab:grid tab:grid-cols-[64px_minmax(0,1fr)] desk:grid-cols-[232px_minmax(0,1fr)]">
+  <!-- Rail: icons from 620 px, labels from 1100 px; the bottom tab bar replaces it on a phone. -->
+  <aside class="hidden border-r border-line bg-ink-850 tab:sticky tab:top-0 tab:flex tab:h-screen tab:flex-col tab:gap-6 tab:px-3 tab:py-4" aria-label="Main">
+    <a href="tonight.html" class="flex h-9 items-center gap-2.5 px-1.5" aria-label="NightAgent">
+      <span class="grid size-8 place-items-center rounded-[9px] border border-[#625035] bg-[#2d2530] text-accent"><svg class="i size-5"><use href="#i-moon-mark"/></svg></span>
+      <span class="hidden font-display text-[17px] font-bold tracking-tight desk:inline">NightAgent</span>
+    </a>
+    <nav class="flex flex-col gap-0.5">
+      <a class="rail-link" href="tonight.html"><svg class="i"><use href="#i-tonight"/></svg><span class="hidden desk:inline">Tonight</span></a>
+      <a class="rail-link" href="runs.html" aria-current="page"><svg class="i"><use href="#i-runs"/></svg><span class="hidden desk:inline">Runs</span></a>
+      <a class="rail-link" href="logs.html"><svg class="i"><use href="#i-logs"/></svg><span class="hidden desk:inline">Logs</span></a>
+      <a class="rail-link" href="prompts.html"><svg class="i"><use href="#i-prompts"/></svg><span class="hidden desk:inline">Prompts</span><span class="ml-auto hidden font-mono text-[11px] text-faint desk:inline">5</span></a>
+      <a class="rail-link" href="schedules.html"><svg class="i"><use href="#i-schedules"/></svg><span class="hidden desk:inline">Schedules</span></a>
+      <a class="rail-link" href="responses.html"><svg class="i"><use href="#i-reports"/></svg><span class="hidden desk:inline">Reports</span></a>
+    </nav>
+    <div class="mt-auto flex flex-col gap-1">
+      <a class="rail-link" href="settings.html"><svg class="i"><use href="#i-settings"/></svg><span class="hidden desk:inline">Settings</span></a>
+      <p class="flex h-8 items-center gap-2 px-2.5 text-[12px] text-faint"><i class="dot bg-ok"></i><span class="hidden desk:inline">Service online · 0.2.0</span></p>
+    </div>
+  </aside>
+
+  <div class="min-w-0 pb-16 tab:pb-0">
+    <!-- Top bar: where you are, the palette, the live run. -->
+    <header class="sticky top-0 z-20 flex h-[52px] items-center gap-3 border-b border-line bg-ink-900/90 px-4 backdrop-blur tab:px-6">
+      <div class="min-w-0 flex-1">
+        <p class="truncate text-[15px] font-semibold">Runs</p>
+      </div>
+      <button type="button" class="hidden h-8 w-[300px] items-center gap-2 rounded-ctl border border-line bg-ink-950/60 px-2.5 text-[13px] text-faint hover:border-line-strong desk:flex">
+        <svg class="i"><use href="#i-search"/></svg><span class="flex-1 text-left">Go to a run, step, page…</span><span class="kbd">⌘K</span>
+      </button>
+      <a href="run.html" class="hidden h-8 items-center gap-2 rounded-full border border-line px-3 text-[12px] hover:border-line-strong tab:flex">
+        <i class="dot animate-pulse bg-info"></i><span class="font-mono">2026-12-21_2239</span><span class="text-faint">3/5</span>
+      </a>
+      <button type="button" class="btn-icon desk:hidden" aria-label="Search"><svg class="i"><use href="#i-search"/></svg></button>
+    </header>
+
+    <main class="px-4 py-5 tab:px-6 tab:py-6">
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-3">
+        <div class="flex flex-wrap gap-1.5" role="group" aria-label="Filter runs">
+          <button type="button" class="chip" aria-pressed="true">All <span class="font-mono text-faint">64</span></button>
+          <button type="button" class="chip" aria-pressed="false"><i class="dot bg-bad"></i>Failed <span class="font-mono text-faint">9</span></button>
+          <button type="button" class="chip" aria-pressed="false">This week <span class="font-mono text-faint">5</span></button>
+        </div>
+        <p class="ml-auto text-[12px] text-faint">Newest first</p>
+        <button type="button" class="btn"><svg class="i"><use href="#i-play"/></svg>Run now</button>
+      </div>
+
+      <div class="mt-4 overflow-x-auto">
+        <table class="tbl">
+          <caption class="sr-only">Runs, newest first. Each row opens the run.</caption>
+          <thead>
+            <tr>
+              <th scope="col">Run</th>
+              <th scope="col" class="hidden tab:table-cell">Started</th>
+              <th scope="col" class="hidden text-right tab:table-cell">Duration</th>
+              <th scope="col">Steps</th>
+              <th scope="col" class="hidden tab:table-cell">Trigger</th>
+              <th scope="col" class="hidden tab:table-cell">Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr class="hover:bg-transparent"><td colspan="6" class="h-auto border-b border-line px-3 pt-2 pb-1.5 text-[12px] font-medium text-muted">This week <span class="font-mono text-faint">5</span></td></tr>
+            <tr class="relative">
+              <td class="py-2 tab:py-0">
+                <a href="run.html" class="font-mono text-fg after:absolute after:inset-0 hover:text-accent">2026-12-21_2239</a>
+                <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 tab:hidden"><span class="st"><i class="dot animate-pulse bg-info"></i>Running</span><span class="text-[11.5px] text-faint">Mon 22:39 · nightly</span></div>
+              </td>
+              <td class="hidden whitespace-nowrap text-muted tab:table-cell">Mon 21 Dec <span class="font-mono text-fg">22:39</span></td>
+              <td class="hidden text-right font-mono whitespace-nowrap tab:table-cell">2h 25m</td>
+              <td>
+                <div class="flex items-center gap-2.5">
+                  <span class="flex h-1.5 w-14 flex-none gap-px overflow-hidden rounded-full tab:w-24" role="img" aria-label="1 done, 1 failed, 1 skipped, 1 running, 1 waiting"><span class="flex-[1] bg-ok"></span><span class="flex-[1] bg-bad"></span><span class="flex-[1] bg-faint/60"></span><span class="flex-[1] bg-info"></span><span class="flex-[1] bg-warn"></span></span>
+                  <span class="text-[12px] whitespace-nowrap text-muted"><span class="font-mono">5</span><span class="hidden tab:inline"> steps</span> · <span class="text-bad">1 failed</span></span>
+                </div>
+              </td>
+              <td class="hidden whitespace-nowrap tab:table-cell"><span class="inline-flex items-center gap-1.5 text-muted"><svg class="i size-3.5 text-faint"><use href="#i-tonight"/></svg>nightly</span></td>
+              <td class="hidden tab:table-cell"><span class="st"><i class="dot animate-pulse bg-info"></i>Running</span></td>
+            </tr>
+            <tr class="relative">
+              <td class="py-2 tab:py-0">
+                <a href="run.html" class="font-mono text-fg after:absolute after:inset-0 hover:text-accent">2026-12-21_1900</a>
+                <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 tab:hidden"><span class="st"><i class="dot bg-ok"></i>Done</span><span class="text-[11.5px] text-faint">Mon 19:00 · release-watch</span></div>
+              </td>
+              <td class="hidden whitespace-nowrap text-muted tab:table-cell">Mon 21 Dec <span class="font-mono text-fg">19:00</span></td>
+              <td class="hidden text-right font-mono whitespace-nowrap tab:table-cell">2m 10s</td>
+              <td>
+                <div class="flex items-center gap-2.5">
+                  <span class="flex h-1.5 w-14 flex-none gap-px overflow-hidden rounded-full tab:w-24" role="img" aria-label="1 done"><span class="flex-[1] bg-ok"></span></span>
+                  <span class="text-[12px] whitespace-nowrap text-muted"><span class="font-mono">1</span><span class="hidden tab:inline"> step</span></span>
+                </div>
+              </td>
+              <td class="hidden whitespace-nowrap tab:table-cell"><a href="schedules.html" class="relative z-10 inline-flex items-center gap-1.5 font-mono text-[12.5px] text-muted hover:text-fg"><svg class="i size-3.5 text-faint"><use href="#i-schedules"/></svg>release-watch</a></td>
+              <td class="hidden tab:table-cell"><span class="st"><i class="dot bg-ok"></i>Done</span></td>
+            </tr>
+            <tr class="relative">
+              <td class="py-2 tab:py-0">
+                <a href="run.html" class="font-mono text-fg after:absolute after:inset-0 hover:text-accent">2026-12-21_1412</a>
+                <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 tab:hidden"><span class="st"><i class="dot bg-ok"></i>Done</span><span class="text-[11.5px] text-faint">Mon 14:12 · run now</span></div>
+              </td>
+              <td class="hidden whitespace-nowrap text-muted tab:table-cell">Mon 21 Dec <span class="font-mono text-fg">14:12</span></td>
+              <td class="hidden text-right font-mono whitespace-nowrap tab:table-cell">18m 02s</td>
+              <td>
+                <div class="flex items-center gap-2.5">
+                  <span class="flex h-1.5 w-14 flex-none gap-px overflow-hidden rounded-full tab:w-24" role="img" aria-label="2 done"><span class="flex-[2] bg-ok"></span></span>
+                  <span class="text-[12px] whitespace-nowrap text-muted"><span class="font-mono">2</span><span class="hidden tab:inline"> steps</span></span>
+                </div>
+              </td>
+              <td class="hidden whitespace-nowrap tab:table-cell"><span class="inline-flex items-center gap-1.5 text-muted"><svg class="i size-3.5 text-faint"><use href="#i-play"/></svg>run now</span></td>
+              <td class="hidden tab:table-cell"><span class="st"><i class="dot bg-ok"></i>Done</span></td>
+            </tr>
+            <tr class="relative">
+              <td class="py-2 tab:py-0">
+                <a href="run.html" class="font-mono text-fg after:absolute after:inset-0 hover:text-accent">2026-12-21_0830</a>
+                <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 tab:hidden"><span class="st"><i class="dot bg-ok"></i>Done</span><span class="text-[11.5px] text-faint">Mon 08:30 · monday-review</span></div>
+              </td>
+              <td class="hidden whitespace-nowrap text-muted tab:table-cell">Mon 21 Dec <span class="font-mono text-fg">08:30</span></td>
+              <td class="hidden text-right font-mono whitespace-nowrap tab:table-cell">12m 30s</td>
+              <td>
+                <div class="flex items-center gap-2.5">
+                  <span class="flex h-1.5 w-14 flex-none gap-px overflow-hidden rounded-full tab:w-24" role="img" aria-label="1 done"><span class="flex-[1] bg-ok"></span></span>
+                  <span class="text-[12px] whitespace-nowrap text-muted"><span class="font-mono">1</span><span class="hidden tab:inline"> step</span></span>
+                </div>
+              </td>
+              <td class="hidden whitespace-nowrap tab:table-cell"><a href="schedules.html" class="relative z-10 inline-flex items-center gap-1.5 font-mono text-[12.5px] text-muted hover:text-fg"><svg class="i size-3.5 text-faint"><use href="#i-schedules"/></svg>monday-review</a></td>
+              <td class="hidden tab:table-cell"><span class="st"><i class="dot bg-ok"></i>Done</span></td>
+            </tr>
+            <tr class="relative">
+              <td class="py-2 tab:py-0">
+                <a href="run.html" class="font-mono text-fg after:absolute after:inset-0 hover:text-accent">2026-12-21_0630</a>
+                <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 tab:hidden"><span class="st"><i class="dot bg-bad"></i>Failed</span><span class="text-[11.5px] text-faint">Mon 06:30 · build-check</span></div>
+              </td>
+              <td class="hidden whitespace-nowrap text-muted tab:table-cell">Mon 21 Dec <span class="font-mono text-fg">06:30</span></td>
+              <td class="hidden text-right font-mono whitespace-nowrap tab:table-cell">0m 09s</td>
+              <td>
+                <div class="flex items-center gap-2.5">
+                  <span class="flex h-1.5 w-14 flex-none gap-px overflow-hidden rounded-full tab:w-24" role="img" aria-label="1 failed"><span class="flex-[1] bg-bad"></span></span>
+                  <span class="text-[12px] whitespace-nowrap text-muted"><span class="font-mono">1</span><span class="hidden tab:inline"> step</span> · <span class="text-bad">1 failed</span></span>
+                </div>
+              </td>
+              <td class="hidden whitespace-nowrap tab:table-cell"><a href="schedules.html" class="relative z-10 inline-flex items-center gap-1.5 font-mono text-[12.5px] text-muted hover:text-fg"><svg class="i size-3.5 text-faint"><use href="#i-schedules"/></svg>build-check</a></td>
+              <td class="hidden tab:table-cell"><span class="st"><i class="dot bg-bad"></i>Failed</span></td>
+            </tr>
+            <tr class="hover:bg-transparent"><td colspan="6" class="h-auto border-b border-line px-3 pt-6 pb-1.5 text-[12px] font-medium text-muted">Last week <span class="font-mono text-faint">11</span></td></tr>
+            <tr class="relative">
+              <td class="py-2 tab:py-0">
+                <a href="run.html" class="font-mono text-fg after:absolute after:inset-0 hover:text-accent">2026-12-20_2239</a>
+                <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 tab:hidden"><span class="st"><i class="dot bg-bad"></i>Failed</span><span class="text-[11.5px] text-faint">Sun 22:39 · nightly</span></div>
+              </td>
+              <td class="hidden whitespace-nowrap text-muted tab:table-cell">Sun 20 Dec <span class="font-mono text-fg">22:39</span></td>
+              <td class="hidden text-right font-mono whitespace-nowrap tab:table-cell">4h 48m</td>
+              <td>
+                <div class="flex items-center gap-2.5">
+                  <span class="flex h-1.5 w-14 flex-none gap-px overflow-hidden rounded-full tab:w-24" role="img" aria-label="5 done, 1 failed"><span class="flex-[5] bg-ok"></span><span class="flex-[1] bg-bad"></span></span>
+                  <span class="text-[12px] whitespace-nowrap text-muted"><span class="font-mono">6</span><span class="hidden tab:inline"> steps</span> · <span class="text-bad">1 failed</span></span>
+                </div>
+              </td>
+              <td class="hidden whitespace-nowrap tab:table-cell"><span class="inline-flex items-center gap-1.5 text-muted"><svg class="i size-3.5 text-faint"><use href="#i-tonight"/></svg>nightly</span></td>
+              <td class="hidden tab:table-cell"><span class="st"><i class="dot bg-bad"></i>Failed</span></td>
+            </tr>
+            <tr class="relative">
+              <td class="py-2 tab:py-0">
+                <a href="run.html" class="font-mono text-fg after:absolute after:inset-0 hover:text-accent">2026-12-20_0630</a>
+                <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 tab:hidden"><span class="st"><i class="dot bg-ok"></i>Done</span><span class="text-[11.5px] text-faint">Sun 06:30 · build-check</span></div>
+              </td>
+              <td class="hidden whitespace-nowrap text-muted tab:table-cell">Sun 20 Dec <span class="font-mono text-fg">06:30</span></td>
+              <td class="hidden text-right font-mono whitespace-nowrap tab:table-cell">3m 52s</td>
+              <td>
+                <div class="flex items-center gap-2.5">
+                  <span class="flex h-1.5 w-14 flex-none gap-px overflow-hidden rounded-full tab:w-24" role="img" aria-label="1 done"><span class="flex-[1] bg-ok"></span></span>
+                  <span class="text-[12px] whitespace-nowrap text-muted"><span class="font-mono">1</span><span class="hidden tab:inline"> step</span></span>
+                </div>
+              </td>
+              <td class="hidden whitespace-nowrap tab:table-cell"><a href="schedules.html" class="relative z-10 inline-flex items-center gap-1.5 font-mono text-[12.5px] text-muted hover:text-fg"><svg class="i size-3.5 text-faint"><use href="#i-schedules"/></svg>build-check</a></td>
+              <td class="hidden tab:table-cell"><span class="st"><i class="dot bg-ok"></i>Done</span></td>
+            </tr>
+            <tr class="relative">
+              <td class="py-2 tab:py-0">
+                <a href="run.html" class="font-mono text-fg after:absolute after:inset-0 hover:text-accent">2026-12-17_2239</a>
+                <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 tab:hidden"><span class="st"><i class="dot bg-muted"></i>Canceled</span><span class="text-[11.5px] text-faint">Thu 22:39 · nightly</span></div>
+              </td>
+              <td class="hidden whitespace-nowrap text-muted tab:table-cell">Thu 17 Dec <span class="font-mono text-fg">22:39</span></td>
+              <td class="hidden text-right font-mono whitespace-nowrap tab:table-cell">3h 31m</td>
+              <td>
+                <div class="flex items-center gap-2.5">
+                  <span class="flex h-1.5 w-14 flex-none gap-px overflow-hidden rounded-full tab:w-24" role="img" aria-label="2 done, 2 canceled"><span class="flex-[2] bg-ok"></span><span class="flex-[2] bg-muted/60"></span></span>
+                  <span class="text-[12px] whitespace-nowrap text-muted"><span class="font-mono">4</span><span class="hidden tab:inline"> steps</span></span>
+                </div>
+              </td>
+              <td class="hidden whitespace-nowrap tab:table-cell"><span class="inline-flex items-center gap-1.5 text-muted"><svg class="i size-3.5 text-faint"><use href="#i-tonight"/></svg>nightly</span></td>
+              <td class="hidden tab:table-cell"><span class="st"><i class="dot bg-muted"></i>Canceled</span></td>
+            </tr>
+            <tr class="relative">
+              <td class="py-2 tab:py-0">
+                <a href="run.html" class="font-mono text-fg after:absolute after:inset-0 hover:text-accent">2026-12-17_1900</a>
+                <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 tab:hidden"><span class="st"><i class="dot bg-ok"></i>Done</span><span class="text-[11.5px] text-faint">Thu 19:00 · release-watch</span></div>
+              </td>
+              <td class="hidden whitespace-nowrap text-muted tab:table-cell">Thu 17 Dec <span class="font-mono text-fg">19:00</span></td>
+              <td class="hidden text-right font-mono whitespace-nowrap tab:table-cell">2m 04s</td>
+              <td>
+                <div class="flex items-center gap-2.5">
+                  <span class="flex h-1.5 w-14 flex-none gap-px overflow-hidden rounded-full tab:w-24" role="img" aria-label="1 done"><span class="flex-[1] bg-ok"></span></span>
+                  <span class="text-[12px] whitespace-nowrap text-muted"><span class="font-mono">1</span><span class="hidden tab:inline"> step</span></span>
+                </div>
+              </td>
+              <td class="hidden whitespace-nowrap tab:table-cell"><a href="schedules.html" class="relative z-10 inline-flex items-center gap-1.5 font-mono text-[12.5px] text-muted hover:text-fg"><svg class="i size-3.5 text-faint"><use href="#i-schedules"/></svg>release-watch</a></td>
+              <td class="hidden tab:table-cell"><span class="st"><i class="dot bg-ok"></i>Done</span></td>
+            </tr>
+            <tr class="relative">
+              <td class="py-2 tab:py-0">
+                <a href="run.html" class="font-mono text-fg after:absolute after:inset-0 hover:text-accent">2026-12-17_0830</a>
+                <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 tab:hidden"><span class="st"><i class="dot bg-ok"></i>Done</span><span class="text-[11.5px] text-faint">Thu 08:30 · monday-review</span></div>
+              </td>
+              <td class="hidden whitespace-nowrap text-muted tab:table-cell">Thu 17 Dec <span class="font-mono text-fg">08:30</span></td>
+              <td class="hidden text-right font-mono whitespace-nowrap tab:table-cell">10m 48s</td>
+              <td>
+                <div class="flex items-center gap-2.5">
+                  <span class="flex h-1.5 w-14 flex-none gap-px overflow-hidden rounded-full tab:w-24" role="img" aria-label="1 done"><span class="flex-[1] bg-ok"></span></span>
+                  <span class="text-[12px] whitespace-nowrap text-muted"><span class="font-mono">1</span><span class="hidden tab:inline"> step</span></span>
+                </div>
+              </td>
+              <td class="hidden whitespace-nowrap tab:table-cell"><a href="schedules.html" class="relative z-10 inline-flex items-center gap-1.5 font-mono text-[12.5px] text-muted hover:text-fg"><svg class="i size-3.5 text-faint"><use href="#i-schedules"/></svg>monday-review</a></td>
+              <td class="hidden tab:table-cell"><span class="st"><i class="dot bg-ok"></i>Done</span></td>
+            </tr>
+            <tr class="relative">
+              <td class="py-2 tab:py-0">
+                <a href="run.html" class="font-mono text-fg after:absolute after:inset-0 hover:text-accent">2026-12-17_0630</a>
+                <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 tab:hidden"><span class="st"><i class="dot bg-ok"></i>Done</span><span class="text-[11.5px] text-faint">Thu 06:30 · build-check</span></div>
+              </td>
+              <td class="hidden whitespace-nowrap text-muted tab:table-cell">Thu 17 Dec <span class="font-mono text-fg">06:30</span></td>
+              <td class="hidden text-right font-mono whitespace-nowrap tab:table-cell">4m 01s</td>
+              <td>
+                <div class="flex items-center gap-2.5">
+                  <span class="flex h-1.5 w-14 flex-none gap-px overflow-hidden rounded-full tab:w-24" role="img" aria-label="1 done"><span class="flex-[1] bg-ok"></span></span>
+                  <span class="text-[12px] whitespace-nowrap text-muted"><span class="font-mono">1</span><span class="hidden tab:inline"> step</span></span>
+                </div>
+              </td>
+              <td class="hidden whitespace-nowrap tab:table-cell"><a href="schedules.html" class="relative z-10 inline-flex items-center gap-1.5 font-mono text-[12.5px] text-muted hover:text-fg"><svg class="i size-3.5 text-faint"><use href="#i-schedules"/></svg>build-check</a></td>
+              <td class="hidden tab:table-cell"><span class="st"><i class="dot bg-ok"></i>Done</span></td>
+            </tr>
+            <tr class="relative">
+              <td class="py-2 tab:py-0">
+                <a href="run.html" class="font-mono text-fg after:absolute after:inset-0 hover:text-accent">2026-12-16_2239</a>
+                <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 tab:hidden"><span class="st"><i class="dot bg-ok"></i>Done</span><span class="text-[11.5px] text-faint">Wed 22:39 · nightly</span></div>
+              </td>
+              <td class="hidden whitespace-nowrap text-muted tab:table-cell">Wed 16 Dec <span class="font-mono text-fg">22:39</span></td>
+              <td class="hidden text-right font-mono whitespace-nowrap tab:table-cell">3h 02m</td>
+              <td>
+                <div class="flex items-center gap-2.5">
+                  <span class="flex h-1.5 w-14 flex-none gap-px overflow-hidden rounded-full tab:w-24" role="img" aria-label="4 done"><span class="flex-[4] bg-ok"></span></span>
+                  <span class="text-[12px] whitespace-nowrap text-muted"><span class="font-mono">4</span><span class="hidden tab:inline"> steps</span></span>
+                </div>
+              </td>
+              <td class="hidden whitespace-nowrap tab:table-cell"><span class="inline-flex items-center gap-1.5 text-muted"><svg class="i size-3.5 text-faint"><use href="#i-tonight"/></svg>nightly</span></td>
+              <td class="hidden tab:table-cell"><span class="st"><i class="dot bg-ok"></i>Done</span></td>
+            </tr>
+            <tr class="relative">
+              <td class="py-2 tab:py-0">
+                <a href="run.html" class="font-mono text-fg after:absolute after:inset-0 hover:text-accent">2026-12-16_0630</a>
+                <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 tab:hidden"><span class="st"><i class="dot bg-ok"></i>Done</span><span class="text-[11.5px] text-faint">Wed 06:30 · build-check</span></div>
+              </td>
+              <td class="hidden whitespace-nowrap text-muted tab:table-cell">Wed 16 Dec <span class="font-mono text-fg">06:30</span></td>
+              <td class="hidden text-right font-mono whitespace-nowrap tab:table-cell">3m 47s</td>
+              <td>
+                <div class="flex items-center gap-2.5">
+                  <span class="flex h-1.5 w-14 flex-none gap-px overflow-hidden rounded-full tab:w-24" role="img" aria-label="1 done"><span class="flex-[1] bg-ok"></span></span>
+                  <span class="text-[12px] whitespace-nowrap text-muted"><span class="font-mono">1</span><span class="hidden tab:inline"> step</span></span>
+                </div>
+              </td>
+              <td class="hidden whitespace-nowrap tab:table-cell"><a href="schedules.html" class="relative z-10 inline-flex items-center gap-1.5 font-mono text-[12.5px] text-muted hover:text-fg"><svg class="i size-3.5 text-faint"><use href="#i-schedules"/></svg>build-check</a></td>
+              <td class="hidden tab:table-cell"><span class="st"><i class="dot bg-ok"></i>Done</span></td>
+            </tr>
+            <tr class="relative">
+              <td class="py-2 tab:py-0">
+                <a href="run.html" class="font-mono text-fg after:absolute after:inset-0 hover:text-accent">2026-12-15_2239</a>
+                <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 tab:hidden"><span class="st"><i class="dot bg-bad"></i>Failed</span><span class="text-[11.5px] text-faint">Tue 22:39 · nightly</span></div>
+              </td>
+              <td class="hidden whitespace-nowrap text-muted tab:table-cell">Tue 15 Dec <span class="font-mono text-fg">22:39</span></td>
+              <td class="hidden text-right font-mono whitespace-nowrap tab:table-cell">5h 20m</td>
+              <td>
+                <div class="flex items-center gap-2.5">
+                  <span class="flex h-1.5 w-14 flex-none gap-px overflow-hidden rounded-full tab:w-24" role="img" aria-label="3 done, 1 failed, 1 skipped"><span class="flex-[3] bg-ok"></span><span class="flex-[1] bg-bad"></span><span class="flex-[1] bg-faint/60"></span></span>
+                  <span class="text-[12px] whitespace-nowrap text-muted"><span class="font-mono">5</span><span class="hidden tab:inline"> steps</span> · <span class="text-bad">1 failed</span></span>
+                </div>
+              </td>
+              <td class="hidden whitespace-nowrap tab:table-cell"><span class="inline-flex items-center gap-1.5 text-muted"><svg class="i size-3.5 text-faint"><use href="#i-tonight"/></svg>nightly</span></td>
+              <td class="hidden tab:table-cell"><span class="st"><i class="dot bg-bad"></i>Failed</span></td>
+            </tr>
+            <tr class="relative">
+              <td class="py-2 tab:py-0">
+                <a href="run.html" class="font-mono text-fg after:absolute after:inset-0 hover:text-accent">2026-12-15_0630</a>
+                <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 tab:hidden"><span class="st"><i class="dot bg-ok"></i>Done</span><span class="text-[11.5px] text-faint">Tue 06:30 · build-check</span></div>
+              </td>
+              <td class="hidden whitespace-nowrap text-muted tab:table-cell">Tue 15 Dec <span class="font-mono text-fg">06:30</span></td>
+              <td class="hidden text-right font-mono whitespace-nowrap tab:table-cell">3m 58s</td>
+              <td>
+                <div class="flex items-center gap-2.5">
+                  <span class="flex h-1.5 w-14 flex-none gap-px overflow-hidden rounded-full tab:w-24" role="img" aria-label="1 done"><span class="flex-[1] bg-ok"></span></span>
+                  <span class="text-[12px] whitespace-nowrap text-muted"><span class="font-mono">1</span><span class="hidden tab:inline"> step</span></span>
+                </div>
+              </td>
+              <td class="hidden whitespace-nowrap tab:table-cell"><a href="schedules.html" class="relative z-10 inline-flex items-center gap-1.5 font-mono text-[12.5px] text-muted hover:text-fg"><svg class="i size-3.5 text-faint"><use href="#i-schedules"/></svg>build-check</a></td>
+              <td class="hidden tab:table-cell"><span class="st"><i class="dot bg-ok"></i>Done</span></td>
+            </tr>
+            <tr class="relative">
+              <td class="py-2 tab:py-0">
+                <a href="run.html" class="font-mono text-fg after:absolute after:inset-0 hover:text-accent">2026-12-14_2239</a>
+                <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 tab:hidden"><span class="st"><i class="dot bg-ok"></i>Done</span><span class="text-[11.5px] text-faint">Mon 22:39 · nightly</span></div>
+              </td>
+              <td class="hidden whitespace-nowrap text-muted tab:table-cell">Mon 14 Dec <span class="font-mono text-fg">22:39</span></td>
+              <td class="hidden text-right font-mono whitespace-nowrap tab:table-cell">2h 41m</td>
+              <td>
+                <div class="flex items-center gap-2.5">
+                  <span class="flex h-1.5 w-14 flex-none gap-px overflow-hidden rounded-full tab:w-24" role="img" aria-label="3 done"><span class="flex-[3] bg-ok"></span></span>
+                  <span class="text-[12px] whitespace-nowrap text-muted"><span class="font-mono">3</span><span class="hidden tab:inline"> steps</span></span>
+                </div>
+              </td>
+              <td class="hidden whitespace-nowrap tab:table-cell"><span class="inline-flex items-center gap-1.5 text-muted"><svg class="i size-3.5 text-faint"><use href="#i-tonight"/></svg>nightly</span></td>
+              <td class="hidden tab:table-cell"><span class="st"><i class="dot bg-ok"></i>Done</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="mt-3 flex items-center justify-between gap-3">
+        <p class="text-[12px] text-faint">Showing 16 of 64 runs</p>
+        <button type="button" class="btn-quiet"><svg class="i"><use href="#i-chevron"/></svg>Show 25 more</button>
+      </div>
+    </main>
+  </div>
+</div>
+
+<!-- Phone: bottom tabs. -->
+<nav class="fixed inset-x-0 bottom-0 z-30 flex h-16 border-t border-line bg-ink-850/95 pb-[env(safe-area-inset-bottom)] backdrop-blur tab:hidden" aria-label="Main">
+  <a class="tabbar-link" href="tonight.html"><svg class="i size-5"><use href="#i-tonight"/></svg>Tonight</a>
+  <a class="tabbar-link" href="runs.html" aria-current="page"><svg class="i size-5"><use href="#i-runs"/></svg>Runs</a>
+  <a class="tabbar-link" href="logs.html"><svg class="i size-5"><use href="#i-logs"/></svg>Logs</a>
+  <a class="tabbar-link" href="prompts.html"><svg class="i size-5"><use href="#i-prompts"/></svg>Prompts</a>
+  <a class="tabbar-link" href="settings.html"><svg class="i size-5"><use href="#i-more"/></svg>More</a>
+</nav>
+</body>
+</html>

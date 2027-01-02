@@ -13,7 +13,7 @@ async function keyboard(t, width, run) {
   const page = await logsPage(t, width);
   const lines = mixed([RUN, run.id], Date.now() - 50 * MINUTE);
   page.serve('range', () => body(stateLine(RUN, {started: 0, finished: 0}), lines));
-  await page.goto(t.url + '#logs');
+  await page.goto(t.url + '#activity');
   await settled(page);
   await listed(page, 300);
   const at = () => page.evaluate(() => {
@@ -31,16 +31,14 @@ async function keyboard(t, width, run) {
     }
     assert.fail('the keyboard did not get there at ' + width + ' pixels: ' + goal + ' by ' + key + '; last reached: ' + trail.slice(-10).join(' → '));
   };
-  // Sources: open, choose all sessions, close with Escape, and the range loads again.
-  await tabTo(focus => focus.tag === 'SUMMARY' && focus.text.startsWith('Sources'), 'Tab', 'Sources');
-  await page.keyboard.press('Enter');
-  await tabTo(async () => (await page.evaluate(() => document.activeElement.dataset.source)) === 'all', 'Tab', 'All sessions');
+  // D13 sources are direct buttons; turn off System and keep Agent on.
+  await tabTo(async () => (await page.evaluate(() => document.activeElement.dataset.source)) === 'system', 'Tab', 'System source');
   let before = await loads(page);
-  await page.keyboard.press('Space');
-  await page.keyboard.press('Escape');
+  await page.keyboard.press('Enter');
   await settled(page, before);
   assert.equal(lastRange(page).get('steps'), 'all');
-  assert.equal((await at()).tag, 'SUMMARY');
+  assert.equal(lastRange(page).get('app'), null);
+  assert.equal((await at()).text, 'System');
   // The search, Problems, and the rows.
   await tabTo(focus => focus.log === 'search', 'Tab', 'the search');
   await page.keyboard.type('number 1');
@@ -109,12 +107,12 @@ async function night(t, width) {
       {level: 'warn', event: 'session.tool_failed', message: 'Bash failed (exit 1): npm test', data: {attempt: 4, tool: 'Bash', input: 'npm test', exit_code: 1}} : {})));
   }
   page.serve('range', url => url.searchParams.getAll('step').includes(failed.run + '/' + A) ? body(fixture.split('\n')[0], session) : fixture);
-  await page.goto(t.url + '#logs');
+  await page.goto(t.url + '#activity');
   await settled(page);
   let before = await loads(page);
   await page.getByLabel('Range', {exact: true}).selectOption('custom');
-  await page.getByLabel('From', {exact: true}).fill('2026-12-17T08:00');
-  await page.getByLabel('To', {exact: true}).fill('2026-12-19T12:00');
+  await page.getByLabel('Start', {exact: true}).fill('2026-12-17T08:00');
+  await page.getByLabel('End', {exact: true}).fill('2026-12-19T12:00');
   await settled(page, before);
   assert.equal(lastRange(page).get('from'), '2026-12-17T06:00:00.000Z');
   await page.getByText(new RegExp('^' + number(records.length) + ' rows · loaded')).waitFor();

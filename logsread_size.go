@@ -16,7 +16,7 @@ const logReadSample = 64 << 10 // read to estimate the size of a line
 func (e *engine) logSize(q logQuery) (logSize, error) {
 	plan := e.logReadPlan(q)
 	size := logSize{Sources: []logSourceSize{}}
-	if q.App {
+	if q.App || q.UI {
 		app, err := logReadAppSize(plan.logs, q)
 		if err != nil {
 			return size, err
@@ -47,10 +47,28 @@ func (e *engine) logSize(q logQuery) (logSize, error) {
 // logReadAppSize is the part of each log file that holds the range.
 func logReadAppSize(folder string, q logQuery) (logSourceSize, error) {
 	source := logSourceSize{Source: "app"}
+	if q.UI && !q.App {
+		source.Source = "ui"
+	}
 	stats := &logReadStats{}
 	app, err := logReadAppOpen(folder, q, nil, stats)
 	if err != nil {
 		return source, err
+	}
+	if q.App != q.UI {
+		defer app.close()
+		for {
+			row, err := app.peek()
+			if err != nil {
+				return source, err
+			}
+			if row == nil {
+				return source, nil
+			}
+			source.Bytes += row.Bytes + 1 // records in a log file end with a newline
+			source.Rows++
+			app.pop()
+		}
 	}
 	for _, entry := range app.files {
 		f, err := logReadOpen(entry.path)

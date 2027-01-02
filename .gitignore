@@ -3,6 +3,9 @@
 /nightagent.yaml
 /share/
 /node_modules/
+/web/coverage/
+/web/dist/
+/tools/e2e/node_modules/
 /tools/lint/node_modules/
 .DS_Store
 .vscode/

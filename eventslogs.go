@@ -1,6 +1,6 @@
 package main
 
-// Events of the Logs page. The session.* events name the rows that the reader
+// Events of the Activity page. The session.* events name the rows that the reader
 // makes from the lines of a step's session (events.md, section 9). They are
 // never written to the application log, so they have no err and no hint, and
 // they are kept apart from the registry of events.go: GET api/logs/events gives
@@ -65,7 +65,7 @@ var (
 		Meaning: "Any other line. The message gives its type and subtype"})
 )
 
-// The chat of the Logs page writes these two (events.md, section 6). They are
+// The chat of the Activity page writes these two (events.md, section 6). They are
 // in the registry with the events of events.go, so the tests, the filter menu
 // and the model know them. A record never holds the question itself.
 var (
@@ -79,7 +79,7 @@ var (
 		}})
 	chatFailed = define(eventDef{Name: "chat.failed", Level: "warn",
 		Meaning: "A model call of the chat failed",
-		Hint:    "Check address, token and model on the Report model tab with Test.",
+		Hint:    "Test the Activity inquiry connection in Settings › LLM models.",
 		Fields: []fieldDef{
 			field("status?", "The HTTP status of the model server, if it answered"),
 			field("kind", "The kind of the call: action, notes or answer"),

@@ -1,0 +1,1077 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Settings · NightAgent</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;family=Space+Grotesk:wght@500;700&amp;display=swap">
+<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.3.5/dist/index.global.js"></script>
+<style type="text/tailwindcss">
+@theme {
+  --color-ink-950: #090b18; --color-ink-900: #0e1022; --color-ink-850: #11142b; --color-ink-800: #161936;
+  --color-ink-700: #1d2143; --color-ink-600: #262b52;
+  --color-line: #2b3055; --color-line-strong: #3a416c;
+  --color-fg: #ecedf6; --color-muted: #a3a7c7; --color-faint: #6f74a0;
+  --color-accent: #f2b84b; --color-accent-hi: #ffcd70; --color-accent-ink: #1a1722;
+  --color-info: #9b9fff; --color-ok: #4fd18b; --color-bad: #ffa1a9; --color-warn: #ffd37d;
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --font-display: "Space Grotesk", "Inter", ui-sans-serif, sans-serif;
+  --radius-ctl: 6px; --radius-panel: 10px; --radius-float: 14px;
+  --shadow-float: 0 24px 60px #000b, 0 0 0 1px #ffffff08;
+  --breakpoint-tab: 620px; --breakpoint-desk: 1100px;
+}
+@layer base {
+  :root { color-scheme: dark; }
+  html, body { background: var(--color-ink-900); color: var(--color-fg); }
+  body { font-family: var(--font-sans); font-size: 13px; line-height: 1.45; -webkit-font-smoothing: antialiased; }
+  :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; border-radius: 4px; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+}
+@layer components {
+  .i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .btn-primary { @apply inline-flex h-8 items-center gap-1.5 rounded-ctl bg-accent px-3 text-[13px] font-semibold text-accent-ink hover:bg-accent-hi; }
+  .btn { @apply inline-flex h-8 items-center gap-1.5 rounded-ctl border border-line px-3 text-[13px] font-medium text-fg hover:bg-ink-700; }
+  .btn-quiet { @apply inline-flex h-8 items-center gap-1.5 rounded-ctl px-2.5 text-[13px] font-medium text-muted hover:bg-ink-700 hover:text-fg; }
+  .btn-icon { @apply inline-grid size-8 place-items-center rounded-ctl text-muted hover:bg-ink-700 hover:text-fg; }
+  .seg { @apply inline-flex items-stretch rounded-ctl border border-line bg-ink-950/50 p-0.5; }
+  .seg-item { @apply inline-flex h-7 items-center gap-1.5 rounded-[5px] px-2.5 text-[12.5px] font-medium text-muted hover:text-fg; }
+  .seg-item[aria-pressed="true"] { @apply bg-ink-700 text-fg; }
+  .tabs { @apply flex gap-1 border-b border-line; }
+  .tab { @apply -mb-px inline-flex h-9 items-center gap-1.5 border-b-2 border-transparent px-3 text-[13px] font-medium text-muted hover:text-fg; }
+  .tab[aria-selected="true"] { @apply border-accent text-fg; }
+  .chip { @apply inline-flex h-7 items-center gap-1.5 rounded-full border border-line px-2.5 text-[12px] text-muted hover:border-line-strong hover:text-fg; }
+  .chip[aria-pressed="true"] { @apply border-accent/50 bg-accent/10 text-fg; }
+  .st { @apply inline-flex items-center gap-1.5 whitespace-nowrap text-[12px] text-muted; }
+  .dot { @apply inline-block size-1.5 flex-none rounded-full; }
+  .label { @apply text-[12px] font-medium text-muted; }
+  .input { @apply h-8 w-full rounded-ctl border border-line-strong bg-ink-950 px-2.5 text-[13px] text-fg placeholder:text-faint focus:border-accent/60 focus:outline-none; }
+  .help { @apply text-[12px] text-faint; }
+  .kv { @apply grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-1.5 text-[13px]; }
+  .kv dt { @apply text-faint; } .kv dd { @apply m-0 min-w-0 break-words text-fg; }
+  .tbl { @apply w-full border-collapse text-[13px]; }
+  .tbl th { @apply h-8 whitespace-nowrap border-b border-line px-3 text-left text-[11px] font-semibold uppercase tracking-wider text-faint; }
+  .tbl td { @apply h-9 border-b border-line/60 px-3 align-middle; }
+  .tbl tbody tr:hover { @apply bg-ink-800; }
+  .tbl tr[aria-selected="true"] { @apply bg-ink-700 shadow-[inset_2px_0_0_var(--color-accent)]; }
+  .panel { @apply rounded-panel border border-line bg-ink-800; }
+  .float { @apply rounded-float border border-line-strong bg-ink-800 shadow-float; }
+  .kbd { @apply inline-grid h-5 min-w-5 place-items-center rounded border border-line px-1 font-mono text-[11px] text-faint; }
+  .rail-link { @apply flex h-9 items-center gap-3 rounded-ctl px-2.5 text-[13px] font-medium text-muted hover:bg-ink-700 hover:text-fg; }
+  .rail-link[aria-current="page"] { @apply bg-ink-700 text-fg shadow-[inset_2px_0_0_var(--color-accent)]; }
+  .tabbar-link { @apply flex flex-1 flex-col items-center justify-center gap-1 text-[11px] font-medium text-faint; }
+  .tabbar-link[aria-current="page"] { @apply text-accent; }
+}
+</style>
+</head>
+<body class="min-h-screen">
+<!-- One icon set for every page: 24 px, 1.6 stroke, round caps. Use <svg class="i"><use href="#i-name"/></svg>. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-tonight" viewBox="0 0 24 24"><path d="M20 15.5A8 8 0 0 1 8.5 4 8.2 8.2 0 1 0 20 15.5Z"/></symbol>
+  <symbol id="i-runs" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/><circle cx="19" cy="18" r="1.5"/></symbol>
+  <symbol id="i-logs" viewBox="0 0 24 24"><path d="M5 5h14M5 9.5h14M5 14h8M5 18.5h5"/><circle cx="17" cy="16.5" r="3"/><path d="m19.2 18.7 2 2"/></symbol>
+  <symbol id="i-prompts" viewBox="0 0 24 24"><path d="M6 3.5h8l4 4v13H6z"/><path d="M14 3.5v4h4M9 12h6M9 15.5h6"/></symbol>
+  <symbol id="i-schedules" viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4M8 14h3"/></symbol>
+  <symbol id="i-reports" viewBox="0 0 24 24"><path d="M5 4h14v16H5z"/><path d="M8.5 8.5h7M8.5 12h7M8.5 15.5h4"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="18.5" cy="12" r="1"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="m8 5.5 11 6.5-11 6.5z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8.5 5.5v13M15.5 5.5v13"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="1.5"/></symbol>
+  <symbol id="i-retry" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 0 1 13-5.1L20 9.5M20 4.5v5h-5M19.5 12a7.5 7.5 0 0 1-13 5.1L4 14.5M4 19.5v-5h5"/></symbol>
+  <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 5h16l-6 7.5V19l-4-2v-4.5z"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m8 10 4 4 4-4"/></symbol>
+  <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m10 8 4 4-4 4"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></symbol>
+  <symbol id="i-ask" viewBox="0 0 24 24"><path d="M5 19V7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H8z"/><path d="M9 9.5h6M9 12.5h4"/></symbol>
+  <symbol id="i-open" viewBox="0 0 24 24"><path d="M8 16 16 8M10 8h6v6"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="m7.5 10 2.5 2-2.5 2M12.5 14.5h4"/></symbol>
+  <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M14 7l5 5-5 5"/></symbol>
+  <symbol id="i-event" viewBox="0 0 24 24"><path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/></symbol>
+  <symbol id="i-step" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v6M12 15v6"/></symbol>
+  <symbol id="i-chain" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="18.5" cy="12" r="2"/><path d="M7.5 12h2.5M14 12h2.5"/></symbol>
+  <symbol id="i-sources" viewBox="0 0 24 24"><ellipse cx="12" cy="6.5" rx="7" ry="2.5"/><path d="M5 6.5v11c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-11M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14"/></symbol>
+  <symbol id="i-follow" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-grip" viewBox="0 0 24 24"><circle cx="9" cy="7" r="1"/><circle cx="15" cy="7" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="17" r="1"/><circle cx="15" cy="17" r="1"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8v.1"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17v.1"/></symbol>
+  <symbol id="i-git" viewBox="0 0 24 24"><circle cx="6.5" cy="6" r="2"/><circle cx="6.5" cy="18" r="2"/><circle cx="17.5" cy="9" r="2"/><path d="M6.5 8v8M17.5 11c0 3-3 4-9 5"/></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24"><path d="m9 8-4 4 4 4M15 8l4 4-4 4"/></symbol>
+  <symbol id="i-sql" viewBox="0 0 24 24"><ellipse cx="12" cy="6.5" rx="7" ry="2.5"/><path d="M5 6.5v11c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-11"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.1M4.5 12h.1M4.5 18h.1"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M5 19h4l10-10-4-4L5 15z"/><path d="m13.5 6.5 4 4"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13"/></symbol>
+  <symbol id="i-moon-mark" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M19.1 15.2A8 8 0 0 1 8.8 4.9a8.2 8.2 0 1 0 10.3 10.3ZM17 3l.7 2.1L20 6l-2.3.8L17 9l-.8-2.2L14 6l2.2-.9L17 3Z"/></symbol>
+</svg>
+
+<div class="min-h-screen tab:grid tab:grid-cols-[64px_minmax(0,1fr)] desk:grid-cols-[232px_minmax(0,1fr)]">
+  <!-- Rail: icons from 620 px, labels from 1100 px; the bottom tab bar replaces it on a phone. -->
+  <aside class="hidden border-r border-line bg-ink-850 tab:sticky tab:top-0 tab:flex tab:h-screen tab:flex-col tab:gap-6 tab:px-3 tab:py-4" aria-label="Main">
+    <a href="tonight.html" class="flex h-9 items-center gap-2.5 px-1.5" aria-label="NightAgent">
+      <span class="grid size-8 place-items-center rounded-[9px] border border-[#625035] bg-[#2d2530] text-accent"><svg class="i size-5"><use href="#i-moon-mark"/></svg></span>
+      <span class="hidden font-display text-[17px] font-bold tracking-tight desk:inline">NightAgent</span>
+    </a>
+    <nav class="flex flex-col gap-0.5">
+      <a class="rail-link" href="tonight.html"><svg class="i"><use href="#i-tonight"/></svg><span class="hidden desk:inline">Tonight</span></a>
+      <a class="rail-link" href="runs.html"><svg class="i"><use href="#i-runs"/></svg><span class="hidden desk:inline">Runs</span></a>
+      <a class="rail-link" href="logs.html"><svg class="i"><use href="#i-logs"/></svg><span class="hidden desk:inline">Logs</span></a>
+      <a class="rail-link" href="prompts.html"><svg class="i"><use href="#i-prompts"/></svg><span class="hidden desk:inline">Prompts</span><span class="ml-auto hidden font-mono text-[11px] text-faint desk:inline">5</span></a>
+      <a class="rail-link" href="schedules.html"><svg class="i"><use href="#i-schedules"/></svg><span class="hidden desk:inline">Schedules</span></a>
+      <a class="rail-link" href="responses.html"><svg class="i"><use href="#i-reports"/></svg><span class="hidden desk:inline">Reports</span></a>
+    </nav>
+    <div class="mt-auto flex flex-col gap-1">
+      <a class="rail-link" href="settings.html" aria-current="page"><svg class="i"><use href="#i-settings"/></svg><span class="hidden desk:inline">Settings</span></a>
+      <p class="flex h-8 items-center gap-2 px-2.5 text-[12px] text-faint"><i class="dot bg-ok"></i><span class="hidden desk:inline">Service online · 0.2.0</span></p>
+    </div>
+  </aside>
+
+  <div class="min-w-0 pb-16 tab:pb-0">
+    <!-- Top bar: where you are, the palette, the live run. -->
+    <header class="sticky top-0 z-20 flex h-[52px] items-center gap-3 border-b border-line bg-ink-900/90 px-4 backdrop-blur tab:px-6">
+      <div class="min-w-0 flex-1">
+        <p class="truncate text-[15px] font-semibold">Settings</p>
+      </div>
+      <button type="button" class="hidden h-8 w-[300px] items-center gap-2 rounded-ctl border border-line bg-ink-950/60 px-2.5 text-[13px] text-faint hover:border-line-strong desk:flex">
+        <svg class="i"><use href="#i-search"/></svg><span class="flex-1 text-left">Go to a run, step, page…</span><span class="kbd">⌘K</span>
+      </button>
+      <a href="run.html" class="hidden h-8 items-center gap-2 rounded-full border border-line px-3 text-[12px] hover:border-line-strong tab:flex">
+        <i class="dot animate-pulse bg-info"></i><span class="font-mono">2026-12-21_2239</span><span class="text-faint">3/5</span>
+      </a>
+      <button type="button" class="btn-icon desk:hidden" aria-label="Search"><svg class="i"><use href="#i-search"/></svg></button>
+    </header>
+
+    <main class="px-4 pb-[calc(96px+env(safe-area-inset-bottom))] pt-5 tab:px-6 tab:pb-28 tab:pt-6">
+      <!-- Settings: a section list and one calm form per section. Help sits behind small "i" buttons. The save bar floats while something is changed.
+           The bottom padding is the bar's height and offset plus about 40 px, so scrolled to the end the bar covers no field. -->
+      <div class="grid gap-y-6 tab:grid-cols-[184px_minmax(0,1fr)] tab:gap-x-8 desk:grid-cols-[216px_minmax(0,1fr)] desk:gap-x-12">
+
+        <!-- Sections. On a phone each row also says what is set, so the list is useful on its own. -->
+        <nav id="pane-list" class="tab:sticky tab:top-[76px] tab:block tab:self-start" aria-label="Settings sections">
+          <h1 class="sr-only">Settings</h1>
+          <ul class="-mx-4 border-y border-line tab:mx-0 tab:space-y-0.5 tab:border-0">
+            <li class="border-b border-line/60 last:border-0 tab:border-0">
+              <a href="#schedule" data-section="schedule" class="flex min-h-14 items-center gap-3 px-4 py-2 text-fg hover:bg-ink-800 tab:h-9 tab:min-h-0 tab:rounded-ctl tab:px-2.5 tab:py-0 tab:text-muted tab:hover:bg-ink-700 tab:hover:text-fg tab:aria-[current=true]:bg-ink-700 tab:aria-[current=true]:text-fg">
+                <span class="min-w-0 flex-1"><span class="block text-[14px] font-medium tab:text-[13px]">Schedule</span><span class="block truncate text-[12px] text-faint tab:hidden">Sun–Thu, 22:30 to 06:00; 2 prompts at once</span></span>
+                <svg class="i text-faint tab:hidden"><use href="#i-chevron-right"/></svg>
+              </a>
+            </li>
+            <li class="border-b border-line/60 last:border-0 tab:border-0">
+              <a href="#budget" data-section="budget" class="flex min-h-14 items-center gap-3 px-4 py-2 text-fg hover:bg-ink-800 tab:h-9 tab:min-h-0 tab:rounded-ctl tab:px-2.5 tab:py-0 tab:text-muted tab:hover:bg-ink-700 tab:hover:text-fg tab:aria-[current=true]:bg-ink-700 tab:aria-[current=true]:text-fg">
+                <span class="min-w-0 flex-1"><span class="block text-[14px] font-medium tab:text-[13px]">Budget &amp; retries</span><span class="block truncate text-[12px] text-faint tab:hidden">3 retries from 15 s; limits retried every 5 min</span></span>
+                <svg class="i text-faint tab:hidden"><use href="#i-chevron-right"/></svg>
+              </a>
+            </li>
+            <li class="border-b border-line/60 last:border-0 tab:border-0">
+              <a href="#harness" data-section="harness" class="flex min-h-14 items-center gap-3 px-4 py-2 text-fg hover:bg-ink-800 tab:h-9 tab:min-h-0 tab:rounded-ctl tab:px-2.5 tab:py-0 tab:text-muted tab:hover:bg-ink-700 tab:hover:text-fg tab:aria-[current=true]:bg-ink-700 tab:aria-[current=true]:text-fg">
+                <span class="min-w-0 flex-1"><span class="block text-[14px] font-medium tab:text-[13px]">Harness</span><span class="block truncate text-[12px] text-faint tab:hidden">Claude Code; 2 h per attempt</span></span>
+                <svg class="i text-faint tab:hidden"><use href="#i-chevron-right"/></svg>
+              </a>
+            </li>
+            <li class="border-b border-line/60 last:border-0 tab:border-0">
+              <a href="#report" data-section="report" aria-current="true" class="flex min-h-14 items-center gap-3 px-4 py-2 text-fg hover:bg-ink-800 tab:h-9 tab:min-h-0 tab:rounded-ctl tab:px-2.5 tab:py-0 tab:text-muted tab:hover:bg-ink-700 tab:hover:text-fg tab:aria-[current=true]:bg-ink-700 tab:aria-[current=true]:text-fg">
+                <span class="min-w-0 flex-1"><span class="block text-[14px] font-medium tab:text-[13px]">Report model</span><span class="block truncate text-[12px] text-faint tab:hidden">qwen3.8-27b on 10.0.4.12:8000</span></span>
+                <span class="inline-flex items-center gap-1.5 font-mono text-[11px] text-accent"><i class="dot bg-accent"></i>2<span class="sr-only"> unsaved changes</span></span><svg class="i text-faint tab:hidden"><use href="#i-chevron-right"/></svg>
+              </a>
+            </li>
+            <li class="border-b border-line/60 last:border-0 tab:border-0">
+              <a href="#logs" data-section="logs" class="flex min-h-14 items-center gap-3 px-4 py-2 text-fg hover:bg-ink-800 tab:h-9 tab:min-h-0 tab:rounded-ctl tab:px-2.5 tab:py-0 tab:text-muted tab:hover:bg-ink-700 tab:hover:text-fg tab:aria-[current=true]:bg-ink-700 tab:aria-[current=true]:text-fg">
+                <span class="min-w-0 flex-1"><span class="block text-[14px] font-medium tab:text-[13px]">Logs</span><span class="block truncate text-[12px] text-faint tab:hidden">info and up; kept 30 days</span></span>
+                <svg class="i text-faint tab:hidden"><use href="#i-chevron-right"/></svg>
+              </a>
+            </li>
+            <li class="border-b border-line/60 last:border-0 tab:border-0">
+              <a href="#recurring" data-section="recurring" class="flex min-h-14 items-center gap-3 px-4 py-2 text-fg hover:bg-ink-800 tab:h-9 tab:min-h-0 tab:rounded-ctl tab:px-2.5 tab:py-0 tab:text-muted tab:hover:bg-ink-700 tab:hover:text-fg tab:aria-[current=true]:bg-ink-700 tab:aria-[current=true]:text-fg">
+                <span class="min-w-0 flex-1"><span class="block text-[14px] font-medium tab:text-[13px]">Recurring prompts</span><span class="block truncate text-[12px] text-faint tab:hidden">On; scripts allowed; checks every 5 s</span></span>
+                <svg class="i text-faint tab:hidden"><use href="#i-chevron-right"/></svg>
+              </a>
+            </li>
+            <li class="border-b border-line/60 last:border-0 tab:border-0">
+              <a href="#folders" data-section="folders" class="flex min-h-14 items-center gap-3 px-4 py-2 text-fg hover:bg-ink-800 tab:h-9 tab:min-h-0 tab:rounded-ctl tab:px-2.5 tab:py-0 tab:text-muted tab:hover:bg-ink-700 tab:hover:text-fg tab:aria-[current=true]:bg-ink-700 tab:aria-[current=true]:text-fg">
+                <span class="min-w-0 flex-1"><span class="block text-[14px] font-medium tab:text-[13px]">Folders</span><span class="block truncate text-[12px] text-faint tab:hidden">share/ with inbox, responses; prompts as 1b-name.md</span></span>
+                <svg class="i text-faint tab:hidden"><use href="#i-chevron-right"/></svg>
+              </a>
+            </li>
+            <li class="border-b border-line/60 last:border-0 tab:border-0">
+              <a href="#server" data-section="server" class="flex min-h-14 items-center gap-3 px-4 py-2 text-fg hover:bg-ink-800 tab:h-9 tab:min-h-0 tab:rounded-ctl tab:px-2.5 tab:py-0 tab:text-muted tab:hover:bg-ink-700 tab:hover:text-fg tab:aria-[current=true]:bg-ink-700 tab:aria-[current=true]:text-fg">
+                <span class="min-w-0 flex-1"><span class="block text-[14px] font-medium tab:text-[13px]">Server</span><span class="block truncate text-[12px] text-faint tab:hidden">Port 8080 on every interface; login on</span></span>
+                <svg class="i text-faint tab:hidden"><use href="#i-chevron-right"/></svg>
+              </a>
+            </li>
+          </ul>
+        </nav>
+
+        <!-- One panel per section; Report model is open, with two unsaved changes. On a phone a section opens full width with Back. -->
+        <div id="pane-detail" class="hidden min-w-0 tab:block">
+          <button type="button" data-back class="btn-quiet -ml-2.5 mb-3 tab:hidden"><svg class="i"><use href="#i-back"/></svg>Settings</button>
+          <!-- Schedule -->
+          <section data-panel="schedule" class="max-w-[600px]" aria-labelledby="h-schedule" hidden>
+            <h2 id="h-schedule" class="text-[18px] font-semibold tracking-tight">Schedule</h2>
+            <p class="mt-1 text-[13px] text-muted">When the nightly run starts by itself, when the night is over, and how many prompts run at once. Run now works on any day, at any time.</p>
+            <div class="mt-6 space-y-5">
+              <div class="relative">
+                <div class="flex h-6 items-center gap-0.5">
+                  <span id="sch-days-l" class="label">Runs on</span>
+                  <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Runs on"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted">The nights a run starts by itself. With no day picked, a run starts only when you press Run now.</div>
+                  </details>
+                </div>
+                <div class="mt-1 grid max-w-[420px] grid-cols-7 gap-1" role="group" aria-labelledby="sch-days-l">
+                  <button type="button" data-day aria-pressed="true" class="h-9 rounded-ctl border border-line text-[12px] font-medium text-muted hover:border-line-strong hover:text-fg aria-pressed:border-accent/50 aria-pressed:bg-accent/10 aria-pressed:text-fg tab:h-8">Sun</button>
+                  <button type="button" data-day aria-pressed="true" class="h-9 rounded-ctl border border-line text-[12px] font-medium text-muted hover:border-line-strong hover:text-fg aria-pressed:border-accent/50 aria-pressed:bg-accent/10 aria-pressed:text-fg tab:h-8">Mon</button>
+                  <button type="button" data-day aria-pressed="true" class="h-9 rounded-ctl border border-line text-[12px] font-medium text-muted hover:border-line-strong hover:text-fg aria-pressed:border-accent/50 aria-pressed:bg-accent/10 aria-pressed:text-fg tab:h-8">Tue</button>
+                  <button type="button" data-day aria-pressed="true" class="h-9 rounded-ctl border border-line text-[12px] font-medium text-muted hover:border-line-strong hover:text-fg aria-pressed:border-accent/50 aria-pressed:bg-accent/10 aria-pressed:text-fg tab:h-8">Wed</button>
+                  <button type="button" data-day aria-pressed="true" class="h-9 rounded-ctl border border-line text-[12px] font-medium text-muted hover:border-line-strong hover:text-fg aria-pressed:border-accent/50 aria-pressed:bg-accent/10 aria-pressed:text-fg tab:h-8">Thu</button>
+                  <button type="button" data-day aria-pressed="false" class="h-9 rounded-ctl border border-line text-[12px] font-medium text-muted hover:border-line-strong hover:text-fg aria-pressed:border-accent/50 aria-pressed:bg-accent/10 aria-pressed:text-fg tab:h-8">Fri</button>
+                  <button type="button" data-day aria-pressed="false" class="h-9 rounded-ctl border border-line text-[12px] font-medium text-muted hover:border-line-strong hover:text-fg aria-pressed:border-accent/50 aria-pressed:bg-accent/10 aria-pressed:text-fg tab:h-8">Sat</button>
+                </div>
+              </div>
+              <div class="grid gap-5 desk:grid-cols-2 desk:gap-4">
+                <div class="relative">
+                  <div class="flex h-6 items-center gap-0.5">
+                    <label class="label" for="sch-start">Starts at</label>
+                    <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Starts at"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted">When the nightly run starts, on a 24-hour clock. It takes the prompts that are in the inbox at that moment.</div>
+                    </details>
+                  </div>
+                  <div class="mt-1 flex items-center gap-1">
+                    <input id="sch-start" class="input min-w-0 flex-1 font-mono" value="22:30" inputmode="numeric" autocomplete="off" spellcheck="false">
+                    <details class="relative inline-block align-middle" data-tz>
+                      <summary class="grid size-7 cursor-pointer list-none place-items-center rounded-ctl text-faint hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="Time zone" title="Time zone"><svg class="i size-3.5"><use href="#i-clock"/></svg></summary>
+                      <div class="float absolute right-0 top-8 z-30 w-[264px] p-3 text-[12.5px] leading-relaxed text-muted">
+                        <p>Runs at 22:30 in Asia/Jerusalem, the same as your device.</p>
+                        <label class="label mt-2.5 block" for="tz-night">Time zone</label>
+                        <select id="tz-night" class="input mt-1"><option selected>Asia/Jerusalem</option><option>UTC</option><option>Europe/London</option><option>Europe/Berlin</option><option>America/New_York</option><option>Asia/Tokyo</option></select>
+                      </div>
+                    </details>
+                  </div>
+                </div>
+                <div class="relative">
+                  <div class="flex h-6 items-center gap-0.5">
+                    <label class="label" for="sch-stop">Stop after</label>
+                    <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Stop after"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted desk:left-auto desk:right-0">After this time no new attempt starts, and steps waiting for another try fail. Work that is already running can finish. Leave it empty for no limit. Never the same time as Starts at: then nothing runs.</div>
+                    </details>
+                  </div>
+                  <input id="sch-stop" class="input mt-1 font-mono" value="06:00" placeholder="No limit" autocomplete="off" spellcheck="false">
+                </div>
+              </div>
+              <div class="grid gap-5 desk:grid-cols-2 desk:gap-4">
+                <div class="relative">
+                  <div class="flex h-6 items-center gap-0.5">
+                    <label class="label" for="sch-cutoff">Stop waiting for limits at</label>
+                    <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Stop waiting for limits at"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted">When steps that still wait for a usage limit give up and fail, on a 24-hour clock. Leave it empty to keep waiting until Stop after.</div>
+                    </details>
+                  </div>
+                  <input id="sch-cutoff" class="input mt-1 font-mono" value="05:30" placeholder="At Stop after" autocomplete="off" spellcheck="false">
+                </div>
+              </div>
+              <p class="text-[12px] text-muted">Each night from 22:30 to 06:00, 7 h 30 min. Next: tonight, Tue 22 Dec.</p>
+            </div>
+            <div class="mt-8 space-y-5 border-t border-line pt-5">
+              <h3 class="text-[13px] font-semibold text-fg">Prompts</h3>
+              <div class="grid gap-5 desk:grid-cols-2 desk:gap-4">
+                <div class="relative">
+                  <div class="flex h-6 items-center gap-0.5">
+                    <label class="label" for="sch-par">Prompts at once</label>
+                    <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Prompts at once"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted">How many prompts run at the same time. Steps of one chain still run one after another.</div>
+                    </details>
+                  </div>
+                  <div class="relative mt-1">
+                    <input id="sch-par" class="input font-mono pr-16" value="2" inputmode="numeric" autocomplete="off" spellcheck="false">
+                    <span class="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[12px] text-faint">prompts</span>
+                  </div>
+                </div>
+              </div>
+              <div class="relative">
+                <div class="flex h-6 items-center gap-0.5">
+                  <label class="label" for="sch-branch">Branch name</label>
+                  <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Branch name"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted">NightAgent fills <span class="font-mono text-fg">{branch}</span> in the prompt and the night note with this name, so the agent can work on it. <span class="font-mono text-fg">{date}</span> and <span class="font-mono text-fg">{run_id}</span> both become the run id, and <span class="font-mono text-fg">{chain}</span> the chain letter. NightAgent itself never creates, checks out or pushes a branch.</div>
+                  </details>
+                </div>
+                <input id="sch-branch" class="input mt-1 font-mono" value="night/{date}/chain-{chain}" autocomplete="off" spellcheck="false">
+                <p class="help mt-1.5">Tonight’s chain a: <span class="font-mono text-fg">night/2026-12-22_2230/chain-a</span></p>
+              </div>
+            </div>
+            <p class="help mt-6 break-words">Variables such as <span class="font-mono">NIGHTAGENT_SCHEDULE_START</span> in the service’s environment override these fields. An overridden field is locked and names its variable.</p>
+          </section>
+          <!-- Budget & retries -->
+          <section data-panel="budget" class="max-w-[600px]" aria-labelledby="h-budget" hidden>
+            <h2 id="h-budget" class="text-[18px] font-semibold tracking-tight">Budget &amp; retries</h2>
+            <p class="mt-1 text-[13px] text-muted">What happens when the harness hits a usage limit, and when a step fails for any other reason.</p>
+            <div class="mt-6 space-y-5">
+              <h3 class="text-[13px] font-semibold text-fg">Usage limits</h3>
+              <div class="grid gap-5 desk:grid-cols-2 desk:gap-4">
+                <div class="relative">
+                  <div class="flex h-6 items-center gap-0.5">
+                    <label class="label" for="bud-wait">Try again after</label>
+                    <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Try again after"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted">How long to wait before trying again after a usage limit. Fractions work, such as 0.5.</div>
+                    </details>
+                  </div>
+                  <div class="relative mt-1">
+                    <input id="bud-wait" class="input font-mono pr-16" value="5" inputmode="numeric" autocomplete="off" spellcheck="false">
+                    <span class="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[12px] text-faint">min</span>
+                  </div>
+                </div>
+                <div class="relative">
+                  <div class="flex h-6 items-center gap-0.5">
+                    <label class="label" for="bud-codes">Limit exit codes</label>
+                    <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Limit exit codes"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted desk:left-auto desk:right-0">Exit codes of the harness that always mean a usage limit, separated by spaces, such as 75. Leave it empty if the harness has none.</div>
+                    </details>
+                  </div>
+                  <input id="bud-codes" class="input mt-1 font-mono" value="" placeholder="None, such as 75" inputmode="numeric" autocomplete="off" spellcheck="false">
+                  <p class="help mt-1.5">A code that ordinary errors use too, such as 1, makes those steps retry without end.</p>
+                </div>
+              </div>
+              <div class="relative">
+                <div class="flex h-6 items-center gap-0.5">
+                  <label class="label" for="bud-patterns">Limit messages</label>
+                  <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Limit messages"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted">How NightAgent spots a usage limit: regular expressions, one per line, matched against the reason or the last output of a failed attempt. A match waits, then tries again.</div>
+                  </details>
+                </div>
+                <textarea id="bud-patterns" rows="2" spellcheck="false" class="input mt-1 h-auto resize-y py-1.5 font-mono text-[12.5px] leading-[1.6] [field-sizing:content]">(?i)usage limit|hit your .*limit|rate.?limit|quota|budget|overloaded|\b429\b</textarea>
+              </div>
+              <p class="help">Steps still waiting for a limit at 05:30 give up. Change it under <a href="#schedule" data-goto="schedule" class="text-info hover:underline">Schedule</a>.</p>
+            </div>
+            <div class="mt-8 space-y-5 border-t border-line pt-5">
+              <h3 class="text-[13px] font-semibold text-fg">Other failures</h3>
+              <div class="grid gap-5 desk:grid-cols-2 desk:gap-4">
+                <div class="relative">
+                  <div class="flex h-6 items-center gap-0.5">
+                    <label class="label" for="bud-retries">Retries</label>
+                    <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Retries"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted">How many more times a failed step is tried. 0 fails it at once. Usage limits do not count.</div>
+                    </details>
+                  </div>
+                  <div class="relative mt-1">
+                    <input id="bud-retries" class="input font-mono pr-16" value="3" inputmode="numeric" autocomplete="off" spellcheck="false">
+                    <span class="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[12px] text-faint">retries</span>
+                  </div>
+                </div>
+                <div class="relative">
+                  <div class="flex h-6 items-center gap-0.5">
+                    <label class="label" for="bud-backoff">First retry after</label>
+                    <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About First retry after"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted desk:left-auto desk:right-0">The wait before the first retry, such as 15s or 2m. It doubles with each further failure, up to 64 times this value.</div>
+                    </details>
+                  </div>
+                  <input id="bud-backoff" class="input mt-1 font-mono" value="15s" autocomplete="off" spellcheck="false">
+                  <p class="help mt-1.5">Then 30s, then 1m.</p>
+                </div>
+              </div>
+            </div>
+            <details class="group mt-8 border-t border-line pt-3 [&:not([open])>div]:hidden">
+              <summary class="flex cursor-pointer list-none items-center gap-2 py-1.5 text-[13px] font-medium text-muted hover:text-fg [&::-webkit-details-marker]:hidden"><svg class="i transition-transform group-open:rotate-180"><use href="#i-chevron"/></svg><span class="shrink-0">More settings</span><span class="min-w-0 truncate font-normal text-faint">Lost sessions</span></summary>
+              <div class="mt-4 space-y-5">
+                <div class="relative">
+                  <div class="flex h-6 items-center gap-0.5">
+                    <label class="label" for="bud-lost">Lost session message</label>
+                    <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Lost session message"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted">A regular expression for the error that says a saved session is gone, so the step starts over in a new one. The messages of Claude Code, Codex, Copilot and Pi always count. Do not leave it empty: empty matches every error.</div>
+                    </details>
+                  </div>
+                  <input id="bud-lost" class="input mt-1 font-mono" value="(?i)(session.*(not found|does not exist)|no (conversation|rollout|session)\b.*\b(found|matched))" autocomplete="off" spellcheck="false">
+                </div>
+              </div>
+            </details>
+            <p class="help mt-6 break-words">Variables such as <span class="font-mono">NIGHTAGENT_BUDGET_MAX_RETRIES</span> in the service’s environment override these fields. An overridden field is locked and names its variable.</p>
+          </section>
+          <!-- Harness -->
+          <section data-panel="harness" class="max-w-[600px]" aria-labelledby="h-harness" hidden>
+            <h2 id="h-harness" class="text-[18px] font-semibold tracking-tight">Harness</h2>
+            <p class="mt-1 text-[13px] text-muted">The coding agent that works on each step, and how NightAgent starts and resumes it.</p>
+            <div class="mt-6 space-y-5">
+              <div class="relative">
+                <div class="flex h-6 items-center gap-0.5">
+                  <span id="h-preset-l" class="label">Fill in a harness</span>
+                  <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Fill in a harness"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted">Fills the command fields below for that harness, and clears Extra args and Model. Nothing changes until you save.</div>
+                  </details>
+                </div>
+                <div class="mt-1">
+                  <div class="seg" role="group" aria-labelledby="h-preset-l">
+                    <button type="button" class="seg-item" aria-pressed="true">Claude Code</button>
+                    <button type="button" class="seg-item" aria-pressed="false">Codex</button>
+                    <button type="button" class="seg-item" aria-pressed="false">Copilot</button>
+                    <button type="button" class="seg-item" aria-pressed="false">Pi</button>
+                  </div>
+                </div>
+              </div>
+              <div class="relative">
+                <div class="flex h-6 items-center gap-0.5">
+                  <label class="label" for="h-cmd">Command</label>
+                  <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Command"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted">The command that starts a session. Type words with quotes around spaces, or a JSON array. No shell runs, so $VARIABLES stay text. <span class="font-mono text-fg">{prompt}</span>, <span class="font-mono text-fg">{night_note}</span> and <span class="font-mono text-fg">{extra_args}</span> are filled in for you.</div>
+                  </details>
+                </div>
+                <textarea id="h-cmd" rows="3" spellcheck="false" class="input mt-1 h-auto resize-y py-1.5 font-mono text-[12.5px] leading-[1.6] [field-sizing:content]">claude -p --output-format stream-json --verbose --append-system-prompt {night_note} {extra_args} -- {prompt}</textarea>
+              </div>
+              <div class="relative">
+                <div class="flex h-6 items-center gap-0.5">
+                  <label class="label" for="h-extra">Extra args</label>
+                  <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Extra args"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted">Flags added to every session. They replace <span class="font-mono text-fg">{extra_args}</span> in the command, or go at its end.</div>
+                  </details>
+                </div>
+                <input id="h-extra" class="input mt-1 font-mono" value="--dangerously-skip-permissions" autocomplete="off" spellcheck="false">
+                <p class="help mt-1.5">With this flag Claude Code runs any command without asking. Without it, it usually cannot change files, as nobody is there to approve.</p>
+              </div>
+              <div class="grid gap-5 desk:grid-cols-2 desk:gap-4">
+                <div class="relative">
+                  <div class="flex h-6 items-center gap-0.5">
+                    <label class="label" for="h-model">Model</label>
+                    <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Model"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted">The model the harness is asked for, passed as --model. Leave it empty for the harness’s own default.</div>
+                    </details>
+                  </div>
+                  <input id="h-model" class="input mt-1 font-mono" value="" placeholder="Harness default" autocomplete="off" spellcheck="false">
+                </div>
+                <div class="relative">
+                  <div class="flex h-6 items-center gap-0.5">
+                    <label class="label" for="h-timeout">Time per attempt</label>
+                    <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Time per attempt"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted desk:left-auto desk:right-0">The longest one attempt may take, such as 45m or 2h. Then it is stopped and counts as a failure.</div>
+                    </details>
+                  </div>
+                  <input id="h-timeout" class="input mt-1 font-mono" value="2h" autocomplete="off" spellcheck="false">
+                </div>
+              </div>
+              <div class="relative">
+                <div class="flex h-6 items-center gap-0.5">
+                  <label class="label" for="h-workdir">Working folder</label>
+                  <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Working folder"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted">Where the harness starts each session, unless a prompt names its own folder. The folder must exist. A relative path starts at the folder of the configuration file.</div>
+                  </details>
+                </div>
+                <input id="h-workdir" class="input mt-1 font-mono" value="/srv/work" autocomplete="off" spellcheck="false">
+              </div>
+              <div class="pt-1">
+                <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+                  <button type="button" class="btn"><svg class="i"><use href="#i-terminal"/></svg>Test harness</button>
+                  <p class="st text-[12px]" role="status"><i class="dot bg-ok"></i><span class="text-fg">Answered</span><span class="text-faint">· claude · 6.2 s</span></p>
+                </div>
+                <p class="help mt-1.5">Starts one short session with the values above, before you save them.</p>
+              </div>
+            </div>
+            <details class="group mt-8 border-t border-line pt-3 [&:not([open])>div]:hidden">
+              <summary class="flex cursor-pointer list-none items-center gap-2 py-1.5 text-[13px] font-medium text-muted hover:text-fg [&::-webkit-details-marker]:hidden"><svg class="i transition-transform group-open:rotate-180"><use href="#i-chevron"/></svg><span class="shrink-0">More settings</span><span class="min-w-0 truncate font-normal text-faint">Resuming, instruction files, Claude Code setup</span></summary>
+              <div class="mt-4 space-y-5">
+                <div class="relative">
+                  <div class="flex h-6 items-center gap-0.5">
+                    <label class="label" for="h-rargs">Resume args</label>
+                    <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Resume args"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted">What is added to the command to continue a saved session, after the extra args. Not used when there is a resume command. With both empty, the step starts over.</div>
+                    </details>
+                  </div>
+                  <input id="h-rargs" class="input mt-1 font-mono" value="--resume {session_id}" autocomplete="off" spellcheck="false">
+                </div>
+                <div class="relative">
+                  <div class="flex h-6 items-center gap-0.5">
+                    <label class="label" for="h-rcmd">Resume command</label>
+                    <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Resume command"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted">The whole command that continues a saved session, with <span class="font-mono text-fg">{session_id}</span> and <span class="font-mono text-fg">{prompt}</span>. Leave it empty to use the command above with the resume args.</div>
+                    </details>
+                  </div>
+                  <input id="h-rcmd" class="input mt-1 font-mono" value="" placeholder="Command + resume args" autocomplete="off" spellcheck="false">
+                </div>
+                <div class="grid gap-5 desk:grid-cols-2 desk:gap-4">
+                  <div class="relative">
+                    <div class="flex h-6 items-center gap-0.5">
+                      <label class="label" for="h-note">Night note</label>
+                      <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Night note"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted">A file with the standing instructions for every session. Its text replaces <span class="font-mono text-fg">{night_note}</span> in the command.</div>
+                      </details>
+                    </div>
+                    <input id="h-note" class="input mt-1 font-mono" value="templates/night-note.txt" autocomplete="off" spellcheck="false">
+                  </div>
+                  <div class="relative">
+                    <div class="flex h-6 items-center gap-0.5">
+                      <label class="label" for="h-cont">Continue message</label>
+                      <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Continue message"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted desk:left-auto desk:right-0">A file with the message a saved session gets when it continues, in place of your prompt.</div>
+                      </details>
+                    </div>
+                    <input id="h-cont" class="input mt-1 font-mono" value="templates/continue.txt" autocomplete="off" spellcheck="false">
+                  </div>
+                </div>
+                <div class="space-y-5 border-t border-line pt-5">
+                  <h3 class="text-[13px] font-semibold text-fg">Claude Code setup</h3>
+                  <p class="help -mt-3">Used by the command <span class="font-mono text-fg">nightagent claude-setup</span>.</p>
+                  <div class="grid gap-5 desk:grid-cols-2 desk:gap-4">
+                    <div class="relative">
+                      <div class="flex h-6 items-center gap-0.5">
+                        <label class="label" for="cl-wanted">Wanted settings</label>
+                        <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Wanted settings"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted">A JSON file with the Claude Code settings NightAgent needs. <span class="font-mono text-fg">nightagent claude-setup</span> adds them to Claude’s settings.json and keeps your own values.</div>
+                        </details>
+                      </div>
+                      <input id="cl-wanted" class="input mt-1 font-mono" value="templates/claude-settings.json" autocomplete="off" spellcheck="false">
+                    </div>
+                    <div class="relative">
+                      <div class="flex h-6 items-center gap-0.5">
+                        <label class="label" for="cl-prompt">Merge instructions</label>
+                        <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Merge instructions"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted desk:left-auto desk:right-0">A file with the instructions Claude gets for that merge. <span class="font-mono text-fg">{target}</span>, <span class="font-mono text-fg">{current}</span> and <span class="font-mono text-fg">{wanted}</span> are filled in.</div>
+                        </details>
+                      </div>
+                      <input id="cl-prompt" class="input mt-1 font-mono" value="templates/claude-settings-merge.txt" autocomplete="off" spellcheck="false">
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </details>
+            <p class="help mt-6 break-words">Variables such as <span class="font-mono">NIGHTAGENT_HARNESS_COMMAND</span>, or <span class="font-mono">NIGHTAGENT_CLAUDE_SETTINGS_WANTED</span> for Claude Code setup, in the service’s environment override these fields. An overridden field is locked and names its variable.</p>
+          </section>
+          <!-- Report model -->
+          <section data-panel="report" class="max-w-[600px]" aria-labelledby="h-report">
+            <h2 id="h-report" class="text-[18px] font-semibold tracking-tight">Report model</h2>
+            <p class="mt-1 text-[13px] text-muted">The model that reads each step’s session and writes its report, served by vLLM on your network. Without a URL, reports wait in the queue.</p>
+            <div class="mt-6 space-y-5">
+              <div class="relative">
+                <div class="flex h-6 items-center gap-0.5">
+                  <label class="label" for="r-url">Server URL</label>
+                  <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Server URL"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted">The address of the vLLM server that writes the reports, such as <span class="font-mono text-fg">http://host:8000/v1</span>. Without it, reports wait in the queue until you set one.</div>
+                  </details>
+                </div>
+                <input id="r-url" class="input mt-1 font-mono" value="http://10.0.4.12:8000/v1" autocomplete="off" spellcheck="false">
+              </div>
+              <div class="relative">
+                <div class="flex h-6 items-center gap-0.5">
+                  <label class="label" for="r-model">Model</label>
+                  <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Model"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted">The model name as the server knows it.</div>
+                  </details>
+                  <span class="ml-auto inline-flex items-center gap-1.5 text-[12px] text-faint"><i class="dot bg-accent"></i>was <span class="font-mono">qwen3.6-27b</span></span>
+                </div>
+                <input id="r-model" class="input mt-1 font-mono border-accent/40" value="qwen3.8-27b" autocomplete="off" spellcheck="false">
+              </div>
+              <div class="relative">
+                <div class="flex h-6 items-center gap-0.5">
+                  <label class="label" for="r-token">Token</label>
+                  <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Token"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted">The bearer token, if the server asks for one. Leave the dots alone to keep the saved token.</div>
+                  </details>
+                  <span class="ml-auto text-[12px] text-faint">Saved</span>
+                </div>
+                <input id="r-token" class="input mt-1 font-mono" type="password" value="saved-token-kept" autocomplete="off" spellcheck="false">
+              </div>
+              <div class="grid gap-5 desk:grid-cols-2 desk:gap-4">
+                <div class="relative">
+                  <div class="flex h-6 items-center gap-0.5">
+                    <label class="label" for="r-ctx">Context window</label>
+                    <details name="help" class="desk:relative" open><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl bg-ink-700 text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Context window"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted">The tokens the model can handle at once, for text and answer together. Use the value the server was started with. Longer sessions are summarized in parts.</div>
+                    </details>
+                    <span class="ml-auto inline-flex items-center gap-1.5 text-[12px] text-faint"><i class="dot bg-accent"></i>was <span class="font-mono">64000</span></span>
+                  </div>
+                  <div class="relative mt-1">
+                    <input id="r-ctx" class="input font-mono border-accent/40 pr-16" value="131072" inputmode="numeric" autocomplete="off" spellcheck="false">
+                    <span class="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[12px] text-faint">tokens</span>
+                  </div>
+                </div>
+                <div class="relative">
+                  <div class="flex h-6 items-center gap-0.5">
+                    <label class="label" for="r-effort">Reasoning effort</label>
+                    <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Reasoning effort"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted desk:left-auto desk:right-0">How much the model thinks first: none, minimal, low, medium, high or xhigh. Leave it unset if the server does not know this option, as with most vLLM servers.</div>
+                    </details>
+                  </div>
+                  <div class="relative mt-1">
+                  <select id="r-effort" class="input appearance-none pr-8"><option selected>Not sent</option><option>none</option><option>minimal</option><option>low</option><option>medium</option><option>high</option><option>xhigh</option></select><svg class="i pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-faint"><use href="#i-chevron"/></svg></div>
+                </div>
+              </div>
+              <div class="pt-1">
+                <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+                  <button type="button" class="btn"><svg class="i"><use href="#i-follow"/></svg>Test connection</button>
+                  <p class="st text-[12px]" role="status"><i class="dot bg-ok"></i><span class="text-fg">Connected</span><span class="text-faint">· qwen3.8-27b · 184 ms</span></p>
+                </div>
+                <p class="help mt-1.5">Tests the values above, before you save them.</p>
+              </div>
+            </div>
+            <details class="group mt-8 border-t border-line pt-3 [&:not([open])>div]:hidden">
+              <summary class="flex cursor-pointer list-none items-center gap-2 py-1.5 text-[13px] font-medium text-muted hover:text-fg [&::-webkit-details-marker]:hidden"><svg class="i transition-transform group-open:rotate-180"><use href="#i-chevron"/></svg><span class="shrink-0">More settings</span><span class="min-w-0 truncate font-normal text-faint">Answer size, temperature, timeouts, templates</span></summary>
+              <div class="mt-4 space-y-5">
+                <div class="grid gap-5 desk:grid-cols-2 desk:gap-4">
+                  <div class="relative">
+                    <div class="flex h-6 items-center gap-0.5">
+                      <label class="label" for="r-out">Reserved output</label>
+                      <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Reserved output"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted">The most tokens one answer may have. They come out of the context window, so keep this far below it: the rest must hold the instructions and the text.</div>
+                      </details>
+                    </div>
+                    <div class="relative mt-1">
+                      <input id="r-out" class="input font-mono pr-16" value="4096" inputmode="numeric" autocomplete="off" spellcheck="false">
+                      <span class="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[12px] text-faint">tokens</span>
+                    </div>
+                  </div>
+                  <div class="relative">
+                    <div class="flex h-6 items-center gap-0.5">
+                      <label class="label" for="r-temp">Temperature</label>
+                      <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Temperature"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted desk:left-auto desk:right-0">How freely the model words things, from 0 to 2. Low values stay closer to the facts.</div>
+                      </details>
+                    </div>
+                    <input id="r-temp" class="input mt-1 font-mono" value="0.2" inputmode="decimal" autocomplete="off" spellcheck="false">
+                  </div>
+                  <div class="relative">
+                    <div class="flex h-6 items-center gap-0.5">
+                      <label class="label" for="r-timeout">Request timeout</label>
+                      <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Request timeout"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted">The longest wait for one answer from the model, such as 2m.</div>
+                      </details>
+                    </div>
+                    <input id="r-timeout" class="input mt-1 font-mono" value="2m" autocomplete="off" spellcheck="false">
+                  </div>
+                  <div class="relative">
+                    <div class="flex h-6 items-center gap-0.5">
+                      <label class="label" for="r-retry">Retry a failed report after</label>
+                      <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Retry a failed report after"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted desk:left-auto desk:right-0">The wait before a failed report is tried again, such as 5m.</div>
+                      </details>
+                    </div>
+                    <input id="r-retry" class="input mt-1 font-mono" value="5m" autocomplete="off" spellcheck="false">
+                  </div>
+                  <div class="relative">
+                    <div class="flex h-6 items-center gap-0.5">
+                      <label class="label" for="r-par">Reports at the same time</label>
+                      <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Reports at the same time"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted">How many reports are written at the same time.</div>
+                      </details>
+                    </div>
+                    <div class="relative mt-1">
+                      <input id="r-par" class="input font-mono pr-16" value="1" inputmode="numeric" autocomplete="off" spellcheck="false">
+                      <span class="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[12px] text-faint">reports</span>
+                    </div>
+                  </div>
+                  <div class="relative">
+                    <div class="flex h-6 items-center gap-0.5">
+                      <label class="label" for="r-cpt">Characters per token</label>
+                      <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Characters per token"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted desk:left-auto desk:right-0">Used to estimate length when the server cannot count tokens. A lower number sends smaller parts, which is safer.</div>
+                      </details>
+                    </div>
+                    <div class="relative mt-1">
+                      <input id="r-cpt" class="input font-mono pr-16" value="3" inputmode="decimal" autocomplete="off" spellcheck="false">
+                      <span class="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[12px] text-faint">chars</span>
+                    </div>
+                  </div>
+                </div>
+                <div class="space-y-5 border-t border-line pt-5">
+                  <h3 class="text-[13px] font-semibold text-fg">Templates</h3>
+                  <div class="grid gap-5 desk:grid-cols-2 desk:gap-4">
+                    <div class="relative">
+                      <div class="flex h-6 items-center gap-0.5">
+                        <label class="label" for="r-map">Part summary</label>
+                        <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Part summary"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted">A file with the prompt that summarizes one part of a long session. It must contain <span class="font-mono text-fg">{input}</span>, or no report is written.</div>
+                        </details>
+                      </div>
+                      <input id="r-map" class="input mt-1 font-mono" value="templates/map.txt" autocomplete="off" spellcheck="false">
+                    </div>
+                    <div class="relative">
+                      <div class="flex h-6 items-center gap-0.5">
+                        <label class="label" for="r-reduce">Shorter summaries</label>
+                        <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Shorter summaries"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted desk:left-auto desk:right-0">A file with the prompt that shortens the summaries of the parts when together they are still too long. It must contain <span class="font-mono text-fg">{input}</span>, or no report is written.</div>
+                        </details>
+                      </div>
+                      <input id="r-reduce" class="input mt-1 font-mono" value="templates/reduce.txt" autocomplete="off" spellcheck="false">
+                    </div>
+                    <div class="relative">
+                      <div class="flex h-6 items-center gap-0.5">
+                        <label class="label" for="r-final">Final summary</label>
+                        <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Final summary"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted">A file with the prompt that writes the final summary. It must contain <span class="font-mono text-fg">{input}</span> and ask for the same JSON fields as the file that comes with NightAgent.</div>
+                        </details>
+                      </div>
+                      <input id="r-final" class="input mt-1 font-mono" value="templates/final.txt" autocomplete="off" spellcheck="false">
+                    </div>
+                    <div class="relative">
+                      <div class="flex h-6 items-center gap-0.5">
+                        <label class="label" for="r-html">Report page</label>
+                        <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Report page"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted desk:left-auto desk:right-0">A file with the page layout of a report, as a Go HTML template.</div>
+                        </details>
+                      </div>
+                      <input id="r-html" class="input mt-1 font-mono" value="templates/report.html" autocomplete="off" spellcheck="false">
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </details>
+            <p class="help mt-6 break-words"><span class="font-mono">VLLM_URL</span>, <span class="font-mono">VLLM_TOKEN</span> and <span class="font-mono">VLLM_MODEL</span>, and variables such as <span class="font-mono">NIGHTAGENT_REPORT_TEMPERATURE</span>, in the service’s environment override these fields.</p>
+          </section>
+          <!-- Logs -->
+          <section data-panel="logs" class="max-w-[600px]" aria-labelledby="h-logs" hidden>
+            <h2 id="h-logs" class="text-[18px] font-semibold tracking-tight">Logs</h2>
+            <p class="mt-1 text-[13px] text-muted">What NightAgent writes to its own log, what it keeps of each step’s output, and the limits of Ask on the Logs page.</p>
+            <div class="mt-6 space-y-5">
+              <div class="relative">
+                <div class="flex h-6 items-center gap-0.5">
+                  <span id="l-level-l" class="label">Level</span>
+                  <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Level"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted">How much is logged. info is right for normal use. debug adds every model call and request.</div>
+                  </details>
+                </div>
+                <div class="mt-1">
+                  <div class="seg" role="group" aria-labelledby="l-level-l">
+                    <button type="button" class="seg-item" aria-pressed="false">error</button>
+                    <button type="button" class="seg-item" aria-pressed="false">warn</button>
+                    <button type="button" class="seg-item" aria-pressed="true">info</button>
+                    <button type="button" class="seg-item" aria-pressed="false">debug</button>
+                  </div>
+                </div>
+              </div>
+              <div class="grid gap-5 desk:grid-cols-2 desk:gap-4">
+                <div class="relative">
+                  <div class="flex h-6 items-center gap-0.5">
+                    <label class="label" for="l-keep">Keep log files for</label>
+                    <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Keep log files for"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted">Log files older than this are removed. 0 removes them only by total size.</div>
+                    </details>
+                  </div>
+                  <div class="relative mt-1">
+                    <input id="l-keep" class="input font-mono pr-16" value="30" inputmode="numeric" autocomplete="off" spellcheck="false">
+                    <span class="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[12px] text-faint">days</span>
+                  </div>
+                  <p class="help mt-1.5">Older log files are deleted, and Logs can no longer find their events.</p>
+                </div>
+                <div class="relative">
+                  <div class="flex h-6 items-center gap-0.5">
+                    <label class="label" for="l-total">All log files up to</label>
+                    <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About All log files up to"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted desk:left-auto desk:right-0">When all log files together grow past this, the oldest are removed. At least twice the size of one file.</div>
+                    </details>
+                  </div>
+                  <div class="relative mt-1">
+                    <input id="l-total" class="input font-mono pr-16" value="200" inputmode="numeric" autocomplete="off" spellcheck="false">
+                    <span class="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[12px] text-faint">MB</span>
+                  </div>
+                </div>
+                <div class="relative">
+                  <div class="flex h-6 items-center gap-0.5">
+                    <label class="label" for="l-step-keep">Keep step output for</label>
+                    <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Keep step output for"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted">Removes the output of steps this many days after their run. Answers and reports stay. 0 keeps it.</div>
+                    </details>
+                  </div>
+                  <div class="relative mt-1">
+                    <input id="l-step-keep" class="input font-mono pr-16" value="7" inputmode="numeric" autocomplete="off" spellcheck="false">
+                    <span class="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[12px] text-faint">days</span>
+                  </div>
+                  <p class="help mt-1.5">Each step’s output is deleted after this; answers and reports stay.</p>
+                </div>
+                <div class="relative">
+                  <div class="flex h-6 items-center gap-0.5">
+                    <label class="label" for="l-step-max">Output kept per attempt</label>
+                    <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Output kept per attempt"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted desk:left-auto desk:right-0">The most that is kept of the output of one attempt. The step goes on after that. 0 means no limit.</div>
+                    </details>
+                  </div>
+                  <div class="relative mt-1">
+                    <input id="l-step-max" class="input font-mono pr-16" value="200" inputmode="numeric" autocomplete="off" spellcheck="false">
+                    <span class="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[12px] text-faint">MB</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <details class="group mt-8 border-t border-line pt-3 [&:not([open])>div]:hidden">
+              <summary class="flex cursor-pointer list-none items-center gap-2 py-1.5 text-[13px] font-medium text-muted hover:text-fg [&::-webkit-details-marker]:hidden"><svg class="i transition-transform group-open:rotate-180"><use href="#i-chevron"/></svg><span class="shrink-0">More settings</span><span class="min-w-0 truncate font-normal text-faint">File size, Ask a model</span></summary>
+              <div class="mt-4 space-y-5">
+                <div class="grid gap-5 desk:grid-cols-2 desk:gap-4">
+                  <div class="relative">
+                    <div class="flex h-6 items-center gap-0.5">
+                      <label class="label" for="l-file">Start a new file at</label>
+                      <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Start a new file at"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted">A new log file starts at this size, and every midnight. From 1 to 100.</div>
+                      </details>
+                    </div>
+                    <div class="relative mt-1">
+                      <input id="l-file" class="input font-mono pr-16" value="10" inputmode="numeric" autocomplete="off" spellcheck="false">
+                      <span class="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[12px] text-faint">MB</span>
+                    </div>
+                  </div>
+                </div>
+                <div class="space-y-5 border-t border-line pt-5">
+                  <h3 class="text-[13px] font-semibold text-fg">Ask a model</h3>
+                  <div class="grid gap-5 desk:grid-cols-2 desk:gap-4">
+                    <div class="relative">
+                      <div class="flex h-6 items-center gap-0.5">
+                        <label class="label" for="l-chat-ctx">Tokens per call</label>
+                        <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Tokens per call"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted">The most tokens one call to the model may use in Ask, reply included, from 8000 to 32000. Never more than the report model’s context window.</div>
+                        </details>
+                      </div>
+                      <div class="relative mt-1">
+                        <input id="l-chat-ctx" class="input font-mono pr-16" value="16000" inputmode="numeric" autocomplete="off" spellcheck="false">
+                        <span class="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[12px] text-faint">tokens</span>
+                      </div>
+                    </div>
+                    <div class="relative">
+                      <div class="flex h-6 items-center gap-0.5">
+                        <label class="label" for="l-chat-rounds">Lookups per question</label>
+                        <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Lookups per question"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted desk:left-auto desk:right-0">How many lookups the model may make for one question before it must answer, from 1 to 12.</div>
+                        </details>
+                      </div>
+                      <div class="relative mt-1">
+                        <input id="l-chat-rounds" class="input font-mono pr-16" value="8" inputmode="numeric" autocomplete="off" spellcheck="false">
+                        <span class="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[12px] text-faint">lookups</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="relative">
+                    <div class="flex h-6 items-center gap-0.5">
+                      <label class="label" for="l-chat-tpl">Instructions</label>
+                      <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Instructions"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted">The instructions for Ask, a file like the report templates. Keep the words in braces, or Ask turns off and says which one is missing.</div>
+                      </details>
+                    </div>
+                    <input id="l-chat-tpl" class="input mt-1 font-mono" value="templates/logs-chat.txt" autocomplete="off" spellcheck="false">
+                  </div>
+                </div>
+              </div>
+            </details>
+            <p class="help mt-6 break-words">Variables such as <span class="font-mono">NIGHTAGENT_LOGS_LEVEL</span> in the service’s environment override these fields. An overridden field is locked and names its variable.</p>
+          </section>
+          <!-- Recurring prompts -->
+          <section data-panel="recurring" class="max-w-[600px]" aria-labelledby="h-recurring" hidden>
+            <h2 id="h-recurring" class="text-[18px] font-semibold tracking-tight">Recurring prompts</h2>
+            <p class="mt-1 text-[13px] text-muted">Prompts that run on their own timetables. Each one is a folder in <span class="font-mono text-fg">share/scheduled</span>; edit them on the <a href="schedules.html" class="text-info hover:underline">Schedules</a> page.</p>
+            <div class="mt-6 space-y-5">
+              <div class="relative">
+                <div class="flex min-h-9 items-center gap-0.5">
+                  <button type="button" role="switch" aria-checked="true" aria-labelledby="rec-on-l" class="group -ml-1.5 mr-1 inline-grid h-9 w-11 flex-none place-items-center rounded-ctl"><span class="flex h-[18px] w-8 items-center rounded-full border border-line-strong bg-ink-700 p-[2px] group-aria-checked:border-accent/50 group-aria-checked:bg-accent/25"><span class="size-3 rounded-full bg-faint transition-transform group-aria-checked:translate-x-[14px] group-aria-checked:bg-accent"></span></span></button>
+                  <span id="rec-on-l" class="text-[13px] text-fg">Run recurring prompts</span>
+                  <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Run recurring prompts"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted">Runs the prompts in the scheduled folder on their own timetables.</div>
+                  </details>
+                </div>
+                <p class="help -mt-1 pl-[42px]">Turning it off drops the dates that are waiting.</p>
+              </div>
+              <div class="relative">
+                <div class="flex min-h-9 items-center gap-0.5">
+                  <button type="button" role="switch" aria-checked="true" aria-labelledby="rec-scripts-l" disabled class="group -ml-1.5 mr-1 inline-grid h-9 w-11 flex-none place-items-center rounded-ctl cursor-not-allowed opacity-60"><span class="flex h-[18px] w-8 items-center rounded-full border border-line-strong bg-ink-700 p-[2px] group-aria-checked:border-accent/50 group-aria-checked:bg-accent/25"><span class="size-3 rounded-full bg-faint transition-transform group-aria-checked:translate-x-[14px] group-aria-checked:bg-accent"></span></span></button>
+                  <span id="rec-scripts-l" class="text-[13px] text-fg">Allow script schedules</span>
+                  <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Allow script schedules"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted">Allows schedules that work out their next date with a Node script. This page only shows it: change it in nightagent.yaml or with <span class="font-mono">NIGHTAGENT_RECURRING_SCRIPTS_ENABLED</span>, then restart NightAgent.</div>
+                  </details>
+                  <span class="ml-auto text-[12px] text-faint">Set in nightagent.yaml</span>
+                </div>
+                <p class="help -mt-1 pl-[42px]">A script can do whatever the service’s account can.</p>
+              </div>
+              <div class="grid gap-5 desk:grid-cols-2 desk:gap-4">
+                <div class="relative">
+                  <div class="flex h-6 items-center gap-0.5">
+                    <label class="label" for="rec-scan">Look for changes every</label>
+                    <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Look for changes every"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted">How often NightAgent checks the scheduled folder for new or changed prompts, from 1s to 5m.</div>
+                    </details>
+                  </div>
+                  <input id="rec-scan" class="input mt-1 font-mono" value="5s" autocomplete="off" spellcheck="false">
+                </div>
+              </div>
+              <p class="help">The folder itself is set under <a href="#folders" data-goto="folders" class="text-info hover:underline">Folders</a>.</p>
+            </div>
+            <p class="help mt-6 break-words">Variables such as <span class="font-mono">NIGHTAGENT_RECURRING_ENABLED</span> in the service’s environment override these fields. An overridden field is locked and names its variable.</p>
+          </section>
+          <!-- Folders -->
+          <section data-panel="folders" class="max-w-[600px]" aria-labelledby="h-folders" hidden>
+            <h2 id="h-folders" class="text-[18px] font-semibold tracking-tight">Folders</h2>
+            <p class="mt-1 text-[13px] text-muted">Where NightAgent keeps prompts, results and reports, and which inbox files count as prompts. Each folder is inside the share folder, or a full path. Folder changes apply after NightAgent restarts, and files already there are not moved.</p>
+            <div class="mt-6 space-y-5">
+              <div class="relative">
+                <div class="flex h-6 items-center gap-0.5">
+                  <label class="label" for="f-share">Share folder</label>
+                  <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Share folder"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted">The folder that holds the folders below. A relative path starts at the folder of the configuration file. Existing files are not moved. Applies after a restart.</div>
+                  </details>
+                </div>
+                <input id="f-share" class="input mt-1 font-mono" value="share" autocomplete="off" spellcheck="false">
+              </div>
+              <div class="grid gap-5 desk:grid-cols-2 desk:gap-4">
+                <div class="relative">
+                  <div class="flex h-6 items-center gap-0.5">
+                    <label class="label" for="f-inbox">Inbox</label>
+                    <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Inbox"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted">Where you drop prompts for the next run. Applies after a restart.</div>
+                    </details>
+                  </div>
+                  <div class="relative mt-1">
+                    <input id="f-inbox" class="input font-mono pl-[58px]" value="inbox" autocomplete="off" spellcheck="false">
+                    <span class="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 font-mono text-[13px] text-faint">share/</span>
+                  </div>
+                </div>
+                <div class="relative">
+                  <div class="flex h-6 items-center gap-0.5">
+                    <label class="label" for="f-sched">Recurring prompts</label>
+                    <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Recurring prompts"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted desk:left-auto desk:right-0">Where recurring prompts are, one folder each. It must be apart from the other folders. Applies after a restart.</div>
+                    </details>
+                  </div>
+                  <div class="relative mt-1">
+                    <input id="f-sched" class="input font-mono pl-[58px]" value="scheduled" autocomplete="off" spellcheck="false">
+                    <span class="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 font-mono text-[13px] text-faint">share/</span>
+                  </div>
+                </div>
+                <div class="relative">
+                  <div class="flex h-6 items-center gap-0.5">
+                    <label class="label" for="f-results">Results</label>
+                    <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Results"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted">Where each run keeps its answers, logs and state. Applies after a restart.</div>
+                    </details>
+                  </div>
+                  <div class="relative mt-1">
+                    <input id="f-results" class="input font-mono pl-[58px]" value="results" autocomplete="off" spellcheck="false">
+                    <span class="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 font-mono text-[13px] text-faint">share/</span>
+                  </div>
+                </div>
+                <div class="relative">
+                  <div class="flex h-6 items-center gap-0.5">
+                    <label class="label" for="f-resp">Reports</label>
+                    <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Reports"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted desk:left-auto desk:right-0">Where finished reports go. Applies after a restart.</div>
+                    </details>
+                  </div>
+                  <div class="relative mt-1">
+                    <input id="f-resp" class="input font-mono pl-[58px]" value="responses" autocomplete="off" spellcheck="false">
+                    <span class="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 font-mono text-[13px] text-faint">share/</span>
+                  </div>
+                </div>
+              </div>
+              <div class="relative">
+                <div class="flex h-6 items-center gap-0.5">
+                  <span id="f-snap-l" class="label">When a run starts, inbox prompts</span>
+                  <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About When a run starts, inbox prompts"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted">What happens to the prompts in the inbox when a run starts. Move takes them out. Keep and Copy leave them where they are. Applies at once.</div>
+                  </details>
+                </div>
+                <div class="mt-1">
+                  <div class="seg" role="group" aria-labelledby="f-snap-l">
+                    <button type="button" class="seg-item" aria-pressed="true">Move</button>
+                    <button type="button" class="seg-item" aria-pressed="false">Keep</button>
+                    <button type="button" class="seg-item" aria-pressed="false">Copy</button>
+                  </div>
+                </div>
+                <p class="help mt-1.5">Keep and Copy leave prompts in the inbox, so the next run does them again.</p>
+              </div>
+            </div>
+            <details class="group mt-8 border-t border-line pt-3 [&:not([open])>div]:hidden">
+              <summary class="flex cursor-pointer list-none items-center gap-2 py-1.5 text-[13px] font-medium text-muted hover:text-fg [&::-webkit-details-marker]:hidden"><svg class="i transition-transform group-open:rotate-180"><use href="#i-chevron"/></svg><span class="shrink-0">More settings</span><span class="min-w-0 truncate font-normal text-faint">Prompt file names, archive, logs, run names</span></summary>
+              <div class="mt-4 space-y-5">
+                <div class="relative">
+                  <div class="flex h-6 items-center gap-0.5">
+                    <label class="label" for="f-pattern">Prompt file names</label>
+                    <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Prompt file names"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted">A regular expression that reads the step number, the chain letter and the name from the name of a prompt file in the inbox, such as <span class="font-mono text-fg">1b-refactor.md</span>. It needs three capture groups. Files that do not match are ignored.</div>
+                    </details>
+                  </div>
+                  <input id="f-pattern" class="input mt-1 font-mono" value="^(\d+)([a-z]?)(?:[-_ ](.+))?\.md$" autocomplete="off" spellcheck="false">
+                  <p class="help mt-1.5"><span class="font-mono text-fg">1b-refactor.md</span> is step 1 of chain b.</p>
+                </div>
+                <div class="grid gap-5 desk:grid-cols-2 desk:gap-4">
+                  <div class="relative">
+                    <div class="flex h-6 items-center gap-0.5">
+                      <label class="label" for="f-archive">Archive</label>
+                      <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Archive"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted">Where each run keeps a copy of its prompts. Applies after a restart.</div>
+                      </details>
+                    </div>
+                    <div class="relative mt-1">
+                      <input id="f-archive" class="input font-mono pl-[58px]" value="archive" autocomplete="off" spellcheck="false">
+                      <span class="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 font-mono text-[13px] text-faint">share/</span>
+                    </div>
+                  </div>
+                  <div class="relative">
+                    <div class="flex h-6 items-center gap-0.5">
+                      <label class="label" for="f-logs">NightAgent’s logs</label>
+                      <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About NightAgent’s logs"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted desk:left-auto desk:right-0">Where NightAgent keeps its own log files. Applies after a restart.</div>
+                      </details>
+                    </div>
+                    <div class="relative mt-1">
+                      <input id="f-logs" class="input font-mono pl-[58px]" value="logs" autocomplete="off" spellcheck="false">
+                      <span class="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 font-mono text-[13px] text-faint">share/</span>
+                    </div>
+                  </div>
+                  <div class="relative">
+                    <div class="flex h-6 items-center gap-0.5">
+                      <label class="label" for="f-runid">Run names</label>
+                      <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Run names"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted">How runs are named, from 2006 (year), 01 (month), 02 (day), 15 (hour) and 04 (minute). Folders and branch names use it too, so no spaces, colons or slashes. Applies at once.</div>
+                      </details>
+                    </div>
+                    <input id="f-runid" class="input mt-1 font-mono" value="2006-01-02_1504" autocomplete="off" spellcheck="false">
+                    <p class="help mt-1.5">Tonight’s run: <span class="font-mono text-fg">2026-12-22_2230</span></p>
+                  </div>
+                </div>
+              </div>
+            </details>
+            <p class="help mt-6 break-words">Variables such as <span class="font-mono">NIGHTAGENT_FOLDERS_SHARE</span> in the service’s environment override these fields. An overridden field is locked and names its variable.</p>
+          </section>
+          <!-- Server -->
+          <section data-panel="server" class="max-w-[600px]" aria-labelledby="h-server" hidden>
+            <h2 id="h-server" class="text-[18px] font-semibold tracking-tight">Server</h2>
+            <p class="mt-1 text-[13px] text-muted">Where this page listens, and who may open it. Address, port and path apply after NightAgent restarts; the login applies at once.</p>
+            <div class="mt-6 space-y-5">
+              <div class="grid gap-5 desk:grid-cols-2 desk:gap-4">
+                <div class="relative">
+                  <div class="flex h-6 items-center gap-0.5">
+                    <label class="label" for="sv-bind">Listen on</label>
+                    <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Listen on"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted">The network address to listen on. <span class="font-mono text-fg">0.0.0.0</span> lets other computers connect; <span class="font-mono text-fg">127.0.0.1</span> allows only the computer NightAgent runs on. Applies after a restart.</div>
+                    </details>
+                  </div>
+                  <input id="sv-bind" class="input mt-1 font-mono" value="0.0.0.0" autocomplete="off" spellcheck="false" list="sv-bind-list"><datalist id="sv-bind-list"><option value="0.0.0.0">Every interface</option><option value="127.0.0.1">This computer only</option></datalist>
+                  <p class="help mt-1.5">Every interface: other computers can connect.</p>
+                </div>
+                <div class="relative">
+                  <div class="flex h-6 items-center gap-0.5">
+                    <label class="label" for="sv-port">Port</label>
+                    <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Port"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted desk:left-auto desk:right-0">The TCP port of this page and the API. Use a free port above 1023, or the service may not start. Applies after a restart.</div>
+                    </details>
+                    <span class="ml-auto text-[12px] text-faint">Locked</span>
+                  </div>
+                  <input id="sv-port" class="input mt-1 font-mono cursor-not-allowed border-line text-muted" value="8080" inputmode="numeric" readonly aria-readonly="true" autocomplete="off" spellcheck="false">
+                  <p class="help mt-1.5">Set by <span class="font-mono">NIGHTAGENT_SERVER_PORT</span> in the service’s environment.</p>
+                </div>
+              </div>
+              <div class="grid gap-5 desk:grid-cols-2 desk:gap-4">
+                <div class="relative">
+                  <div class="flex h-6 items-center gap-0.5">
+                    <label class="label" for="sv-user">User name</label>
+                    <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About User name"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted">The user name the browser asks for. Set it together with the password.</div>
+                    </details>
+                  </div>
+                  <input id="sv-user" class="input mt-1 font-mono" value="operator" autocomplete="off" spellcheck="false">
+                </div>
+                <div class="relative">
+                  <div class="flex h-6 items-center gap-0.5">
+                    <label class="label" for="sv-pass">Password</label>
+                    <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Password"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted desk:left-auto desk:right-0">The password that goes with the user name. Leave the dots alone to keep the saved one.</div>
+                    </details>
+                    <span class="ml-auto text-[12px] text-faint">Saved</span>
+                  </div>
+                  <input id="sv-pass" class="input mt-1 font-mono" type="password" value="saved-password-kept" autocomplete="off" spellcheck="false">
+                </div>
+              </div>
+              <p class="help -mt-2">With both empty there is no login, and anyone who can reach this page can run commands on this computer.</p>
+            </div>
+            <details class="group mt-8 border-t border-line pt-3 [&:not([open])>div]:hidden">
+              <summary class="flex cursor-pointer list-none items-center gap-2 py-1.5 text-[13px] font-medium text-muted hover:text-fg [&::-webkit-details-marker]:hidden"><svg class="i transition-transform group-open:rotate-180"><use href="#i-chevron"/></svg><span class="shrink-0">More settings</span><span class="min-w-0 truncate font-normal text-faint">Path behind a reverse proxy</span></summary>
+              <div class="mt-4 space-y-5">
+                <div class="grid gap-5 desk:grid-cols-2 desk:gap-4">
+                  <div class="relative">
+                    <div class="flex h-6 items-center gap-0.5">
+                      <label class="label" for="sv-path">Base path</label>
+                      <details name="help" class="desk:relative"><summary class="grid size-6 cursor-pointer list-none place-items-center rounded-ctl text-faint [[open]>&]:bg-ink-700 [[open]>&]:text-fg hover:bg-ink-700 hover:text-fg [&::-webkit-details-marker]:hidden" aria-label="About Base path"><svg class="i size-3.5"><use href="#i-info"/></svg></summary><div class="float absolute left-0 top-7 z-[15] w-[260px] break-words p-3 text-[12.5px] leading-relaxed text-muted">The path NightAgent is served under behind a reverse proxy, such as <span class="font-mono text-fg">/nightagent</span>, with no slash at the end. The page then opens only there, so the proxy must pass the path on. Applies after a restart.</div>
+                      </details>
+                    </div>
+                    <input id="sv-path" class="input mt-1 font-mono" value="" placeholder="None: served at /" autocomplete="off" spellcheck="false">
+                  </div>
+                </div>
+              </div>
+            </details>
+            <p class="help mt-6 break-words">Variables such as <span class="font-mono">NIGHTAGENT_SERVER_PORT</span> in the service’s environment override these fields, as Port shows above.</p>
+          </section>
+        </div>
+
+      </div>
+
+      <!-- Save bar: one floating bar, only while something is changed; it saves the changes of every section and stays put whichever section is open.
+           Phone: 16 px gutters, just above the 64 px tab bar. From 620 px: 24 px from the bottom, over the form column and as wide as the form (600 px at most);
+           its left edge is the rail + the gutter + the section list + the gap (64 + 24 + 184 + 32, or 232 + 24 + 216 + 48 on a desktop). -->
+      <div data-savebar class="float fixed inset-x-4 bottom-[calc(72px+env(safe-area-inset-bottom))] z-10 flex items-center gap-2 py-2 pl-4 pr-2 tab:bottom-6 tab:left-[304px] tab:right-6 tab:max-w-[600px] desk:left-[520px]" role="region" aria-label="Unsaved changes">
+        <p class="min-w-0 flex-1 truncate text-[13px]"><span class="inline-flex items-center gap-2 font-medium"><i class="dot bg-accent"></i>2 changes</span><span class="hidden text-faint tab:inline"> · Report model: Model, Context window</span></p>
+        <button type="button" class="btn-quiet">Discard</button>
+        <button type="button" class="btn-primary">Save</button>
+      </div>
+
+      <script>
+        // A list link shows its section; on a phone the list gives way to it, and Back returns.
+        const list = document.getElementById('pane-list'), detail = document.getElementById('pane-detail');
+        const showDetail = (on) => { list.classList.toggle('hidden', on); detail.classList.toggle('hidden', !on); window.scrollTo(0, 0); };
+        const open = (id) => {
+          document.querySelectorAll('[data-panel]').forEach((p) => { p.hidden = p.dataset.panel !== id; });
+          document.querySelectorAll('[data-section]').forEach((a) => (a.dataset.section === id ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current')));
+          showDetail(true);
+        };
+        document.querySelectorAll('[data-section], [data-goto]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); open(a.dataset.section || a.dataset.goto); }));
+        document.querySelectorAll('[data-back]').forEach((b) => b.addEventListener('click', () => showDetail(false)));
+        // Switches and day toggles flip in place; a segmented control keeps one choice.
+        document.querySelectorAll('[role=switch], [data-day]').forEach((b) => b.addEventListener('click', () => {
+          const attr = b.getAttribute('role') === 'switch' ? 'aria-checked' : 'aria-pressed';
+          b.setAttribute(attr, String(b.getAttribute(attr) !== 'true'));
+        }));
+        document.querySelectorAll('.seg').forEach((g) => g.addEventListener('click', (e) => {
+          const item = e.target.closest('.seg-item');
+          if (item) g.querySelectorAll('.seg-item').forEach((i) => i.setAttribute('aria-pressed', String(i === item)));
+        }));
+      </script>
+    </main>
+  </div>
+</div>
+
+<!-- Phone: bottom tabs. -->
+<nav class="fixed inset-x-0 bottom-0 z-30 flex h-16 border-t border-line bg-ink-850/95 pb-[env(safe-area-inset-bottom)] backdrop-blur tab:hidden" aria-label="Main">
+  <a class="tabbar-link" href="tonight.html"><svg class="i size-5"><use href="#i-tonight"/></svg>Tonight</a>
+  <a class="tabbar-link" href="runs.html"><svg class="i size-5"><use href="#i-runs"/></svg>Runs</a>
+  <a class="tabbar-link" href="logs.html"><svg class="i size-5"><use href="#i-logs"/></svg>Logs</a>
+  <a class="tabbar-link" href="prompts.html"><svg class="i size-5"><use href="#i-prompts"/></svg>Prompts</a>
+  <a class="tabbar-link" href="settings.html" aria-current="page"><svg class="i size-5"><use href="#i-more"/></svg>More</a>
+</nav>
+</body>
+</html>

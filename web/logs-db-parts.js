@@ -13,18 +13,19 @@
   const sourceOf = ref => ref.startsWith('a:') ? 'app' : ref.slice(2).split(':').slice(0, -2).join(':');
 
   function chosen(sources) {
-    return {app: !!sources.app, steps: [...new Set(sources.steps || [])], allSteps: !!sources.allSteps};
+    return {app: !!sources.app, ui: !!sources.ui, steps: [...new Set(sources.steps || [])], allSteps: !!sources.allSteps};
   }
 
   // Whether a read of these sources goes on with every source of the range, as
   // Continue and Follow do, or with some only, as an added session does.
-  const coversRange = (sources, range) => (sources.app || !range.app) && (sources.allSteps || !range.allSteps && (range.steps || []).every(step => sources.steps.includes(step)));
+  const coversRange = (sources, range) => (sources.app || !range.app) && (sources.ui || !range.ui) && (sources.allSteps || !range.allSteps && (range.steps || []).every(step => sources.steps.includes(step)));
 
   function rangeQuery(range, sources, after, limits) {
     const query = new URLSearchParams();
     query.set('from', isoOf(range.from));
     if (range.to !== null && range.to !== undefined && range.to !== '') query.set('to', isoOf(range.to));
     if (sources.app) query.set('app', '1');
+    if (sources.ui) query.set('ui', '1');
     if (sources.allSteps) query.set('steps', 'all');
     for (const step of sources.steps) query.append('step', step);
     for (const ref of after) query.append('after', ref);

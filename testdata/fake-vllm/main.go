@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 )
 
@@ -35,7 +36,14 @@ func main() {
 	mux.HandleFunc("/tokenize", s.tokenize)
 	mux.HandleFunc("/v1/chat/completions", s.complete)
 	mux.Handle("/calls", &s.calls)
-	log.Fatal(http.ListenAndServe(*address, mux))
+	listener, err := net.Listen("tcp", *address)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if _, err := fmt.Println(listener.Addr().String()); err != nil {
+		log.Fatal(err)
+	}
+	log.Fatal(http.Serve(listener, mux))
 }
 
 // tokenize counts {"prompt"} or vLLM's chat form {"messages"}.
