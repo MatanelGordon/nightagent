@@ -173,6 +173,7 @@ func TestProjectsAPIAddListDelete(t *testing.T) {
 		t.Errorf("the item has the key folder: %s", response.Body)
 	}
 	listed := projectsList(t, e)
+	listed.Items[0].Status.InUse = nil // an add does not say it
 	if len(listed.Items) != 1 || !reflect.DeepEqual(listed.Items[0], added) || listed.ETag == first.ETag || response.Header().Get("ETag") != projectTag(added.project) || projectTagOf(t, e, "shop-site") != projectTag(added.project) {
 		t.Fatalf("listed %+v, added %+v with %s", listed, added, response.Header().Get("ETag"))
 	}

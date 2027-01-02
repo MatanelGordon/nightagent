@@ -224,6 +224,10 @@ func requiredTag(req *http.Request) (string, error) {
 	return match[1], nil
 }
 
+// scheduleSaveLooked is a test hook: a save has looked at its project and has
+// not taken the lock of the files yet to publish.
+var scheduleSaveLooked = func() {}
+
 // save validates and publishes a definition. previous is the revision being
 // replaced, or empty to create. It returns once the files and cursor are durable.
 func (r *recurring) save(ctx context.Context, input scheduleInput, previous string) (definition, error) {
@@ -233,6 +237,9 @@ func (r *recurring) save(ctx context.Context, input scheduleInput, previous stri
 		noteCalculation(d, "save", time.Time{}, err, 0, true) // A rule that never gives a date.
 		return d, err
 	}
+	r.e.mu.Lock()
+	usable := r.e.projectsUsable(d.Options)
+	r.e.mu.Unlock()
 	current, err := r.replaceable(d.ID, previous)
 	if err != nil {
 		return d, err
@@ -254,9 +261,18 @@ func (r *recurring) save(ctx context.Context, input scheduleInput, previous stri
 	if !first.IsZero() {
 		defer func() { noteCalculation(d, "save", first, nil, took, used) }()
 	}
+	scheduleSaveLooked()
 	r.files.Lock()
 	defer r.files.Unlock()
 	if _, err = r.checkReplaceable(d.ID, previous); err != nil { // It may have changed meanwhile.
+		return d, err
+	}
+	// The removal of a project takes r.files before it looks at the schedules, so
+	// none can go between this look and the files.
+	r.e.mu.Lock()
+	err = r.e.projectsGone(usable)
+	r.e.mu.Unlock()
+	if err != nil {
 		return d, err
 	}
 	if err = publishDefinition(r.root, d.ID, d.Files, previous); err != nil {

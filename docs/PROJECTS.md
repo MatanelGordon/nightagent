@@ -78,7 +78,21 @@ The inode is the number that the disk gives a folder, and it does not tell every
 - When a line `---` with a space behind it ends the front matter, NightAgent does not end it there yet, and a part of the text can be lost.
 - Reports do not show the project yet.
 - The Add a prompt dialog and the schedule editor have no choice of a project yet. Only the API has ([Choose a project](API.md#choose-a-project-for-a-queued-prompt)). Where an ID that does not exist is refused, and where it is first seen when the step runs, is in [Choosing a project for a queued prompt](#choosing-a-project-for-a-queued-prompt).
-- Nothing stops you yet from removing a project that a waiting prompt names. Its step then fails with `project.unavailable`.
+- A prompt that waits in the inbox or in another source does not hold the project, and neither does a schedule that is edited by hand after the project was removed. Their steps then fail with `project.unavailable`. See [What uses a project](#what-uses-a-project).
+
+## What uses a project
+
+A project cannot be removed while something uses it. Three things do:
+
+- a step of a run that is not finished, also a step of it that ended;
+- a prompt in the chain that names it, by its own choice or by its front matter;
+- a schedule that names it, also one that is off.
+
+**Remove** then says "Not removed" and lists what uses the project (at most five of each kind, then "and N more"). Change or finish those, then remove the project again. The same happens when NightAgent cannot be sure, for example when the chain or the schedules cannot be read: it then refuses, and the sentence says why.
+
+A new folder (`path`) for the project is refused only while a run that is not finished uses it. Prompts in the chain and schedules do not stop that, and the other properties can always be changed.
+
+A prompt that waits in the inbox or another source does not hold the project, and nobody can stop an edit by hand of a schedule that names it after its removal. Their steps then fail when they run, with the reason. **Remove** reads the folder of the schedules again, so an edit by hand before it counts.
 
 ## Defaults
 

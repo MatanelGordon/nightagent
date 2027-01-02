@@ -137,13 +137,18 @@ type engine struct {
 	folderSaves sync.Mutex
 
 	// projectSaves lets one request or attempt at a time change projects.json. It
-	// is taken before mu, which is not held while the file is written or a
-	// folder of a project is looked at.
+	// is taken before mu, which is not held while a folder of a project is looked
+	// at, nor while the file is written. Only a change that needs the project to be
+	// unused writes it under mu (saveUnused). The order of the locks is
+	// projectSaves, then recurring.files, then mu.
 	projectSaves sync.Mutex
 	// projects is projects.json as it was read and saved, and projectsFault is
 	// why it cannot be used until a restart; both under mu.
 	projects      projectsDisk
 	projectsFault error
+	// projectTexts has the project that the text of a waiting step or prompt names,
+	// or "", so that a poll does not read the text again (projects_use.go); under mu.
+	projectTexts map[string]string
 
 	mu      sync.Mutex
 	s       *settings

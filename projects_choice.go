@@ -155,17 +155,27 @@ func (c queueCandidate) projectRefused(why string) error {
 	return &startError{Reason: issue.Code, File: c.origin(), Err: issue}
 }
 
+// projectGone is why nobody can work in the project of a prompt, by what the list
+// says, or nil. Only what a person has to change counts. The caller holds e.mu.
+func (e *engine) projectGone(o overrides) *projectProblem {
+	_, problem := listedProject(e.s, e.projects.Projects, e.projectsFault, o)
+	if problem != nil && slices.Contains([]string{"unknown", "removed", "trashed", "not_ready"}, problem.why) {
+		return problem
+	}
+	return nil
+}
+
 // projectsListed refuses a prompt whose project nobody can work in by what the
 // list says: a person has to change that first. Anything else is a warning
-// (projectWarnings). It does not look at the disk. The caller holds e.mu.
+// (projectWarnings). It is the first look of a request, and projectsGone the last
+// one. It does not look at the disk. The caller holds e.mu.
 func (e *engine) projectsListed(candidates ...queueCandidate) error {
 	for _, c := range candidates {
 		id, _ := c.options.projectID()
 		if id == "" {
 			continue
 		}
-		_, problem := listedProject(e.s, e.projects.Projects, e.projectsFault, c.options)
-		if problem != nil && slices.Contains([]string{"unknown", "removed", "trashed", "not_ready"}, problem.why) {
+		if problem := e.projectGone(c.options); problem != nil {
 			return c.projectRefused("its project " + id + " cannot be used: " + problem.text)
 		}
 	}

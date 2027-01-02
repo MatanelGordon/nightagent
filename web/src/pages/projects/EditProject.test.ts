@@ -240,6 +240,17 @@ describe('the sheet that edits a project', () => {
     expect(box('Folder')).toHaveFocus();
   });
 
+  it('says under the folder that a run uses the project', async () => {
+    const sentence = 'A run that is not finished uses this project, so its folder cannot change.';
+    answers(refused(409, 'project_in_use', sentence, { path: sentence }));
+    const { user } = await open();
+    await retype(user, 'Folder', '/srv/other');
+    await user.click(save());
+    expect(await screen.findByText(sentence)).toBeInTheDocument();
+    expect(box('Folder')).toHaveFocus();
+    expect(box('Folder')).toHaveAttribute('aria-invalid', 'true');
+  });
+
   it('shows a refusal without a field of the sheet as an alert at the top', async () => {
     answers(refused(422, 'invalid_project', 'A temporary project is deleted after 1 to 365 days', { temporary: 'x' }));
     const { user } = await open();
