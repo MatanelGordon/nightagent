@@ -1,6 +1,14 @@
 <script lang="ts">
-  // Skeleton of the Moon home: the frozen interface (plan 3.5). The scene, the views and the keys come next.
-  import type { MoonFacts, MoonPage, MoonPageID } from './contracts';
+  // The Moon home: little moons as real buttons, the orbit scene behind them (only in the orbit view), or the plain list.
+  import { onDestroy, onMount, tick } from 'svelte';
+  import type { LookID, MoonFacts, MoonPage, MoonPageID, MoonWord, Stage } from './contracts';
+  import { moonOptions, saveOptions } from './options';
+  import { iconSvg } from './scene/icons';
+  import { listen } from './scene/input';
+  import { levelOf, stoneOf as paint } from './scene/palette';
+  import { readTuning } from './scene/tuning';
+  import { posterOf, renderMode, sceneSeam, unavailable } from './support';
+  import './home.css';
 
   export let pages: MoonPage[];
   export let facts: MoonFacts;
@@ -10,23 +18,193 @@
   export let ongear: () => void;
   export let onlogo: (() => void) | null;
 
-  export function depart(id: MoonPageID | null, seconds?: number): void { void id; void seconds; }
-  export function arrive(seconds?: number): void { void seconds; }
-  export function release(): void {}
-  export function focusMoon(id: MoonPageID | null): void {
-    if (id) root?.querySelector<HTMLElement>(`[data-moon="${id}"]`)?.focus();
-  }
-  export function stoneOf(id: MoonPageID): string {
-    return pages.find((page) => page.id === id)?.stone ?? 'ice';
+  type View = 'loading' | 'orbit' | 'plain';
+  let view: View = 'plain'; // what a screen reader and a browser without scripts' graphics meet
+  let reason: string | null = null;
+  let root: HTMLElement | undefined;
+  let canvas: HTMLCanvasElement | undefined;
+  let stage: Stage | null = null;
+  let front: MoonPageID | null = null;
+  let hot: MoonPageID | null = null;
+  let mounted = false, building = 0, lostAt = -Infinity;
+  const buttons: Partial<Record<MoonPageID, HTMLButtonElement>> = {};
+  const marks = { live: 'running now', needs: 'needs you' };
+
+  $: look = $moonOptions.look;
+  $: level = levelOf($moonOptions.colour[look], look);
+  $: poster = posterOf(look);
+  $: stones = Object.fromEntries(pages.map((page) => [page.id, paint(page.stone, level)])) as Record<MoonPageID, string>;
+  $: if (mounted) stage?.pause(covered);
+  $: if (mounted) void stage?.setLook(look).catch(() => undefined);
+  $: if (mounted) stage?.tune(readTuning(location.search, $moonOptions));
+  $: rebuildKey = `${$moonOptions.plain}|${$moonOptions.still}|${pages.map((page) => page.id).join()}`;
+  $: if (mounted) void build(rebuildKey);
+
+  const systemStill = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
+  const still = () => $moonOptions.still ?? systemStill?.matches ?? false;
+
+  export function depart(id: MoonPageID | null, seconds?: number): void { stage?.depart(id, seconds); }
+  export function arrive(seconds?: number): void { stage?.arrive(seconds); }
+  export function release(): void { stage?.release(); }
+  export function focusMoon(id: MoonPageID | null): void { if (id) buttons[id]?.focus({ preventScroll: true }); }
+  export function stoneOf(id: MoonPageID): string { return stones[id] ?? paint('ice', level); }
+
+  const plain = (why: string | null) => { view = 'plain'; reason = why; };
+
+  async function build(_key: string): Promise<void> {
+    const turn = ++building;
+    const old = stage;
+    stage = null;
+    front = hot = null;
+    await old?.dispose();
+    if (turn !== building || !root) return;
+    const mode = renderMode(location.search, $moonOptions);
+    if (reason && mode.mode === 'orbit') return plain(reason);
+    if (mode.mode === 'plain') return plain(mode.reason);
+    view = 'loading';
+    await tick();
+    try {
+      const create = await sceneSeam.load();
+      if (!create) return turn === building ? plain(unavailable) : undefined;
+      if (turn !== building || !canvas) return;
+      const words: MoonWord[] = pages.flatMap((page) => buttons[page.id]
+        ? [{ id: page.id, ring: page.ring, icon: page.icon, stone: page.stone, element: buttons[page.id] as HTMLButtonElement }] : []);
+      const next = await create({
+        canvas, room: root, words, look, tuning: readTuning(location.search, $moonOptions), still: still(),
+        force: new URLSearchParams(location.search).has('force'),
+        onfront: (id) => { front = id; },
+        onhot: (id) => { hot = id; if (id) onwarm(id); },
+        onslow
+      });
+      if (turn !== building) return void next.dispose();
+      stage = next;
+      if (covered) stage.pause(true);
+      if (look !== $moonOptions.look) void stage.setLook($moonOptions.look).catch(() => undefined);
+      view = 'orbit';
+    } catch (error) {
+      console.warn('[moon] The 3D view could not start.', error);
+      if (turn === building) plain('The 3D view could not start, so this is the plain view.');
+    }
   }
 
-  let root: HTMLElement | undefined;
+  // A lost context is often a driver that restarted or a computer that woke up: one more chance a minute.
+  function onslow(why: string, lost = false): void {
+    if (lost && performance.now() - lostAt > 60_000) lostAt = performance.now(); else reason = why;
+    void build(`slow${building}`);
+  }
+
+  const wordOf = (target: EventTarget | null): MoonPageID | null => ((target as Element | null)?.closest?.('[data-moon]') as HTMLElement | null)?.dataset.moon as MoonPageID | undefined ?? null;
+  const inStill = (target: EventTarget | null) => Boolean((target as Element | null)?.closest?.('[data-still]'));
+  let pressed: MoonPageID | null = null, letGo: ReturnType<typeof setTimeout> | undefined;
+  // Where moons are close, the scene says which one is under the pointer, so what lights up is what opens.
+  const under = (event: MouseEvent): MoonPageID | null => (inStill(event.target) ? null : stage?.at(event.clientX, event.clientY)) ?? wordOf(event.target);
+
+  function click(event: MouseEvent): void {
+    if (root?.dataset.dragged !== undefined) return;
+    const id = event.detail ? pressed ?? under(event) : wordOf(event.target); // detail 0: the keyboard or a script
+    pressed = null;
+    if (id) onopen(id);
+  }
+  function move(event: PointerEvent): void {
+    if (event.pointerType === 'mouse') { if (inStill(event.target)) stage?.point(null); else stage?.point(event.clientX, event.clientY); }
+  }
+  function down(event: PointerEvent): void {
+    if (!event.isPrimary) return;
+    pressed = under(event);
+    if (event.pointerType === 'mouse') return;
+    clearTimeout(letGo);
+    if (pressed) onwarm(pressed);
+    stage?.press(pressed);
+  }
+  function up(event: PointerEvent): void {
+    if (event.pointerType !== 'mouse' && event.isPrimary) letGo = setTimeout(() => { if (!covered) stage?.press(null); }, 600);
+  }
+  function focusIn(event: FocusEvent): void {
+    const id = wordOf(event.target);
+    if (!id) return;
+    onwarm(id);
+    let visible = false;
+    try { visible = (event.target as Element).matches(':focus-visible'); } catch { visible = false; }
+    if (visible) stage?.focus(id);
+  }
+
+  function typing(target: EventTarget | null): boolean {
+    const element = target as HTMLElement | null;
+    return Boolean(element?.isContentEditable || element?.closest?.('input, textarea, select, [contenteditable=""], [contenteditable="true"]'));
+  }
+  function keys(event: KeyboardEvent): void {
+    if (event.ctrlKey || event.metaKey || event.altKey || covered || typing(event.target) || document.querySelector('dialog[open]')) return;
+    if (event.key === '1' || event.key === '2' || event.key === '3') return saveOptions({ look: Number(event.key) as LookID });
+    const all = pages.map((page) => buttons[page.id]).filter((button): button is HTMLButtonElement => Boolean(button));
+    const at = all.indexOf(document.activeElement as HTMLButtonElement);
+    const onWord = at >= 0;
+    if (!onWord && document.activeElement !== document.body) return;
+    const step = ({ ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 } as Record<string, number>)[event.key];
+    let next: number | null = null;
+    if (step) {
+      const current = all.findIndex((button) => button.dataset.moon === front);
+      next = at < 0 ? Math.max(0, current) : (at + step + all.length) % all.length;
+    } else if (onWord && event.key === 'Home') next = 0;
+    else if (onWord && event.key === 'End') next = all.length - 1;
+    if (next === null || !all.length) return;
+    event.preventDefault();
+    all[next].focus({ preventScroll: true });
+  }
+
+  let unlisten = () => undefined as void;
+  const changed = () => { if ($moonOptions.still === null) void build(`motion${building}`); };
+  onMount(() => {
+    mounted = true;
+    unlisten = listen(root as HTMLElement, { stage: () => stage, active: () => view === 'orbit' && !covered, nudges: () => $moonOptions.nudge && !still() });
+    systemStill?.addEventListener?.('change', changed);
+    void build(rebuildKey);
+  });
+  onDestroy(() => {
+    building += 1; mounted = false;
+    clearTimeout(letGo);
+    unlisten();
+    systemStill?.removeEventListener?.('change', changed);
+    const last = stage;
+    stage = null;
+    void last?.dispose();
+  });
 </script>
 
-<div class="moon-home" data-view="plain" inert={covered} bind:this={root}>
-  {#if onlogo}<button type="button" class="moon-logo" on:click={onlogo}>NightAgent</button>{/if}
-  {#each pages as page (page.id)}
-    <button type="button" data-moon={page.id} on:click={() => onopen(page.id)} on:mouseenter={() => onwarm(page.id)} on:focus={() => onwarm(page.id)}>{page.label}{facts.pages[page.id]?.hint ? ` ${facts.pages[page.id]?.hint}` : ''}</button>
-  {/each}
-  <button type="button" class="moon-gear" on:click={ongear}>Settings</button>
+<svelte:window on:keydown={keys} />
+
+<!-- svelte-ignore a11y-no-static-element-interactions a11y-click-events-have-key-events -->
+<div
+  class="moon-home" data-view={view} data-look={look} data-motion={still() ? 'still' : 'on'} data-hot={hot ? '' : undefined}
+  data-stones={level === 'off' ? undefined : ''} {...(covered ? { inert: true } : {})} bind:this={root}
+  on:click={click} on:pointermove={move} on:pointerleave={() => stage?.point(null)} on:pointerdown={down} on:pointerup={up} on:pointercancel={up}
+  on:focusin={focusIn} on:focusout={() => stage?.focus(null)}
+>
+  <div class="moon-poster" aria-hidden="true" style={poster ? `--picture:url(${poster})` : undefined}></div>
+  {#if view !== 'plain'}<canvas class="moon-sky" aria-hidden="true" bind:this={canvas}></canvas>{/if}
+  <header class="moon-top">
+    {#if onlogo}
+      <button type="button" class="moon-logo" data-still on:click|stopPropagation={onlogo}>NightAgent</button>
+    {:else}
+      <h1 class="moon-logo">NightAgent</h1>
+    {/if}
+  </header>
+  <nav aria-label="Pages" class="moon-words">
+    <ul>
+      {#each pages as page (page.id)}
+        {@const fact = facts.pages[page.id]}
+        <li style={`--stone:${stones[page.id]}`}>
+          <button type="button" class="word" class:front={front === page.id} class:hot={hot === page.id} data-moon={page.id} bind:this={buttons[page.id]}>
+            <span class="word-moon" style={poster ? `--picture:url(${poster})` : undefined}>{@html iconSvg(page.icon)}</span>
+            <span class="word-name">{page.label}{#if fact?.mark}<i class="mark mark-{fact.mark}" aria-hidden="true"></i><span class="sr-only"> ({marks[fact.mark]})</span>{/if}</span>
+            {#if fact?.hint}<span class="word-hint">{fact.hint}</span>{/if}
+          </button>
+        </li>
+      {/each}
+    </ul>
+  </nav>
+  {#if reason}<p class="moon-help" role="status">{reason}</p>{/if}
+  <button type="button" class="moon-gear" data-still on:click|stopPropagation={ongear}>
+    <svg class="i" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><circle cx="12" cy="12" r="3.2" /><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7" /></svg>
+    <span class="sr-only">Settings</span>
+  </button>
 </div>
