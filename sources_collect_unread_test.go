@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"os"
 	"slices"
@@ -235,5 +236,31 @@ func TestSourceFinishTime(t *testing.T) {
 		if got := finishTime(test.kind, test.committed, test.taken); got != test.want {
 			t.Errorf("finishTime(%s, %v, %d) = %s, want %s", test.kind, test.committed, test.taken, got, test.want)
 		}
+	}
+}
+
+// finishSlow is an SFTP source whose end of a start goes on until its time is over.
+type finishSlow struct{ source }
+
+func (finishSlow) Config() sourceConfig { return sourceConfig{Kind: "sftp"} }
+
+func (finishSlow) Finish(ctx context.Context, _ sourceLease, _ bool, _ []sourceEntry) []sourceLeft {
+	<-ctx.Done()
+	return []sourceLeft{{Name: "1a-x.md", Why: "not_removed", Err: ctx.Err()}}
+}
+
+// The service waits for the end of a start when it stops, and systemd does not
+// wait long. So the longer time of an SFTP source ends with the service.
+func TestSourceFinishTimeEndsWithTheService(t *testing.T) {
+	before := finishLeast
+	t.Cleanup(func() { finishLeast = before })
+	finishLeast = 50 * time.Millisecond
+	item := &sourceCollection{source: finishSlow{}, taken: make([]sourceEntry, 10)} // 5 seconds more
+	stop := make(chan struct{})
+	close(stop)
+	began := time.Now()
+	left := finishSource(item, true, true, stop)
+	if took := time.Since(began); took > 3*time.Second || len(left) != 1 || left[0].Why != "not_removed" {
+		t.Fatalf("the end took %s and left %+v", took, left)
 	}
 }

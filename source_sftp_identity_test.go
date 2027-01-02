@@ -69,6 +69,32 @@ func TestSFTPIdentitySwapAtBegin(t *testing.T) {
 	server.wantFiles(t, "/prompts/1a-x.md=new text")
 }
 
+// On a server that gives no times the version of a file is its size alone, so a
+// swap of the same length shows nothing. Only the text tells it from the one that ran.
+func TestSFTPIdentitySwapWithoutTimes(t *testing.T) {
+	for _, end := range []string{"Finish", "Begin"} {
+		t.Run(end, func(t *testing.T) {
+			ctx, never := context.Background(), time.Unix(0, 0)
+			server := startSFTPClaimServer(t)
+			server.put(t, sftpYoungName, "old text")
+			server.showTime("/prompts/"+sftpYoungName, never)
+			src, lease, entries := sftpQuietBegin(t, server)
+			entries[0].Copied = true
+			if lost, err := src.Claim(ctx, lease, entries); err != nil || len(lost) != 0 {
+				t.Fatalf("Claim lost %+v, %v", lost, err)
+			}
+			server.swap(t, sftpClaimPath("one", "night", "drop", sftpYoungName), "new text", never)
+			if end == "Finish" {
+				wantLeft(t, src.Finish(ctx, lease, true, entries), sftpYoungName+" changed")
+			} else {
+				_, err := server.source(t, nil).Begin(ctx, sftpClaimRan("next", "one", "night", sftpYoungName+"=old text"))
+				must(t, err)
+			}
+			server.wantFiles(t, "/prompts/"+sftpYoungName+"=new text")
+		})
+	}
+}
+
 // The engine could not read the original of a copy, so it has no digest. It is
 // claimed all the same, because its copy runs, and the next Begin compares it.
 func TestSFTPIdentityUnreadOriginalIsClaimed(t *testing.T) {

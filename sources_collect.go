@@ -32,6 +32,7 @@ type sourceCollection struct {
 	queued   map[string]sourceHoldState // the prompts whose copy in the queue runs instead
 	lost     []sourceEntry              // read, but not taken by this start (copiedMeanwhile)
 	left     []sourceLeft               // for the report of finishStart
+	aside    []sourceLeft               // what Begin set aside, when the source is skipped after it
 	held     int
 	heldBy   []string
 	started  time.Time
@@ -570,7 +571,7 @@ func (item *sourceCollection) copiedMeanwhile(holds map[sourceHold]sourceHoldSta
 // to keep may be the reason: then the start found something, so it is an error
 // that names the claim, and the chain tries again soon.
 func (item *sourceCollection) finishEmpty() {
-	left := finishSource(item, false, false)
+	left := finishSource(item, false, false, nil) // It has only finishLeast.
 	item.finished = true
 	for _, kept := range left {
 		if kept.Why == "claim_kept" {
@@ -630,7 +631,11 @@ func (item *sourceCollection) release() {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	item.source.Finish(ctx, item.lease, false, item.taken)
+	for _, left := range item.source.Finish(ctx, item.lease, false, item.taken) {
+		if left.Why == "set_aside" { // The chain can still make a run, which names it.
+			item.aside = append(item.aside, left)
+		}
+	}
 	cancel()
 	item.finished = true
 	if item.staging != "" {
@@ -640,7 +645,7 @@ func (item *sourceCollection) release() {
 
 func (item *sourceCollection) skip(reason, file string, err error) {
 	item.reason, item.file, item.err = reason, file, err
-	item.prompts, item.taken, item.left = nil, nil, nil
+	item.prompts, item.taken, item.left = nil, nil, item.aside
 }
 
 func sourceFailureReason(err error) string {
@@ -672,20 +677,37 @@ func (e *engine) abandonStart(collected *collectedStart) {
 // saved run an SFTP source reads each prompt again before it deletes it, which a
 // slow link needs time for. What is not done then waits for the next start.
 func finishTime(kind string, committed bool, taken int) time.Duration {
-	const least, most = 5 * time.Second, 30 * time.Second
+	const most = 30 * time.Second
 	if !committed || kind != "sftp" {
-		return least
+		return finishLeast
 	}
-	return min(least+time.Duration(taken)*500*time.Millisecond, most)
+	return min(finishLeast+time.Duration(taken)*500*time.Millisecond, most)
 }
+
+// finishLeast is what every source has for the end of a lease, and all that is
+// left of it once the service stops, which waits for it. Tests shorten it.
+var finishLeast = 5 * time.Second
 
 // finishSource ends the lease of one source. With patience it goes on without a
 // source that does not answer, whose claims the next start settles.
-func finishSource(item *sourceCollection, committed, patience bool) []sourceLeft {
+func finishSource(item *sourceCollection, committed, patience bool, stop <-chan struct{}) []sourceLeft {
 	limit := finishTime(item.source.Config().Kind, committed, len(item.taken))
 	finish := func() []sourceLeft {
 		ctx, cancel := context.WithTimeout(context.Background(), limit)
 		defer cancel()
+		go func() {
+			select {
+			case <-stop:
+				stopped := time.NewTimer(finishLeast)
+				defer stopped.Stop()
+				select {
+				case <-stopped.C:
+					cancel()
+				case <-ctx.Done():
+				}
+			case <-ctx.Done():
+			}
+		}()
 		return item.source.Finish(ctx, item.lease, committed, item.taken)
 	}
 	if !patience {
@@ -733,7 +755,7 @@ func (e *engine) finishStart(collected *collectedStart, committed bool, releaseL
 		group.Add(1)
 		go func(current *sourceCollection) {
 			defer group.Done()
-			remaining := finishSource(current, committed && !current.dropped && current.reason == "", collected.remote && releaseLock)
+			remaining := finishSource(current, committed && !current.dropped && current.reason == "", collected.remote && releaseLock, e.stop)
 			current.finished = true
 			if current.staging != "" {
 				_ = os.RemoveAll(current.staging)
