@@ -70,7 +70,8 @@ func (s *sftpSource) with(ctx context.Context, do func(*sftpConn) error) error {
 			return errSFTPPoolConn
 		}
 		defer conn.use(ctx)()
-		// What the server said passed conn.problem inside the operation.
+		// The error texts of the server passed conn.problem inside the operation.
+		// The name of a prompt is not searched: it is shown in the list as it is.
 		return conn.ended(do(conn))
 	})
 	if err != nil && s.isClosed() && !errors.Is(err, errSFTPPoolClosed) {

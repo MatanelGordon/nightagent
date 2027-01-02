@@ -184,7 +184,8 @@ Each SFTP source keeps its own small set of connections and reuses them:
   first ten minutes. After that it is at most 6 per hour. When connections
   are still open while the password changes on the server, a refused sign-in
   looks like a limit of the server, and Read and Health each wait on their own:
-  up to 19 (24 with 8 read connections) in the first hour, then at most 12.
+  about 20 (25 with 8 read connections) in the first hour, then 12 per hour,
+  and up to 4 more in the hour in which the last old connection ends.
   A server that locks an account after a few failures can lock this one.
 - A server that allows fewer connections than the source asks for is used
   with what it allows. The source then says **limited to n**, and tries one

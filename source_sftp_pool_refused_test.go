@@ -53,6 +53,7 @@ func sftpPoolRefusedBeside(t *testing.T, held error) (s *sftpPoolFakeSetup, note
 	if want := s.clock.Now().Add(sftpPoolRefusedFirst); state.State != "down" || !state.Write.RetryAt.Equal(want) {
 		t.Errorf("a refused sign-in beside a dial on its way: retry at %s, want %s, state %q", state.Write.RetryAt, want, state.State)
 	}
+	s.settle(t) // the health timer counts from this moment, before the test moves the clock
 	return s, noted, release, read
 }
 

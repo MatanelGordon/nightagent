@@ -99,15 +99,18 @@ func TestSFTPPoolSignInsAfterThePasswordChangedUnderOpenConnections(t *testing.T
 		size          int             // read connections
 		ends          []sftpConnClass // whose connections the server ends
 		after         int             // when, in steps of ten seconds after the change
+		readAfter     int             // when the read connection ends, if not with the others
 		writes        bool            // calls of the write class too
 		first, second int             // sign-ins in the first hour and in the next
 	}{
-		{"all stay open", 3, nil, 0, false, 10, 6},
-		{"all stay open, 8 read connections", 8, nil, 0, false, 15, 6},
-		{"only a read connection stays open", 3, []sftpConnClass{write, health}, 0, false, 19, 12},
-		{"only a read connection stays open, 8 of them", 8, []sftpConnClass{write, health}, 0, false, 24, 12},
-		{"only a read connection stays open, with writes", 3, []sftpConnClass{write, health}, 0, true, 28, 18},
-		{"all end after a quarter of an hour", 3, []sftpConnClass{read, write, health}, 90, false, 13, 6},
+		{"all stay open", 3, nil, 0, 0, false, 10, 6},
+		{"all stay open, 8 read connections", 8, nil, 0, 0, false, 15, 6},
+		{"only a read connection stays open", 3, []sftpConnClass{write, health}, 0, 0, false, 19, 12},
+		{"only a read connection stays open, 8 of them", 8, []sftpConnClass{write, health}, 0, 0, false, 24, 12},
+		{"only a read connection stays open, with writes", 3, []sftpConnClass{write, health}, 0, 0, true, 28, 18},
+		{"all end after a quarter of an hour", 3, []sftpConnClass{read, write, health}, 90, 0, false, 13, 6},
+		{"the last one ends late in the first hour", 3, []sftpConnClass{write, health}, 0, 334, false, 23, 6},
+		{"the last one ends late in the next hour", 3, []sftpConnClass{write, health}, 0, 694, false, 19, 16},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			s := newSFTPPoolFake(t, sftpPoolOptions{Read: test.size})
@@ -122,11 +125,11 @@ func TestSFTPPoolSignInsAfterThePasswordChangedUnderOpenConnections(t *testing.T
 				before := len(noted.times())
 				for step := from; step < from+360; step++ {
 					for _, conn := range s.dial.made() {
-						if step == test.after && slices.Contains(test.ends, conn.class) {
+						if step == test.after && slices.Contains(test.ends, conn.class) || test.readAfter > 0 && step == test.readAfter && conn.class == read {
 							conn.dead.Store(true)
 						}
 					}
-					if slices.Contains(test.ends, read) && step >= test.after {
+					if slices.Contains(test.ends, read) && step >= test.after || test.readAfter > 0 && step >= test.readAfter {
 						sftpPoolCalls(s, read, 1)
 					} else {
 						sftpPoolReadsBeside(t, s, 1, 0)

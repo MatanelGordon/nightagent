@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"errors"
+	"io"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -134,5 +136,27 @@ func TestSFTPHideFindsAPasswordQuotedMoreThanOnce(t *testing.T) {
 		if got := sftpHide(errors.New(test.text), test.password).Error() == sftpHiddenText; got != test.hides {
 			t.Errorf("%q with the password %q: hidden %v, want %v", test.text, test.password, got, test.hides)
 		}
+	}
+}
+
+// TestSFTPHideOnTheRowOfTheSource: the last error that the engine keeps for the
+// row and the Prompts page has the words of NightAgent as they are, also when
+// the log knows one of them as a secret.
+func TestSFTPHideOnTheRowOfTheSource(t *testing.T) {
+	previous := events
+	t.Cleanup(func() { events = previous })
+	events = newEventLog(io.Discard)
+	events.secrets["drop"] = true
+	server := startSFTPTestServer(t, nil)
+	server.SetPassword(sftpTestPassword(t))
+	e := fixKeepEngine(t, fixKeepSettings(t, filepath.Join(t.TempDir(), "nightagent.yaml"), server, `""`, "auth: password", "password: drop"))
+	src := fixKeepSource(t, e)
+	_, err := src.List(context.Background())
+	if !errors.Is(err, errSFTPSignIn) {
+		t.Fatalf("the refused sign-in: %v", err)
+	}
+	e.recordSourceUse(src, time.Now(), err)
+	if got := e.sourceStates["drop"].LastError; got != err.Error() || !strings.HasPrefix(got, "sources.drop: sign in failed: ") {
+		t.Fatalf("the last error of the row: %q, want %q", got, err)
 	}
 }
