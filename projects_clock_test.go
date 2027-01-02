@@ -256,6 +256,17 @@ func TestProjectLifecycle(t *testing.T) {
 				}
 			}, begun: 2, warned: true, ends: 7 * day, trash: 10 * day},
 		}},
+		"a warning with a start that no sweep wrote": {steps: []clockStep{
+			{at: 5 * day, begun: 1, warned: true, trash: 7 * day},
+			{at: 8 * day, on: true, before: func(c *clockTest) {
+				c.warning(func(w *projectWarning) { w.At = time.Unix(0, 0).UTC() })
+			}, begun: 2, warned: true, ends: 7 * day, trash: 10 * day},
+		}},
+		// The latest activity that does not hold is a day ahead of the start of its warning.
+		"a warning that begins a day before its last activity": {days: 1, steps: []clockStep{
+			{at: 0, before: func(c *clockTest) { c.date("old.txt", day) }, begun: 1, warned: true, trash: 2 * day},
+			{at: time.Hour, begun: 1, warned: true, trash: 2 * day},
+		}},
 		"a warning that begins long after it was seen": {steps: []clockStep{
 			{at: 5 * day, begun: 1, warned: true, trash: 7 * day},
 			{at: 5*day + 3*time.Hour, before: func(c *clockTest) {
@@ -274,6 +285,13 @@ func TestProjectLifecycle(t *testing.T) {
 			{at: 6 * day, begun: 1, warned: true, trash: 8 * day},
 			{at: 6*day + 3*time.Hour + 500*time.Millisecond, begun: 1, warned: true, trash: 8*day + 3*time.Hour + time.Second},
 			{at: 6*day + 4*time.Hour + 500*time.Millisecond, begun: 1, warned: true, trash: 8*day + 3*time.Hour + time.Second},
+		}},
+		// Both together make the start a second more than an hour later than SeenAt.
+		"a clock that goes back by an hour, then a stop that ends between two seconds": {steps: []clockStep{
+			{at: 6 * day, begun: 1, warned: true, trash: 8 * day},
+			{at: 6*day - time.Hour, begun: 1, warned: true, trash: 8 * day},
+			{at: 6*day + 2*time.Hour + 500*time.Millisecond, begun: 1},
+			{at: 6*day + 3*time.Hour + 500*time.Millisecond, begun: 1, warned: true, trash: 8*day + 3*time.Hour + time.Second},
 		}},
 		"warn_days made shorter": {warn: 5, steps: []clockStep{
 			{at: 4 * day, begun: 1, warned: true, trash: 9 * day},
@@ -482,7 +500,7 @@ func TestProjectsMayMove(t *testing.T) {
 		open   bool
 	}{
 		"all is well":                {func(*engine) {}, true},
-		"a stop of the service":      {stopNow, false},
+		"a stop of the service":      {func(e *engine) { close(e.stop) }, false},
 		"run-now":                    {func(e *engine) { e.mode = "run-now" }, false},
 		"before the schedules":       {func(e *engine) { e.recurring = nil }, false},
 		"a faulted queue":            {func(e *engine) { e.queueFault = errors.New("broken") }, false},
@@ -509,6 +527,9 @@ func TestProjectsMayMove(t *testing.T) {
 				t.Errorf("the gate is open %t, want %t, and %d warnings began", open, c.open, begun)
 			}
 			m.e.queue = queue
+			if name == "a stop of the service" {
+				m.e.stop = make(chan struct{}) // for the end of the test engine
+			}
 		})
 	}
 }

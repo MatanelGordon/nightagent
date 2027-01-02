@@ -26,9 +26,9 @@ const (
 )
 
 // projectsMayMove says whether NightAgent may move or delete the folder of a
-// project now: only in the service, until it begins to stop, when the queue and
-// the schedules have loaded and nothing of them, of the projects or of the runs is
-// in doubt. Else a project could go that something still uses. The sweep, the
+// project now: only in the service, until the engine is told to stop, when the queue
+// and the schedules have loaded and nothing of them, of the projects or of the runs
+// is in doubt. Else a project could go that something still uses. The sweep, the
 // trash, the deletion, their recovery at a start and the low-disk rule must all ask
 // it, and ask it again in the hold of e.mu that saves the state before the move.
 // run-now has a loop too, and the loop of the service begins before the schedules
@@ -259,21 +259,29 @@ func (p project) newest() *time.Time {
 // standing is the warning that still counts, or nil. One that ended, or that
 // nobody could see for a day because NightAgent was off or the clock jumped, is
 // none, and neither is one that was given for a longer warn_days. After a shorter
-// stop it began later by that time, in which nobody could see it either. One
-// without a start, or that began more than an hour after it was seen, was edited by
-// hand and is none. Up to an hour a sweep saves itself, when the clock went back.
+// stop it began later by that time, in which nobody could see it either. One with a
+// start that no sweep wrote is none.
 func (p project) standing(end projectEnd, now time.Time, warnDays int) *projectWarning {
 	if p.Clock == nil || p.Clock.Warning == nil || end.ahead || now.Before(end.warns) {
 		return nil
 	}
 	w, soon, unseen := *p.Clock.Warning, now.Add(time.Hour), now.Sub(p.Clock.Warning.SeenAt)
-	if end.raw.After(w.Last) || warnDays < w.Days || unseen > clockDay || w.SeenAt.After(soon) || w.At.After(soon) || w.At.IsZero() || w.At.After(w.SeenAt.Add(time.Hour)) {
+	if end.raw.After(w.Last) || warnDays < w.Days || unseen > clockDay || w.SeenAt.After(soon) || w.At.After(soon) || !w.startFits() {
 		return nil
 	}
 	if unseen > clockPause {
 		w.At = roundedUp(w.At.Add(unseen))
 	}
 	return &w
+}
+
+// startFits says whether a sweep can have written the start of the warning. A file
+// that was edited by hand can have none, or any other, and the end could then be in
+// the past. The last activity is at most a day ahead when a warning begins. When the
+// clock went back by up to an hour, a sweep saves a start that is later than SeenAt,
+// and the rounding after a stop adds a second: the minute is for that.
+func (w projectWarning) startFits() bool {
+	return !w.At.Before(w.Last.Add(-clockDay)) && !w.At.After(w.SeenAt.Add(time.Hour+time.Minute))
 }
 
 // trashAt is when the project can go to the trash at the earliest: a whole
