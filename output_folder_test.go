@@ -125,7 +125,6 @@ func TestOutputFolder(t *testing.T) {
 		}
 		for name, test := range map[string]struct{ setting, front string }{
 			"no folder":      {"", ""},
-			"a workdir":      {setting, "workdir: " + quote(dir(t))},
 			"an empty value": {setting, "output_dir: null"},
 		} {
 			if got := givenFirst(t, test.setting, test.front, "Write to {output_dir}/a.txt"); got != "Write to {output_dir}/a.txt" {
@@ -133,6 +132,7 @@ func TestOutputFolder(t *testing.T) {
 			}
 		}
 	})
+	t.Run("a project or a workdir", outputFolderPlaces)
 	t.Run("the step keeps the folder of the note", func(t *testing.T) {
 		own := dir(t)
 		s := quietSettings(t, func(c config) { c["harness"]["output_dir"] = setting })

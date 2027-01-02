@@ -109,7 +109,7 @@ One step can have several next steps. They start together when it ends, as far a
 
 ## Projects in Settings
 
-**Settings › Projects** (`#settings/projects`, `web/src/pages/projects/ProjectsSettings.svelte`) lists the projects of `GET /api/projects`. A project is made with **New project** and forgotten with **Remove**. The line under the list says: "A project does not yet change where a prompt runs."
+**Settings › Projects** (`#settings/projects`, `web/src/pages/projects/ProjectsSettings.svelte`) lists the projects of `GET /api/projects`. A project is made with **New project** and forgotten with **Remove**. The line under the list says: "A prompt works in a project when its front matter names the ID, such as project: shop."
 
 - **Place.** Projects is a section of Settings, after **Sources**, and is read when the section opens. It has no settings, so the save bar does not react to it. The main menu has no entry for it, and the earlier address `#projects` leads to `#settings/projects`. On a phone it is a page of its own with **All settings** above it.
 - **Head.** The sentence under the heading links "prompts without one" to **Settings › Harness** (`#settings/harness`); the row of the Settings list on a phone has a short text of its own. Its panel takes keyboard focus (`tabindex="0"`), because there is no control in it while the list loads.

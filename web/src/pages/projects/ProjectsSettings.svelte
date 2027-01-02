@@ -126,8 +126,7 @@
         </svelte:fragment>
       </Table>
     {/if}
-    <!-- This stays true until a prompt runs in a project. -->
-    <p class="mt-3 text-sm text-muted">A project does not yet change where a prompt runs.</p>
+    <p class="mt-3 text-sm text-muted">A prompt works in a project when its front matter names the ID, such as <span class="font-mono">project: shop</span>.</p>
   {/if}
 </div>
 

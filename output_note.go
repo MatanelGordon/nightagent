@@ -62,9 +62,12 @@ type outputFolder struct {
 func (f outputFolder) named() bool { return f.own && f.dir != "" }
 
 // promptFolder is the one place that decides where new files of a prompt go:
-// the output_dir of its front matter, else none for a prompt with a workdir,
-// else harness.output_dir. An empty output_dir means none.
+// none beside a project, else the output_dir of its front matter, else none for
+// a prompt with a workdir, else harness.output_dir. An empty output_dir means none.
 func promptFolder(s *settings, p prompt) outputFolder {
+	if p.Options.hasProject() {
+		return outputFolder{own: true}
+	}
 	dir, set, err := p.Options.ownOutputDir()
 	switch {
 	case err != nil || set && dir == "":
@@ -193,13 +196,34 @@ func outputNote(s *settings, at where, p prompt, after string) string {
 	return note
 }
 
-// withOutputDir fills {output_dir} in the body of a prompt that has an output
-// folder. Without one the body keeps its words.
+// withOutputDir fills {output_dir} in the body of a prompt. Without a folder for
+// it the body keeps its words.
 func withOutputDir(s *settings, p prompt) prompt {
-	if dir := promptFolder(s, p).dir; dir != "" {
+	if dir := placeholderFolder(s, p); dir != "" {
 		p.Body = strings.ReplaceAll(p.Body, "{output_dir}", dir)
 	}
 	return p
+}
+
+// placeholderFolder is what {output_dir} in the text of a prompt becomes, or "":
+// the output_dir of the prompt, else the folder it works in when it chose that
+// by a project or a workdir, else harness.output_dir. Behind nightagent-ssh the
+// agent does not work in that folder. A name that could be read as another
+// placeholder is left out too, because commandArgs fills those after this one.
+func placeholderFolder(s *settings, p prompt) string {
+	folder := promptFolder(s, p)
+	chosen := p.Options.hasProject() || p.Options.Workdir != ""
+	switch {
+	case folder.named() || !chosen:
+		return folder.dir
+	case p.WorkFolder == "" || throughSSH(s):
+		return ""
+	}
+	dir := absolutePath(p.WorkFolder)
+	if strings.ContainsFunc(dir, unsafeOutputRune) {
+		return ""
+	}
+	return dir
 }
 
 // newSessionPreamble is what stands before the prompt of a new session: the
@@ -375,7 +399,7 @@ type toldOutput struct {
 // newToldOutput is what a new session of a prompt is told, or nil for nothing.
 func newToldOutput(s *settings, p prompt) *toldOutput {
 	folder := promptFolder(s, p)
-	if folder.dir == "" && (p.Options.Workdir != "" || !strings.Contains(p.Body, "{output_dir}")) {
+	if folder.dir == "" && (p.Options.hasProject() || p.Options.Workdir != "" || !strings.Contains(p.Body, "{output_dir}")) {
 		return nil
 	}
 	return &toldOutput{Dir: folder.dir, Inside: folder.inside}

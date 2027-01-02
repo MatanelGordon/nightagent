@@ -153,6 +153,8 @@ NightAgent tells the harness which run and step it serves in `NIGHTAGENT_RUN_ID`
 
 The image's night note tells the agent that files in its folder are copied back. It is `/opt/nightagent/templates/night-note-ssh.txt`, and `harness.night_note` can point at your own.
 
+Projects cannot be used by prompts in the Docker image yet, because its harness works on another machine: a step that names a project fails with `project.unavailable`.
+
 ## Security
 
 - **The key.** Make a key pair only for NightAgent and allow it only on the account it needs. In that account's `~/.ssh/authorized_keys`, `restrict` turns off forwarding and terminals, which the wrapper does not use, and `from=` limits where it may connect from:

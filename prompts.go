@@ -30,6 +30,9 @@ type overrides struct {
 	// OutputDir is where new files go. Like Repo, it is not in run.json, so that
 	// an empty value stays different from a missing key: the archived prompt has it.
 	OutputDir yaml.Node `yaml:"output_dir" json:"-"`
+	// Project is the ID of the project that the prompt works in. Like OutputDir,
+	// it is not in run.json: the archived prompt has it (projects_resolve.go).
+	Project yaml.Node `yaml:"project" json:"-"`
 }
 type prompt struct {
 	Name        string         `json:"name"`
@@ -56,6 +59,7 @@ type prompt struct {
 	FilesDir    string         `json:"-"`
 	FilesPath   string         `json:"-"`
 	ContextPath string         `json:"-"`
+	WorkFolder  string         `json:"-"` // where the harness starts, set when the step runs
 	HasFiles    bool           `json:"has_files,omitempty"`
 	// RequiresSuccess is what its front matter says, or its entry of the chain.
 	RequiresSuccess bool `json:"requires_success,omitempty"`
@@ -120,6 +124,9 @@ func parseMarkdown(raw []byte) (body string, options overrides, issue string) {
 		issue = "max_retries must be nonnegative"
 	}
 	if problem := outputDirIssue(options); problem != "" {
+		issue = problem
+	}
+	if problem := projectIssue(options); problem != "" {
 		issue = problem
 	}
 	if strings.TrimSpace(body) == "" {

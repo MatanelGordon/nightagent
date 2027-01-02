@@ -38,7 +38,7 @@ how secrets are handled. [S3 sources](SOURCES-S3.md) has the permissions and
 settings of a bucket.
 
 **Whoever can write to a source's inbox can run commands on this machine.** The
-front matter of a prompt sets `workdir`, `model` and `extra_args`, and the
+front matter of a prompt sets `project`, `workdir`, `model` and `extra_args`, and the
 prompt itself tells an unattended harness what to do. Give inbox write access
 only to people you would give the service account to.
 

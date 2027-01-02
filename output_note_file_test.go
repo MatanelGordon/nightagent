@@ -86,12 +86,12 @@ func TestOutputNote(t *testing.T) {
 		}
 	})
 	t.Run("own workdir", func(t *testing.T) {
-		p := prompt{Body: "Do work in {output_dir}", Options: overrides{Workdir: "/srv/code"}}
+		p := prompt{Body: "Do work in {output_dir}", Options: overrides{Workdir: "/srv/code"}, WorkFolder: "/srv/code"}
 		if got := outputNote(s, at, p, "after"); got != "after" {
 			t.Fatalf("a prompt with a workdir got a note: %q", got)
 		}
-		if got := withOutputDir(s, p).Body; got != p.Body {
-			t.Fatalf("a prompt with a workdir was changed: %q", got)
+		if got := withOutputDir(s, p).Body; got != "Do work in /srv/code" {
+			t.Fatalf("the placeholder of a prompt with a workdir: %q", got)
 		}
 	})
 	t.Run("placeholder in the prompt", func(t *testing.T) {

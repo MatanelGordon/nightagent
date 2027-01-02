@@ -211,6 +211,7 @@ Review the project and write a short implementation plan.
 
 | Field | What it does |
 | --- | --- |
+| `project` | The ID of a project: the harness works in its folder. A relative `workdir` then means a folder inside the project. |
 | `workdir` | The folder the harness works in. |
 | `output_dir` | Where new files of this prompt go, an absolute path. Empty means no note for this prompt. |
 | `model` | Passed to the harness as `--model`. |
