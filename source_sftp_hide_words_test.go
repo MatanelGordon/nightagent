@@ -3,12 +3,16 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/pkg/sftp"
 )
 
 // sftpHideTexts is what a source with this password says about a folder that
@@ -161,17 +165,20 @@ func TestSFTPHideOnTheRowOfTheSource(t *testing.T) {
 	}
 }
 
-// TestSFTPHideInNames: only what the server chose is hidden in a name. The own
-// folders of NightAgent and the configured folder stay: a mask over them would
-// tell the password, and a person could not find a claim any more.
+// TestSFTPHideInNames: a name alone can be the server's choice, whatever it is,
+// so it is hidden. In the path of a claim only what the server chose is hidden:
+// a mask over the claims folder would tell the password, and a person could not
+// find a claim any more.
 func TestSFTPHideInNames(t *testing.T) {
 	const claims = "/prompts/.nightagent/claims"
+	const encoded = "/prompts/claims%2Fone/.nightagent/claims"
 	const nested = "/srv/.nightagent/claims/in/.nightagent/claims"
 	for _, test := range []struct{ name, password, want string }{
-		{sftpOwnFolder, "night", sftpOwnFolder},
-		{sftpClaimsFolder, "claims", sftpClaimsFolder},
-		{sftpReplacedFolder, "replaced", sftpReplacedFolder},
-		{sftpTempFolder, "tmp", sftpTempFolder},
+		{sftpOwnFolder, "night", "an entry"},
+		{sftpClaimsFolder, "claims", "an entry"},
+		{sftpReplacedFolder, "replaced", "an entry"},
+		{sftpTempFolder, "tmp", "an entry"},
+		{sftpTempFolder, "night", sftpTempFolder},
 		{claims, "night", claims},
 		{claims + "/one/t1.drop", "night", claims + "/one/t1.drop"},
 		{claims + "/one/t1.drop", "prompts", claims + "/one/t1.drop"},
@@ -181,6 +188,9 @@ func TestSFTPHideInNames(t *testing.T) {
 		{claims + "/one/S1-pass.drop", "S1-pass", claims + "/an entry"},
 		{claims + "/one/night.drop", "night", claims + "/an entry"},
 		{claims + "/one/t1.drop", "claims/one", claims + "/an entry"},
+		{encoded + "/one/t1.drop", "claims/one", encoded + "/an entry"},
+		{encoded + "/two/t1.drop", "claims/one", encoded + "/two/t1.drop"},
+		{encoded, "claims/one", encoded},
 		{nested + "/one/t1.drop", "srv", nested + "/one/t1.drop"},
 		{nested + "/one/t1.drop", "claims/in", nested + "/one/t1.drop"},
 		{nested + "/one/t1.drop", "one", nested + "/an entry"},
@@ -192,5 +202,62 @@ func TestSFTPHideInNames(t *testing.T) {
 		if got := sftpNamed(test.name, test.password); got != test.want {
 			t.Errorf("%q with the password %q is named %q, want %q", test.name, test.password, got, test.want)
 		}
+	}
+}
+
+// A server can name the folder of an instance like an own folder of NightAgent.
+func TestSFTPHideInTheHolder(t *testing.T) {
+	claim := sftpClaimed{instance: "tmp", source: "drop", folder: "/prompts/.nightagent/claims/tmp/t1.drop", named: (&sftpConn{secret: "tmp"}).named}
+	if got, want := claim.holder("one", sourceConfig{ID: "drop"}), "NightAgent an entry, claim /prompts/.nightagent/claims/an entry"; got != want {
+		t.Errorf("held by %q, want %q", got, want)
+	}
+}
+
+// TestSFTPHideInTheLookAtFolders: an own folder of NightAgent is named where it
+// has its place. The same name anywhere else can be the server's choice.
+func TestSFTPHideInTheLookAtFolders(t *testing.T) {
+	server := startSFTPClaimServer(t)
+	for number, test := range []struct{ password, folder, want string }{
+		{"night", ".nightagent", ".nightagent"},
+		{"claims", ".nightagent/claims", "claims"},
+		{"replaced", ".nightagent/replaced", "replaced"},
+		{"tmp", ".nightagent/tmp", "tmp"},
+		{"night", ".nightagent/night", "an entry"},
+		{"tmp", ".nightagent/claims/tmp", "an entry"},
+		{"claims", ".nightagent/claims/claims", "an entry"},
+		{"claims", ".nightagent/claims/one/claims", "an entry"},
+		{"tmp", "tmp", "an entry"},
+		{"claims", "results/claims", "an entry"},
+		{"night", "results/.nightagent", "an entry"},
+		{"other", ".nightagent/claims/tmp", "tmp"},
+	} {
+		root := fmt.Sprintf("/prompts/%d", number)
+		names, full := strings.Split(test.folder, "/"), path.Join(root, test.folder)
+		server.do(t, func(conn *sftpConn) {
+			must(t, conn.MkdirAll(path.Dir(full)))
+			sftpTestPut(t, conn, full, "a file")
+			conn.secret = test.password
+			look := func(answer error, text string) {
+				t.Helper()
+				server.onLook(func(method, name string) error {
+					if method == "Lstat" && name == full {
+						return answer
+					}
+					return nil
+				})
+				_, err := sftpLookFolders(conn, root, names...)
+				for what, err := range map[string]error{"sftpLookFolders": err, "sftpCheckFolders": sftpCheckFolders(conn, root, names...)} {
+					if err == nil || !strings.HasPrefix(err.Error(), text) {
+						t.Errorf("%s of %s with the password %q: %v, want %q", what, test.folder, test.password, err, text)
+					}
+					if err != nil && test.want == "an entry" && sftpHolds(err.Error(), test.password) {
+						t.Errorf("%s of %s tells the password %q: %v", what, test.folder, test.password, err)
+					}
+				}
+			}
+			look(nil, test.want+": ")
+			look(sftp.ErrSSHFxPermissionDenied, "the folder "+test.want+" cannot be looked at: ")
+			server.onLook(nil)
+		})
 	}
 }

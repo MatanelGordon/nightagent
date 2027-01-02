@@ -443,15 +443,15 @@ func sftpLookFolders(conn *sftpConn, root string, names ...string) (string, erro
 		return "", err
 	}
 	current := path.Clean(root)
-	for _, name := range names {
+	for at, name := range names {
 		conn.allow(sftpAnswerBytes)
 		current = path.Join(current, name)
 		info, err := conn.Lstat(current)
 		if err != nil {
-			return "", fmt.Errorf("the folder %s cannot be looked at: %w", sftpClaimLabel(conn, name), conn.problem(err))
+			return "", fmt.Errorf("the folder %s cannot be looked at: %w", conn.namedFolder(names, at), conn.problem(err))
 		}
 		if !info.IsDir() {
-			return "", fmt.Errorf("%s: %w", sftpClaimLabel(conn, name), errSFTPNotFolder)
+			return "", fmt.Errorf("%s: %w", conn.namedFolder(names, at), errSFTPNotFolder)
 		}
 	}
 	return full, nil
