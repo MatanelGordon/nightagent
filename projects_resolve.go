@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"go.yaml.in/yaml/v4"
 )
@@ -74,7 +75,7 @@ func (e *engine) attemptWorkdir(ctx context.Context, s *settings, at where, o ov
 	if !o.hasProject() {
 		return stepWorkdir(s, o), nil
 	}
-	folder, problem := e.projectWorkdir(ctx, s, at, o)
+	folder, problem := e.projectWorkdir(ctx, s, o)
 	switch {
 	case ctx.Err() != nil: // canceled, or NightAgent stops: that says nothing about the project
 		return "", ctx.Err()
@@ -92,7 +93,7 @@ func (e *engine) attemptWorkdir(ctx context.Context, s *settings, at where, o ov
 	return "", err
 }
 
-func (e *engine) projectWorkdir(ctx context.Context, s *settings, at where, o overrides) (string, *projectProblem) {
+func (e *engine) projectWorkdir(ctx context.Context, s *settings, o overrides) (string, *projectProblem) {
 	p, problem := e.activeProject(o)
 	switch {
 	case problem != nil:
@@ -102,7 +103,7 @@ func (e *engine) projectWorkdir(ctx context.Context, s *settings, at where, o ov
 	case throughSSH(s):
 		return "", &projectProblem{why: "ssh", text: "the harness runs on another machine through nightagent-ssh, and the folder is on this one"}
 	}
-	return lookedUpProject(ctx, s, at, p.Path, o.Workdir)
+	return lookedUpProject(ctx, s, p.Path, o.Workdir)
 }
 
 // activeProject is the project that the prompt names, when it can be used.
@@ -139,35 +140,48 @@ func throughSSH(s *settings) bool {
 	})
 }
 
-// projectLookKey names the look of a step at a folder in projectChecks. Each
-// step has its own, so that no step waits for the look of another one. A folder
-// that never answers keeps one look for each step, also after a Retry.
-func projectLookKey(at where, path, workdir string) string {
-	return strings.Join([]string{"attempt", at.Run, at.Step, path, workdir}, "\n")
-}
-
 // projectLook looks at the folder of a step. Tests replace it.
 var projectLook = checkedProjectFolder
 
-// lookedUpProject is projectLook for no longer than twice
-// folderCheckTime, because a disk that sleeps needs a moment. The look can go on
-// after that, so it reads a copy of s and writes only variables of its own.
-func lookedUpProject(ctx context.Context, s *settings, at where, path, workdir string) (string, *projectProblem) {
+// overdueLooks has the looks that nobody waits for any more, by path and
+// workdir: a channel that is closed when the look ends.
+var overdueLooks sync.Map
+
+// lookedUpProject is projectLook for no longer than twice folderCheckTime,
+// because a disk that sleeps needs a moment and a dead share never answers. Each
+// step has a look of its own, so that two steps cannot use up each other's time.
+// But no look starts while an overdue one still hangs at the same folder: each
+// would keep one more thread of the service.
+func lookedUpProject(ctx context.Context, s *settings, path, workdir string) (string, *projectProblem) {
 	limit := 2 * folderCheckTime
+	silent := &projectProblem{why: "no_answer", path: path, text: fmt.Sprintf("its folder %s did not answer within %s: check that the disk or the network share is there", path, limit)}
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	own := &settings{file: s.file, values: cloneConfig(s.values)}
-	look := projectLook
+	key := path + "\n" + workdir
+	if overdue, ok := overdueLooks.Load(key); ok {
+		select {
+		case <-overdue.(chan struct{}):
+			overdueLooks.CompareAndDelete(key, overdue)
+		case <-ctx.Done():
+			return "", silent
+		}
+	}
+	// The look can go on after this function, so it reads a copy of s and writes
+	// only variables that are read when it ended.
+	look, own, ended := projectLook, &settings{file: s.file, values: cloneConfig(s.values)}, make(chan struct{})
 	var folder string
 	var problem *projectProblem
-	err := projectChecks.answer(ctx, projectLookKey(at, path, workdir), func() error {
+	go func() {
+		defer close(ended)
 		folder, problem = look(own, path, workdir)
-		return nil
-	})
-	if err != nil {
-		return "", &projectProblem{why: "no_answer", path: path, text: fmt.Sprintf("its folder %s did not answer within %s: check that the disk or the network share is there", path, limit)}
+	}()
+	select {
+	case <-ended:
+		return folder, problem
+	case <-ctx.Done():
+		overdueLooks.Store(key, ended)
+		return "", silent
 	}
-	return folder, problem
 }
 
 // checkedProjectFolder is the folder to work in, with its links resolved: that

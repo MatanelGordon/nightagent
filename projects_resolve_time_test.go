@@ -36,25 +36,36 @@ func TestProjectLookTogether(t *testing.T) {
 	}
 }
 
-// A look that never ended refuses the next one of its step, and no other step.
+// While a look hangs at a folder no other one starts there, so that a dead share
+// does not take one thread for each step. When it ends, the folder is used again.
 func TestProjectLookStuck(t *testing.T) {
 	p := newPlaceRun(t, promptWith("project: shop", "Work"), nil)
 	shortProjectLook(t, 20*time.Millisecond)
-	asked, _ := blockedProjectLook(t)
-	find := func(step string) error {
-		_, err := p.e.attemptWorkdir(t.Context(), p.s, where{Run: "r", Step: step}, p.in.options)
-		return err
+	asked, answers := blockedProjectLook(t)
+	find := func(front string) (string, error) {
+		return p.e.attemptWorkdir(t.Context(), p.s, where{Run: "r", Step: "a"}, optionsOf(t, promptWith(front, "Work")))
 	}
-	if err := find("a"); err == nil || !strings.Contains(err.Error(), "did not answer within 40ms") {
-		t.Fatalf("a folder that does not answer: %v", err)
+	for range 3 {
+		if _, err := find("project: shop"); err == nil || !strings.Contains(err.Error(), "did not answer within 40ms") {
+			t.Fatalf("a folder that does not answer: %v", err)
+		}
 	}
-	projectLook = checkedProjectFolder
+	if len(asked) != 1 {
+		t.Errorf("%d looks at a folder that does not answer, want 1", len(asked))
+	}
 	shortProjectLook(t, 30*time.Second)
-	if err := find("a"); err == nil || len(asked) != 1 {
-		t.Errorf("the same step, while its look still runs: %v, %d looks", err, len(asked))
+	projectLook = checkedProjectFolder
+	other := projectFolderIn(t, p.s, "other")
+	p.setProjects(shopAt(p.folder), newProject("other", "Other", other, time.Now()))
+	if got, err := find("project: other"); err != nil || got != other {
+		t.Errorf("another folder meanwhile: %s, %v", got, err)
 	}
-	if err := find("b"); err != nil {
-		t.Errorf("another step: %v", err)
+	answers()
+	if got, err := find("project: shop"); err != nil || got != p.folder {
+		t.Errorf("the folder after it answered: %s, %v", got, err)
+	}
+	if _, left := overdueLooks.Load(p.folder + "\n"); left {
+		t.Error("the look that ended is still kept")
 	}
 }
 

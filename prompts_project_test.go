@@ -71,6 +71,8 @@ func TestProjectFrontMatterHidden(t *testing.T) {
 		"a space behind the dashes":       "--- " + block[3:],
 		"a space before the dashes":       " " + block,
 		"an empty line before the dashes": "\n" + block,
+		"behind other front matter":       "---\ntimeout: 1h\n---\n\ufeff" + block,
+		"a second block":                  "---\ntimeout: 1h\n---\n" + block,
 		"no end":                          "\ufeff---\nproject: shop\nFix the cart",
 		"behind another key":              "--- \nmodel: m\n\"project\" : shop\n---\nFix the cart",
 	} {
@@ -78,10 +80,15 @@ func TestProjectFrontMatterHidden(t *testing.T) {
 			t.Errorf("%s: issue %q", name, issue)
 		}
 	}
+	read := "---\nproject: shop\n---\n" + block
+	if _, options, issue := parseMarkdown([]byte(read)); issue != "" || !options.hasProject() {
+		t.Errorf("a project that is read, before a text that looks like one: issue %q", issue)
+	}
 	for name, raw := range map[string]string{
 		"a byte order mark without a project": "\ufeff---\nmodel: m\n---\nWork",
 		"a rule in the text":                  "\n---\nWork on it\n---\nproject: the shop",
 		"the word in the text":                "project: shop\nWork",
+		"a rule without an end":               "\n---\nWrite a file with these lines:\n\nproject: demo\nregion: eu\n",
 		"a longer rule":                       "\n-----\nproject: shop",
 	} {
 		if body, options, issue := parseMarkdown([]byte(raw)); issue != "" || body != raw || options.hasProject() {

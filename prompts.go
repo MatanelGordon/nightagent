@@ -117,8 +117,9 @@ func parseMarkdown(raw []byte) (body string, options overrides, issue string) {
 			return "", options, err.Error()
 		}
 		body = rest
-	} else if hiddenProject(body) {
-		issue = "project is not read: the front matter must begin with --- alone on the first line, without a byte order mark, a space or an empty line before it"
+	}
+	if !options.hasProject() && hiddenProject(body) {
+		issue = "project is not read: the front matter must be one block at the very start of the text that begins with --- alone on its line, without a byte order mark or a space"
 	}
 	if options.Timeout != "" && !positiveDuration(options.Timeout) {
 		issue = "timeout must be a positive duration"
@@ -140,17 +141,21 @@ func parseMarkdown(raw []byte) (body string, options overrides, issue string) {
 
 var projectLine = regexp.MustCompile(`(?m)^["']?project["']?[ \t]*:`)
 
-// hiddenProject says that a text without front matter was meant to have one that
-// names a project: a byte order mark, a space or an empty line keeps the --- from
-// being read. Such a prompt would run in another folder, so it is refused. Any
-// other text stays a prompt as it is.
+// hiddenProject says that the text of a prompt begins with front matter that
+// names a project and was not read: a byte order mark, a space, an empty line or
+// another block stands before it. Such a prompt would run in another folder, so
+// it is refused. Any other text stays a prompt as it is. A block without an end
+// is taken to its first empty line, because a text can begin with a rule.
 func hiddenProject(text string) bool {
 	text = strings.TrimLeftFunc(text, func(r rune) bool { return r == '\ufeff' || unicode.IsSpace(r) })
 	first, rest, _ := strings.Cut(text, "\n")
 	if strings.TrimSpace(first) != "---" {
 		return false
 	}
-	front, _, _ := strings.Cut(rest, "\n---")
+	front, _, closed := strings.Cut(rest, "\n---")
+	if !closed {
+		front, _, _ = strings.Cut(rest, "\n\n")
+	}
 	return projectLine.MatchString(front)
 }
 
