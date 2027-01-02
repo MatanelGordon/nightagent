@@ -92,10 +92,11 @@ func TestSFTPE2EQuiet(t *testing.T) {
 				case <-stop:
 					return
 				case <-time.After(300 * time.Millisecond):
-					if _, err := up.file.Write([]byte(fmt.Sprintf("part %d\n", i))); err != nil {
+					part := fmt.Sprintf("part %d\n", i)
+					if _, err := up.file.Write([]byte(part)); err != nil {
 						return
 					}
-					up.text += fmt.Sprintf("part %d\n", i)
+					up.text += part
 				}
 			}
 		}()
