@@ -1,10 +1,8 @@
-// Stub: the slice "shell" replaces this file with the real Moon mode.
+// The entry of Moon mode, loaded by src/main.ts only when it is chosen.
+import { mount } from 'svelte';
+import MoonApp from './MoonApp.svelte';
+import './moon.css';
+
 export function mountMoon(target: HTMLElement): void {
-  const note = document.createElement('p');
-  note.append('Moon mode is loading. ');
-  const back = document.createElement('a');
-  back.href = '?ui=classic';
-  back.textContent = 'Back to the classic interface';
-  note.append(back);
-  target.replaceChildren(note);
+  mount(MoonApp, { target });
 }
