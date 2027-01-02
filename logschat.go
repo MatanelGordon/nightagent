@@ -319,7 +319,7 @@ func logChatEvents() string {
 		}
 		names[area] = append(names[area], name)
 	}
-	lines := []string{"Each line is area: names. In SQL write 'step.failed'."}
+	lines := []string{"Each line is area: names. An event is area.name, as in event = 'step.failed'."}
 	for _, area := range areas {
 		lines = append(lines, area+": "+strings.Join(names[area], " "))
 	}

@@ -19,9 +19,9 @@ EVENTS
 
 EXAMPLES
 Problems: select id, time, event, step, message from logs where level in ('error','warn') order by ts desc, id desc limit 30
-Sessions: select session, step, count(*) n from logs group by 1, 2
+Count: select event, count(*) n from logs group by event order by n desc
 One session: select id, time, event, message from logs where session = '<session>' order by ts, id limit 40
-Failed commands: the same, where event = 'session.tool_failed' and step = '01a.md'
+Failed commands: select id, time, message from logs where event = 'session.tool_failed' and step = '01a.md' order by ts, id limit 40
 
 ACTIONS
 sql: run the query in "sql".
