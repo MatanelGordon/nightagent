@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sync"
 	"time"
 )
@@ -55,7 +56,12 @@ type sourceStart struct {
 	Committed map[string]bool
 	// Took names the prompts that each of these runs took from it, by token. A
 	// nil map says that every claim of a committed token counts.
-	Took    map[string]map[string]bool
+	Took map[string]map[string]bool
+	// Texts are the digests of the texts that these runs have of a prompt, by
+	// token and by its name in the source. One run can have two: one from the
+	// chain and one from the source. A step that does not know its text, of a run
+	// from before it was recorded, has an empty digest here.
+	Texts   map[string]map[string][]string
 	Trigger string
 }
 
@@ -64,6 +70,17 @@ type sourceStart struct {
 // release: the prompt of that claim did not run and must not be removed.
 func (s sourceStart) ran(token, name string) bool {
 	return s.Committed[token] && (s.Took == nil || s.Took[token][name])
+}
+
+// ranText says whether the run of a claim has this text of the prompt. Without
+// known that cannot be said: a step of that name did not record its text.
+func (s sourceStart) ranText(token, name, digest string) (same, known bool) {
+	texts := s.Texts[token][name]
+	known = len(texts) > 0 && !slices.Contains(texts, "")
+	if digest != "" && slices.Contains(texts, digest) {
+		return true, true
+	}
+	return false, known
 }
 
 type sourceLease struct {
