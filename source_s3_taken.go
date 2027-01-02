@@ -67,8 +67,10 @@ func (s *s3Source) refreshCollected(ctx context.Context, lease sourceLease, entr
 	for _, entry := range entries {
 		id := s.entryID(entry)
 		claim, ours := state.claims[id]
-		if !ours || entry.Files != nil && entry.Files.objects == nil {
-			continue // The files of a queued copy are in its claim already.
+		if !ours || entry.Copied || entry.Files != nil && entry.Files.objects == nil {
+			// The files of a queued copy are in its claim already. When they changed,
+			// another NightAgent can have the prompt by now, with a claim of its own.
+			continue
 		}
 		var objects []s3Object
 		if entry.Files != nil {
