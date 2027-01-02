@@ -122,7 +122,11 @@ One step can have several next steps. They start together when it ends, as far a
 - **After creating.** The sheet closes, the list is read again, and a note says "<name> was added." followed by the warnings of the service. If that read fails, the project of the answer is shown. The sheet stands beside the list and the empty state, not inside them, so reading the list again never drops what was typed.
 - **Remove.** The dialog "Remove <name> from NightAgent?" first reads `GET /api/projects/{id}` and shows the name and folder it finds, with the tag of that answer. **Remove** stays disabled until it is read; a read error has **Try again**. It sends `DELETE` with `If-Match` set to the tag. The folder is never touched: the note says "<name> was removed. Its folder is still there." If the tag is old (412), the list is read again and the note says "<name> was changed somewhere else, so it was not removed. The list is up to date now."; a project that is gone already ends with "<name> was already removed." When the list cannot be read after either, the note says what became of the removal and has **Read again**, which keeps the page as it is until the list is there. Another error stays in the dialog as "Not removed: <message>". **Keep the project** has the focus first; nothing closes the dialog while it removes. When the row is gone the focus goes to **New project**.
 
+## The projects folder in Folders & history
 
+**Settings › Folders & history** has the row **Projects folder**, after **Reports**, like the other folders. It says where NightAgent will make the folders of new projects, who will write there, and that it has no effect yet. A folder that is not made yet is the normal state before the first project that NightAgent makes, so the row shows a faint dot and "Not made yet", not a warning; a conflict with another folder still shows in red. Save never makes it.
+
+Five fields follow the settings of files, in the same section: **Temporary project lives for** and **Warn before the end** and **Keep in the trash for** (days), **Least free space** (GB, 0 switches it off) and **Longest clone** (text such as `10m`). Each says "No effect until NightAgent …" in its help. The words are in `web/src/pages/settings/metadata.ts`.
 
 ## Prompts without a project
 
@@ -134,3 +138,27 @@ One step can have several next steps. They start together when it ends, as far a
 - **Save and reset.** Save sends `PUT /api/output-note` with `If-Match`; the focus then returns to **Edit the note** and a line says "The note is saved. New sessions use it.", or "A prompt with an output folder gets it." while there is none. The button waits while the settings are being saved. **Reset to default** asks "Reset the output note?" and sends `DELETE` with the tag; the line says "The built-in text is used again." It is off while the built-in text is used.
 - **Conflicts and refusals.** If the file changed elsewhere (412), the drawer stays open with the typed text and a notice offers **Use the saved version** or **Keep my text**, after which **Save** replaces the version that is saved now. When the changed file can no longer be edited, the notice gives the reason and no choice. Any other refusal (422, 409, 503) shows the message of the service in the drawer and keeps the text.
 - **Leaving.** Closing, Escape, **Cancel**, a link and Back ask "Discard what you typed?" while the text is changed, and so does a reload of the page.
+
+## The form of an SFTP source
+
+**Settings › Sources › Add source › SFTP** shows only what the chosen sign-in needs.
+
+- **Sign in with** chooses a private key or a password. A key shows **Private key file** and **Private key variable**; a password shows **Password**. A saved password shows as set only, with **Replace** and **Clear**, never its value.
+- **Fetch host key** asks the server for its key without signing in and saves nothing. The result, the key type and the SHA256 fingerprint, is announced to screen readers. **Use this host key** puts the key into the form; **Test connection** and **Save** are still needed. A new host or port drops a fetched key that was not used.
+- **Read only** is on and locked for this kind.
+- **More options** holds **Read connections** (1 to 8, default 3), **Write connections** (1 to 4, default 2) and **Refresh interval** (10s to 1h, default 1m). The form refuses other values before it asks the service: "Use a whole number from 1 to 8.", "Use a time from 10s to 1h."
+- The row of an SFTP source names its folder, such as "Folder sftp://sftp.example.com/prompts", and shows its connections, such as "Connections Read 1 of 3 in use, 1 idle, limited to 2 · Write 0 of 2 in use, none open · Health OK, 1 idle", then "It connects again at HH:MM" while it waits, and the last error of each kind. Other kinds show nothing there. See [the connections of an SFTP source](SOURCES.md#the-connections-of-an-sftp-source).
+
+## The When column of Schedules
+
+The list at `#schedules` says when each schedule runs in the column **When** (`web/src/pages/schedules/when/`). `describeWhen` in `describe.ts` turns a rule into words and a few marks; `When.svelte` draws them in the table and on the cards. The page of one schedule has the words, the zone and the cron expression at its head, without the drawing. The server sends the rule as `schedule` in every item of `GET /api/schedules` and in `GET /api/schedules/{id}/status`. An older server does not, and the column then shows its `summary`.
+
+- **Daily and weekly.** The seven day letters, S M T W T F S, with the days that run filled and bold, and the time in the mono font. The letters are hidden from a screen reader, which gets the sentence instead. On a card the sentence is also visible; in the table it is not.
+- **Interval.** When it has the same times every day, such as every 6 hours: the sentence with the times, or with the first one when there are more than four, and a bar of 24 hours with a mark for each time and the labels 00, 06, 12, 18 and 24. The marks are those of the next due date, because a clock change moves them. In a zone whose clock changes the sentence says "now at" for the same reason. An interval shorter than 30 minutes has too many marks and gets a striped bar. One whose times differ from day to day, such as every 7 hours or every 2 days, has no bar, and the sentence says from when it counts. The bar is hidden from a screen reader.
+- **Cron.** The sentence in words and the expression as stored, in the mono font, in a small box that breaks anywhere. A cron that cannot be put into words shows the expression alone.
+- **Script.** The sentence and `next.js`.
+- **Zone.** A schedule in another zone than the service's shows a label such as `GMT+5:30`, with the zone name as its title in the table and beside it on a card.
+- **Problem.** The sentence of the problem stands under the rule in the normal text colour, in a box with a thin red border and a warning sign, and a hidden "Problem:" before it. The switch and the link of the schedule are described by it (`aria-describedby`).
+- **Table and cards.** The list chooses by the width of its own room, not of the window: from 800 px the table, below it the cards. A name is cut with an ellipsis and has all of it as its title, so no name, expression or error can widen the page.
+- **All schedules.** The page reads every page of the list (200 at a time), so "n of m enabled" counts all of them. When the list changes while it is read, it starts again, at most three times.
+- **Next 5 dates.** The page of one schedule shows the next five dates of the saved rule, from `POST /api/schedules/preview`, with the warnings of the answer. A script runs only after **Show next 5 dates**, and after a failure **Try again** asks once more. A disabled schedule says that nothing runs on these dates until it is enabled. An invalid schedule, or one whose settings cannot be read, has no section. The dates are asked again when the saved rule changes.
