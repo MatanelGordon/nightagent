@@ -63,14 +63,18 @@ When a change fixes old problems, lower the baseline with `LINT_BASELINE=update 
 - Add tests for new behaviour, update the docs, and add a line under `## Unreleased` in [CHANGELOG.md](CHANGELOG.md) for anything a user can see.
 - A new log event needs an entry in `events.go`, a test that causes it and a place that writes it; run `make event-docs` to write `docs/EVENTS.md` again.
 
-These checks run on every pull request to `main`: **Unit tests**, **Race tests**, **Changed tests**, **Browser tests** with its shards, and one **Lint** job per tool, including **Lint (secrets)**.
+These checks run on every pull request, whatever its base branch: **Unit tests**, **Race tests**, **Changed tests**, **Browser tests** with its shards, and one **Lint** job per tool, including **Lint (secrets)**. **Unit tests** also fails when the first visit of the UI downloads more than the limit of `make ui-check`.
+
+In a pull request into another branch than `main` the first two are named **Unit tests (stacked)** and **Race tests (stacked)**, so they do not count as the required checks of `main`.
+
+A new base branch starts no checks: the results from the old base stay on the pull request. This also happens when a base branch is merged and deleted, and GitHub moves its pull requests to the base of the merged one. So close and reopen the pull request after such a change, or push to it. Running the jobs again is not enough: that tests the old base once more.
 
 ### Make lint required
 
-**Unit tests** is the only required check. The **Lint** jobs run the pull request's own `lint.yml` and `scripts/lint/`. They hold no secret, but a pull request can change how it is linted, and only its diff shows that. So review every change to `scripts/lint/`, the linters' configs (`.golangci.yml`, `.shellcheckrc`, `ruff.toml`, `.hadolint.yaml`, `eslint.config.mjs`, `.prettierrc.json`, `.prettierignore`, `.markdownlint-cli2.jsonc`, `.gitleaks.toml`) and `.github/workflows/` with care. To make the lint jobs block a merge:
+**Unit tests** and **Race tests** are the only required checks. The **Lint** jobs run the pull request's own `lint.yml` and `scripts/lint/`. They hold no secret, but a pull request can change how it is linted, and only its diff shows that. So review every change to `scripts/lint/`, the linters' configs (`.golangci.yml`, `.shellcheckrc`, `ruff.toml`, `.hadolint.yaml`, `eslint.config.mjs`, `.prettierrc.json`, `.prettierignore`, `.markdownlint-cli2.jsonc`, `.gitleaks.toml`) and `.github/workflows/` with care. To make the lint jobs block a merge:
 
 - **In an organization on GitHub Team or Enterprise Cloud**, add an organization ruleset for this repository's `main` with **Require workflows to pass before merging**, and choose `.github/workflows/lint.yml` of this repository at `main`. GitHub then runs that file as `main` has it on every pull request, and the merge waits until its jobs pass. The lint scripts still come from the pull request, so the review above still matters.
-- **In a personal account**, as this repository is now, GitHub has no such rule. Instead, add the lint jobs that you want to block a merge, such as `Lint (go)` and `Lint (secrets)`, to **Require status checks to pass** in a repository ruleset for `main`, with GitHub Actions as their source. A pull request can still change `lint.yml`, so the review keeps the lint checks honest.
+- **In a personal account**, as this repository is now, GitHub has no such rule. Instead, add the lint jobs that you want to block a merge, such as `Lint (go)` and `Lint (secrets)`, to **Require status checks to pass** in a repository ruleset for `main`, with GitHub Actions as their source. A pull request can still change `lint.yml`, so the review keeps the lint checks honest. First give each such job another name for other base branches, as `tests.yml` does for its two required jobs. Otherwise a result for a feature branch counts for `main` once the pull request moves there.
 
 ## Secrets
 
