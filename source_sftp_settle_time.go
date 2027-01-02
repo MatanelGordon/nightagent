@@ -12,8 +12,9 @@ import (
 	"time"
 )
 
-// errSFTPUnsettled is a claim of an earlier start that Begin had no time for.
-var errSFTPUnsettled = errors.New("the time of the start was not enough to end this claim of an earlier start, so it stays claimed and the next start goes on with it")
+// errSFTPUnsettled is a claim of an earlier start that Begin did not get to, by its
+// time or by its limits (settleInstance).
+var errSFTPUnsettled = errors.New("the start had too little time or found too many claims to end this claim of an earlier start, so it stays claimed and the next start goes on with it")
 
 // errSFTPNoClock is a claimed file whose text ran, and whose age is not known.
 var errSFTPNoClock = errors.New("the time of the server is not known, so the file stays claimed and the next start looks at it again")
@@ -100,22 +101,21 @@ func (s *sftpSource) settleInTime(conn *sftpConn, start sourceStart, instance st
 	whole := conn.ctx
 	end, limited := whole.Deadline()
 	if !limited {
-		aside, err = s.settleInstance(conn, start, instance)
-		return aside, false, err
+		return s.settleInstance(conn, start, instance)
 	}
 	half, cancel := context.WithTimeout(whole, time.Until(end)/2)
 	defer cancel()
 	done := conn.use(half)
-	aside, err = s.settleInstance(conn, start, instance)
+	aside, unsettled, err = s.settleInstance(conn, start, instance)
 	done()
 	conn.ctx = whole
 	if err != nil && half.Err() != nil && whole.Err() == nil {
 		return aside, true, nil
 	}
-	return aside, false, err
+	return aside, unsettled, err
 }
 
-// unsettled names the earlier claims of this source that Begin had no time for, as
+// unsettled names the earlier claims of this source that Begin did not get to, as
 // the list of the start found them.
 func (s *sftpSource) unsettled(state *sftpLease) []sourceLeft {
 	if !state.unsettled {
