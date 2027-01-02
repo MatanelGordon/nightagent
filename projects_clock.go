@@ -279,9 +279,10 @@ func (p project) standing(end projectEnd, now time.Time, warnDays int) *projectW
 // that was edited by hand can have none, or any other, and the end could then be in
 // the past. The last activity is at most a day ahead when a warning begins. When the
 // clock went back by up to an hour, a sweep saves a start that is later than SeenAt,
-// and the rounding after a stop adds a second: the minute is for that.
+// and the rounding after a stop adds a second: the minute is enough for sixty stops
+// in a row without an hourly sweep between them.
 func (w projectWarning) startFits() bool {
-	return !w.At.Before(w.Last.Add(-clockDay)) && !w.At.After(w.SeenAt.Add(time.Hour+time.Minute))
+	return !w.At.IsZero() && !w.At.Before(w.Last.Add(-clockDay)) && !w.At.After(w.SeenAt.Add(time.Hour+time.Minute))
 }
 
 // trashAt is when the project can go to the trash at the earliest: a whole
