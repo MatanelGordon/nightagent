@@ -34,10 +34,11 @@ type project struct {
 	Origin      projectOrigin     `json:"origin"`
 	Temporary   *projectTemporary `json:"temporary"` // nil is a project that stays
 	State       string            `json:"state"`     // of the project, not of its folder
-	Created     time.Time         `json:"created"`
-	Edited      time.Time         `json:"edited"`
-	// LastRunAt is when an attempt in the project last began or ended.
+	// LastRunAt is when an attempt in the project last began or ended. It is not
+	// the last field, so that its whole line can be taken out of the file by hand.
 	LastRunAt *time.Time `json:"last_run_at,omitempty"`
+	Created   time.Time  `json:"created"`
+	Edited    time.Time  `json:"edited"`
 }
 
 // projectDefaults are the front matter keys of the same names. An empty value

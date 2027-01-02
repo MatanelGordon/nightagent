@@ -172,7 +172,7 @@ func projectOf(in projectInput) (project, error) {
 	return p.withDetails(in.Description, in.Context, in.Decisions, in.Defaults, in.OneAtATime), nil
 }
 
-// projectNow is the clock of created and edited. Tests replace it.
+// projectNow is the clock of created, edited and last_run_at. Tests replace it.
 var projectNow = time.Now
 
 // projectIDTaken refuses the ID of another project. That of a removed one

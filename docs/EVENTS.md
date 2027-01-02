@@ -478,7 +478,7 @@ What to do: Nothing to do. The step continues after the start.
 
 **warn**. The saved session is gone, or it worked in another folder than the project has now, so the step starts over.
 
-What to do: Nothing to do. What the earlier session had in mind is gone, its files are still there.
+What to do: Usually nothing to do. What the earlier session had in mind is gone, its files are still there. If the folder of the project was replaced, check that it is the right one: those files are in the old folder.
 
 | Field | Meaning |
 |---|---|

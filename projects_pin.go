@@ -16,20 +16,28 @@ import (
 const projectMovedNote = "The folder of the project changed, so a new session starts"
 
 // stepProject is the project of a step, as run.json pins it. Path and Inode are
-// of the folder of the project, not of the workdir in it: they say where the
-// saved session worked. A pin is never changed in place.
+// of the folder of the project. With Workdir they say where the saved session
+// worked. A pin is never changed in place.
 type stepProject struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
 	Machine string `json:"machine"` // "" is this machine
 	Path    string `json:"path"`
-	Inode   uint64 `json:"inode,omitempty"`   // 0 until the folder was looked at
+	Inode   uint64 `json:"inode,omitempty"` // 0 until the folder was looked at
+	// Workdir is the folder in the project that the harness works in, with its
+	// links followed, or "" for the folder of the project itself. It has no inode:
+	// a checkout of another branch and back makes such a folder again.
+	Workdir string `json:"workdir,omitempty"`
 	Problem string `json:"problem,omitempty"` // why the project could not be used
 }
 
-// pinOf is the pin of a project with what is known of it.
-func pinOf(id string, p project, inode uint64, problem *projectProblem) stepProject {
-	pin := stepProject{ID: id, Name: p.Name, Machine: p.Machine, Path: p.Path, Inode: inode}
+// pinOf is the pin of a project with what is known of it. place is empty when
+// nobody looked at the folder.
+func pinOf(id string, p project, place projectPlace, problem *projectProblem) stepProject {
+	pin := stepProject{ID: id, Name: p.Name, Machine: p.Machine, Path: p.Path, Inode: place.inode}
+	if place.folder != p.Path {
+		pin.Workdir = place.folder
+	}
 	if problem != nil {
 		pin.Problem = problem.text
 	}
@@ -45,7 +53,7 @@ func (e *engine) pinAtStart(o overrides) *stepProject {
 		return nil
 	}
 	p, problem := listedProject(e.s, e.projects.Projects, e.projectsFault, o)
-	pin := pinOf(id, p, 0, problem)
+	pin := pinOf(id, p, projectPlace{}, problem)
 	return &pin
 }
 
@@ -55,8 +63,11 @@ func (pin *stepProject) elsewhere(now stepProject) bool {
 	if pin == nil || pin.Path == "" {
 		return false
 	}
-	replaced := pin.Inode != 0 && now.Inode != 0 && pin.Inode != now.Inode
-	return pin.Machine != now.Machine || pin.Path != now.Path || replaced
+	if pin.Machine != now.Machine || pin.Path != now.Path {
+		return true
+	}
+	looked := pin.Inode != 0 && now.Inode != 0
+	return looked && (pin.Inode != now.Inode || pin.Workdir != now.Workdir)
 }
 
 // projectMoved says that the list has another folder for the project of the
@@ -66,7 +77,7 @@ func (e *engine) projectMoved(p *step) bool {
 		return false
 	}
 	i := slices.IndexFunc(e.projects.Projects, func(q project) bool { return q.ID == p.Project.ID && q.State == projectActive })
-	return i >= 0 && p.Project.elsewhere(pinOf(p.Project.ID, e.projects.Projects[i], 0, nil))
+	return i >= 0 && p.Project.elsewhere(pinOf(p.Project.ID, e.projects.Projects[i], projectPlace{}, nil))
 }
 
 // pinProject keeps on the step the folder that its attempt is about to work in,

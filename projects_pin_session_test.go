@@ -163,6 +163,83 @@ func TestProjectPinSessionFolderReplaced(t *testing.T) {
 	}
 }
 
+// A link of the workdir that leads to another folder in the project drops the
+// session too. A plain folder that was made again does not: a checkout does that.
+func TestProjectPinSessionWorkdir(t *testing.T) {
+	workdirRun := func(t *testing.T) (*placeRun, string, string) {
+		p := newPlaceRun(t, promptWith("project: shop\nworkdir: current", "Work"), nil)
+		one, two := filepath.Join(p.folder, "one"), filepath.Join(p.folder, "two")
+		must(t, os.Mkdir(one, 0700))
+		must(t, os.Mkdir(two, 0700))
+		return p, one, two
+	}
+	t.Run("another link", func(t *testing.T) {
+		p, one, two := workdirRun(t)
+		link := filepath.Join(p.folder, "current")
+		linkOrSkip(t, one, link)
+		first := p.attempt(t.Context())
+		harnessGiven(t, first)
+		want := stepProject{ID: "shop", Name: "Web shop", Path: p.folder, Inode: inodeAt(t, p.folder), Workdir: one}
+		wantPin(t, "the first attempt", p.step().Project, want)
+		must(t, os.Remove(link))
+		linkOrSkip(t, two, link)
+		p.in.session = first.session
+		second := p.attempt(t.Context())
+		harnessGiven(t, second)
+		q := p.step()
+		if second.session == first.session || movedNotes(&q) != 1 {
+			t.Errorf("session %q after %q, notes %+v", second.session, first.session, q.Events)
+		}
+		want.Workdir = two
+		wantPin(t, "the second attempt", q.Project, want)
+		if got := workedIn(t); !reflect.DeepEqual(got, []string{one, two}) {
+			t.Errorf("the harness worked in %v, want %s and %s", got, one, two)
+		}
+	})
+	t.Run("the folder made again", func(t *testing.T) {
+		p, one, _ := workdirRun(t)
+		current := filepath.Join(p.folder, "current")
+		must(t, os.Rename(one, current))
+		first := p.attempt(t.Context())
+		harnessGiven(t, first)
+		replaceFolder(t, current)
+		p.in.session = first.session
+		o := p.attempt(t.Context())
+		if q := p.step(); o.err != nil || o.session != first.session || movedNotes(&q) != 0 {
+			t.Errorf("session %q after %q, %v, notes %+v", o.session, first.session, o.err, q.Events)
+		}
+	})
+}
+
+func TestProjectPinElsewhere(t *testing.T) {
+	pin := stepProject{ID: "shop", Name: "Shop", Path: "/srv/shop", Inode: 7, Workdir: "/srv/shop/a"}
+	for name, test := range map[string]struct {
+		change func(was, now *stepProject)
+		want   bool
+	}{
+		"the same":                    {func(_, _ *stepProject) {}, false},
+		"another name":                {func(_, now *stepProject) { now.Name = "Shop 2" }, false},
+		"another path":                {func(_, now *stepProject) { now.Path = "/srv/two" }, true},
+		"another machine":             {func(_, now *stepProject) { now.Machine = "nas" }, true},
+		"another inode":               {func(_, now *stepProject) { now.Inode = 8 }, true},
+		"another workdir":             {func(_, now *stepProject) { now.Workdir = "/srv/shop/b" }, true},
+		"the project itself before":   {func(was, _ *stepProject) { was.Workdir = "" }, true},
+		"nobody looked now":           {func(_, now *stepProject) { now.Inode, now.Workdir = 0, "" }, false},
+		"nobody looked before":        {func(was, _ *stepProject) { was.Inode, was.Workdir = 0, "" }, false},
+		"no path before":              {func(was, _ *stepProject) { *was = stepProject{ID: "shop"} }, false},
+		"another path, nobody looked": {func(was, now *stepProject) { was.Inode, now.Path = 0, "/srv/two" }, true},
+	} {
+		was, now := pin, pin
+		test.change(&was, &now)
+		if got := was.elsewhere(now); got != test.want {
+			t.Errorf("%s: %t, want %t", name, got, test.want)
+		}
+	}
+	if (*stepProject)(nil).elsewhere(pin) {
+		t.Error("a step without a pin has another folder")
+	}
+}
+
 // The same folder keeps its session, also when the project has another name.
 func TestProjectPinSessionKept(t *testing.T) {
 	n := startLimitedNight(t, nil)

@@ -14,13 +14,15 @@ export type RunEvent = { at: string; status: string; note?: string };
 export type OutputState = { state: 'cut' | 'removed'; at: string; limit_mb?: number; keep_days?: number };
 // The project as the step recorded it, so the name stays readable after the project is gone. name and path are ""
 // when the project was not known. problem says why it could not be used when it was last looked up. inode is only
-// for the service: a big one is not exact in JavaScript.
+// for the service: a big one is not exact in JavaScript. workdir is the folder in the project that the step works in,
+// when it is not the folder of the project itself.
 export type StepProject = {
   id: string;
   name: string;
   machine: string;
   path: string;
   inode?: number;
+  workdir?: string;
   problem?: string;
 };
 export type RunStep = {

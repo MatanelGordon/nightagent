@@ -88,7 +88,7 @@ func (e *engine) attemptWorkdir(ctx context.Context, s *settings, j job, in *att
 		if e.projectStarts(p) != nil {
 			continue // the list changed since, or cannot be saved: the next look says which
 		}
-		return place.folder, e.pinProject(ctx, s, j, in, pinOf(p.ID, p, place.inode, nil))
+		return place.folder, e.pinProject(ctx, s, j, in, pinOf(p.ID, p, place, nil))
 	}
 }
 
@@ -102,7 +102,7 @@ func (e *engine) projectRefused(j job, o overrides, p project, problem *projectP
 	if problem.path != "" {
 		f["path"] = problem.path
 	}
-	e.pinProblem(j, pinOf(id, p, 0, problem))
+	e.pinProblem(j, pinOf(id, p, projectPlace{}, problem))
 	events.emit(projectUnavailable, where{Run: j.run, Step: j.step}, outputName(j.step, "")+" "+reason, f)
 	return err
 }

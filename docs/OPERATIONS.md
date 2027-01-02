@@ -64,9 +64,9 @@ Releases before the output folder refuse `harness.output_dir` and `harness.outpu
 Releases before the record of a project in a step ignore `project` in `run.json`. Before you go back, in this order:
 
 1. Wait until no run whose step records its project (`project` in `run.json`) is unfinished, or cancel it. The older release would go on in the wrong folder, `harness.workdir`, and with the saved session of the project.
-2. Then do what the paragraphs below say for projects: the front matter, the settings and the folders.
+2. Then do what this section says for the front matter (above) and for the projects folder (below).
 
-Finished runs can stay: the older release ignores the field. `results/.projects` can stay too: a release does not look at it. Only a build from between two releases that already had projects reads `projects.json`, and it refuses the file once a step ran in a project: take the `last_run_at` lines out of it first, or its projects stay unavailable.
+Finished runs can stay: the older release ignores the field. Do not use **Retry** or **Rerun** there on a step whose `run.json` has `project`: Retry first removes its answer and its report, and both would then start the harness with an empty prompt in `harness.workdir`. `results/.projects` can stay too: a release does not look at it. Only a build from between two releases that already had projects reads `projects.json`, and it refuses the file once a step ran in a project. Stop NightAgent and take each line with `last_run_at` out of the file first, or its projects stay unavailable.
 
 Releases before the projects folder refuse the section `projects` and the key `folders.projects`, and saving from Settings writes both. Before you go back, remove the section `projects` and `folders.projects` from the settings file (in Docker, `/config/nightagent.yaml`), and the variables `NIGHTAGENT_FOLDERS_PROJECTS` and `NIGHTAGENT_PROJECTS_*` from `nightagent.env`. The folder itself and its hidden file `.nightagent-projects` can stay. See [The projects folder](CONFIG.md#the-projects-folder).
 
