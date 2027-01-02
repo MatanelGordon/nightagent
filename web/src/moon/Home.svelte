@@ -18,6 +18,7 @@
   export let onwarm: (id: MoonPageID) => void;
   export let ongear: () => void;
   export let onlogo: (() => void) | null;
+  export let asleep = false; // another page (the sheep) covers the window and draws by itself
 
   type View = 'loading' | 'orbit' | 'plain';
   let view: View = 'plain'; // what a screen reader and a browser without scripts' graphics meet
@@ -38,7 +39,7 @@
   $: level = levelOf($moonOptions.colour[look], look);
   $: poster = posterOf(look);
   $: stones = Object.fromEntries(pages.map((page) => [page.id, paint(page.stone, level)])) as Record<MoonPageID, string>;
-  $: if (mounted) stage?.pause(covered || hidden);
+  $: if (mounted) stage?.pause(covered || hidden || asleep);
   $: if (mounted) void stage?.setLook(look).catch(() => undefined);
   $: if (mounted) stage?.tune(readTuning(location.search, $moonOptions));
   $: rebuildKey = `${$moonOptions.plain}|${$moonOptions.still}|${pages.map((page) => page.id).join()}`;
@@ -87,7 +88,7 @@
       if (turn !== building) return void next.dispose();
       stage = next;
       testHook({ stage });
-      if (covered || hidden) stage.pause(true);
+      if (covered || hidden || asleep) stage.pause(true);
       if (look !== $moonOptions.look) void stage.setLook($moonOptions.look).catch(() => undefined);
       view = 'orbit';
     } catch (error) {
@@ -195,12 +196,10 @@
   <div class="moon-poster" aria-hidden="true" style={poster ? `--picture:url(${poster})` : undefined}></div>
   {#if view !== 'plain'}{#key sky}<canvas class="moon-sky" aria-hidden="true" bind:this={canvas}></canvas>{/key}{/if}
   <header class="moon-top">
-    {#if onlogo}
-      <button type="button" class="moon-logo" data-still on:click|stopPropagation={onlogo}>NightAgent</button>
-    {:else}
-      <!-- A page that covers the home has the one h1 of the document. -->
-      <svelte:element this={covered ? 'p' : 'h1'} class="moon-logo">NightAgent</svelte:element>
-    {/if}
+    <!-- A page that covers the home has the one h1 of the document. -->
+    <svelte:element this={covered ? 'p' : 'h1'} class="moon-logo">
+      {#if onlogo}<button type="button" data-still on:click|stopPropagation={onlogo}>NightAgent</button>{:else}NightAgent{/if}
+    </svelte:element>
   </header>
   <nav aria-label="Pages" class="moon-words">
     <ul>

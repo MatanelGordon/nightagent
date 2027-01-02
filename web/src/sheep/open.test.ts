@@ -33,6 +33,17 @@ describe('the sheep page', () => {
     expect(window.history.state).toMatchObject({ nightagentSheep: true, nightagentEntry: 1 });
   });
 
+  it('tells the opener when the page closes', async () => {
+    const { openSheep } = await import('./open');
+    const closed = vi.fn();
+    await openSheep(closed);
+    const page = await screen.findByRole('dialog', { name: 'Counting sheep' });
+    expect(page).toBeVisible();
+    expect(closed).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Back to work' }));
+    expect(closed).toHaveBeenCalledOnce();
+  });
+
   it('does not open on a ctrl-click, which follows the link', async () => {
     render(Rail, { route: parseHash('#prompts'), online: true });
     const logo = screen.getByRole('link', { name: 'NightAgent' });

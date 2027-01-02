@@ -72,6 +72,10 @@ describe('events', () => {
     expect(hooks.onlogo).toHaveBeenCalledTimes(1);
     expect(hooks.onopen).toHaveBeenCalledTimes(1);
   });
+  it('keeps the heading and puts the logo button inside it', () => {
+    const { getByRole } = mount();
+    expect(getByRole('heading', { level: 1 })).toContainElement(getByRole('button', { name: 'NightAgent' }));
+  });
   it('shows the name as a heading when there is no logo action', () => {
     const { queryByRole } = mount(allMoons, { onlogo: null });
     expect(queryByRole('button', { name: 'NightAgent' })).toBeNull();

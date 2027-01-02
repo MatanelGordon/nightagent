@@ -9,6 +9,7 @@
   export let onwarm: (id: MoonPageID) => void;
   export let ongear: () => void;
   export let onlogo: (() => void) | null;
+  export let asleep = false;
 
   export const depart = (id: MoonPageID | null): void => { log.push(`depart ${id}`); };
   export const arrive = (): void => { log.push('arrive'); };

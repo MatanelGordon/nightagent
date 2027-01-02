@@ -5,7 +5,7 @@ import SheepPage from './SheepPage.svelte';
 
 let shown = false;
 
-export async function openSheep(): Promise<void> {
+export async function openSheep(onclosed?: () => void): Promise<void> {
   if (shown) return;
   shown = true;
   const host = document.createElement('div');
@@ -24,6 +24,7 @@ export async function openSheep(): Promise<void> {
     window.removeEventListener('popstate', popped);
     void unmount(app);
     host.remove();
+    onclosed?.();
     if (takeBack && window.history.state?.nightagentSheep) window.history.back();
   }
 }

@@ -80,6 +80,16 @@ describe('the stage of the home', () => {
     expect(pause).toHaveBeenLastCalledWith(false);
   });
 
+  it('pauses while the sheep page is open over it, and goes on after', async () => {
+    const { rerender } = await mount();
+    const { pause } = last().stage;
+    await waitFor(() => expect(pause).toHaveBeenLastCalledWith(false));
+    await rerender({ asleep: true });
+    expect(pause).toHaveBeenLastCalledWith(true);
+    await rerender({ asleep: false });
+    expect(pause).toHaveBeenLastCalledWith(false);
+  });
+
   it('is given back when the home goes', async () => {
     const { unmount } = await mount();
     unmount();

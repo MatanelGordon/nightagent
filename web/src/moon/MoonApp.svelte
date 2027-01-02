@@ -7,6 +7,7 @@
   import { stepTaken } from '../lib/ui/leave-guard';
   import { pages as appPages } from '../App.svelte';
   import { onRequestFailed } from '../lib/api';
+  import { notify } from '../lib/notices';
   import NoticeHost from '../lib/notices/NoticeHost.svelte';
   import { readStatus } from '../lib/page-reads';
   import { createHashRouter, parseHash, settingsAddress, type Route } from '../lib/router';
@@ -301,6 +302,19 @@
     };
   });
 
+  // ---- the sheep page ----
+  // The home stops drawing while the sheep cover the window, so two scenes never run at once.
+  let asleep = false;
+  function openSheep() {
+    asleep = true;
+    void import('../sheep/open')
+      .then((sheep) => sheep.openSheep(() => { asleep = false; }))
+      .catch(() => {
+        asleep = false;
+        notify({ tone: 'error', text: 'The sheep page could not load', detail: 'NightAgent was updated, or the connection was lost.' });
+      });
+  }
+
   // ---- names ----
   function nameOf(route: Route, moon: string): string {
     const { run, step, tab } = route.params;
@@ -325,7 +339,7 @@
 <NoticeHost />
 <div class="moon-app" data-phase={phase} style:--stone={stone || null}>
   <div class="moon-behind" inert={phase !== 'home'}>
-    <svelte:component this={homeView} bind:this={home} pages={moons} {facts} covered={phase === 'page'} onopen={(id) => open(moons.find((moon) => moon.id === id)?.hash ?? '')} onwarm={warm} ongear={() => { gearOpen = true; }} onlogo={() => void import('../sheep/open').then((m) => m.openSheep())} />
+    <svelte:component this={homeView} bind:this={home} pages={moons} {facts} covered={phase === 'page'} {asleep} onopen={(id) => open(moons.find((moon) => moon.id === id)?.hash ?? '')} onwarm={warm} ongear={() => { gearOpen = true; }} onlogo={openSheep} />
   </div>
   {#if seen}
     <PageLayer bind:this={layer} place={seen} {label} {current} {stone} {phase} banner={riskHeight} onhome={goHome}>
