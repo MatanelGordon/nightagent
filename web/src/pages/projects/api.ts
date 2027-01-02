@@ -9,8 +9,8 @@ export type InUse = {
   schedules: Array<{ id: string; name: string; enabled: boolean }>; unknown: string[];
 };
 
-// What the service says about a project now. The last five are there for a temporary project only. `held` says in
-// full sentences why its days do not count, and then the three times can be missing.
+// What the service says about a project now. From `bytes` on, only a temporary project has it. `held` has full
+// sentences. The days count when `trash_at` is there, also with such a sentence, as after a failed measurement.
 export type ProjectStatus = {
   folder: FolderStatus; branch?: string; in_use?: InUse;
   bytes?: number; measured_at?: string; last_activity?: string; expires_at?: string; trash_at?: string; warned?: boolean; held?: string[];

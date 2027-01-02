@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Project } from './api';
-import { daysLeft, saying } from './days-left';
+import { daysLeft, saying, standing } from './days-left';
 import { project } from './project-test-data';
 
 const now = new Date('2027-01-02T12:00:00Z');
@@ -28,9 +28,23 @@ describe('the days left of a temporary project', () => {
     expect(daysLeft(temporary({ trash_at: at(ms) }), now)?.words).toBe(words);
   });
 
-  it('says days not counting, with the sentences, when held', () => {
-    const left = daysLeft(temporary({ held: ['A prompt is running.'], trash_at: at(HOUR) }), now);
-    expect(left).toEqual({ words: 'days not counting', warned: false, held: ['A prompt is running.'] });
+  const ahead = 'This project was made at 2027-01-05 10:00 UTC, which is more than a day ahead, so its days are not counted. Correct the clock of this machine.';
+  const failed = 'NightAgent could not read the whole folder of this project at 2027-01-02 10:00 UTC, so no new warning begins. It tries again once a day.';
+
+  it('says days not counting, with the sentences, when the times are missing', () => {
+    expect(daysLeft(temporary({ held: [ahead] }), now)).toEqual({ words: 'days not counting', warned: false, held: [ahead] });
+  });
+
+  it('keeps the days and the warning when only the measurement failed', () => {
+    const left = daysLeft(temporary({ held: [failed], trash_at: at(2 * 24 * HOUR), warned: true }), now);
+    expect(left).toEqual({ words: '2 days left', warned: true, held: [failed] });
+    expect(saying(left!)).toBe('2 days left · ending soon');
+  });
+
+  it('begins the words of the list with a capital letter', () => {
+    expect(standing(daysLeft(temporary({ held: [ahead] }), now)!)).toBe('Days not counting');
+    expect(standing(daysLeft(temporary({}), now)!)).toBe('Not counted yet');
+    expect(standing(daysLeft(temporary({ trash_at: at(24 * HOUR) }), now)!)).toBe('1 day left');
   });
 
   it('has a word for a time that is missing without a reason', () => {

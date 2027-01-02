@@ -276,11 +276,20 @@ describe('the page of a temporary project', () => {
     expect(line).toHaveClass('text-warn');
   });
 
-  it('says days not counting and the sentences when held', async () => {
-    await page(managed(7, { held: ['A prompt is running in it.', 'Its folder is missing.'] }));
+  const ahead = 'This project was made at 2027-01-05 10:00 UTC, which is more than a day ahead, so its days are not counted. Correct the clock of this machine.';
+  const failed = 'NightAgent could not read the whole folder of this project at 2027-01-02 10:00 UTC, so no new warning begins. It tries again once a day.';
+
+  it('says days not counting and the sentence when the times are missing', async () => {
+    await page(managed(7, { held: [ahead] }));
     expect(screen.getByText('Temporary · days not counting')).toBeInTheDocument();
-    expect(screen.getByText('A prompt is running in it.')).toBeInTheDocument();
-    expect(screen.getByText('Its folder is missing.')).toBeInTheDocument();
+    expect(screen.getByText(ahead)).toBeInTheDocument();
+  });
+
+  it('keeps the days and ending soon when warned and the measurement failed', async () => {
+    await page(managed(7, { trash_at: soon, warned: true, held: [failed] }));
+    expect(screen.getByText('Temporary · 2 days left · ending soon')).toHaveClass('text-warn');
+    expect(screen.getByText(failed)).toBeInTheDocument();
+    expect(screen.queryByText(/days not counting/)).toBeNull();
   });
 
   it('says nothing for a project that is not temporary', async () => {
@@ -302,11 +311,18 @@ describe('the list with temporary projects', () => {
     expect(cells(within(table).getByRole('row', { name: /Scratch/ }))[2]).toBe('2 days left · ending soon');
   });
 
-  it('says days not counting for a held project', async () => {
-    serve(configured(7, 2), json({ items: [managed(7, { held: ['A prompt is running in it.'] })] }));
+  it('says Days not counting for a project without times', async () => {
+    serve(configured(7, 2), json({ items: [managed(7, { held: ['This project was made at 2027-01-05 10:00 UTC, which is more than a day ahead, so its days are not counted. Correct the clock of this machine.'] })] }));
     render(ProjectsSettings);
     const table = await screen.findByRole('table', { name: 'Projects' });
-    expect(cells(within(table).getByRole('row', { name: /Scratch/ }))[2]).toBe('days not counting');
+    expect(cells(within(table).getByRole('row', { name: /Scratch/ }))[2]).toBe('Days not counting');
+  });
+
+  it('keeps the days and ending soon when warned and the measurement failed', async () => {
+    serve(configured(7, 2), json({ items: [managed(7, { trash_at: soon, warned: true, held: ['NightAgent could not read the whole folder of this project at 2027-01-02 10:00 UTC, so no new warning begins. It tries again once a day.'] })] }));
+    render(ProjectsSettings);
+    const table = await screen.findByRole('table', { name: 'Projects' });
+    expect(cells(within(table).getByRole('row', { name: /Scratch/ }))[2]).toBe('2 days left · ending soon');
   });
 
   it('leaves the column out when no project is temporary', async () => {

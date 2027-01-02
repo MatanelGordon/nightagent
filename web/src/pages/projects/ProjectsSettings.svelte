@@ -7,7 +7,7 @@
   import Notice from '../../lib/ui/Notice.svelte';
   import Table from '../../lib/ui/Table.svelte';
   import { words } from '../../lib/words';
-  import { daysLeft, saying } from './days-left';
+  import { daysLeft, standing } from './days-left';
   import { sentence } from './project-form';
   import NewProject from './NewProject.svelte';
   import RemoveProject from './RemoveProject.svelte';
@@ -141,7 +141,7 @@
   $: items = data?.items ?? [];
   // The column is there only while a project of the list is temporary.
   $: anyTemporary = items.some((item) => item.temporary !== null);
-  const clock = (item: Project) => { const left = daysLeft(item, new Date()); return left ? saying(left) : '–'; };
+  const clock = (item: Project) => { const left = daysLeft(item, new Date()); return left ? standing(left) : '–'; };
   $: rows = items.map((item) => [item.name, projectBadge(item).label, ...(anyTemporary ? [clock(item)] : []), '']);
   $: actions = anyTemporary ? 3 : 2;
 </script>
