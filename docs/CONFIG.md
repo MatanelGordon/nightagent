@@ -558,7 +558,7 @@ These settings were removed: `chains.repo`, `chains.base_branch`, `chains.git_co
 
 A project is a named folder of this machine, such as **Shop site** for `/srv/shop`. **Settings › Projects** lists them with the state of each folder, and adds and removes them.
 
-Projects are not settings. They are saved in `.projects/projects.json` in the results folder (`folders.results`), and `nightagent.yaml` has no key for them. Change one with the [API](API.md#projects) (`PUT /api/projects/{id}`); Settings does not change one yet. Do not edit the file by hand while NightAgent runs. More in [Projects](PROJECTS.md).
+Projects are not settings. They are saved in `.projects/projects.json` in the results folder (`folders.results`), and `nightagent.yaml` has no key for them. Change one on its page, which its name in **Settings › Projects** opens, or with the [API](API.md#projects) (`PUT /api/projects/{id}`). Do not edit the file by hand while NightAgent runs. More in [Projects](PROJECTS.md).
 
 - The folder must exist. Adding, changing or removing a project never creates, changes or deletes a folder or a file in it (only the folder picker of Settings can make a new, empty folder, when you ask it to): removing a project keeps its entry, with the state `removed`, and leaves the folder alone. An ID of a removed project is never used again, because old runs name it. The folder of a removed project can be a project again. `?state=removed` on the list shows the removed ones.
 - A project chooses a folder and is not a sandbox: a prompt that works in it can still reach whatever the service account can. So any folder of the machine can be a project, a hidden one too. The path is stored with its links resolved.

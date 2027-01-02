@@ -8,6 +8,11 @@ describe('browserTitle', () => {
     expect(browserTitle(parseHash('#settings/models'))).toBe('Settings · NightAgent');
   });
 
+  it('names the project of its page, under Settings', () => {
+    expect(browserTitle(parseHash('#project/web-shop'))).toBe('web-shop · Settings · NightAgent');
+    expect(browserTitle(parseHash('#project/web%20shop'))).toBe('web shop · Settings · NightAgent');
+  });
+
   it('names the run of a run page and of its summary', () => {
     expect(browserTitle(parseHash('#run/2026-12-21_2239'))).toBe('2026-12-21_2239 · Runs · NightAgent');
     expect(browserTitle(parseHash('#run/2026-12-21_2239/summary'))).toBe('2026-12-21_2239 · Runs · NightAgent');

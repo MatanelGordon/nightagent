@@ -48,6 +48,20 @@ export async function readProject(id: string): Promise<{ project: Project; tag: 
   return { project: body, tag: response.headers.get('ETag') ?? '' };
 }
 
+// PUT replaces everything that can be edited, so a change names every property.
+export type ProjectChange = {
+  name: string; path: string; description: string; context: string; decisions: string;
+  defaults: { model: string; timeout: string; max_retries?: number; extra_args: string[] };
+  one_at_a_time: boolean; temporary?: { days: number };
+};
+export type SavedProject = { project: Project; tag: string; warnings: string[] };
+
+export async function updateProject(id: string, tag: string, change: ProjectChange): Promise<SavedProject> {
+  const { body, response } = await send<CreatedProject>(`projects/${encodeURIComponent(id)}`, { method: 'PUT', headers: { 'If-Match': tag }, body: JSON.stringify(change) });
+  const { warnings = [], ...project } = body;
+  return { project: project as Project, tag: response.headers.get('ETag') ?? '', warnings };
+}
+
 export function removeProject(id: string, tag: string): Promise<ProjectList> {
   return send<ProjectList>(`projects/${encodeURIComponent(id)}`, { method: 'DELETE', headers: { 'If-Match': tag }, body: '{}' }).then((answer) => answer.body);
 }

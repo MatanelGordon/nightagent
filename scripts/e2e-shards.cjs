@@ -32,5 +32,6 @@ module.exports = [
   // chain waits for working hours that really close, which takes about two minutes.
   {scripts: ['chain'], logs: ['chat', 'chat-calls', 'db', 'models', 'models-canvas']},
   // queue-requires and queue-fanout are in the shard that had no script when the first of them was added.
-  {scripts: ['queue-requires', 'queue-fanout'], logs: ['frame', 'night', 'loads']},
+  // projects is there too: this shard ended first in the last CI runs when it was added.
+  {scripts: ['queue-requires', 'queue-fanout', 'projects'], logs: ['frame', 'night', 'loads']},
 ];

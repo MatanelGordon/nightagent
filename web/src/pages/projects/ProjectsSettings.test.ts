@@ -48,6 +48,13 @@ describe('the Projects section of Settings', () => {
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
+  it('links the name of a project to its page', async () => {
+    answers(json({ items: [shop, project('a b', 'Spaced', '/srv/a')] }));
+    render(ProjectsSettings);
+    expect(await screen.findByRole('link', { name: 'Shop site' })).toHaveAttribute('href', '#project/shop');
+    expect(screen.getByRole('link', { name: 'Spaced' })).toHaveAttribute('href', '#project/a%20b');
+  });
+
   it('says No projects yet for an empty list', async () => {
     answers(json({ items: [] }));
     render(ProjectsSettings, { workdir: '/home/night/work' });

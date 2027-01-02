@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import Button from '../../lib/ui/Button.svelte';
-  import Dialog from '../../lib/ui/Dialog.svelte';
+  import DiscardDialog from './DiscardDialog.svelte';
+  import { leaveSheet } from './leave-sheet';
   import Drawer from '../../lib/ui/Drawer.svelte';
   import IconButton from '../../lib/ui/IconButton.svelte';
   import Notice from '../../lib/ui/Notice.svelte';
@@ -30,7 +31,6 @@
   let saving = false;
   let picking = false;
   let leaveOpen = false;
-  let pendingNavigation: (() => void) | null = null;
   let sheet: HTMLElement | null = null;
   let content: HTMLElement | null = null;
 
@@ -103,34 +103,12 @@
   }
 
   // While the project is being made nothing closes the sheet: its answer is still to be shown.
-  function requestClose() {
-    if (saving) return;
-    pendingNavigation = null;
-    if (dirty) leaveOpen = true; else onclose();
-  }
-  function beforeUnload(event: BeforeUnloadEvent) { if (dirty) event.preventDefault(); }
-  function navigate(event: MouseEvent) {
-    if (!dirty) return;
-    const target = (event.target as Element | null)?.closest<HTMLElement>('a[href^="#"], button[role="tab"]');
-    if (!target || sheet?.contains(target)) return;
-    event.preventDefault(); event.stopPropagation();
-    askToLeave(() => target.click());
-  }
-  function askToLeave(go: () => void) {
-    if (saving) return;
-    pendingNavigation = go;
-    leaveOpen = true;
-  }
-  function discard() {
-    const go = pendingNavigation;
-    leaveOpen = false;
-    onclose();
-    if (go) queueMicrotask(go);
-  }
-  onMount(() => guardLeave({ blocks: () => dirty, ask: askToLeave }));
+  const leave = leaveSheet({ dirty: () => dirty, busy: () => saving, sheet: () => sheet, close: () => onclose(), question: (open) => leaveOpen = open });
+  const requestClose = leave.requestClose;
+  onMount(() => guardLeave({ blocks: () => dirty, ask: leave.ask }));
 </script>
 
-<svelte:window on:beforeunload={beforeUnload} on:click|capture={navigate} />
+<svelte:window on:beforeunload={leave.beforeUnload} on:click|capture={leave.navigate} />
 <Drawer open framed bind:node={sheet} bind:body={content} label="New project" {requestClose} {onclose}>
   <header slot="header" class="flex min-h-14 flex-none items-center gap-2 border-b border-line px-4">
     <h2 class="heading min-w-0 flex-1 truncate">New project</h2>
@@ -150,4 +128,4 @@
   </footer>
 </Drawer>
 {#if picking}<FolderPicker name="project" path={path.trim().startsWith('/') ? path.trim() : ''} onuse={choose} onclose={() => picking = false} />{/if}
-{#if leaveOpen}<Dialog title="Discard what you typed?" onclose={() => leaveOpen = false}><p class="mt-2 text-muted">The new project has not been created.</p><svelte:fragment slot="actions"><button type="button" class="btn" data-autofocus on:click={() => leaveOpen = false}>Keep editing</button><button type="button" class="btn-danger" on:click={discard}>Discard</button></svelte:fragment></Dialog>{/if}
+{#if leaveOpen}<DiscardDialog text="The new project has not been created." onkeep={() => leaveOpen = false} ondiscard={leave.discard} />{/if}
