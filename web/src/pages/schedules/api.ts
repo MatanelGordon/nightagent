@@ -32,18 +32,22 @@ const RESTARTS = 3;
 // One walk over the pages. It stops at a cursor that comes twice, so a server that repeats itself cannot hold it.
 async function readPages(query: Record<string, string>): Promise<ScheduleList> {
   let first: ScheduleList | null = null;
-  const items: ScheduleSummary[] = [];
+  const items = new Map<string, ScheduleSummary>();
   const seen = new Set<string>();
   let cursor = '';
   do {
     const page = await requestJSON<ScheduleList>(`schedules?${new URLSearchParams({ ...query, limit: PAGE_SIZE, ...(cursor ? { cursor } : {}) })}`);
     first ??= page;
-    items.push(...(page.items ?? []));
+    for (const item of page.items ?? []) {
+      // A schedule that started between two pages moved to a later place: the later copy is the newer one.
+      items.delete(item.id);
+      items.set(item.id, item);
+    }
     cursor = page.next_cursor ?? '';
     if (seen.has(cursor)) break;
     seen.add(cursor);
   } while (cursor);
-  return { capabilities: first.capabilities, items };
+  return { capabilities: first.capabilities, items: [...items.values()] };
 }
 
 // listAllSchedules reads all pages, for a list that counts them. When the list changes between two pages
@@ -57,14 +61,12 @@ export async function listAllSchedules(query: Record<string, string> = {}): Prom
   }
 }
 
-// previewDates asks for the next five dates of a definition. Only a script sends its script.
-export const previewDates = (definition: ScheduleDefinition) => {
-  const settings = definition.settings;
-  return requestJSON<{ occurrences: Array<{ at: string }>; warnings: Array<{ message: string }> }>('schedules/preview', {
+// previewDates asks for the next five dates of a rule. Only a script rule sends its script.
+export const previewDates = (timezone: string, schedule: Rule, script?: string) =>
+  requestJSON<{ occurrences: Array<{ at: string }>; warnings: Array<{ message: string }> }>('schedules/preview', {
     method: 'POST',
-    body: { timezone: settings?.timezone, schedule: settings?.schedule, ...(settings?.schedule.type === 'script' ? { script: definition.script } : {}), count: 5 }
+    body: { timezone, schedule, ...(schedule.type === 'script' ? { script } : {}), count: 5 }
   });
-};
 
 // zones is the list of the shared time-zone control, the same in Working hours, Schedules and Activity.
 export const zones = availableZones;

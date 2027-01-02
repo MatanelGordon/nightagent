@@ -1,7 +1,6 @@
 <script lang="ts">
   // The next five dates of the saved definition, as the editor shows them before saving.
-  import { onDestroy } from 'svelte';
-  import { nightly, relative } from '../../../lib/format';
+  import { nightly, plural, relative } from '../../../lib/format';
   import { previewDates, type ScheduleDefinition } from '../api';
 
   export let definition: ScheduleDefinition;
@@ -13,8 +12,9 @@
   let phase: 'idle' | 'working' | 'done' | 'failed' = 'idle';
   let problem = '';
   let request = 0;
-  let alive = true;
   let askedFor = '';
+  // After a failure the dates can be asked for again.
+  let failed = false;
 
   $: settings = definition.settings;
   $: shown = !!settings && state !== 'invalid';
@@ -30,38 +30,41 @@
     warnings = [];
     problem = '';
     phase = 'idle';
+    failed = false;
     if (ask) void load();
   }
 
   async function load() {
+    if (!settings || phase === 'working') return;
     const mine = ++request;
     phase = 'working';
     try {
-      const answer = await previewDates(definition);
-      if (!alive || mine !== request) return;
+      const answer = await previewDates(settings.timezone, settings.schedule, definition.script);
+      if (mine !== request) return;
       dates = answer.occurrences ?? [];
       warnings = answer.warnings ?? [];
       phase = 'done';
+      failed = false;
     } catch (reason) {
-      if (!alive || mine !== request) return;
+      if (mine !== request) return;
       problem = reason instanceof Error ? reason.message : String(reason);
       phase = 'failed';
+      failed = true;
     }
   }
 
-  onDestroy(() => { alive = false; });
 </script>
 
 {#if shown && settings}
   <section class="panel mt-5 p-4" aria-labelledby="next-dates-title" data-next-dates>
     <h2 id="next-dates-title" class="heading">Next 5 dates</h2>
     {#if !settings.enabled}<p class="mt-2 text-muted">This schedule is disabled, so nothing runs on these dates until you enable it.</p>{/if}
-    {#if phase === 'idle' && isScript}
-      <p class="mt-2 text-muted">These dates come from next.js, which runs when you ask for them.</p>
-      <button class="btn mt-3" type="button" on:click={load}>Show next 5 dates</button>
-    {:else if phase === 'working' || phase === 'idle'}<p class="mt-2 text-muted" role="status">Working out the dates…</p>
-    {:else if phase === 'failed'}<p class="mt-2 text-muted" role="status">The next dates could not be shown: {problem}</p>
-    {:else}
+    {#if isScript}<p class="mt-2 text-muted">These dates come from next.js, which runs when you ask for them.</p>{/if}
+    <!-- The line is always there, so that a screen reader hears each change of it. -->
+    <p class={phase === 'idle' || phase === 'done' ? 'sr-only' : 'mt-2 text-muted [overflow-wrap:anywhere]'} role="status">{#if phase === 'working'}Working out the dates…{:else if phase === 'failed'}The next dates could not be shown: {problem}{:else if phase === 'done'}{plural(dates.length, 'date')}{/if}</p>
+    <!-- The button stays while it works, so that the focus stays on it. -->
+    {#if isScript || failed}<button class="btn mt-3" type="button" aria-disabled={phase === 'working'} on:click={load}>{failed ? 'Try again' : 'Show next 5 dates'}</button>{/if}
+    {#if phase === 'done'}
       <ol class="mt-2 divide-y divide-line" aria-label="Next dates">
         {#each dates as date}<li class="flex flex-wrap items-baseline gap-x-3 py-1.5"><span class="font-mono text-sm">{nightly(date.at, { timeZone: settings.timezone })}</span><span class="text-xs text-muted">{relative(date.at)}</span></li>{/each}
       </ol>

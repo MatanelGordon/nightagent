@@ -1,5 +1,5 @@
 import type { Rule, ScheduleIssue } from '../api';
-import { cronWords, weekdaysWords } from './cron';
+import { clock, cronWords, joinList, weekdaysWords } from './cron';
 
 export type WhenInput = { type: string; summary?: string; timezone: string; schedule?: Rule | null; issue?: ScheduleIssue | null };
 export type WhenView = {
@@ -99,6 +99,13 @@ function stripOf(anchorMs: number, seconds: number, offsetMs: number): number[] 
   return [...minutes].sort((a, b) => a - b);
 }
 
+// The times of an interval that are the same every day: all of them when they are few, or the first one.
+function stripWords(strip: number[]): string {
+  const times = strip.map((minute) => clock(Math.floor(minute / 60), minute % 60));
+  if (times.length === 1) return ` at ${times[0]}`;
+  return times.length <= 4 ? `, at ${joinList(times)}` : `, first at ${times[0]} each day`;
+}
+
 function countedFrom(zone: string, anchorMs: number): string {
   const wall = wallClock(zone, anchorMs);
   return wall ? `, counted from ${wall.day} ${MONTH_NAMES[wall.month - 1]} ${wall.year} ${pad(wall.hour)}:${pad(wall.minute)}` : '';
@@ -116,7 +123,9 @@ function intervalView(rule: Rule, zone: string | undefined, at: number, summary:
   const view: WhenView = { kind: 'interval', sentence: repeatsDaily ? words : words + (zone ? countedFrom(zone, anchorMs) : '') };
   if (seconds < DENSE_BELOW_SECONDS) return { ...view, dense: true };
   const wall = wallClock(zone, at);
-  return repeatsDaily && wall ? { ...view, strip: stripOf(anchorMs, seconds, wall.offsetMs) } : view;
+  if (!repeatsDaily || !wall) return view;
+  const strip = stripOf(anchorMs, seconds, wall.offsetMs);
+  return { ...view, sentence: words + stripWords(strip), strip };
 }
 
 function ruleView(rule: Rule, zone: string | undefined, at: number, summary: string): WhenView {

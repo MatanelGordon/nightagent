@@ -72,14 +72,28 @@ describe('NextDates', () => {
     expect(screen.getByRole('list', { name: 'Next dates' }).querySelectorAll('li')).toHaveLength(1);
   });
 
-  it('changes nothing when the answer comes after the page was left', async () => {
+  it('can ask again after a failure', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(answer({ error: 'Out of reach.' }, 503)).mockResolvedValueOnce(answer()));
+    render(NextDates, { definition: make() });
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('list', { name: 'Next dates' })).toBeVisible();
+    expect(screen.queryByText(/could not be shown/)).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('keeps the button of a script with its focus, asks once at a time and tells a screen reader that the dates are there', async () => {
     let finish: (response: Response) => void = () => undefined;
     vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((done) => { finish = done; })));
-    const view = render(NextDates, { definition: make() });
-    await waitFor(() => expect(calls()).toBe(1));
-    view.unmount();
+    render(NextDates, { definition: make({ type: 'script' }) });
+    const line = screen.getByRole('status');
+    const button = screen.getByRole('button', { name: 'Show next 5 dates' });
+    const user = userEvent.setup();
+    await user.click(button);
+    expect(line).toHaveTextContent('Working out the dates…');
+    await user.click(button);
+    expect(calls()).toBe(1);
     finish(answer());
-    await new Promise((done) => setTimeout(done, 20));
-    expect(document.body).not.toHaveTextContent('Next 5 dates');
+    await waitFor(() => expect(line).toHaveTextContent('5 dates'));
+    expect(screen.getByRole('button', { name: 'Show next 5 dates' })).toHaveFocus();
   });
 });

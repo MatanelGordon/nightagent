@@ -546,9 +546,10 @@ describe('the When column', () => {
     serve([kolkata, daily]);
     render(SchedulesPage);
     await screen.findAllByRole('link', { name: /Far/ });
-    expect(screen.getAllByText('GMT+5:30')).toHaveLength(2);
+    // The card names the zone, because no title can show under the link that covers it.
+    expect(screen.getByText('Asia/Kolkata · GMT+5:30')).toBeInTheDocument();
     expect(screen.queryByText('GMT+0')).toBeNull();
-    expect(screen.getAllByText('GMT+5:30')[0]).toHaveAttribute('title', 'Asia/Kolkata');
+    expect(screen.getByText('GMT+5:30')).toHaveAttribute('title', 'Asia/Kolkata');
   });
 
   it('keeps an older schedule without a rule readable by its summary', async () => {
@@ -564,7 +565,7 @@ describe('the When column', () => {
     expect(table.parentElement).toHaveClass('hidden', '@min-[800px]:block');
     expect(cards.parentElement).toHaveClass('@container');
     expect(table.className).not.toContain('min-w-[620px]');
-    for (const name of screen.getAllByText('Build check')) expect(name).toHaveAttribute('title', 'Build check');
+    for (const name of screen.getAllByText('Build check')) expect(name.closest('a')).toHaveAttribute('title', 'Build check');
   });
 
   it('counts and lists the schedules of every page', async () => {
@@ -604,5 +605,47 @@ describe('the When column', () => {
     await new Promise((done) => setTimeout(done, 20));
     expect(screen.queryByRole('link', { name: /Older/ })).toBeNull();
     expect(screen.getAllByRole('link', { name: /Newer/ }).length).toBeGreaterThan(0);
+  });
+
+  it('does not show an answer for the filter before under the new one, nor end its loading', async () => {
+    let poll!: () => void;
+    const real = window.setInterval.bind(window);
+    vi.spyOn(window, 'setInterval').mockImplementation(((handler: () => void, timeout?: number) => {
+      if (timeout !== 5000) return real(handler, timeout);
+      poll = handler;
+      return 0;
+    }) as typeof setInterval);
+    const waiting: Array<(response: Response) => void> = [];
+    const listOf = (name: string) => json({ capabilities, items: [{ ...daily, id: name, name }], next_cursor: '' });
+    vi.mocked(fetch).mockResolvedValueOnce(listOf('First')).mockImplementation(() => new Promise<Response>((done) => { waiting.push(done); }));
+    render(SchedulesPage);
+    await screen.findAllByRole('link', { name: /First/ });
+    poll();
+    poll();
+    await new Promise((done) => setTimeout(done, 20));
+    expect(waiting, 'a poll waits for the one before it').toHaveLength(1);
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Problems' }));
+    await waitFor(() => expect(waiting).toHaveLength(2));
+    waiting[0](listOf('Everything'));
+    await new Promise((done) => setTimeout(done, 20));
+    expect(screen.queryByText('Everything')).toBeNull();
+    expect(screen.getByText('Loading schedules…')).toBeVisible();
+    waiting[1](listOf('Broken'));
+    expect((await screen.findAllByRole('link', { name: /Broken/ })).length).toBeGreaterThan(0);
+    poll();
+    await waitFor(() => expect(waiting).toHaveLength(3));
+    vi.mocked(window.setInterval).mockRestore();
+  });
+
+  it('polls again after a while when a poll hangs', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let asked = 0;
+    vi.mocked(fetch).mockImplementation(() => ++asked === 1 ? Promise.resolve(json({ capabilities, items: [schedule], next_cursor: '' })) : new Promise<Response>(() => undefined));
+    render(SchedulesPage);
+    await screen.findAllByRole('link', { name: /Build check/ });
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(asked).toBe(2);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(asked).toBe(3);
   });
 });

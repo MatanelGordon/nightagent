@@ -77,7 +77,7 @@ export function parseCron(expression: string): CronSets | null {
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
-const clock = (hour: number, minute: number) => `${pad(hour)}:${pad(minute)}`;
+export const clock = (hour: number, minute: number) => `${pad(hour)}:${pad(minute)}`;
 
 export function joinList(items: string[]): string {
   return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
@@ -191,7 +191,8 @@ function daysWords(sets: CronSets): string {
   return `${ofMonth}, and also ${also}${inMonths}`;
 }
 
-// Returns the rule in words, or '' when the server would refuse the expression.
+// Returns the rule in words, or '' when the text cannot be read as five fields. A rule that never matches a date
+// still gets its words: the server says what is wrong with it.
 export function cronWords(expression: string): string {
   const sets = parseCron(expression);
   if (!sets) return '';

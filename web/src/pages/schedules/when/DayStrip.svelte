@@ -1,6 +1,7 @@
 <script lang="ts">
   // The 24 hours of a day as a bar: a mark for each time, or stripes when the times are too many to tell apart.
-  // The sentence beside it says the same, so the drawing is hidden from a screen reader.
+  // The sentence beside it says the times, or the first one when there are many, so the drawing is hidden from a
+  // screen reader.
   export let marks: number[] = [];
   export let dense = false;
 

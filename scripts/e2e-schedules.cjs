@@ -186,6 +186,10 @@ async function whenSchedules({page, goto, heading, scheduled}) {
       await page.getByRole('link', {name:'When daily'}).first().waitFor({timeout:limit(10000)});
       await checkWhenList(page, width, table);
     }
+    // The viewport is still 390 px wide. The name has no space to break at.
+    await goto('schedules/when-long-name');
+    await heading(longName).waitFor();
+    assert.ok(await page.locator('h1').evaluate(name => name.scrollWidth <= name.clientWidth + 1), 'the long name leaves its place at 390 px');
     await goto('schedules/when-daily');
     await heading('When daily').waitFor();
     await page.waitForFunction(() => document.querySelectorAll('section[aria-labelledby="next-dates-title"] li').length === 5, null, {timeout:limit(10000)});

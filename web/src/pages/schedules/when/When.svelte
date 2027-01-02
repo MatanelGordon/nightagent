@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The When of a schedule in a card, in the table and on its own page. It shows what describeWhen found.
+  // The When of a schedule in a card and in the table. It shows what describeWhen found.
   import Icon from '../../../lib/ui/Icon.svelte';
   import DayStrip from './DayStrip.svelte';
   import type { WhenView } from './describe';
@@ -9,7 +9,7 @@
   export let errorId = '';
   // In a table the sentence of a day line is only for a screen reader: the letters and the time show it.
   export let compact = false;
-  // The name of the zone, for the title of the offset.
+  // The name of the zone: beside the offset on a card, whose link covers every title, and the title of the offset in a table.
   export let zone = '';
 
   const letters = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
@@ -32,7 +32,7 @@
     <code class="mt-1 block font-mono text-xs">next.js</code>
   {:else if view.kind === 'unknown' && !view.sentence}<span class="text-faint">—</span>
   {/if}
-  {#if view.offset}<span class="mt-1 inline-block rounded-ctl border border-line px-1.5 text-xs text-muted" title={zone || undefined}>{view.offset}</span>{/if}
+  {#if view.offset}<span class="mt-1 inline-block max-w-full break-words rounded-ctl border border-line px-1.5 text-xs text-muted" title={zone || undefined}>{compact || !zone ? view.offset : `${zone} · ${view.offset}`}</span>{/if}
   {#if view.error}
     <p id={errorId || undefined} class="mt-1 flex items-start gap-1.5 rounded-ctl border border-bad/60 px-2 py-1 text-xs text-fg [overflow-wrap:anywhere]"><span class="mt-px flex-none text-bad"><Icon name="warn" /></span><span><span class="sr-only">Problem:</span>{" "}{view.error}</span></p>
   {/if}

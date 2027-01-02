@@ -101,8 +101,14 @@ describe('listAllSchedules', () => {
     const fetcher = vi.fn(async () => page(0, 1, 'same'));
     vi.stubGlobal('fetch', fetcher);
     const list = await listAllSchedules();
-    expect(list.items.length).toBeLessThanOrEqual(2);
+    expect(list.items).toHaveLength(1);
     expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps one copy, the later one, of a schedule that moved to a later page while the list was read', async () => {
+    const answer = (ids: string[], name: string, next_cursor: string) => Response.json({ items: ids.map((id) => ({ id, name })), capabilities: {}, next_cursor });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(answer(['moves', 'a'], 'old', 'c1')).mockResolvedValueOnce(answer(['b', 'moves'], 'new', '')));
+    expect((await listAllSchedules()).items.map(({ id, name }) => `${id} ${name}`)).toEqual(['a old', 'b new', 'moves new']);
   });
 });
 
@@ -112,11 +118,10 @@ describe('previewDates', () => {
   it('sends the zone and the rule, and the script only for a script', async () => {
     const fetcher = vi.fn(async () => Response.json({ occurrences: [{ at: 'a' }], warnings: [] }));
     vi.stubGlobal('fetch', fetcher);
-    const definition = { id: 'x', prompt: '', script: 'print()', settings: { version: 1, name: 'x', enabled: true, timezone: 'Asia/Tokyo', schedule: { type: 'script' } } };
-    await previewDates(definition);
+    await previewDates('Asia/Tokyo', { type: 'script' }, 'print()');
     const body = () => JSON.parse(String((fetcher.mock.calls.at(-1) as unknown as [string, RequestInit])[1].body));
     expect(body()).toEqual({ timezone: 'Asia/Tokyo', schedule: { type: 'script' }, script: 'print()', count: 5 });
-    await previewDates({ ...definition, settings: { ...definition.settings, schedule: { type: 'daily', at: '09:00' } } });
+    await previewDates('Asia/Tokyo', { type: 'daily', at: '09:00' }, 'print()');
     expect(body()).toEqual({ timezone: 'Asia/Tokyo', schedule: { type: 'daily', at: '09:00' }, count: 5 });
   });
 });

@@ -33,29 +33,46 @@
   let applied = false;
   $: first = !applied && !!data && data.items.length === 0;
 
-  // Reading all pages takes time. An answer to an older question must not replace one that is already shown.
+  // Reading all pages takes time. Only an answer for the filters that were asked for last is shown, and not
+  // over a newer one.
+  let question = '';
   let asking = 0;
   let shown = 0;
+  // A poll waits for the one before it, but not for ever: a request that hangs must not stop the list.
+  const POLL_PATIENCE_MS = 30_000;
+  let pollingSince = 0;
   const whenOf = (item: ScheduleSummary, zone: string) => describeWhen(item, { serviceZone: zone, at: item.next_at || undefined });
   const errorId = (kind: string, index: number) => `schedule-error-${kind}-${index}`;
 
   async function load(background = false) {
     if (!background) loading = true;
     const mine = ++asking;
+    const asked = filtered;
+    const filters = { q, state, type };
+    const key = JSON.stringify(filters);
+    question = key;
+    const outdated = () => !pageActive() || key !== question || mine < shown;
     try {
-      const asked = filtered;
-      const next = await listAllSchedules({ q, state, type });
-      if (!pageActive() || mine < shown) return;
+      const next = await listAllSchedules(filters);
+      if (outdated()) return;
       shown = mine;
       data = next;
       applied = asked;
       error = '';
       resolve('load:schedules');
     } catch (reason) {
-      if (!pageActive() || mine < shown) return;
+      if (outdated()) return;
       if (data) notify({ tone: 'error', text: 'Schedules could not be updated. Try again or check the Activity page.', key: 'load:schedules' });
       else error = reason instanceof Error ? reason.message : String(reason);
-    } finally { if (pageActive()) loading = false; }
+    } finally { if (pageActive() && key === question) loading = false; }
+  }
+
+  async function pollList() {
+    const now = Date.now();
+    if (pollingSince && now - pollingSince < POLL_PATIENCE_MS) return;
+    pollingSince = now;
+    await load(true);
+    if (pollingSince === now) pollingSince = 0;
   }
 
   function openToggle(item: ScheduleSummary) {
@@ -87,7 +104,7 @@
 
   onMount(() => {
     load();
-    poll = setInterval(() => load(true), 5000);
+    poll = setInterval(pollList, 5000);
     return () => { if (poll) clearInterval(poll); };
   });
 </script>
@@ -118,7 +135,7 @@
         {@const note = view.error ? errorId('card', index) : undefined}
         <li class="relative py-3">
           <div class="flex min-w-0 items-start gap-3">
-            <a class="min-h-11 min-w-0 flex-1 after:absolute after:inset-0" href={`#schedules/${encodeURIComponent(item.id)}`} aria-describedby={note}><span class="link block truncate font-medium" title={item.name}>{item.name}</span><span class="block truncate font-mono text-xs text-faint">{item.id}</span></a>
+            <a class="min-h-11 min-w-0 flex-1 after:absolute after:inset-0" href={`#schedules/${encodeURIComponent(item.id)}`} title={item.name} aria-describedby={note}><span class="link block truncate font-medium">{item.name}</span><span class="block truncate font-mono text-xs text-faint">{item.id}</span></a>
             <Switch class="relative z-10" label={`${item.name} enabled`} checked={item.enabled} onchange={() => openToggle(item)} aria-describedby={note} />
           </div>
           <div class="mt-1"><When {view} zone={item.timezone} errorId={note} /></div>

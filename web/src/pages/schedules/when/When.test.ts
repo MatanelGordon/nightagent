@@ -63,7 +63,7 @@ describe('When', () => {
   it('shows the offset with the zone as its title, only when there is one', () => {
     const view: WhenView = { kind: 'interval', sentence: 'Every 6 hours', strip: [0], offset: 'GMT+5:30' };
     const first = show(view, { zone: 'Asia/Kolkata' });
-    expect(screen.getByText('GMT+5:30')).toHaveAttribute('title', 'Asia/Kolkata');
+    expect(screen.getByText('Asia/Kolkata · GMT+5:30')).toBeVisible();
     first.unmount();
     show({ ...view, offset: undefined });
     expect(screen.queryByText(/GMT/)).toBeNull();
