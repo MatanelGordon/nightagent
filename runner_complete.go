@@ -21,6 +21,7 @@ func (e *engine) complete(j job, s *settings, o outcome, end attemptEnd) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	delete(e.workers, j)
+	delete(e.folderWaits, j)
 	r := e.getRun(j.run)
 	p := r.getStep(j.step)
 	now := time.Now()
@@ -43,6 +44,8 @@ func (e *engine) complete(j job, s *settings, o outcome, end attemptEnd) {
 	case end.unsaved:
 		// NightAgent runs on, so this is no step.interrupted. persist wrote
 		// run.state_failed, and the step stays running until a restart queues it.
+	case errors.Is(o.err, errFolderWaitStopped):
+		e.endAtStopTime(r, p, save, now)
 	case errors.Is(o.err, context.Canceled):
 		transition(r, p, change{event: stepInterrupted, state: "queued", note: "Interrupted by service shutdown", message: stepTitle(p) + " was interrupted by the stop of NightAgent and runs again after the start", fields: fields{"attempt": p.Attempts, "err": "NightAgent stopped during the attempt"}, save: save}, now)
 	case isBudget(s, o):

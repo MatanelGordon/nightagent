@@ -138,8 +138,7 @@ func (e *engine) advance(r *run, owner bool, now time.Time) bool {
 		case p.Attempts == 0 && stopped:
 			endNotStarted(r, p, save, "stop time reached", now)
 		case stopped:
-			e.queueReport(p)
-			transition(r, p, change{event: stepFailed, state: "failed", note: "Execution window closed before the next attempt", message: stepTitle(p) + " failed, because the stop time came before its next attempt", fields: endedByTime(p, "stop_time", "the stop time came before the next attempt", now), save: save}, now)
+			e.endAtStopTime(r, p, save, now)
 		case p.Status == "waiting_for_budget" && !r.Cutoff.IsZero() && !now.Before(r.Cutoff):
 			e.queueReport(p)
 			transition(r, p, change{event: stepFailed, state: "failed", note: "Budget retry cutoff reached", message: stepTitle(p) + " failed, because the usage limit did not end before the cutoff", fields: endedByTime(p, "cutoff", "the cutoff came while the step waited for a usage limit", now), save: save}, now)
@@ -187,6 +186,13 @@ func noteFinished(r *run, now time.Time) {
 
 // stepTitle names a step in a message: its file without .md.
 func stepTitle(p *step) string { return outputName(p.Name, "") }
+
+// endAtStopTime fails a step that waited, for its next attempt or for its
+// output folder, when the stop time came. The caller holds e.mu.
+func (e *engine) endAtStopTime(r *run, p *step, save func() error, now time.Time) {
+	e.queueReport(p)
+	transition(r, p, change{event: stepFailed, state: "failed", note: "Execution window closed before the next attempt", message: stepTitle(p) + " failed, because the stop time came before its next attempt", fields: endedByTime(p, "stop_time", "the stop time came before the next attempt", now), save: save}, now)
+}
 
 // endedByTime are the fields of a step that failed because its time ran out.
 func endedByTime(p *step, cause, err string, now time.Time) fields {

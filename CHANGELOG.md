@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A step that goes on with its session, after a usage limit, a retry or a restart, waits for an output folder that does not answer, for example on a share that restarts: it looks again every 5 seconds, for at most 15 minutes, and then goes on with the same session. Before, it failed after 4 seconds, and **Retry** started the prompt over. The step stays **Running** in its lane and says **Waiting for the folder**; the API has `waits_for: "folder"`, and Activity shows `step.folder_waiting` (warn) and `step.folder_answered`. A new session still fails at once, and so does a folder that is refused.
 - A step that you canceled stays canceled when its answer cannot be saved, for example on a full share. Before, it turned failed, and a step behind it that needs no success ran on. Activity now shows `step.answer_not_saved` (warn) for it, with the name of the answer file.
 - The panel of the Queue is at least 280 px high on a desktop, so one step no longer stands in a narrow strip; it grows with its content, and on a phone the cards stand one under the other as before. In a list, a card shows whole where its step stands or what it waits for, and up to two lines of the prompt or the answer, in place of one line cut short; the cards of the Flow view keep their size.
 - **Add a prompt** names its three sources **New prompt**, **Upload** and **Drafts**; before, "Write" stood above the editor's own tab **Write**, and "Drafts/Shares" named one list with two words.

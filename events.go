@@ -320,6 +320,20 @@ var (
 			field("retry_at", "When it tries again"),
 			sourceOfStep,
 		}})
+	stepFolderWaiting = define(eventDef{Name: "step.folder_waiting", Level: "warn",
+		Meaning: "The step goes on with its session, but its output folder does not answer. It is waiting for the folder and looks again every few seconds",
+		Hint:    "Check that the disk or the network share is there. Nothing else to do: the step goes on by itself.",
+		Fields: []fieldDef{
+			field("dir", "The output folder"),
+			field("limit_s", "After how many seconds without an answer the step fails"),
+			sourceOfStep,
+		}})
+	stepFolderAnswered = define(eventDef{Name: "step.folder_answered", Level: "info",
+		Meaning: "The output folder that the step waited for answers again, so the step goes on with its session",
+		Fields: []fieldDef{
+			field("waited_s", "Seconds from the start of the wait, with the time the run was paused"),
+			sourceOfStep,
+		}})
 	stepRetrying = define(eventDef{Name: "step.retrying", Level: "warn",
 		Meaning: "An attempt failed and another one follows",
 		Hint:    "Nothing to do. It tries again at the time shown.",

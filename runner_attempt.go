@@ -129,10 +129,17 @@ func (e *engine) attempt(ctx context.Context, j job, s *settings, in attemptInpu
 		defer func() { _ = removeAttemptFiles(input.FilesPath) }()
 	}
 	input.ContextPath = availableContext(s)
-	// No retry: a person has to look at a refused folder first. The step keeps
+	// A session that goes on waits for a folder that does not answer. No retry
+	// otherwise: a person has to look at a refused folder first. The step keeps
 	// its session and its folder then. An attempt that was canceled meanwhile
 	// ends as any canceled one.
-	if err := checkedOutputDir(ctx, s, attemptOutputPlace(s, input, in.session, in.told)); err != nil {
+	place := attemptOutputPlace(s, input, in.session, in.told)
+	err = checkedOutputDir(ctx, s, place)
+	var silent *outputSilent
+	if place.resumed && errors.As(err, &silent) {
+		err = e.waitForFolder(ctx, s, j, in, place)
+	}
+	if err != nil {
 		return outcome{err: err, final: ctx.Err() == nil}, end
 	}
 	if in.session == "" {

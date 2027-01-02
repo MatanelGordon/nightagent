@@ -6,9 +6,18 @@ export const laneWait = {
   text: 'Waiting for a free lane',
   help: 'It is ready. Prompts at once (Settings, Harness) are all in use.'
 } as const;
-// laneWords are those words for the Status of a step that waits for a lane, and nothing for any other step.
-export const laneWords = (step: { status: string; waits_for?: 'lane' }): { label?: string; help?: string } =>
-  step.status === 'queued' && step.waits_for === 'lane' ? { label: laneWait.text, help: laneWait.help } : {};
+// folderWait are the words of a running step whose output folder does not answer.
+export const folderWait = {
+  text: 'Waiting for the folder',
+  help: 'Its output folder does not answer. It goes on by itself when the disk or the network share is back.'
+} as const;
+// laneWords are those words for the Status of a step that waits for a lane or for its folder, and nothing for any
+// other step.
+export const laneWords = (step: { status: string; waits_for?: 'lane' | 'folder' }): { label?: string; help?: string } =>
+  step.status === 'queued' && step.waits_for === 'lane' ? { label: laneWait.text, help: laneWait.help }
+    : step.status === 'running' && step.waits_for === 'folder' ? { label: folderWait.text, help: folderWait.help } : {};
+// standingHelp is the hover text of a standing that is one of those words, and '' for any other.
+export const standingHelp = (standing: string): string => [laneWait, folderWait].find((wait) => wait.text === standing)?.help ?? '';
 
 export const flowStates: Record<FlowState, { word: string; dot: string; icon: string; pill: string }> = {
   running: { word: words.running, icon: 'play', pill: 'text-running bg-running/10', dot: 'bg-running animate-pulse' },
