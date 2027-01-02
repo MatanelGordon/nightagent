@@ -6,8 +6,12 @@ export type View = Point & Size;
 export const EDGE = 8;
 // A box that would cover another one stands this far beside and below it: its title bar stays in sight.
 export const STEP: Point = { x: 24, y: 32 };
-// Below a box at its usual place: the phone navigation, the Save bar of Settings and the boxes that follow.
-const BELOW = 160;
+// A page marks a fixed bar that a box must not cover (the phone navigation, the Save bar of Settings) with this attribute.
+const FLOOR = '[data-notice-floor]';
+// The phone navigation is 64 px high: without a marked bar the boxes stand above it.
+const NAVIGATION = 64;
+// Room for the boxes that follow: each stands STEP.y lower than the one before, and three steps are shown.
+const FOLLOWING = 3;
 
 // Where a box was last moved to. The next message opens there, until the page is loaded again.
 export const lastPlace: { at: Point | null } = { at: null };
@@ -29,10 +33,19 @@ export function clamp(at: Point, box: Size, seen: View): Point {
   return { x: within(at.x, box.width, seen.x, seen.width), y: within(at.y, box.height, seen.y, seen.height) };
 }
 
+// The lowest line a box may reach: the top of the highest bar that is in sight, or the navigation's height above the lower edge.
+export function floor(seen: View): number {
+  const edge = seen.y + seen.height;
+  const tops = [...document.querySelectorAll(FLOOR)].map((bar) => bar.getBoundingClientRect())
+    .filter((rect) => rect.width > 0 && rect.height > 0 && rect.bottom > seen.y && rect.top < edge)
+    .map((rect) => rect.top);
+  return Math.min(edge - NAVIGATION, ...tops);
+}
+
 // The usual place: low, at the left edge of the page beside the navigation.
 export function home(box: Size, seen: View): Point {
   const page = document.getElementById('main')?.getBoundingClientRect().left ?? 0;
-  return { x: page + 2 * EDGE, y: seen.y + seen.height - BELOW - box.height };
+  return { x: page + 2 * EDGE, y: floor(seen) - FOLLOWING * STEP.y - box.height };
 }
 
 export function stepped(from: Point, step: number): Point {

@@ -59,6 +59,15 @@ describe('schedule pages', () => {
     expect(screen.getByRole('alertdialog', { name: 'Disable schedule' })).toBeVisible();
   });
 
+  it('shows the name of a schedule as a link on the phone card as in the table', async () => {
+    location.hash = '#schedules';
+    render(SchedulesPage);
+    const card = (await screen.findByRole('list', { name: 'Schedules' })).querySelector('li')!;
+    const name = within(card).getByText(schedule.name);
+    expect(name).toHaveClass('link');
+    expect(within(card).getByText(schedule.id)).not.toHaveClass('link');
+  });
+
   it('filters with the shared search field, state chips and a select that ask the server again', async () => {
     render(SchedulesPage);
     const filters = await screen.findByRole('search', { name: 'Filter schedules' });
