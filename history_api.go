@@ -76,17 +76,20 @@ func (e *engine) historyRoutes(parts []string) (map[string]historyHandler, histo
 
 // historyFilter is what the list keeps.
 type historyFilter struct {
-	search, status, run string
-	recurring           *bool
+	search, status, run, project string
+	recurring                    *bool
 }
 
 func historyFilterOf(query url.Values) (historyFilter, error) {
-	f := historyFilter{search: query.Get("q"), status: query.Get("status"), run: query.Get("run")}
+	f := historyFilter{search: query.Get("q"), status: query.Get("status"), run: query.Get("run"), project: query.Get("project")}
 	if f.status != "" && !slices.Contains(historyStatuses, f.status) {
 		return f, invalidRequest("Unknown status.")
 	}
 	if f.run != "" && !safeName(f.run) {
 		return f, invalidRequest("Invalid run ID.")
+	}
+	if f.project != "" && projectAddressID(f.project) != nil {
+		return f, invalidRequest("Invalid project ID.")
 	}
 	switch query.Get("recurring") {
 	case "":
@@ -105,6 +108,7 @@ func (f historyFilter) keeps(r *run, st *step) bool {
 		schedule = r.Origin.ScheduleID
 	}
 	return (f.run == "" || r.ID == f.run) && (f.status == "" || st.Status == f.status) &&
+		(f.project == "" || st.Project != nil && st.Project.ID == f.project) &&
 		(f.recurring == nil || *f.recurring == (r.Origin != nil)) &&
 		(f.search == "" || matchesText(f.search, r.ID, st.Name, st.Slug, schedule, st.Source))
 }
@@ -113,6 +117,20 @@ func (f historyFilter) keeps(r *run, st *step) bool {
 type historyPick struct {
 	r  *run
 	st *step
+}
+
+// pickSteps are the steps that keep accepts, newest run first and the steps of
+// a run in their order. The caller holds e.mu.
+func (e *engine) pickSteps(keep func(*run, *step) bool) []historyPick {
+	var picks []historyPick
+	for _, r := range e.runs {
+		for _, st := range r.Steps {
+			if keep(r, st) {
+				picks = append(picks, historyPick{r, st})
+			}
+		}
+	}
+	return picks
 }
 
 // historyList lists the steps whose copies are kept, newest run first and the
@@ -126,14 +144,7 @@ func (e *engine) historyList(_ http.ResponseWriter, req *http.Request, _ history
 	}
 	s, since, sinceErr := e.historyMarker()
 	e.mu.Lock()
-	var picks []historyPick
-	for _, r := range e.runs {
-		for _, st := range r.Steps {
-			if r.Archive == nil && filter.keeps(r, st) {
-				picks = append(picks, historyPick{r, st})
-			}
-		}
-	}
+	picks := e.pickSteps(func(r *run, st *step) bool { return r.Archive == nil && filter.keeps(r, st) })
 	chosen, next, err := page(picks, func(p historyPick) string { return p.r.ID + "/" + p.st.Name }, query)
 	entries := make([]pastPrompt, 0, len(chosen))
 	for _, p := range chosen {
