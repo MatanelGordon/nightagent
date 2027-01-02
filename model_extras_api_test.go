@@ -348,7 +348,7 @@ func TestModelExtrasStandIn(t *testing.T) {
 			Body    json.RawMessage
 		}
 		must(t, json.NewDecoder(response.Body).Decode(&calls))
-		response.Body.Close()
+		_ = response.Body.Close()
 		if len(calls) != 1 || calls[0].Headers.Get("X-Gateway-Key") != extraSecretOne || !strings.Contains(string(calls[0].Body), want) {
 			t.Errorf("GET %s = %+v", path, calls)
 		}

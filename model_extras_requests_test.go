@@ -201,7 +201,7 @@ func TestModelExtrasLeaveOwnBytes(t *testing.T) {
 	for _, config := range []modelConfig{{URL: raw.url}, {URL: raw.url, ExtraHeaders: map[string]string{}}} {
 		response, err := newModelClient(config).post(context.Background(), completions, input)
 		must(t, err)
-		response.Body.Close()
+		_ = response.Body.Close()
 	}
 	want, err := json.Marshal(input)
 	must(t, err)
