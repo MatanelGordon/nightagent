@@ -381,12 +381,13 @@ func (e *engine) collectSource(src source, start sourceStart, holds map[sourceHo
 			continue
 		}
 		if reason := unread[p.Name]; reason != nil { // Its text is not known, so it has no issue yet.
-			if errors.Is(reason, errPromptGone) {
-				continue
-			}
-			if hold, queued := holdOf(holds, sourceID, p.Name, ""); queued {
+			gone := errors.Is(reason, errPromptGone)
+			// One that is gone can be back before the claim, when another NightAgent
+			// had it for a moment. Only an SFTP claim keeps a text that nobody knows; in
+			// the other sources a prompt that comes back is a new one.
+			if hold, queued := holdOf(holds, sourceID, p.Name, ""); queued && (!gone || config.Kind == "sftp") {
 				item.takeQueued(entryByName[p.Name], hold)
-			} else {
+			} else if !gone {
 				item.leaveWritten(entryByName[p.Name], waits[p.Chain])
 			}
 			continue

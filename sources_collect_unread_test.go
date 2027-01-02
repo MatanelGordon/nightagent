@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -42,9 +43,9 @@ func TestSourceCollectQueuedOriginalTimeChanges(t *testing.T) {
 	unreadNothing(t, start)
 }
 
-// The original changes in every read, so it is claimed without its text. The
-// next start compares it with the run: the same text is deleted, and another one
-// never ran, so it goes back and runs.
+// The original changes in every read, so it is claimed without its text, and the
+// rest of its chain waits. The next start compares it with the run: the same text
+// is deleted, and another one never ran, so it goes back and runs before that rest.
 func TestSourceCollectQueuedOriginalStaysUnread(t *testing.T) {
 	for what, text := range map[string]string{"only its time changed": "", "it has another text": "the new text"} {
 		t.Run(what, func(t *testing.T) {
@@ -53,28 +54,73 @@ func TestSourceCollectQueuedOriginalStaysUnread(t *testing.T) {
 			e, start := sftpWritingEngine(t, server)
 			sftpQueueCopy(t, e, "1a-x.md")
 			server.writing("1a-x.md")
+			log := captureEvents(t)
 			ran, err := start()
-			if slices.Sort(ran); err != nil || !slices.Equal(ran, []string{"next", "the text"}) {
+			if err != nil || !slices.Equal(ran, []string{"the text"}) {
 				t.Fatalf("the run has %q, %v", ran, err)
+			}
+			if text := keptReports(log); !strings.Contains(text, "2a-next.md") || !strings.Contains(text, "being_written") {
+				t.Fatalf("2a-next.md is not reported:\n%s", text)
 			}
 			server.onLook(nil)
 			kept := server.files(t, "/prompts")
-			if len(kept) != 1 || !strings.Contains(kept[0], "/"+sftpClaimsFolder+"/") || !strings.HasSuffix(kept[0], "/1a-x.md=the text") {
+			if len(kept) != 2 || kept[1] != "/prompts/2a-next.md=next" || !strings.Contains(kept[0], "/"+sftpClaimsFolder+"/") || !strings.HasSuffix(kept[0], "/1a-x.md=the text") {
 				t.Fatalf("files on the server = %q, want the original claimed", kept)
 			}
-			if text == "" {
-				unreadNothing(t, start)
-				server.wantFiles(t)
-				return
+			want := []string{"next"}
+			if text != "" {
+				want = []string{text, "next"}
+				server.do(t, func(conn *sftpConn) {
+					name, _, _ := strings.Cut(kept[0], "=")
+					sftpTestPut(t, conn, name, text)
+					must(t, conn.Chtimes(name, time.Now(), time.Now().Add(-time.Hour)))
+				})
 			}
-			server.do(t, func(conn *sftpConn) {
-				name, _, _ := strings.Cut(kept[0], "=")
-				sftpTestPut(t, conn, name, text)
-				must(t, conn.Chtimes(name, time.Now(), time.Now().Add(-time.Hour)))
-			})
-			if ran, err = start(); err != nil || !slices.Equal(ran, []string{text}) {
+			if ran, err = start(); err != nil || !slices.Equal(ran, want) {
 				t.Fatalf("the next run has %q, %v", ran, err)
 			}
+			server.wantFiles(t)
+		})
+	}
+}
+
+// The original is gone when the start reads it, because another NightAgent has it
+// for a moment. When it is back before the claim, it is claimed and does not run
+// again. When it is really gone, nothing waits for it and nothing is reported.
+func TestSourceCollectQueuedOriginalGoneAtTheRead(t *testing.T) {
+	for what, back := range map[string]bool{"it is back before the claim": true, "it is really gone": false} {
+		t.Run(what, func(t *testing.T) {
+			server := startSFTPClaimServer(t)
+			server.put(t, "1a-x.md", "the text", "2a-next.md", "next")
+			e, start := sftpWritingEngine(t, server)
+			sftpQueueCopy(t, e, "1a-x.md")
+			looked, claiming := false, false
+			server.onLook(func(_, name string) error {
+				if name != "/prompts/1a-x.md" || claiming {
+					return nil
+				}
+				if !looked && !back {
+					must(t, server.cmd.Filecmd(sftp.NewRequest("Remove", name)))
+				}
+				looked = true
+				return os.ErrNotExist
+			})
+			server.hook(func(method, _, _ string) error {
+				claiming = claiming || method == "Mkdir"
+				return nil
+			}, nil)
+			log := captureEvents(t)
+			ran, err := start()
+			if slices.Sort(ran); err != nil || !slices.Equal(ran, []string{"next", "the text"}) || !looked || !claiming {
+				t.Fatalf("the run has %q, %v", ran, err)
+			}
+			if !back {
+				server.wantFiles(t)
+				if kept := append(log.named("prompt.kept"), log.named("source.skipped")...); len(kept) != 0 {
+					t.Fatalf("reports = %+v", kept)
+				}
+			}
+			unreadNothing(t, start)
 			server.wantFiles(t)
 		})
 	}

@@ -10,20 +10,24 @@ import (
 // originals would stay and run again. So only its own name chain waits.
 
 // chainsNotRead are the name chains with a prompt that could not be read, each
-// with the error that names its first one. A prompt whose copy runs from the
-// queue is no step of its chain, so it holds nothing back.
+// with the error that names its first one. One whose copy runs from the queue and
+// that is gone holds nothing back. One that still changes does: its new text may
+// be a step that has to run before the others.
 func (item *sourceCollection) chainsNotRead(parsed []prompt, unread map[string]error, queued func(name string) bool) map[string]error {
 	chains := map[string]error{}
 	for _, p := range parsed {
 		reason := unread[p.Name]
-		if reason == nil || chains[p.Chain] != nil || queued(p.Name) {
+		if reason == nil || chains[p.Chain] != nil {
 			continue
 		}
 		if errors.Is(reason, errPromptGone) {
+			if queued(p.Name) {
+				continue
+			}
 			chains[p.Chain] = fmt.Errorf("%s: %w: it disappeared while the start read the folder, so the rest of its chain stays there, and the next start takes it", item.reportName(p.Name), errPromptGone)
 			continue
 		}
-		chains[p.Chain] = fmt.Errorf("%s: %w and may still be uploaded, so it stays in its source with its chain, and the next start takes it", item.reportName(p.Name), errSFTPBeingWritten)
+		chains[p.Chain] = fmt.Errorf("%s: %w and may still be uploaded, so its chain stays in its source, and the next start takes it", item.reportName(p.Name), errSFTPBeingWritten)
 	}
 	return chains
 }
