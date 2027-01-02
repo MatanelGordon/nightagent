@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"strings"
 	"testing"
 	"time"
 
@@ -177,5 +178,66 @@ func TestSFTPEditRenameCutAtEveryStep(t *testing.T) {
 				break
 			}
 		}
+	}
+}
+
+// The server does a rename of an edit and answers with an error.
+func TestSFTPEditRenameDoneAndAnsweredWithAnError(t *testing.T) {
+	for _, answer := range []error{sftp.ErrSSHFxNoSuchFile, sftp.ErrSSHFxFailure} {
+		for _, failing := range []string{"Rename", "PosixRename"} {
+			_, src, hooks, listed := startSFTPWriteEdit(t)
+			hooks.set(nil, func(op, _ string) error {
+				if op == failing {
+					return answer
+				}
+				return nil
+			})
+			if err := src.renamePrompt(context.Background(), "", listed, "b.md", []byte("new"), false); err != nil {
+				t.Fatalf("%s, %v: a rename that was done = %v", failing, answer, err)
+			}
+			hooks.holds(t, "/prompts/b.md", "new")
+			if _, there := hooks.files(t)["/prompts/a.md"]; there {
+				t.Fatalf("%s, %v: both names are there", failing, answer)
+			}
+		}
+		// The way back is done too, so the error says nothing of the new name.
+		_, src, hooks, listed := startSFTPWriteEdit(t)
+		hooks.set(func(op, _ string) error {
+			if op == "PosixRename" {
+				return sftp.ErrSSHFxPermissionDenied
+			}
+			return nil
+		}, func(op, name string) error {
+			if op == "Rename" && name == "/prompts/b.md" {
+				return answer
+			}
+			return nil
+		})
+		err := src.renamePrompt(context.Background(), "", listed, "b.md", []byte("new"), false)
+		if !errors.Is(err, fs.ErrPermission) || strings.Contains(err.Error(), "may have the name") {
+			t.Fatalf("%v: error = %v, want only the refusal", answer, err)
+		}
+		hooks.holds(t, "/prompts/a.md", "old")
+	}
+}
+
+// Another NightAgent claims the prompt right before the rename, and somebody
+// uploads a prompt with the new name: that one is not moved.
+func TestSFTPEditMovesNoPromptOfAnotherBack(t *testing.T) {
+	_, src, hooks, listed := startSFTPWriteEdit(t)
+	hooks.set(func(op, name string) error {
+		if op == "Rename" && name == "/prompts/a.md" {
+			hooks.remove(t, "/prompts/a.md")
+			hooks.file(t, "/prompts/b.md", "theirs")
+			return sftp.ErrSSHFxNoSuchFile
+		}
+		return nil
+	}, nil)
+	if err := src.renamePrompt(context.Background(), "", listed, "b.md", []byte("new"), false); !errors.Is(err, errRenameHeld) {
+		t.Fatalf("error = %v, want errRenameHeld", err)
+	}
+	hooks.holds(t, "/prompts/b.md", "theirs")
+	if _, there := hooks.files(t)["/prompts/a.md"]; there {
+		t.Fatal("the prompt of another program was moved")
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"path"
 )
 
 // settle ends a write that failed with cause: it finds out whether the file has
@@ -19,10 +20,17 @@ import (
 // before. What decides is the removal of the temp file. Once that worked, the
 // rename has nothing left to move and can never happen. If the temp file is
 // gone already, the rename took it: no other program knows its random name, and
-// a sweep takes only files that are a day old.
+// a sweep takes only files that are a day old. That counts for a refusal too: a
+// server whose disk is behind a network can do a rename, lose the answer, try
+// again and then say "no such file".
 func (p *sftpPut) settle(conn *sftpConn, cause error, answered bool) (result error, settled bool) {
 	if !p.made {
 		return cause, true
+	}
+	// This can be another connection, some time later. A link in the place of the
+	// temp folder would lead the removal away. A missing folder holds no temp file.
+	if err := sftpCheckFolders(conn, p.Root, sftpOwnFolder, sftpTempFolder); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, false
 	}
 	if p.replacing {
 		return p.settleReplacing(conn, cause, answered)
@@ -32,7 +40,7 @@ func (p *sftpPut) settle(conn *sftpConn, cause error, answered bool) (result err
 	if err != nil && !gone {
 		return nil, false
 	}
-	if !p.sent || answered || p.Replace && !gone {
+	if !p.sent || !gone && (answered || p.Replace) {
 		return cause, true
 	}
 	// A server may do a rename that never replaces as a second name and then
@@ -42,59 +50,62 @@ func (p *sftpPut) settle(conn *sftpConn, cause error, answered bool) (result err
 	switch {
 	case err != nil:
 		return nil, false
-	case there && gone:
+	case gone && there:
 		return nil, true
 	case gone:
 		return sftpUncertain(cause), true // it was renamed, and then replaced or removed by another
 	case !there:
 		return cause, true
-	}
-	// Both names were there. Another program can have taken the final one in the
-	// same second with a file of the same size, so here the text decides.
-	if p.Size > sftpSegmentBytes {
+	case p.Size > sftpSegmentBytes:
+		// Both names were there, and another program can have taken the final one
+		// in the same second with a file of the same size. The text is too long
+		// to compare.
 		return sftpUncertain(cause), true
-	}
-	same, err := p.holdsText(conn)
-	switch {
-	case err != nil:
-		return nil, false
-	case !same:
-		return cause, true
 	}
 	return nil, true
 }
 
 // settleReplacing is settle once the old file may be deleted: the temp file may
-// be the only copy, so it goes only when the final name certainly has a file.
+// be the only copy, so it goes only when the final name certainly has its text.
+// Something else there, such as a folder that another program made meanwhile, is
+// no reason to delete it.
 func (p *sftpPut) settleReplacing(conn *sftpConn, cause error, answered bool) (result error, settled bool) {
 	conn.allow(sftpAnswerBytes)
 	_, err := conn.Lstat(p.temp)
-	if errors.Is(err, fs.ErrNotExist) {
-		there, err := p.arrived(conn)
-		switch {
-		case err != nil:
-			return nil, false
-		case there:
-			return nil, true
-		}
-		return sftpUncertain(cause), true
-	}
-	if err != nil {
+	gone := errors.Is(err, fs.ErrNotExist)
+	if err != nil && !gone {
 		return nil, false
 	}
-	if answered {
-		switch _, err = conn.Lstat(p.full); {
-		case err == nil: // the old file, which the server would not delete, or a new one of another program
-			return cause, sftpRemoveFile(conn, p.temp) == nil
-		case !errors.Is(err, fs.ErrNotExist):
-			return nil, false
-		}
+	if !gone && !answered {
+		return p.keep(conn, cause), true
 	}
-	return p.keeps(cause), true
+	there, err := p.arrived(conn)
+	switch {
+	case err != nil:
+		return nil, false
+	case gone && there:
+		return nil, true
+	case gone:
+		return sftpUncertain(cause), true
+	case !there || p.Size > sftpSegmentBytes:
+		return p.keep(conn, cause), true
+	}
+	return nil, sftpRemoveFile(conn, p.temp) == nil
+}
+
+// keep leaves the temp file as the only copy, under a name that sftpSweepTemp
+// never takes, also when the server learns to rename atomically one day. If the
+// new name cannot be given, the file stays under the old one.
+func (p *sftpPut) keep(conn *sftpConn, cause error) error {
+	if kept := p.temp + sftpKeptEnd; sftpMoveNew(conn, p.temp, kept) == nil {
+		p.temp = kept
+	}
+	return p.keeps(cause)
 }
 
 // arrived says whether the final name has the file of this write: a rename
-// keeps the size and the time.
+// keeps the size and the time. Another file can have both as well, so the text
+// is compared too, unless it is longer than one segment.
 func (p *sftpPut) arrived(conn *sftpConn) (bool, error) {
 	conn.allow(sftpAnswerBytes)
 	info, err := conn.Lstat(p.full)
@@ -104,7 +115,13 @@ func (p *sftpPut) arrived(conn *sftpConn) (bool, error) {
 	if err != nil {
 		return false, conn.problem(err)
 	}
-	return info.Mode().IsRegular() && sftpVersion(info) == p.version, nil
+	if !info.Mode().IsRegular() || sftpVersion(info) != p.version {
+		return false, nil
+	}
+	if p.Size > sftpSegmentBytes {
+		return true, nil
+	}
+	return p.holdsText(conn)
 }
 
 // holdsText says whether the final name has the text of this write, which is at
@@ -116,6 +133,9 @@ func (p *sftpPut) holdsText(conn *sftpConn) (bool, error) {
 	}
 	conn.allow(p.Size + sftpAnswerBytes)
 	file, err := conn.Open(p.full)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil // taken since the look
+	}
 	if err != nil {
 		return false, conn.problem(err)
 	}
@@ -151,7 +171,7 @@ func (s *sftpSource) settleLater(ctx context.Context, put *sftpPut, cause error,
 		return result
 	case put.replacing:
 		return put.keeps(cause)
-	case put.sent && !answered:
+	case put.sent:
 		return sftpUncertain(cause)
 	}
 	// The final name is as it was. The reason why the temp file could not be
@@ -168,7 +188,7 @@ func (p *sftpPut) keeps(cause error) error {
 }
 
 func (p *sftpPut) tempName() string {
-	return sftpOwnFolder + "/" + sftpTempFolder + "/" + p.temp[len(p.temp)-32:]
+	return sftpOwnFolder + "/" + sftpTempFolder + "/" + path.Base(p.temp)
 }
 
 // sftpCut shortens a name inside a sentence.

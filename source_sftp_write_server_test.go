@@ -28,6 +28,21 @@ type sftpWriteHooks struct {
 	after  func(op, name string) error // the same, after it was done
 	lie    func(op, name string, info os.FileInfo) os.FileInfo
 	asked  map[string]int
+	led    map[string]string // folders that swap replaced, and where the links lead
+}
+
+// behind is where a name below a swapped folder leads. The server of the tests
+// follows no link in the middle of a name when it looks at a file or deletes
+// one, and a real one does.
+func (h *sftpWriteHooks) behind(name string) string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for folder, target := range h.led {
+		if rest, below := strings.CutPrefix(name, folder+"/"); below {
+			return target + "/" + rest
+		}
+	}
+	return name
 }
 
 // sftpWriteInfo is a file with another size or time than it has.
@@ -119,6 +134,9 @@ func (h *sftpWriteHooks) Filelist(request *sftp.Request) (lister sftp.ListerAt, 
 
 func (h *sftpWriteHooks) Lstat(request *sftp.Request) (lister sftp.ListerAt, err error) {
 	err = h.around("Lstat", request.Filepath, func() (err error) {
+		name := request.Filepath
+		request.Filepath = h.behind(name)
+		defer func() { request.Filepath = name }()
 		if lister, err = h.list.(sftp.LstatFileLister).Lstat(request); err == nil {
 			lister, err = h.told("Lstat", request.Filepath, lister)
 		}
@@ -139,7 +157,12 @@ func (h *sftpWriteHooks) Filewrite(request *sftp.Request) (writer io.WriterAt, e
 }
 
 func (h *sftpWriteHooks) Filecmd(request *sftp.Request) error {
-	return h.around(request.Method, request.Filepath, func() error { return h.cmd.Filecmd(request) })
+	return h.around(request.Method, request.Filepath, func() error {
+		if request.Method == "Remove" || request.Method == "Rmdir" {
+			request.Filepath = h.behind(request.Filepath)
+		}
+		return h.cmd.Filecmd(request)
+	})
 }
 
 func (h *sftpWriteHooks) PosixRename(request *sftp.Request) error {
@@ -198,6 +221,18 @@ func (h *sftpWriteHooks) file(t *testing.T, name, content string) {
 	must(t, err)
 	_, err = writer.WriteAt([]byte(content), 0)
 	must(t, err)
+}
+
+// swap moves a folder away and puts a link to another one in its place.
+func (h *sftpWriteHooks) swap(t *testing.T, folder, target string) {
+	t.Helper()
+	request := sftp.NewRequest("Rename", folder)
+	request.Target = "/moved-away"
+	must(t, h.cmd.Filecmd(request))
+	h.link(t, folder, target)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.led = map[string]string{folder: target}
 }
 
 func (h *sftpWriteHooks) remove(t *testing.T, name string) {

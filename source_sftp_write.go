@@ -201,11 +201,14 @@ func (p *sftpPut) open(conn *sftpConn) (*sftp.File, error) {
 		p.made = true
 		file, err := conn.OpenFile(p.temp, os.O_WRONLY|os.O_CREATE|os.O_EXCL)
 		if err != nil {
+			// A server that still answers refused it: what has the name, if
+			// anything, is not ours and is not removed.
+			p.made = !conn.stillAnswers()
 			return nil, fmt.Errorf("a temporary file cannot be made: %w", conn.problem(err))
 		}
 		// Before the text, so that nobody else can read it meanwhile.
-		if err = file.Chmod(sftpFileMode); err != nil && !sftpUnsupported(err) {
-			return nil, errors.Join(fmt.Errorf("the mode of %s cannot be set: %w", p.name, conn.problem(err)), conn.problem(file.Close()))
+		if err = sftpSetMode(conn, file, p.name); err != nil {
+			return nil, errors.Join(err, conn.problem(file.Close()))
 		}
 		return file, nil
 	}
@@ -298,6 +301,11 @@ func (p *sftpPut) replaceInSteps(conn *sftpConn) error {
 		}
 		p.replacing = true
 		if err = sftpRemoveFile(conn, p.full); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			// Only when the same old file is still there, nothing was done and the
+			// temp file is not needed.
+			if now, lookErr := conn.Lstat(p.full); lookErr == nil && now.Mode() == info.Mode() && sftpVersion(now) == sftpVersion(info) {
+				p.sent, p.replacing = false, false
+			}
 			return err
 		}
 	}

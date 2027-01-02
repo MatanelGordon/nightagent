@@ -103,7 +103,7 @@ func (p *sftpPool) do(ctx context.Context, class sftpConnClass, first bool, fn f
 	defer cancel(nil)
 	call, stop := context.WithTimeout(base, p.callTimeout)
 	defer stop()
-	afterYield := false // the health connection gave way to the last dial of this call
+	afterYield := false  // the health connection gave way to the last dial of this call
 	order := new(uint64) // the arrival number of the call, kept across a refused dial
 	if first {
 		order = nil // the timed health run goes ahead of every call

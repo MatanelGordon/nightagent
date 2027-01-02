@@ -352,6 +352,8 @@ func TestSFTPWriteSweepsOldLeftovers(t *testing.T) {
 			changed = now.Add(-23 * time.Hour)
 		} else if strings.HasSuffix(name, future) {
 			changed = now.Add(100 * time.Hour)
+		} else if name+"/" == folder {
+			changed = now // the age is counted from here
 		}
 		return sftpWriteInfo{FileInfo: info, size: info.Size(), changed: changed}
 	})
