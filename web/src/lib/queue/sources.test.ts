@@ -112,6 +112,23 @@ describe('source helpers', () => {
     expect(sourcePlace(sftp, 'outputs')).toBe('');
   });
 
+  it.each([
+    ['the default port', { host: 'sftp.example.com', port: 22, path: '/prompts', outputs: '/answers' }, 'sftp://sftp.example.com/answers'],
+    ['another port', { host: 'sftp.example.com', port: 2222, path: '/prompts', outputs: '/srv/answers' }, 'sftp://sftp.example.com:2222/srv/answers'],
+    ['an IPv6 address', { host: '2001:db8::1', path: '/prompts', outputs: '/answers' }, 'sftp://[2001:db8::1]/answers'],
+    ['no answers folder', { host: 'h', path: '/prompts', outputs: '' }, ''],
+    ['no host', { host: '', path: '/prompts', outputs: '/answers' }, '']
+  ])('shows the answers place of an SFTP source: %s', (_name, fields, place) => {
+    const sftp = source('depot', { kind: 'sftp', fields });
+    expect(sourcePlace(sftp, 'outputs')).toBe(place);
+  });
+
+  it('sends the answers of an SFTP source back only when it has an answers folder', () => {
+    const fields = { host: 'h', path: '/prompts', outputs: '/answers' };
+    expect(answerPlace('depot', [share, source('depot', { kind: 'sftp', fields })])).toBe('Answer goes back to depot');
+    expect(answerPlace('depot', [share, source('depot', { kind: 'sftp', read_only: true, fields: { ...fields, outputs: '' } })])).toBe('Answer stays in NightAgent');
+  });
+
   it('uses the API of the prompt\'s own source, and today\'s routes for the share', async () => {
     const fetcher = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response('{}', { status: 200 }));
     await readPrompt('', 'a b.md', fetcher);

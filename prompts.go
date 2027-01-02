@@ -54,6 +54,8 @@ type prompt struct {
 	FilesPath   string         `json:"-"`
 	ContextPath string         `json:"-"`
 	HasFiles    bool           `json:"has_files,omitempty"`
+	// OriginalLeft is the place where the original of a copy from the chain stays.
+	OriginalLeft string `json:"-"`
 	// RequiresSuccess is what its front matter says, or its entry of the chain.
 	RequiresSuccess bool `json:"requires_success,omitempty"`
 }

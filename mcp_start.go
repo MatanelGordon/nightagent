@@ -124,7 +124,7 @@ func (e *engine) namedFiles(ctx context.Context) (files []startFile, warnings []
 		whole := true
 		for _, item := range items {
 			switch {
-			case item.parsed.Ignored || item.Queued:
+			case item.parsed.Ignored || item.Queued || item.left:
 			case item.Issue != "" || item.FilesIssue != "":
 				whole = false
 				warnings = append(warnings, fmt.Sprintf("%s in source %s cannot run (%s), so the start leaves this source out.", item.Name, config.ID, strings.TrimSuffix(item.Issue+item.FilesIssue, ".")))

@@ -18,7 +18,11 @@ const (
 	sftpListBytes = 4 << 20
 )
 
-var errSFTPReadOnly = errors.New("an SFTP source is read only: NightAgent writes nothing to it")
+var errSFTPReadOnly = errors.New("this SFTP source is read only: NightAgent writes nothing to it")
+
+// errSFTPReadChanged is a prompt that somebody writes to while it is read, or of
+// which the server sent only a part. Another read can give its text.
+var errSFTPReadChanged = errors.New("it changed while it was read")
 
 // sftpList returns the prompts of a folder: its regular .md files with a name
 // that is one path element. A link, a folder and a hidden file are left out.
@@ -76,11 +80,14 @@ func sftpRead(conn *sftpConn, base, name string, limit int64) ([]byte, sourceEnt
 	if !before.Mode().IsRegular() {
 		return nil, sourceEntry{}, fmt.Errorf("%s is not a regular file", name)
 	}
-	if before.Size() > limit {
+	if before.Size() < 0 || before.Size() > limit {
 		return nil, sourceEntry{}, fmt.Errorf("%s is larger than %d bytes", name, limit)
 	}
 	conn.allow(limit + sftpAnswerBytes)
 	file, err := conn.Open(full)
+	if errors.Is(err, os.ErrNotExist) { // It went away after the look above.
+		return nil, sourceEntry{}, fmt.Errorf("%w: %s", errPromptGone, name)
+	}
 	if err != nil {
 		return unreadable(err)
 	}
@@ -88,23 +95,38 @@ func sftpRead(conn *sftpConn, base, name string, limit int64) ([]byte, sourceEnt
 	swapped := err == nil && (!opened.Mode().IsRegular() || sftpVersion(opened) != sftpVersion(before))
 	var body []byte
 	if err == nil && !swapped {
-		body, err = io.ReadAll(io.LimitReader(file, limit+1))
+		// One buffer for the whole prompt and one byte more, which shows a file
+		// that has more than its size says. A buffer that grows would ask the
+		// server for each small part and wait for every answer.
+		body = make([]byte, before.Size()+1)
+		var count int
+		count, err = io.ReadFull(file, body)
+		body = body[:count]
+		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) { // the usual end
+			err = nil
+		}
 	}
 	if closeErr := file.Close(); err == nil {
 		err = closeErr
 	}
 	if swapped {
-		return nil, sourceEntry{}, fmt.Errorf("%s cannot be read: it changed while it was opened", name)
+		return nil, sourceEntry{}, fmt.Errorf("%s cannot be read: %w", name, errSFTPReadChanged)
 	}
 	if err != nil {
 		return unreadable(err)
 	}
-	if int64(len(body)) > limit {
-		return nil, sourceEntry{}, fmt.Errorf("%s is larger than %d bytes", name, limit)
+	if int64(len(body)) > before.Size() {
+		return nil, sourceEntry{}, fmt.Errorf("%s is larger than the %d bytes that the server named: %w", name, before.Size(), errSFTPReadChanged)
+	}
+	if int64(len(body)) < before.Size() { // A part must never stand for the text.
+		return nil, sourceEntry{}, fmt.Errorf("the server sent %d of the %d bytes of %s: %w", len(body), before.Size(), name, errSFTPReadChanged)
 	}
 	after, err := conn.Lstat(full)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return unreadable(err)
+	}
 	if err != nil || !after.Mode().IsRegular() || sftpVersion(after) != sftpVersion(before) {
-		return nil, sourceEntry{}, fmt.Errorf("%s changed while it was read", name)
+		return nil, sourceEntry{}, fmt.Errorf("%s cannot be read: %w", name, errSFTPReadChanged)
 	}
 	return body, sourceEntry{Name: name, Version: sftpVersion(after), Digest: digest(body), Size: int64(len(body)), Changed: after.ModTime()}, nil
 }

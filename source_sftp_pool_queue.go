@@ -66,6 +66,7 @@ type sftpPoolTicket struct {
 	ready  chan struct{}
 	cancel context.CancelCauseFunc
 	grant  sftpPoolGrant
+	order  uint64 // arrival of its call; 0 is the timed health run, ahead of every call
 }
 
 // sftpPoolGate is the pool-wide wait after a failed connect. While it is shut nothing dials.
@@ -143,34 +144,44 @@ func sftpPoolDrop(conns []sftpPoolConn) {
 	}
 }
 
-// acquire gets a slot of the class, waiting in line when none is free. first puts the call at the
-// head of the line (the timed health run, and a call whose dial met a session limit).
-func (p *sftpPool) acquire(ctx context.Context, c *sftpPoolClass, cancel context.CancelCauseFunc, first bool) (*sftpPoolLease, error) {
+// acquire gets a slot of the class, waiting in line when none is free. order is the place of the
+// call in the line: 0 for the timed health run, which goes ahead of every call, and the arrival
+// number for a Do call, which keeps it when it comes back after a refused dial (again).
+func (p *sftpPool) acquire(ctx context.Context, c *sftpPoolClass, cancel context.CancelCauseFunc, order *uint64, again bool) (*sftpPoolLease, error) {
 	p.mu.Lock()
 	if p.closed {
 		p.mu.Unlock()
 		return nil, errSFTPPoolClosed
 	}
 	p.startHealthLocked()
+	if order != nil && *order == 0 {
+		p.arrivals++
+		*order = p.arrivals
+	}
+	place := uint64(0)
+	if order != nil {
+		place = *order
+	}
 	var shut []sftpPoolConn
 	var ticket *sftpPoolTicket
 	grant := sftpPoolGrant{wait: true}
-	if first || len(c.queue) == 0 {
+	if len(c.queue) == 0 || c.queue[0].order > place {
 		grant, shut = p.takeLocked(c, p.clock.Now(), shut)
 	}
 	switch {
 	case grant.lease != nil:
 		grant.lease.cancel = cancel
 		p.leases[grant.lease] = struct{}{}
-	case grant.wait && !first && len(c.queue) >= sftpPoolQueueLimit:
+	case grant.wait && order != nil && !again && len(c.queue)+c.dialling >= sftpPoolQueueLimit:
+		// A call that dials may come back into the line, so it holds a place of the bound.
 		grant = sftpPoolGrant{err: errSFTPPoolBusy}
 	case grant.wait:
-		ticket = &sftpPoolTicket{ready: make(chan struct{}), cancel: cancel}
-		if first {
-			c.queue = append([]*sftpPoolTicket{ticket}, c.queue...)
-		} else {
-			c.queue = append(c.queue, ticket)
+		ticket = &sftpPoolTicket{ready: make(chan struct{}), cancel: cancel, order: place}
+		at := len(c.queue)
+		for at > 0 && c.queue[at-1].order > place {
+			at--
 		}
+		c.queue = append(c.queue[:at:at], append([]*sftpPoolTicket{ticket}, c.queue[at:]...)...)
 	}
 	p.mu.Unlock()
 	sftpPoolDrop(shut)
