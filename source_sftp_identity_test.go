@@ -88,7 +88,7 @@ func TestSFTPIdentityUnreadOriginalIsClaimed(t *testing.T) {
 			if err != nil || len(lost) != 0 {
 				t.Fatalf("Claim lost %+v, %v", lost, err)
 			}
-			wantLeft(t, src.Finish(ctx, lease, true, entries))
+			wantLeft(t, src.Finish(ctx, lease, true, entries), "1a-x.md claim_kept")
 			server.wantFiles(t, claim+"="+test.text)
 			_, err = server.source(t, nil).Begin(ctx, sftpClaimRan("next", "one", "night", "1a-x.md=the text"))
 			must(t, err)
@@ -111,7 +111,7 @@ func TestSFTPIdentityUploadStalled(t *testing.T) {
 	server.showTime("/prompts/"+sftpYoungName, time.Now().Add(-time.Minute))
 	src := server.source(t, nil)
 	lease, entries := sftpClaimStart(t, src, "night", "one")
-	claim := sftpClaimPath("one", "night", "drop", sftpYoungName)
+	claim := sftpMarkedFile
 	wantLeft(t, src.Finish(ctx, lease, true, entries))
 	server.wantFiles(t, claim+"=a part")
 	server.upload(t, claim, "a part and the rest")
@@ -141,7 +141,7 @@ func TestSFTPIdentityUploadLaterInBegin(t *testing.T) {
 	server.onLook(nil)
 	must(t, err)
 	wantLeft(t, src.Finish(ctx, lease, false, nil))
-	server.wantFiles(t, first+"=1", second+"=2")
+	server.wantFiles(t, first+".ran=1", second+".ran=2")
 }
 
 // A time that says nothing would keep the file for ever, so the age of the run
@@ -160,7 +160,7 @@ func TestSFTPIdentityUploadRested(t *testing.T) {
 			for _, start := range []sourceStart{sftpClaimRanAt(time.Minute, "next", "one", "night", "1a-x.md=the text"), sftpClaimRan("next", "one", "night", "1a-x.md=the text")} {
 				_, err := server.source(t, nil).Begin(ctx, start)
 				must(t, err)
-				server.wantFiles(t, claim+"=the text")
+				server.wantFiles(t, sftpMarkedFile+"=the text")
 			}
 			_, err := server.source(t, nil).Begin(ctx, old)
 			must(t, err)
@@ -174,7 +174,6 @@ func TestSFTPIdentityUploadRested(t *testing.T) {
 func TestSFTPIdentityUploadRestsWithoutHoldingItsChain(t *testing.T) {
 	ctx := context.Background()
 	restFor(t, 10*time.Minute)
-	claim := sftpClaimPath("one", "night", "drop", sftpYoungName)
 	for _, large := range []bool{false, true} {
 		text := "1"
 		if large { // Begin settles this one after the small ones.
@@ -186,7 +185,7 @@ func TestSFTPIdentityUploadRestsWithoutHoldingItsChain(t *testing.T) {
 		src := server.source(t, nil)
 		lease, entries := sftpClaimStart(t, src, "night", "one")
 		wantLeft(t, src.Finish(ctx, lease, true, entries))
-		sftpClaimWantList(t, src, sftpYoungName+"*") // Nobody has compared it yet.
+		sftpClaimWantList(t, src, "")
 		server.put(t, "2a-next.md", "2")
 		lease, err := src.Begin(ctx, sftpClaimRanAt(0, "next", "one", "night", sftpYoungName+"="+text))
 		must(t, err)
@@ -199,9 +198,8 @@ func TestSFTPIdentityUploadRestsWithoutHoldingItsChain(t *testing.T) {
 			t.Fatalf("Claim lost %+v, %v", lost, err)
 		}
 		wantLeft(t, src.Finish(ctx, lease, true, entries))
-		server.wantFiles(t, claim+"="+text)
-		// Another NightAgent cannot know that it ran.
-		sftpClaimWantList(t, server.source(t, nil), sftpYoungName+"*")
+		server.wantFiles(t, sftpMarkedFile+"="+text)
+		sftpClaimWantList(t, server.source(t, nil), "") // Every NightAgent sees the mark.
 	}
 }
 

@@ -156,11 +156,11 @@ func TestSFTPClaimCopiedPromptFromJustNowWaitsClaimed(t *testing.T) {
 			if left := src.Finish(ctx, lease, true, entries); len(left) != 0 {
 				t.Fatalf("Finish left %+v", left)
 			}
-			server.wantFiles(t, claim+"=the text")
+			server.wantFiles(t, claim+".ran=the text")
 			if test.late != "" {
-				server.upload(t, claim, test.late)
+				server.upload(t, claim+".ran", test.late)
 			} else {
-				server.showTime(claim, time.Now().Add(-time.Hour))
+				server.showTime(claim+".ran", time.Now().Add(-time.Hour))
 			}
 			_, err = server.source(t, nil).Begin(ctx, sftpClaimRan("next", "one", "night", "1a-x.md=the text", "2a-old.md=old"))
 			must(t, err)

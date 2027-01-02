@@ -139,7 +139,7 @@ func TestSFTPE2EQuiet(t *testing.T) {
 
 	// stalled makes the claim of an upload that stopped for longer than
 	// sftpQuiet, with its handle open. Its first part ran, and the file has not
-	// rested, so its Finish and the next Begin keep it without a report.
+	// rested, so its Finish marks it, and the next Begin keeps it without a report.
 	stalled := func(t *testing.T) (*sftpSource, *sftpConn, *sftpE2EUpload, sourceStart) {
 		src, conn := fresh(t)
 		up := sftpE2EOpen(t, conn, "/prompts/"+name)
@@ -156,7 +156,7 @@ func TestSFTPE2EQuiet(t *testing.T) {
 		must(t, err)
 		sftpClaimWantList(t, src, "")
 		wantLeft(t, src.Finish(ctx, lease, false, nil))
-		if got := onServer(t, conn, sftpClaimPath("one", "s1", "e2e", name)); got != "first part\n" {
+		if got := onServer(t, conn, sftpClaimPath("one", "s1", "e2e", name+sftpRanMark)); got != "first part\n" {
 			t.Fatalf("the claim of s1 holds %q after its start, want the first part", got)
 		}
 		return src, conn, up, start
@@ -181,7 +181,7 @@ func TestSFTPE2EQuiet(t *testing.T) {
 		src, conn, up, start := stalled(t)
 		up.write("the rest\n")
 		// put -p: the time of the file says that nothing happened lately.
-		must(t, conn.Chtimes(sftpClaimPath("one", "s1", "e2e", name), time.Now().Add(-time.Hour), time.Now().Add(-time.Hour)))
+		must(t, conn.Chtimes(sftpClaimPath("one", "s1", "e2e", name+sftpRanMark), time.Now().Add(-time.Hour), time.Now().Add(-time.Hour)))
 		must(t, up.file.Close())
 		settle(t, src, conn, start, "first part\nthe rest\n")
 	})
@@ -190,7 +190,7 @@ func TestSFTPE2EQuiet(t *testing.T) {
 		src, conn, _, start := stalled(t)
 		// The claimed file is now another text than the one that ran, and the time is old.
 		newer := "a newer and longer text of the same prompt\n"
-		claim := sftpClaimPath("one", "s1", "e2e", name)
+		claim := sftpClaimPath("one", "s1", "e2e", name+sftpRanMark)
 		file, err := conn.Create(claim)
 		must(t, err)
 		_, err = file.Write([]byte(newer))

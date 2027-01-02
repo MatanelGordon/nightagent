@@ -36,8 +36,8 @@ import (
 // run is from before its texts were recorded or the file cannot be read, the
 // file is kept in replaced, where it runs nothing.
 //
-// A file whose text ran and that has not rested stays claimed as well, but it
-// holds nothing back: the list of this start leaves it out (sftpSource.rests).
+// A file whose text ran and that has not rested stays there as well, but it holds
+// nothing back: it gets a mark (sftpMarkRan), if Finish did not give it one.
 //
 // The large files come last, the smallest of them first, after every small file
 // of every folder: on a slow link one of them can need more time than a start
@@ -46,15 +46,6 @@ import (
 // aside is for the report of Finish, also when an error ends the work: what was
 // moved to replaced, and what changed while it was read or before its delete.
 func (s *sftpSource) settleInstance(conn *sftpConn, start sourceStart, instance string) (aside []sourceLeft, err error) {
-	rests := map[string]bool{}
-	s.mu.Lock()
-	s.rests = nil
-	s.mu.Unlock()
-	defer func() {
-		s.mu.Lock()
-		s.rests = rests
-		s.mu.Unlock()
-	}()
 	folder, err := sftpLookFolders(conn, s.folder, sftpOwnFolder, sftpClaimsFolder, instance)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -72,15 +63,11 @@ func (s *sftpSource) settleInstance(conn *sftpConn, start sourceStart, instance 
 	}
 	var large []largeClaim
 	clock := s.beginClock(conn, sftpClaimFolder(instance, start.Token, s.config.ID))
-	fateOf := func(token, folder, name string) sftpClaimFate {
-		fate := sftpTextFate(conn, folder, name, start.textsOf(token, name), func(changed time.Time) (bool, error) {
+	fateOf := func(token, folder, file string) sftpClaimFate {
+		return sftpTextFate(conn, folder, file, start.textsOf(token, sftpPromptOf(file)), func(changed time.Time) (bool, error) {
 			now, err := clock()
 			return err == nil && sftpRested(changed, now, sftpRunAge(start.Saved[token])), err
 		})
-		if fate.end == claimStays && fate.err == nil {
-			rests[path.Join(folder, name)] = true
-		}
-		return fate
 	}
 	for _, info := range infos {
 		token, source, ok := sftpClaimOf(info)
@@ -159,21 +146,25 @@ func sftpTextFate(conn *sftpConn, folder, name string, texts []string, rested fu
 	case claimEndOf(texts, now) == claimStays:
 		now.rested, err = rested(current.Changed)
 	}
-	return sftpClaimFate{end: claimEndOf(texts, now), version: current.Version, err: sftpHide(err, conn.secret)}
+	end := claimEndOf(texts, now)
+	return sftpClaimFate{end: end, ran: end == claimStays && err == nil, version: current.Version, err: sftpHide(err, conn.secret)}
 }
 
 // sftpClaimFate is the end of one claimed file. A file is deleted only as the
 // version that was compared; without one nothing was there. err says why a file
 // stays claimed or cannot be read; one that stays without it only waits for its
-// rest or its turn, which is no failure, and no report names it.
+// rest or its turn, which is no failure, and no report names it. ran is true for
+// the one that waits for its rest: it gets the mark.
 type sftpClaimFate struct {
 	end     claimEnd
+	ran     bool
 	version string
 	err     error
 }
 
 // settleFolder ends the claims in the folder of one start. A file whose name ran
-// ends as fate says, and every other one goes back. It goes by what is on the
+// ends as fate says, and every other one goes back. ran gets the name of the
+// prompt, and fate the file, which can have the mark. It goes by what is on the
 // server and not by what Claim remembers, so a claim whose answer was lost is
 // settled too. What fails is in left, and stays claimed until the next Begin.
 // What was moved to replaced is in aside, with its folder.
@@ -195,7 +186,7 @@ func (s *sftpSource) settleFolder(conn *sftpConn, token, folder string, ran func
 	for _, info := range infos {
 		switch name := info.Name(); {
 		case info.IsDir() || sftpName(name) != nil: // No claim is a folder or has such a name, so it is not ours.
-		case ran(name):
+		case ran(sftpPromptOf(name)):
 			first = append(first, info)
 		default:
 			others = append(others, info)
@@ -223,24 +214,27 @@ func (s *sftpSource) settleFolder(conn *sftpConn, token, folder string, ran func
 }
 
 // settleFile ends one claimed file. ended says that it is not in the claim folder
-// any more.
-func (s *sftpSource) settleFile(conn *sftpConn, token, folder, name string, to sftpClaimFate) (aside, left []sourceLeft, ended bool) {
-	why, replaced := "claim_kept", ""
+// any more. The reports have the name of the prompt.
+func (s *sftpSource) settleFile(conn *sftpConn, token, folder, file string, to sftpClaimFate) (aside, left []sourceLeft, ended bool) {
+	name, why, replaced := sftpPromptOf(file), "claim_kept", ""
 	var err error
 	switch to.end {
 	case claimStays:
 		if to.err == nil {
+			if to.ran {
+				sftpMarkRan(conn, folder, file)
+			}
 			return nil, nil, false
 		}
 		err = to.err
 	case claimDelete:
-		if err = removeClaim(conn, folder, name, to.version); !errors.Is(err, errSFTPClaimChanged) {
+		if err = removeClaim(conn, folder, file, to.version); !errors.Is(err, errSFTPClaimChanged) {
 			why = "not_removed"
 		}
 	case claimAside:
-		replaced, err = s.keepAside(conn, token, folder, name)
+		replaced, err = s.keepAside(conn, token, folder, file)
 	default:
-		replaced, err = s.giveBack(conn, token, folder, name)
+		replaced, err = s.giveBack(conn, token, folder, file)
 	}
 	if err != nil {
 		return nil, []sourceLeft{{Name: name, Why: why, Err: sftpShort(err)}}, false
@@ -277,9 +271,11 @@ func sftpDropFolder(conn *sftpConn, folder string) {
 
 // giveBack moves a prompt that did not run from its claim folder back to the
 // folder of the source. When a new prompt has the name by now, the new one wins,
-// and the old one is kept aside: then replaced names its folder.
-func (s *sftpSource) giveBack(conn *sftpConn, token, folder, name string) (replaced string, err error) {
-	return s.moveClaim(conn, folder, name, func(from string) (string, error) {
+// and the old one is kept aside: then replaced names its folder. Both places get
+// the name of the prompt, without the mark.
+func (s *sftpSource) giveBack(conn *sftpConn, token, folder, file string) (replaced string, err error) {
+	name := sftpPromptOf(file)
+	return s.moveClaim(conn, folder, file, func(from string) (string, error) {
 		to, err := sftpRemotePath(s.folder, name)
 		if err != nil {
 			return "", err
@@ -293,8 +289,8 @@ func (s *sftpSource) giveBack(conn *sftpConn, token, folder, name string) (repla
 }
 
 // keepAside moves a claimed file to .nightagent/replaced, into the folder replaced.
-func (s *sftpSource) keepAside(conn *sftpConn, token, folder, name string) (replaced string, err error) {
-	return s.moveClaim(conn, folder, name, func(from string) (string, error) { return s.moveAside(conn, token, from, name) })
+func (s *sftpSource) keepAside(conn *sftpConn, token, folder, file string) (replaced string, err error) {
+	return s.moveClaim(conn, folder, file, func(from string) (string, error) { return s.moveAside(conn, token, from, sftpPromptOf(file)) })
 }
 
 // moveClaim moves a file out of its claim folder. One that is gone is done.
@@ -408,13 +404,13 @@ func (s *sftpSource) finishClaims(ctx context.Context, lease sourceLease, state 
 		}
 		took := func(name string) bool { _, ok := ran[name]; return ok }
 		_, left, err = s.settleFolder(conn, lease.Start.Token, folder, took, func(file os.FileInfo) sftpClaimFate {
-			name := file.Name()
+			name := sftpPromptOf(file.Name())
 			if state.digests[name] == "" {
 				// The original of a copy in the chain, whose text was not settled at the
-				// claim. The next Begin compares it with the run.
-				return sftpClaimFate{end: claimStays}
+				// claim. It can be a new text, so the report names it.
+				return sftpClaimFate{end: claimStays, err: errSFTPTextUnknown}
 			}
-			fate := sftpTextFate(conn, folder, name, []string{ran[name]}, func(changed time.Time) (bool, error) {
+			fate := sftpTextFate(conn, folder, file.Name(), []string{ran[name]}, func(changed time.Time) (bool, error) {
 				return sftpRested(changed, state.made, 0), nil // The run is new, so its age says nothing.
 			})
 			switch fate.end {
