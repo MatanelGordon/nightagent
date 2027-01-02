@@ -57,7 +57,7 @@ afterEach(() => {
 async function chooseMerge(user: ReturnType<typeof userEvent.setup>) {
   await screen.findByRole('list', { name: 'Queue as a list' });
   await pressAddPrompt(user);
-  const add = screen.getByRole('heading', { name: 'Add a prompt' }).closest('section');
+  const add = (await screen.findByRole('heading', { name: 'Add a prompt' })).closest('section');
   if (!add) throw new Error('The Add a prompt section was not found.');
   await user.click(within(add).getByRole('button', { name: 'Drafts' }));
   await user.click(await within(add).findByRole('option', { name: /merge\.md/ }));

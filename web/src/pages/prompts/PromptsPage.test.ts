@@ -329,8 +329,8 @@ describe('PromptsPage', () => {
     render(PromptsPage, { props: { poll: false } });
     await details('2a follow-up.md');
     await pressAddPrompt(user);
-    await waitFor(() => expect(location.hash).toBe('#prompts/add'));
-    const add = screen.getByRole('heading', { name: 'Add a prompt' }).closest('section');
+    const add = (await screen.findByRole('heading', { name: 'Add a prompt' })).closest('section');
+    expect(location.hash).toBe('#prompts/add');
     if (!add) throw new Error('The Add a prompt section was not found.');
     await user.click(within(add).getByRole('button', { name: 'Drafts' }));
     const option = await within(add).findByRole('option', { name: /merge\.md/ });
@@ -656,7 +656,7 @@ describe('PromptsPage', () => {
 
   it('does not bring back a dropped file when Add a prompt is pressed in the top bar after leaving it', async () => {
     const user = userEvent.setup();
-    location.hash = '#prompts';
+    await visit('#runs', '#prompts');
     const { container } = render(PromptsPage, { props: { poll: false } });
     await screen.findByRole('heading', { name: 'Queue' });
     const page = container.querySelector<HTMLElement>('[data-route="prompts"]')!;
@@ -698,15 +698,17 @@ describe('PromptsPage', () => {
 
     // The address leaves Add a prompt by a link that openAdd and the tabs never see.
     await visit('#prompts');
+    await userEvent.setup().click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Discard and leave' }));
     await screen.findByRole('heading', { name: 'Queue' });
+    await waitFor(() => expect(location.hash).toBe('#prompts'));
     await visit(address);
     expect(await screen.findByLabelText('Prompt text')).toHaveValue('# Archived');
   });
 
   it('asks before the top bar leaves a dirty draft for Add a prompt, and goes there after Discard and leave', async () => {
     const user = userEvent.setup();
-    location.hash = '#prompts/waiting';
-    render(PromptsPage, { props: { params: { tab: 'waiting' }, poll: false } });
+    await visit('#runs', '#prompts/waiting');
+    render(PromptsPage, { props: { poll: false } });
     await user.click(await screen.findByRole('button', { name: 'Edit merge.md' }));
     await user.type(await screen.findByLabelText('Prompt text'), ' and more');
 
@@ -836,8 +838,8 @@ describe('PromptsPage', () => {
 
   it('guards tab, add, and phone-back buttons while a waiting prompt is dirty', async () => {
     const user = userEvent.setup();
-    location.hash = '#prompts/waiting';
-    render(PromptsPage, { props: { params: { tab: 'waiting' }, poll: false } });
+    await visit('#runs', '#prompts/waiting');
+    render(PromptsPage, { props: { poll: false } });
     await user.click(await screen.findByRole('button', { name: 'Edit merge.md' }));
     await user.type(await screen.findByLabelText('Prompt text'), ' and more');
 
@@ -854,7 +856,7 @@ describe('PromptsPage', () => {
     expect(screen.getByRole('alertdialog', { name: 'Discard unsaved prompt changes?' })).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Discard and leave' }));
     expect(screen.queryByLabelText('Prompt text')).not.toBeInTheDocument();
-    expect(location.hash).toBe('#prompts/waiting');
+    await waitFor(() => expect(location.hash).toBe('#prompts/waiting'));
   });
 
   it('guards a browser-history hash change while a waiting prompt is dirty', async () => {
