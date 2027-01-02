@@ -101,7 +101,7 @@ func TestRecurringCommandRejects(t *testing.T) {
 		"taken ID":          {"add taken -at 10:00 -prompt x", "already exists"},
 		"no prompt":         {"add a -at 09:00", "-prompt or -file"},
 		"two prompts":       {"add a -at 09:00 -prompt x -file y", "-prompt or -file"},
-		"missing file":      {"add a -at 09:00 -file /nonexistent", "no such file"},
+		"missing file":      {"add a -at 09:00 -file " + script + ".missing", "no such file"},
 		"no rule":           {"add a -prompt x", "-at"},
 		"bad time":          {"add a -at 25:00 -prompt x", "24-hour"},
 		"days without at":   {"add a -days Monday -prompt x", "needs at"},
