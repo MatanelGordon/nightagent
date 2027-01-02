@@ -50,7 +50,9 @@ A prompt in a project has no output note, and its `output_dir` has no effect. `{
 
 ### Choosing a project for a queued prompt
 
-`POST /api/queue` and `PUT /api/queue/{id}` can say in which project a prompt works, beside its text: `{"use":"prompt"}` (the front matter decides, the same as no choice), `{"use":"none"}` (no project) or `{"use":"project","id":"shop"}`. The choice wins over the `project:` of the front matter. The text is not changed, so its digest and its bytes stay as they are. See [the API](API.md#choose-a-project-for-a-queued-prompt).
+**Add a prompt** has **Where it works**: **None: plain folder**, what the prompt says when its text names a project, each project, and **New project…**. Without a pick the text decides, as before. A pick is kept beside the text. It also counts for **Run now**. **Save draft** and **Put back** do not keep it, and the dialog says so. When the text has an `output_dir` and the prompt works in a project, the dialog says that the line has no effect.
+
+In the API, `POST /api/queue`, `PUT /api/queue/{id}` and a `POST /api/runs` that starts a prompt by itself say it with `project`: `{"use":"prompt"}` (the front matter decides, the same as no choice), `{"use":"none"}` (no project) or `{"use":"project","id":"shop"}`. The choice wins over the `project:` of the front matter. The text is not changed, so its digest and its bytes stay as they are. See [the API](API.md#choose-a-project-for-a-queued-prompt).
 
 - With `none`, a relative `workdir` in the text counts from the configuration folder, as in any prompt without a project.
 - With a project, a `workdir` that is a full path makes the prompt invalid, as in the table above.
@@ -58,6 +60,12 @@ A prompt in a project has no output note, and its `output_dir` has no effect. `{
 - A project that is unknown, removed, trashed or not ready refuses the prompt when it is added or changed, also when only the front matter names it. A folder that is missing, or a share that does not answer, may be right again by night, so the prompt is added with a warning. Importing the waiting files, starts by name, schedules and a run that starts at once do not check this: the step of such a prompt fails when it runs.
 - When you edit the text of a waiting prompt so that it names another project, or none where it named one, the text decides from then on. The choice is gone, and `warnings` in the answer says so.
 - **Put back** and moving the chain to the drafts write the original text. A choice that was made beside it is not in that file. After **Put back** the step in History still has it. After a move to the drafts it is nowhere, so the answer of that call names each such prompt.
+
+### Choosing a project for a schedule
+
+The editor of a schedule has **Where it works** too. There the choice is written into `prompt.md`, as the key `project` of its front matter, and nowhere else: `settings.json` does not change. Only that one key is written, so comments, other keys and line ends stay as they are. **None: plain folder** takes the key out; a line with a comment stays, without a value. When the key is written in a way that the editor cannot read for sure (twice, over several lines, with an anchor), it leaves the text alone and says so. **New files go to** does the same for [`output_dir`](CONFIG.md#the-output-folder-check).
+
+The list of schedules has a column **Project** as soon as one schedule names a project. A project that is not in the list any more is shown there as a problem. The schedule still starts, and its step fails with the reason.
 
 ### What a step records
 
@@ -77,7 +85,7 @@ The inode is the number that the disk gives a folder, and it does not tell every
 - Front matter that is typed on a phone is not read yet when the keyboard turns `---` into a long dash. NightAgent does not notice it, so the prompt runs without its project, like any other text. Check the first line, or switch smart punctuation off.
 - When a line `---` with a space behind it ends the front matter, NightAgent does not end it there yet, and a part of the text can be lost.
 - Reports do not show the project yet.
-- The Add a prompt dialog and the schedule editor have no choice of a project yet. Only the API has ([Choose a project](API.md#choose-a-project-for-a-queued-prompt)). Where an ID that does not exist is refused, and where it is first seen when the step runs, is in [Choosing a project for a queued prompt](#choosing-a-project-for-a-queued-prompt).
+- A prompt that is in the chain already gets another project only through the API ([Choose a project](API.md#choose-a-project-for-a-queued-prompt)) or by its text: its sheet in the Queue does not show the choice yet. Where an ID that does not exist is refused, and where it is first seen when the step runs, is in [Choosing a project for a queued prompt](#choosing-a-project-for-a-queued-prompt).
 - A prompt that waits in the inbox or in another source does not hold the project, and neither does a schedule that is edited by hand after the project was removed. Their steps then fail with `project.unavailable`. See [What uses a project](#what-uses-a-project).
 
 ## What uses a project
@@ -152,7 +160,7 @@ A step has the folder while it is running, while it waits to try again, while it
 
 The Runs pages and the API show the project that a step recorded, by the name it had then, also after the project was removed. `GET /api/history?project=<id>` keeps only the steps that recorded that project, and `GET /api/projects/{id}/runs` lists them, also for runs whose prompt copies were removed ([the API](API.md#the-runs-of-a-project)). The Runs pages show the project as a label on Runs, on the run page and in By prompt. The details of a prompt link to the project and say why it could not be used.
 
-**Run again** uses the project that the step ran in: the kept text names it, or the step has the choice that was made beside the text. Another `project` in the request, or an edited text that names another project, or none where the kept text named one, wins. The answer does not say yet that an edited text ended a choice, so send `project` with it to `POST /api/queue` to be sure. When the project was removed, a run that starts at once (`POST /api/runs`) still starts, and only that step fails, with the reason "it was removed". **Put back** gives the original text, with the project in its front matter. A project that was chosen beside the text is not in it.
+**Run again** uses the project that the step ran in: the kept text names it, or the step has the choice that was made beside the text. Another `project` in the request, or an edited text that names another project, or none where the kept text named one, wins. The answer does not say yet that an edited text ended a choice, so send `project` with it to be sure. **Run again** shows under **Where it works** what counts before it starts. When the project was removed, a run that starts at once (`POST /api/runs`) still starts, and only that step fails, with the reason "it was removed". **Put back** gives the original text, with the project in its front matter. A project that was chosen beside the text is not in it.
 
 ## Managed folders
 

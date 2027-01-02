@@ -61,7 +61,7 @@ export function moveToDrafts(queue: QueueState, fetcher?: Fetcher) {
 }
 
 export type {
-  QueueAddInput, QueueAddResult, QueueEntry, QueueEntryDetail, QueueImportResult,
+  ProjectChoice, QueueAddInput, QueueAddResult, QueueEntry, QueueEntryDetail, QueueImportResult,
   QueueState, QueueStep, StepRef, WaitingItem, WaitingList, When
 } from './types';
 export { stepKey } from './types';

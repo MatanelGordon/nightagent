@@ -128,4 +128,21 @@ describe('NothingRunsThem', () => {
     expect(screen.getByRole('button', { name: 'Move prompts' })).toBeEnabled();
     expect(props.onmoved).not.toHaveBeenCalled();
   });
+
+  it('tells the warnings of the move in one notice, and says nothing new without them', async () => {
+    const user = userEvent.setup();
+    vi.mocked(fetch).mockResolvedValueOnce(json({ drafts: [], queue: queued(0), warnings: ['The folder of shop is missing now.', 'The project blog is not ready.'] }));
+    show();
+    await user.click(screen.getByRole('button', { name: 'Move to drafts' }));
+    await user.click(screen.getByRole('button', { name: 'Move prompts' }));
+    await waitFor(() => expect(get(notices)).toHaveLength(1));
+    expect(get(notices)[0]).toMatchObject({ tone: 'warning', key: 'queue-drafts' });
+    expect(get(notices)[0].text).toContain('The folder of shop is missing now. The project blog is not ready.');
+    for (const notice of get(notices)) dismiss(notice.id);
+
+    await user.click(screen.getByRole('button', { name: 'Move to drafts' }));
+    await user.click(screen.getByRole('button', { name: 'Move prompts' }));
+    await waitFor(() => expect(posts()).toHaveLength(2));
+    expect(get(notices)).toEqual([]);
+  });
 });

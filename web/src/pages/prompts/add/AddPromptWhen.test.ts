@@ -231,11 +231,12 @@ describe('Add a prompt while nothing would start it', () => {
   });
 
   it('waits for the listing before offering to keep a draft', async () => {
-    let finish!: (value: Response) => void;
-    vi.mocked(fetch).mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    // The picker of the project asks for its list too, so every question waits.
+    const finish: Array<(value: Response) => void> = [];
+    vi.mocked(fetch).mockImplementation(() => new Promise((resolve) => { finish.push(resolve); }));
     render(AddPrompt, { props: props({ params: nextFile, next: noDays }) });
     expect(screen.getByRole('radio', { name: 'Save draft' })).toBeDisabled();
-    finish(json(waiting));
+    finish.forEach((answer) => answer(json(waiting)));
     await waitFor(() => expect(screen.getByRole('radio', { name: 'Save draft' })).toBeEnabled());
   });
 

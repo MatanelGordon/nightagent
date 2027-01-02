@@ -9,6 +9,7 @@
   import SearchField from '../../lib/ui/SearchField.svelte';
   import Status from '../../lib/ui/Status.svelte';
   import Switch from '../../lib/ui/Switch.svelte';
+  import ScheduleProjectCell from './ScheduleProjectCell.svelte';
   import When from './when/When.svelte';
   import { describeWhen } from './when/describe';
   import { listAllSchedules, readSchedule, toggleProblem, uiState, type ScheduleList, type ScheduleSummary } from './api';
@@ -30,6 +31,8 @@
   // No schedule at all: the page is then one invitation, without a count or filters.
   // It follows the filters that gave data, not what is being typed.
   let applied = false;
+  // The column is there only when a schedule has a project, so that the page stays as it was without projects.
+  $: projects = !!data?.items.some((item) => item.project);
   $: first = !applied && !!data && data.items.length === 0;
 
   // Reading all pages takes time. Only an answer for the filters that were asked for last is shown, and not
@@ -143,20 +146,22 @@
             <Switch class="relative z-10" label={`${item.name} enabled`} checked={item.enabled} onchange={() => openToggle(item)} aria-describedby={note} />
           </div>
           <div class="mt-1"><When {view} zone={item.timezone} errorId={note} /></div>
+          {#if projects && item.project}<p class="mt-1 min-w-0 text-xs"><ScheduleProjectCell project={item.project} label /></p>{/if}
           <p class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs"><span>{item.next_at ? relative(item.next_at) : item.state}</span><span class="font-mono text-faint">{nightly(item.next_at, { timeZone: item.timezone }) || '—'}</span>{#if item.last_run}<Status state={uiState(item.last_run.status)} />{:else}<span class="text-faint">No runs yet</span>{/if}</p>
         </li>
       {/each}
     </ul>
     <div class="hidden @min-[800px]:block">
       <table class="tbl w-full table-fixed" aria-label="Schedules">
-        <colgroup><col class="w-[22%]" /><col class="w-[32%]" /><col class="w-[17%]" /><col class="w-[15%]" /><col class="w-[14%]" /></colgroup>
-        <thead><tr><th>Name</th><th>When</th><th>Next due</th><th>Last run</th><th class="text-center">On</th></tr></thead>
+        <colgroup>{#if projects}<col class="w-[20%]" /><col class="w-[27%]" /><col class="w-[14%]" /><col class="w-[14%]" /><col class="w-[14%]" /><col class="w-[11%]" />{:else}<col class="w-[22%]" /><col class="w-[32%]" /><col class="w-[17%]" /><col class="w-[15%]" /><col class="w-[14%]" />{/if}</colgroup>
+        <thead><tr><th>Name</th><th>When</th>{#if projects}<th>Project</th>{/if}<th>Next due</th><th>Last run</th><th class="text-center">On</th></tr></thead>
         <tbody>{#each data.items as item, index (item.id)}
           {@const view = whenOf(item, data.capabilities.service_timezone)}
           {@const note = view.error ? errorId('table', index) : undefined}
           <tr>
           <td class="relative max-w-0 py-2"><a class="link block truncate font-medium after:absolute after:inset-0" href={`#schedules/${encodeURIComponent(item.id)}`} title={item.name} aria-describedby={note}>{item.name}</a><span class="block truncate font-mono text-xs text-faint">{item.id}</span></td>
           <td class="max-w-0 py-2 align-top"><When {view} compact zone={item.timezone} errorId={note} /></td>
+          {#if projects}<td class="max-w-0 py-2 align-top"><ScheduleProjectCell project={item.project} /></td>{/if}
           <td class="py-2"><span class:item-state-bad={item.issue}>{item.next_at ? relative(item.next_at) : item.state}</span><span class="block font-mono text-xs text-faint">{nightly(item.next_at, { timeZone: item.timezone }) || '—'}</span></td>
           <td class="py-2">{#if item.last_run}<a class="relative z-10" href={`#step/${encodeURIComponent(item.last_run.id)}/${encodeURIComponent(item.last_run.step)}`}><Status state={uiState(item.last_run.status)} /></a>{:else}<span class="text-faint">No runs yet</span>{/if}</td>
           <td class="py-2 text-center"><Switch class="relative z-10" label={`${item.name} enabled`} checked={item.enabled} onchange={() => openToggle(item)} aria-describedby={note} /><span class="sr-only">{uiState(item.state)}</span></td>

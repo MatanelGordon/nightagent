@@ -4,8 +4,8 @@
   import { requestJSON } from '../../../lib/api';
   import { notify, resolve, resolveLoadsOnDestroy } from '../../../lib/notices';
   import {
-    addQueueEntry, addressedSource, saveDraft, stepKey, storedSource, QueueClientError, type QueueAddInput, type QueueAddResult, type QueueEntry,
-    type QueueState, type WaitingItem
+    addQueueEntry, addressedSource, readPrompt, saveDraft, stepKey, storedSource, QueueClientError, type ProjectChoice, type QueueAddInput,
+    type QueueAddResult, type QueueEntry, type QueueState, type WaitingItem
   } from '../../../lib/queue';
   import type { When } from '../../../lib/queue/types';
   import { runImmediately, startProblem } from '../../../lib/runs';
@@ -13,10 +13,13 @@
   import { openRun } from '../../../lib/runs/open';
   import type { Source } from '../../../lib/sources';
   import { draftNotices, promptsLabel, type Draft } from '../drafts';
-  import { enqueueHistory, historyNeedsName, historyProblem, historyRetryRefs } from '../../runs/prompts/api';
+  import { enqueueHistory, historyNeedsName, historyProblem, historyRetryRefs, type HistoryDetail } from '../../runs/prompts/api';
+  import type { Project } from '../../projects/api';
+  import { worksIn } from '../project/choice';
+  import ProjectPicker from '../project/ProjectPicker.svelte';
   import {
-    answerPlaces, deviceChoice, draftProblem, fieldProblemCodes, historyStepNames, immediateInput, queueInput, sourceProblem,
-    type PromptOrigin, type StepSource
+    answerPlaces, deviceChoice, draftProblem, fieldProblemCodes, historyStepNames, immediateInput, knownText, namesOutputDir, ownProject,
+    queueInput, sourceProblem, type PromptOrigin, type StepSource
   } from './form';
   import PromptFilePicker from './PromptFilePicker.svelte';
   import RerunFiles from './RerunFiles.svelte';
@@ -55,6 +58,16 @@
   let timing: 'draft' | 'immediate' | '' = '';
   // plan is when NightAgent says the prompt would start where it is placed now.
   let plan: When | undefined;
+  // warnings: what NightAgent said of the project with the plan.
+  let warnings: string[] = [];
+  // projectChoice is sent beside the text and not written into it. Nothing chosen: the text decides.
+  let projectChoice: ProjectChoice | undefined;
+  let project: Project | undefined;
+  let projectPicker: ProjectPicker;
+  // The text of the waiting file once it is read, and for which file; what the kept prompts of an old run say.
+  let waitingText: string | undefined;
+  let waitingTextFor = '';
+  let details: Record<string, HistoryDetail> = {};
   let picker: PromptFilePicker;
   let selectedItem: WaitingItem | undefined;
   // What the prompt waits for. With nothing picked it waits for nothing and runs on its own.
@@ -91,6 +104,16 @@
   $: routeSignature = JSON.stringify([params, params.name ? sources.map(({ id, builtin }) => [id, builtin]) : []]);
   $: if (routeSignature !== initialized) initializeRoute(params, routeSignature);
   $: if (sources.length && historyRun && historyRun !== stepSourcesFor) void loadStepSources(historyRun);
+  $: waitingKey = origin === 'waiting' ? `${source}\n${file}` : '';
+  $: if (waitingKey !== waitingTextFor) void loadWaitingText(waitingKey);
+  $: texts = {
+    text: origin === 'write' ? writtenContent : uploadContent, waiting: waitingText,
+    detail: origin === 'history' ? details[historySteps[0]] : undefined,
+    edited: editingHistory && historyContent !== historyOriginalContent ? historyContent : null
+  };
+  $: own = ownProject(origin, texts);
+  $: outputDir = namesOutputDir(knownText(origin, texts));
+  $: takesTurns = project ? project.one_at_a_time : !!worksIn(projectChoice, own);
   $: answers = answerPlaces(origin, source, historySteps, stepSources, sources);
   $: if (initialFile && initialFile !== initializedFile) { initializedFile = initialFile; void chooseUpload(initialFile); }
   $: device = origin === 'upload' ? deviceChoice(name, uploadContent) : null;
@@ -114,6 +137,10 @@
   $: if (timing === 'immediate' && !outside && !checking) timing = '';
   $: footerLabel = timing === 'draft' ? 'Save draft' : timing === 'immediate' || plan?.code === 'next' && !plan.behind ? 'Run now' : 'Add to queue';
   $: canSubmit = !!origin && (timing === 'draft' ? !draftReason : timing === 'immediate' ? outside : valid);
+  $: draftPlace = [
+    origin === 'upload' || origin === 'write' || retryUsesInbox ? 'It is kept in Drafts.' : rerun ? 'It goes back to where it came from.' : '',
+    projectChoice && timing === 'draft' ? 'The project chosen here is not kept.' : ''
+  ].filter(Boolean).join(' ');
   $: sentence = !origin ? missing : checking ? 'Checking…' : plan ? starts(plan, next) : error === nameTaken ? error : error ? '' : 'Checking…';
   function initializeRoute(route: Record<string, string>, signature: string) {
     initialized = signature;
@@ -135,6 +162,8 @@
     picked = new Set();
     timing = '';
     plan = undefined;
+    warnings = [];
+    projectChoice = undefined;
     error = '';
     fileError = '';
     valid = false;
@@ -162,6 +191,7 @@
     file = '';
     name = '';
     uploadContent = '';
+    projectChoice = undefined;
     error = '';
     fileError = '';
     showRename = false;
@@ -171,7 +201,7 @@
   // Only what the person did counts, not what the address chose.
   const choseFile = () => origin === 'upload' || origin === 'waiting' && (file !== params.name || source !== addressedSource(params.source, sources));
   export const isDirty = () => !leaving && (
-    !!writtenName || !!writtenContent || choseFile() || !!origin && name !== file || historyContent !== historyOriginalContent || picked.size > 0
+    !!writtenName || !!writtenContent || choseFile() || !!origin && name !== file || historyContent !== historyOriginalContent || picked.size > 0 || !!projectChoice
   );
 
   export function requestLeave(action: () => void) {
@@ -239,7 +269,7 @@
   function choice() {
     return {
       origin, run: historyRun, steps: historySteps, edited: editingHistory && historyContent !== historyOriginalContent,
-      content: historyContent, name, file, source, uploadContent: origin === 'write' ? writtenContent : uploadContent
+      content: historyContent, name, file, source, uploadContent: origin === 'write' ? writtenContent : uploadContent, project: projectChoice
     };
   }
 
@@ -281,6 +311,18 @@
   }
   onDestroy(() => clearTimeout(checkTimer));
 
+  // The text of a waiting file is asked for only to tell where it works. An answer for another file is dropped, and
+  // a file that cannot be read is no problem here: the check of NightAgent says what matters.
+  async function loadWaitingText(key: string) {
+    waitingTextFor = key;
+    waitingText = undefined;
+    if (!key) return;
+    try {
+      const read = await readPrompt(source, file);
+      if (pageActive() && key === waitingTextFor) waitingText = read.content;
+    } catch { /* Not known then. */ }
+  }
+
   async function chooseWaiting(item: WaitingItem, pickedSource: string) {
     source = pickedSource;
     file = item.name;
@@ -313,6 +355,7 @@
     file = chosen.name;
     name = chosen.name;
     uploadContent = content;
+    projectChoice = undefined;
     origin = 'upload';
     showRename = false;
     error = '';
@@ -326,6 +369,14 @@
     const next = new Set(picked);
     next.has(id) ? next.delete(id) : next.add(id);
     picked = next;
+    valid = false;
+    void validateChoice();
+  }
+
+  // A project changes what NightAgent answers, such as a refusal of a project that is gone, so it is asked again.
+  function pickProject(choice: ProjectChoice | undefined) {
+    projectChoice = choice;
+    warnings = [];
     valid = false;
     void validateChoice();
   }
@@ -352,7 +403,13 @@
     return caught.message;
   }
 
+  // A refused project may be gone or not ready any more, so the picker reads its list again.
+  function projectRefused(caught: unknown) {
+    if (caught instanceof QueueClientError && caught.fields.project) void projectPicker?.reload();
+  }
+
   function showActionProblem(caught: unknown, text = '') {
+    projectRefused(caught);
     const message = text || errorMessage(caught);
     if (caught instanceof QueueClientError && fieldProblemCodes.has(caught.code)) {
       error = message;
@@ -403,17 +460,19 @@
     clearTimeout(checkTimer);
     const version = ++checkVersion;
     const input = inputFor();
-    if (!input) { valid = false; checking = false; unchecked = false; plan = undefined; return; }
+    if (!input) { valid = false; checking = false; unchecked = false; plan = undefined; warnings = []; return; }
     if (!quiet) { checking = true; valid = false; error = ''; }
     try {
       const checked = await addQueueEntry(input, queue, true);
-      if (version === checkVersion) { unchecked = false; valid = true; plan = planOf(checked); requiresStored = !!checked.entry?.requires_success; }
+      if (version === checkVersion) { unchecked = false; valid = true; plan = planOf(checked); warnings = checked.warnings ?? []; requiresStored = !!checked.entry?.requires_success; }
     } catch (caught) {
       if (version !== checkVersion) return;
       unchecked = false;
       if (await refusedAdd(caught)) return;
       plan = undefined;
+      warnings = [];
       valid = false;
+      projectRefused(caught);
       error = errorMessage(caught);
       showRename = origin !== 'write' && needsName(caught);
       if (recheck && queueChanged(caught)) {
@@ -534,7 +593,8 @@
     try {
       const added = await addQueueEntry(input, queue, false);
       // Without a plan it has left the queue before the answer: its run has started.
-      notify({ tone: 'success', text: `${label} ${added.entries && added.entries.length > 1 ? 'were' : 'was'} added. ${starts(planOf(added) ?? { code: 'next' }, next)}`.trim(), key: 'add-prompt' });
+      const told = `${label} ${added.entries && added.entries.length > 1 ? 'were' : 'was'} added. ${starts(planOf(added) ?? { code: 'next' }, next)}`.trim();
+      notify({ tone: added.warnings?.length ? 'warning' : 'success', text: [told, ...(added.warnings ?? [])].join(' '), key: 'add-prompt' });
       // The Queue chooses List or Flow from what it is given first, so it gets the queue with the new prompt. A read
       // that fails is told by the page; the prompt is added all the same, so the person still lands on the Queue.
       await refresh().catch(() => undefined);
@@ -566,7 +626,7 @@
   {:else if showRename}<label class="mt-3 block max-w-sm"><span class="label">Use another name</span><input class="input mt-1 font-mono" bind:value={name} on:input={() => { error = ''; valid = false; void validateChoice(); }}></label>{/if}
 
   {#if rerun}
-    <RerunFiles run={historyRun} steps={historySteps} editable={editingHistory} editContent={historyContent} dirty={historyContent !== historyOriginalContent} {sources} {stepSources} onedit={(content) => { historyContent = content; checkSoon(); }} />
+    <RerunFiles bind:details run={historyRun} steps={historySteps} editable={editingHistory} editContent={historyContent} dirty={historyContent !== historyOriginalContent} {sources} {stepSources} onedit={(content) => { historyContent = content; checkSoon(); }} />
   {:else}
     <PromptFilePicker
       bind:this={picker} {sources} {device} {fileError} {writtenName} {writtenContent} onwrite={writePrompt}
@@ -580,12 +640,20 @@
     <div role="note" aria-label="Answer destination" class="mt-2 px-4 text-xs text-muted">{#each answers as answer}<p>{answer}</p>{/each}</div>
   {/if}
 
-  <WhatItWaitsFor {queue} {next} {fixed} {picked} displayName={origin ? displayName : ''} {summary} onpick={togglePick} requires={requiresSuccess} onrequires={toggleRequires} />
+  {#if origin}
+    <div class="panel mt-4 px-4 py-3">
+      <ProjectPicker bind:this={projectPicker} bind:project value={projectChoice} {own} {warnings} {outputDir} onpick={pickProject}>
+        {#if projectChoice}<p>This choice is kept beside the prompt and not in its text. Save draft and Put back do not keep it.</p>{/if}
+      </ProjectPicker>
+    </div>
+  {/if}
+
+  <WhatItWaitsFor {queue} {next} {fixed} {picked} {takesTurns} displayName={origin ? displayName : ''} {summary} onpick={togglePick} requires={requiresSuccess} onrequires={toggleRequires} />
 
   <WhenItRuns
     number={canWait(queue) ? 3 : 2} {sentence} ready={!!origin} {outside} noHours={plan?.code === 'none' && !fault}
     runNowHint={activeRun ? `Starts as soon as run ${activeRun} finishes.` : 'Starts now, as a run of its own.'}
-    {draftReason} draftPlace={origin === 'upload' || origin === 'write' || retryUsesInbox ? 'It is kept in Drafts.' : rerun ? 'It goes back to where it came from.' : ''}
+    {draftReason} {draftPlace}
     bind:timing addLabel={outside && plan?.code === 'hours' ? 'When working hours open' : 'Add to queue'} {valid}
   />
 

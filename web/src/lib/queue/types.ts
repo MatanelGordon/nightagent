@@ -33,6 +33,9 @@ export type QueueStep = StepRef & {
   after?: string[]; followed_by?: string[]; line_goes_on?: true; waits_for?: WaitsFor; behind?: StepBehind;
 };
 
+// The project chosen beside the text of a prompt (docs/API.md). prompt: the front matter decides, as without a choice.
+export type ProjectChoice = { use: 'prompt' } | { use: 'none' } | { use: 'project'; id: string };
+
 export type QueueEntry = {
   id: string;
   name: string;
@@ -60,6 +63,8 @@ export type QueueEntry = {
   went_on?: StepRef;
   // line: the line of an earlier run it carries on, which names its {branch}.
   line?: { run: string; chain: string };
+  // project: the choice beside its text, left out when the front matter decides.
+  project?: ProjectChoice;
   links: { raw: string };
 };
 
@@ -108,7 +113,10 @@ export type QueueAddInput = {
   after_steps?: StepRef[];
   requires_success?: boolean;
   new_chain?: boolean;
+  // project: left out, the text decides, or for a prompt of an old run what its step had.
+  project?: ProjectChoice;
 };
-export type QueueAddResult = { entry?: QueueEntry; entries?: QueueEntry[]; queue: QueueState };
+// warnings: what is wrong with a project now and can be right again when the prompt starts.
+export type QueueAddResult = { entry?: QueueEntry; entries?: QueueEntry[]; queue: QueueState; warnings?: string[] };
 export type QueueImportResult = { entries: QueueEntry[]; queue: QueueState };
-export type QueueDraftsResult = { drafts: { source: string; name: string }[]; queue: QueueState };
+export type QueueDraftsResult = { drafts: { source: string; name: string }[]; queue: QueueState; warnings?: string[] };

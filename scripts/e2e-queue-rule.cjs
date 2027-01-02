@@ -224,7 +224,8 @@ async function exercise({context, host, app, api}) {
     const chosen = role(page, 'group', 'Chosen prompt');
     await button(chosen, 'Change').waitFor();
     assert.ok((await chosen.boundingBox()).height <= 56);
-    assert.equal(await page.getByRole('option').count(), 0);
+    // The list of prompts is closed. The options of Where it works are no prompts.
+    assert.equal(await page.getByRole('listbox').getByRole('option').count(), 0);
     await page
       .getByRole('note', {name: 'Answer destination'})
       .getByText('Answer stays in NightAgent')
