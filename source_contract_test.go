@@ -33,7 +33,39 @@ func TestSourceRegistry(t *testing.T) {
 	registerSourceKind(kind)
 }
 
+// runSourceContract is the whole contract: the prompts, and the files beside them.
 func runSourceContract(t *testing.T, src source) {
+	t.Helper()
+	ctx := context.Background()
+	runPromptContract(t, src)
+
+	must(t, src.Put(ctx, "files.md", []byte("files"), true))
+	must(t, src.PutFile(ctx, "files.md", "data.txt", stringsReader("data"), 10))
+	entries, err := src.List(ctx)
+	must(t, err)
+	if len(entries) != 3 || entries[0].Name != "a.md" || entries[1].Name != "b.md" || entries[2].Name != "files.md" {
+		t.Fatalf("List after PutFile = %+v", entries)
+	}
+	if !src.HasFiles("files.md") {
+		t.Fatal("HasFiles is false after a fresh listing")
+	}
+	items, err := src.ListFiles(ctx, "files.md")
+	must(t, err)
+	if len(items) != 1 || items[0].Path != "data.txt" || items[0].Bytes != 4 {
+		t.Fatalf("ListFiles = %+v", items)
+	}
+
+	must(t, src.Put(ctx, "lease.md", []byte("lease"), true))
+	must(t, src.PutFile(ctx, "lease.md", "kept.txt", stringsReader("kept"), 10))
+	runLeaseContract(t, src, "contract-files")
+	if src.HasFiles("lease.md") {
+		t.Fatal("a committed move left the files of its prompt")
+	}
+}
+
+// runPromptContract is the part of the contract that every source which writes
+// keeps, also one that has no files beside its prompts.
+func runPromptContract(t *testing.T, src source) {
 	t.Helper()
 	ctx := context.Background()
 	must(t, src.Put(ctx, "b.md", []byte("second"), true))
@@ -78,28 +110,20 @@ func runSourceContract(t *testing.T, src source) {
 		t.Fatalf("second Remove = %v", err)
 	}
 
-	must(t, src.Put(ctx, "files.md", []byte("files"), true))
-	must(t, src.PutFile(ctx, "files.md", "data.txt", stringsReader("data"), 10))
-	entries, err = src.List(ctx)
-	must(t, err)
-	if len(entries) != 3 || entries[0].Name != "a.md" || entries[1].Name != "b.md" || entries[2].Name != "files.md" {
-		t.Fatalf("List after PutFile = %+v", entries)
-	}
-	if !src.HasFiles("files.md") {
-		t.Fatal("HasFiles is false after a fresh listing")
-	}
-	items, err := src.ListFiles(ctx, "files.md")
-	must(t, err)
-	if len(items) != 1 || items[0].Path != "data.txt" || items[0].Bytes != 4 {
-		t.Fatalf("ListFiles = %+v", items)
-	}
-
 	if health := src.Check(ctx); !health.OK || len(health.Checks) == 0 {
 		t.Fatalf("Check = %+v", health)
 	}
 
 	must(t, src.Put(ctx, "lease.md", []byte("lease"), true))
-	must(t, src.PutFile(ctx, "lease.md", "kept.txt", stringsReader("kept"), 10))
+	runLeaseContract(t, src, "contract")
+	runSubsetReleaseContract(t, src)
+	must(t, src.Publish(ctx, outputSet{}))
+}
+
+// runLeaseContract claims lease.md, which is there, and finishes its run.
+func runLeaseContract(t *testing.T, src source, token string) {
+	t.Helper()
+	ctx := context.Background()
 	listed, err := src.List(ctx)
 	must(t, err)
 	var leased sourceEntry
@@ -109,7 +133,7 @@ func runSourceContract(t *testing.T, src source) {
 			must(t, err)
 		}
 	}
-	lease, err := src.Begin(ctx, sourceStart{Token: "contract", Instance: "one"})
+	lease, err := src.Begin(ctx, sourceStart{Token: token, Instance: "one"})
 	must(t, err)
 	lost, err := src.Claim(ctx, lease, []sourceEntry{leased})
 	must(t, err)
@@ -121,11 +145,9 @@ func runSourceContract(t *testing.T, src source) {
 	}
 	_, err = src.List(ctx)
 	must(t, err)
-	if _, _, err := src.Read(ctx, leased); !errors.Is(err, errPromptGone) || src.HasFiles("lease.md") {
-		t.Fatalf("committed move left prompt or files: %v, files %t", err, src.HasFiles("lease.md"))
+	if _, _, err := src.Read(ctx, leased); !errors.Is(err, errPromptGone) {
+		t.Fatalf("committed move left the prompt: %v", err)
 	}
-	runSubsetReleaseContract(t, src)
-	must(t, src.Publish(ctx, outputSet{}))
 }
 
 // runSubsetReleaseContract gives back one of two claimed prompts. The other one
@@ -206,9 +228,13 @@ func TestSourceContract(t *testing.T) {
 		src := newMemorySource(sourceConfig{ID: "memory", Kind: "memory", Enabled: true, Snapshot: "move", Timeout: 30 * time.Second, Fields: map[string]any{}})
 		runSourceContract(t, src)
 	})
-	// An SFTP source only reads for now, so it has the part of the contract
-	// that reads, and must refuse every part that writes.
+	// An SFTP source keeps no files beside its prompts.
 	t.Run("sftp", func(t *testing.T) {
+		runPromptContract(t, startSFTPClaimServer(t).source(t, nil))
+	})
+	// A read-only one has the part of the contract that reads, and must refuse
+	// every part that writes.
+	t.Run("sftp read only", func(t *testing.T) {
 		src, server := sftpContractSource(t)
 		runReadOnlySourceContract(t, src, server)
 	})

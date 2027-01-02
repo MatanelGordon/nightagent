@@ -48,6 +48,7 @@ func (e *engine) queueImport(ctx context.Context, sourceID, from string, require
 	var items []prompt
 	var read map[string]fs.FileInfo
 	var src source
+	changed := map[string]time.Time{}
 	if sourceID == "" {
 		// An upgrade takes what a start by name ran before. Anyone else is
 		// refused as for one waiting file while the Inbox is switched off.
@@ -58,10 +59,13 @@ func (e *engine) queueImport(ctx context.Context, sourceID, from string, require
 			return nil, nil, queueSourceError(err)
 		}
 		items, read, err = e.scanWaitingPrompts(s)
+		for name, info := range read {
+			changed[name] = info.ModTime()
+		}
 	} else {
 		_, src, err = e.waitingSource(sourceID)
 		if err == nil {
-			items, err = scanSourcePrompts(ctx, s, src)
+			items, err = scanSourcePrompts(ctx, s, timedSource{src, changed})
 		}
 		if err != nil {
 			return nil, nil, queueSourceError(waitingSourceError(ctx, err))
@@ -111,10 +115,12 @@ func (e *engine) queueImport(ctx context.Context, sourceID, from string, require
 			e.mu.Unlock()
 			return nil, left, err
 		}
-		revision := e.queue.Revision
+		revision, holds := e.queue.Revision, e.sourceHolds()
 		var pending []prompt
 		for _, item := range runnable {
-			if !e.queue.holds(sourceID, item.File, digest(item.Raw)) {
+			sum := digest(item.Raw)
+			// The text of an original that a run left has run: a copy would run it again.
+			if !e.queue.holds(sourceID, item.File, sum) && !holds.leftByRun(sourceID, sourceEntry{Name: item.File, Digest: sum, Changed: changed[item.File]}) {
 				pending = append(pending, item)
 			}
 		}
@@ -217,6 +223,21 @@ func (e *engine) queueImport(ctx context.Context, sourceID, from string, require
 		noteImported(why, entries, left, "")
 		return entries, left, nil
 	}
+}
+
+// timedSource notes the time of each prompt as it was read, which a prompt does
+// not keep.
+type timedSource struct {
+	source
+	changed map[string]time.Time
+}
+
+func (t timedSource) Read(ctx context.Context, entry sourceEntry) ([]byte, sourceEntry, error) {
+	raw, current, err := t.source.Read(ctx, entry)
+	if err == nil {
+		t.changed[entry.Name] = current.Changed
+	}
+	return raw, current, err
 }
 
 func scanSourcePrompts(ctx context.Context, s *settings, src source) ([]prompt, error) {

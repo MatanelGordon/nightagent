@@ -970,7 +970,7 @@ This is for a later step back, from a release with [prompt sources](SOURCES.md) 
 
 Do steps 1 to 3 while the release with sources still runs:
 
-1. Let the runs end, and wait until no copies are waiting: `copies_waiting` and `publishing` are 0 for every source in `GET /api/sources`. A copy that still waits is not made by the older release. The answers themselves are safe in `share/results`.
+1. Let the runs end, and wait until no copies are waiting: `copies_waiting`, `copies_failed` and `publishing` are 0 for every source in `GET /api/sources`. A copy that still waits is not made by the older release. The answers themselves are safe in `share/results`.
 2. Empty the chain of prompts from sources: let them run, or remove them. An older release with a queue may refuse the new fields in `results/.queue`, and one without a queue ignores it.
 3. Prompts that wait in a source stay there and do not run. Copy those you need into the inbox.
 4. Stop the service. Save a private copy of the settings; it can hold keys:

@@ -71,6 +71,8 @@ export type SourceStatus = {
   last_start?: SourceStart;
   publishing: number;
   copies_waiting: number;
+  // Optional: an older service does not send it. Copies that NightAgent gave up on.
+  copies_failed?: number;
   publish_error?: string;
   publish_error_at?: string;
   waiting?: number;
@@ -109,11 +111,13 @@ export type SourceList = {
 export type SourceMutation = { etag: string; item?: Source; items?: Source[] };
 
 export type Publish = {
-  state: 'queued' | 'publishing' | 'done' | 'skipped';
+  state: 'queued' | 'publishing' | 'done' | 'skipped' | 'failed';
   next?: string;
   tries: number;
   error?: string;
   at?: string;
+  // The first failure of the current row of failures; a copy that gave up has state 'failed'.
+  first_failed?: string;
 };
 
 export type RemoveSourceChoice = {

@@ -6,7 +6,7 @@ import { dismiss, notices } from '../../lib/notices';
 import NoticeHost from '../../lib/notices/NoticeHost.svelte';
 import SourcesSettings from './SourcesSettings.svelte';
 import { goBack, visit } from '../../lib/ui/test-history';
-import { json, kinds, lab, MASK, service, share, team } from './source-test-data';
+import { depot, json, kinds, lab, MASK, service, share, team } from './source-test-data';
 
 let server: ReturnType<typeof service>;
 const user = userEvent.setup();
@@ -192,36 +192,134 @@ describe('an SFTP source', () => {
   });
 });
 
-describe('an SFTP source is read only', () => {
-  it('starts read only, with the switch locked on, and sends it so', async () => {
-    render(SourcesSettings);
-    await user.click(await screen.findByRole('button', { name: 'Add source' }));
-    await press('SFTP A folder on a server you reach over SSH, with a private key or a password.');
-    const readOnly = screen.getByRole('switch', { name: 'Read only' });
-    expect(readOnly).toBeChecked();
-    expect(readOnly).toBeDisabled();
+describe('an SFTP source that may write', () => {
+  const fill = async () => {
+    await add('SFTP');
     await user.type(box('Name'), 'Depot');
     await user.type(box('Host'), 'sftp.example.org');
     await user.type(box('User'), 'night');
     await user.type(box('Folder'), '/prompts');
     await user.type(box('Host key'), 'ssh-ed25519 AAAAexample');
+  };
+  const readOnly = () => screen.getByRole('switch', { name: 'Read only' });
+
+  it('starts read only, with the switch free, and sends it so', async () => {
+    await fill();
+    expect(readOnly()).toBeChecked();
+    expect(readOnly()).toBeEnabled();
+    expect(screen.getByText(/NightAgent writes nothing to the server/)).toBeVisible();
     await press('Test connection');
     await waitFor(() => expect(server.bodies('POST', 'sources/test').at(-1)).toEqual(expect.objectContaining({ kind: 'sftp', read_only: true, snapshot: 'keep' })));
   });
 
-  it('shows a refusal of read only at the switch', async () => {
-    render(SourcesSettings);
-    await user.click(await screen.findByRole('button', { name: 'Add source' }));
-    await press('SFTP A folder on a server you reach over SSH, with a private key or a password.');
-    await user.type(box('Name'), 'Depot');
-    await user.type(box('Host'), 'sftp.example.org');
-    await user.type(box('User'), 'night');
-    await user.type(box('Folder'), '/prompts');
-    await user.type(box('Host key'), 'ssh-ed25519 AAAAexample');
-    server.state.once['POST sources/test'] = [() => json({ error: 'sources.depot.read_only must be true: an SFTP source only reads prompts for now', code: 'invalid_request' }, 400)];
+  it('selects removing a taken file when read only is switched off, and sends the write settings', async () => {
+    await fill();
+    await user.click(screen.getByRole('switch', { name: 'Run by name' }));
+    await user.click(readOnly());
+    expect(readOnly()).not.toBeChecked();
+    expect(screen.getByRole('radio', { name: /^Remove it from the source/ })).toBeChecked();
+    expect(screen.getByText(/moves it into a \.nightagent folder on the server/)).toBeVisible();
+    await user.click(screen.getByText('More options'));
+    await user.type(box('Answers folder'), '/answers');
+    expect(screen.getByRole('combobox', { name: 'Claiming prompts' })).toHaveValue('auto');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Claiming prompts' }), 'atomic');
+    const writes = screen.getByRole('spinbutton', { name: 'Write connections' });
+    expect(writes).toHaveValue(2);
+    expect(writes).toHaveAccessibleDescription(/from 1 to 4/);
+    await user.clear(writes);
+    await user.type(writes, '1');
     await press('Test connection');
-    expect(await screen.findByText(/Read only must be true: an SFTP source only reads prompts for now\./)).toBeVisible();
+    await waitFor(() => expect(server.bodies('POST', 'sources/test').at(-1)).toEqual(expect.objectContaining({
+      kind: 'sftp', read_only: false, snapshot: 'move', fields: expect.objectContaining({ outputs: '/answers', claim_mode: 'atomic', write_connections: 1 })
+    })));
+  });
+
+  it('puts the answers folder of a read-only source at its field, before it asks the service', async () => {
+    await fill();
+    await user.click(screen.getByText('More options'));
+    await user.type(box('Answers folder'), '/answers');
+    await press('Test connection');
+    expect(box('Answers folder')).toHaveAttribute('aria-invalid', 'true');
+    expect(box('Answers folder')).toHaveAccessibleDescription(/Leave it empty while the source is read only\./);
+    expect(server.bodies('POST', 'sources/test')).toHaveLength(0);
+    await user.click(readOnly());
+    expect(box('Answers folder')).not.toHaveAttribute('aria-invalid', 'true');
+    await press('Test connection');
+    await waitFor(() => expect(server.bodies('POST', 'sources/test')).toHaveLength(1));
+  });
+
+  it('goes back to keep when read only is switched on, and to what it was when it is switched off again', async () => {
+    await fill();
+    await user.click(screen.getByRole('switch', { name: 'Run by name' }));
+    await user.click(readOnly());
+    await user.click(screen.getByRole('radio', { name: /^Keep it there/ }));
+    await user.click(readOnly());
+    expect(screen.getByRole('switch', { name: 'Run by name' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: /^Keep it there/ })).toBeDisabled();
+    await user.click(readOnly());
+    expect(screen.getByRole('radio', { name: /^Keep it there/ })).toBeChecked();
+  });
+
+  it('shows a refusal of the answers folder at its field', async () => {
+    await fill();
+    await user.click(readOnly());
+    await user.click(screen.getByText('More options'));
+    await user.type(box('Answers folder'), '/prompts/answers');
+    server.state.once['POST sources/test'] = [() => json({ error: 'sources.depot.outputs must be separate from sources.depot.path', code: 'invalid_request' }, 400)];
+    await press('Test connection');
+    expect(await screen.findByText(/Answers folder must be separate from sources\.depot\.path\./)).toBeVisible();
     expect(screen.queryByText(/The test could not run/)).toBeNull();
+  });
+
+  it('lets a saved read-only source be made writable, with the folder to remove from selected', async () => {
+    server.state.items = [share, { ...depot, fields: { ...depot.fields, auth: 'key', key_file: '/home/night/key', password: '' }, schedule_by_name: true }];
+    const sheet = await edit('Depot');
+    expect(within(sheet).getByRole('switch', { name: 'Read only' })).toBeChecked();
+    await user.click(within(sheet).getByRole('switch', { name: 'Read only' }));
+    expect(screen.getByRole('radio', { name: /^Remove it from the source/ })).toBeChecked();
+    await user.click(screen.getByText('More options'));
+    await user.type(box('Answers folder'), '/answers');
+    await press('Test connection');
+    await waitFor(() => expect(server.bodies('POST', 'sources/test').at(-1)).toEqual(expect.objectContaining({ read_only: false, snapshot: 'move' })));
+  });
+
+  it('shows the choice when read only is switched off, also while run by name is off', async () => {
+    server.state.items = [share, { ...depot, fields: { ...depot.fields, auth: 'key', key_file: '/home/night/key', password: '' } }];
+    const sheet = await edit('Depot');
+    expect(within(sheet).getByRole('switch', { name: 'Run by name' })).not.toBeChecked();
+    expect(screen.queryByRole('radio', { name: /^Remove it from the source/ })).toBeNull();
+    await user.click(within(sheet).getByRole('switch', { name: 'Read only' }));
+    expect(screen.getByRole('radio', { name: /^Remove it from the source/ })).toBeChecked();
+    await user.click(screen.getByRole('radio', { name: /^Keep it there/ }));
+    expect(screen.getByRole('radio', { name: /^Keep it there/ })).toBeChecked();
+    await press('Test connection');
+    await waitFor(() => expect(server.bodies('POST', 'sources/test').at(-1)).toEqual(expect.objectContaining({ read_only: false, snapshot: 'keep' })));
+    await user.click(within(sheet).getByRole('switch', { name: 'Read only' }));
+    expect(screen.queryByRole('radio', { name: /^Keep it there/ })).toBeNull();
+  });
+
+  const signedIn = { ...depot, fields: { ...depot.fields, auth: 'key', key_file: '/home/night/key', password: '' } };
+
+  it('leaves the choice that the environment sets when read only is switched off', async () => {
+    server.state.items = [share, { ...signedIn, environment: { snapshot: 'NIGHTAGENT_SOURCE_DEPOT_SNAPSHOT' } }];
+    const sheet = await edit('Depot');
+    await user.click(within(sheet).getByRole('switch', { name: 'Read only' }));
+    expect(screen.getByRole('radio', { name: /^Keep it there/ })).toBeChecked();
+    expect(screen.getByRole('radio', { name: /^Keep it there/ })).toBeDisabled();
+  });
+
+  it('still shows the choice after a reload in which the source became writable elsewhere', async () => {
+    server.state.items = [share, signedIn];
+    const sheet = await edit('Depot');
+    await user.click(within(sheet).getByRole('switch', { name: 'Read only' }));
+    await press('Test connection');
+    await screen.findByText('It works');
+    server.state.etag = 'two';
+    server.state.items = [share, { ...signedIn, name: 'Other depot', read_only: false }];
+    await press('Save');
+    await press('Reload and keep my changes');
+    expect(await screen.findByText(/Your changes are kept on top/)).toBeVisible();
+    expect(screen.getByRole('radio', { name: /^Remove it from the source/ })).toBeChecked();
   });
 });
 

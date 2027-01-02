@@ -25,7 +25,7 @@ func sftpTestConfig(t *testing.T) sourceConfig {
 // TestSFTPFieldsHoldNoSecret: password is the only field that holds a secret.
 // The key fields say where the private key is and are shown as they are.
 func TestSFTPFieldsHoldNoSecret(t *testing.T) {
-	want := []string{"host", "port", "user", "path", "host_key", "auth", "key_file", "key_env", "password", "outputs", "read_connections", "write_connections", "refresh_interval"}
+	want := []string{"host", "port", "user", "path", "host_key", "auth", "key_file", "key_env", "password", "outputs", "claim_mode", "read_connections", "write_connections", "refresh_interval"}
 	if len(sftpSourceFields) != len(want) {
 		t.Fatalf("fields = %d, want %d", len(sftpSourceFields), len(want))
 	}
@@ -91,8 +91,9 @@ func TestSFTPConfigCheck(t *testing.T) {
 		{"user of two lines", "user", "night\nroot", "sources.remote.user must be one account name"},
 		{"user that is too long", "user", strings.Repeat("n", 65), "sources.remote.user must be one account name"},
 		{"a key as the user", "user", "-----BEGINOPENSSHPRIVATE KEY-----b3BlbnNzaC1rZXktdjEA", "sources.remote.user must be one account name"},
-		{"outputs that leaves the folder", "outputs", "../answers", "sources.remote.outputs must be empty"},
-		{"absolute outputs", "outputs", "/answers", "sources.remote.outputs must be empty"},
+		{"outputs that leaves the folder", "outputs", "../answers", "sources.remote.outputs must be empty while read_only is true"},
+		{"absolute outputs", "outputs", "/answers", "sources.remote.outputs must be empty while read_only is true"},
+		{"unknown claim mode", "claim_mode", "sometimes", "sources.remote.claim_mode must be auto or atomic"},
 		{"host key that is no key", "host_key", "ssh-ed25519 nothing", "sources.remote.host_key must be one public key line"},
 		{"no host key", "host_key", "", "sources.remote.host_key must be one public key line"},
 		{"both keys", "key_env", "NIGHT_KEY", "sources.remote.key_file and key_env cannot both be set"},
@@ -204,7 +205,7 @@ func TestSFTPConfigCheck(t *testing.T) {
 }
 
 func TestSFTPRemoteNamesAreOnePathElement(t *testing.T) {
-	for _, name := range []string{"", ".", "..", "../a.md", "a/../b.md", "a/b.md", "/etc/passwd", "a\\b.md", "..\\a.md", ".hidden.md", "a\x00.md", "a\n.md", "a\x7f.md"} {
+	for _, name := range []string{"", ".", "..", "../a.md", "a/../b.md", "a/b.md", "/etc/passwd", "a\\b.md", "..\\a.md", ".hidden.md", "a\x00.md", "a\n.md", "a\x7f.md", strings.Repeat("n", 256)} {
 		got, err := sftpRemotePath("/prompts", name)
 		if err == nil {
 			t.Errorf("%q gave %q, want an error", name, got)
@@ -226,17 +227,85 @@ func TestSFTPRemoteNamesAreOnePathElement(t *testing.T) {
 	}
 }
 
-// TestSFTPOnlyReads: the kind is accepted with read_only alone, and the error
-// says what the source does not do yet.
-func TestSFTPOnlyReads(t *testing.T) {
+// TestSFTPMayWrite: the kind is accepted with read_only off, and only then
+// with an answers folder.
+func TestSFTPMayWrite(t *testing.T) {
 	config := sftpTestConfig(t)
 	config.ReadOnly = false
-	err := checkSFTPSource(config, nil)
-	if err == nil || !strings.Contains(err.Error(), "sources.remote.read_only must be true") || !strings.Contains(err.Error(), "writes no answer") {
-		t.Fatalf("error = %v", err)
+	config.Fields["outputs"], config.Fields["claim_mode"] = "/answers", "atomic"
+	must(t, checkSFTPSource(config, nil))
+	opened, err := openSFTPSource(config, sourceEnv{})
+	must(t, err)
+	if src := opened.(*sftpSource); src.outputs != "/answers" || src.claimMode != sftpClaimAtomic {
+		t.Fatalf("outputs = %q, claim mode = %q", src.outputs, src.claimMode)
 	}
-	if _, err := openSFTPSource(config, sourceEnv{}); err == nil {
-		t.Fatal("a source that may write was opened")
+	config.ReadOnly = true
+	if err := checkSFTPSource(config, nil); err == nil || !strings.Contains(err.Error(), "sources.remote.outputs must be empty while read_only is true") {
+		t.Fatalf("an answers folder of a read-only source: error = %v", err)
+	}
+}
+
+// TestSFTPConfigKeepsAnswersApart: the answers folder is a clean absolute
+// path, and neither the same as, inside nor above the prompts folder. A folder
+// that only starts with the same letters is fine.
+func TestSFTPConfigKeepsAnswersApart(t *testing.T) {
+	config := sftpTestConfig(t)
+	config.ReadOnly = false
+	for _, outputs := range []string{"/prompts", "/prompts/answers", "/", "/prompts/a/b"} {
+		config.Fields["outputs"] = outputs
+		if err := checkSFTPSource(config, nil); err == nil || !strings.Contains(err.Error(), "sources.remote.outputs must be separate from sources.remote.path") {
+			t.Errorf("outputs %q: error = %v", outputs, err)
+		}
+	}
+	for _, outputs := range []string{"answers", "/answers/", "/a/../answers", "/answers\\x", "/answers\n", "/./answers"} {
+		config.Fields["outputs"] = outputs
+		if err := checkSFTPSource(config, nil); err == nil || !strings.Contains(err.Error(), "sources.remote.outputs must be an absolute folder without . or .. parts") {
+			t.Errorf("outputs %q: error = %v", outputs, err)
+		}
+	}
+	for _, outputs := range []string{"/answers", "/prompts-answers", "/prompts2", "/other/prompts"} {
+		config.Fields["outputs"] = outputs
+		if err := checkSFTPSource(config, nil); err != nil {
+			t.Errorf("outputs %q: %v", outputs, err)
+		}
+	}
+	config.Fields["outputs"], config.Fields["path"] = "/srv/answers", "/srv/answers/prompts"
+	if err := checkSFTPSource(config, nil); err == nil || !strings.Contains(err.Error(), "must be separate") {
+		t.Errorf("prompts inside the answers folder: error = %v", err)
+	}
+}
+
+// TestSFTPConfigReadOnly: a read-only source needs no write setting, takes the
+// defaults, and refuses only an answers folder.
+func TestSFTPConfigReadOnly(t *testing.T) {
+	config := sftpTestConfig(t)
+	must(t, checkSFTPSource(config, nil))
+	outputs, mode, err := sftpWriteOf(config)
+	if err != nil || outputs != "" || mode != sftpClaimAuto {
+		t.Fatalf("sftpWriteOf = %q, %q, %v", outputs, mode, err)
+	}
+	// A blank claim mode, as an older settings file has it, means auto.
+	delete(config.Fields, "claim_mode")
+	config.ReadOnly = false
+	must(t, checkSFTPSource(config, nil))
+	if _, mode, _ := sftpWriteOf(config); mode != sftpClaimAuto {
+		t.Fatalf("claim mode = %q, want auto", mode)
+	}
+	for _, mode := range []string{sftpClaimAuto, sftpClaimAtomic} {
+		config.Fields["claim_mode"] = mode
+		must(t, checkSFTPSource(config, nil))
+	}
+	config.Fields["claim_mode"] = "ATOMIC"
+	if err := checkSFTPSource(config, nil); err == nil || !strings.Contains(err.Error(), "claim_mode must be auto or atomic") {
+		t.Errorf("claim mode in capitals: error = %v", err)
+	}
+	// A read-only source opens, and gives the write side no answers folder.
+	config.Fields["claim_mode"] = "auto"
+	config.ReadOnly = true
+	opened, err := openSFTPSource(config, sourceEnv{})
+	must(t, err)
+	if src := opened.(*sftpSource); src.outputs != "" || src.claimMode != sftpClaimAuto {
+		t.Fatalf("outputs = %q, claim mode = %q", src.outputs, src.claimMode)
 	}
 }
 

@@ -90,7 +90,7 @@ The `s3` kind adds these keys. [S3 sources](SOURCES-S3.md) explains them, with t
 | `ca_file` | empty | PEM file with more certificate authorities to trust. |
 | `refresh_interval` | `1m` | How long a list of waiting prompts is reused, from 10 seconds to 1 hour. The Prompts page may ask [more often](SOURCES.md#health). |
 
-The `sftp` kind reads prompts from a folder on an SFTP server. It signs in with a private key or with a password, and a private key itself is never in this file. The kind is read only for now: set `read_only: true` and leave `outputs` empty, or the settings are refused. NightAgent then takes no claim on the server, moves no prompt and writes no answer there, so a prompt stays in the folder and runs again at the next start until you remove it.
+The `sftp` kind reads prompts from a folder on an SFTP server. It signs in with a private key or with a password, and a private key itself is never in this file. The source may write to the server: with `read_only: false` (the default of the settings file; a new source in Settings starts with it on) NightAgent takes a prompt by moving it into `.nightagent/claims` in the prompts folder, deletes it after its run, and can copy answers to an answers folder. Every file is written under a temporary name in `.nightagent/tmp` and renamed when it is complete. With `read_only: true` it writes nothing: it takes no claim, moves and removes no prompt and copies no answers, so a prompt stays in the folder and runs again at the next start until you remove it, and `outputs` must be empty. What is written, and what is and is not guaranteed, is in [SFTP sources](SOURCES.md#sftp).
 
 | Key | Default | Effect |
 | --- | --- | --- |
@@ -103,12 +103,13 @@ The `sftp` kind reads prompts from a folder on an SFTP server. It signs in with 
 | `key_file` | empty | Full path of a file on this machine with the private key, at most 64 KiB and outside the folders of NightAgent. NightAgent reads it when it connects and never stores its content. A key with a passphrase is not supported. |
 | `key_env` | empty | Name of an environment variable that holds the private key, in upper case, such as `NIGHTAGENT_SFTP_KEY`. |
 | `password` | empty | Secret. The password of the account, from 1 to 1024 bytes without control characters. Only with `auth: password`. Prefer the environment variable `NIGHTAGENT_SOURCE_<ID>_PASSWORD`, which keeps it out of this file. |
-| `outputs` | empty | Leave it empty: an SFTP source copies no answers yet. |
+| `outputs` | empty | Answers folder: a full path on the server for copies of the answers, such as `/answers`, without `.`, `..` or a slash at the end. It must be separate from `path` (not the same, not inside it and not above it). Results and responses are made below it as `results/<run>/` and `responses/<run>/`. Empty makes no copies. It must be empty while `read_only` is true. There is no archive setting: no kind has one. |
+| `claim_mode` | `auto` | How a start takes a prompt so that no other NightAgent runs it too. `auto` uses `posix-rename@openssh.com` when the server offers it and the plain rename otherwise. `atomic` refuses a server without it. See [Claims on an SFTP server](SOURCES.md#claims-on-an-sftp-server). |
 | `read_connections` | `3` | How many connections read prompts at the same time, from 1 to 8. |
-| `write_connections` | `2` | How many connections are kept for writing, from 1 to 4. Nothing uses them until the write side of the source ships: none is opened while the source is read only. |
+| `write_connections` | `2` | How many connections to the server write at the same time, from 1 to 4. Claims, writes, removes and copies of answers use them, never a read. None is opened while the source is read only. |
 | `refresh_interval` | `1m` | How long a list of waiting prompts is reused, from 10 seconds to 1 hour. |
 
-The common keys `read_only` (must be `true`) and `timeout` (default `30s`) apply too. The `timeout` is the time limit of one call: the wait for a free connection, the sign-in and the operation together.
+The common keys `read_only` (default `false`) and `timeout` (default `30s`) apply too. The `timeout` is the time limit of one call: the wait for a free connection, the sign-in and the operation together.
 
 With `auth: key`, set exactly one of `key_file` and `key_env` and no `password`. With `auth: password`, set `password` and leave both key fields empty. NightAgent offers the password once per connection. A value outside its bounds is refused, never changed to the nearest allowed one. The settings are refused with one of these texts:
 
@@ -127,8 +128,10 @@ With `auth: key`, set exactly one of `key_file` and `key_env` and no `password`.
 | `sources.<id>.port must be from 1 to 65535` | The port is not a port. |
 | `sources.<id>.host_key must be one public key line, …` | The text is not one public key. |
 | `sources.<id>.host_key must be a plain host key of type Ed25519, ECDSA or RSA, not a certificate` | The line is a host certificate or a key of another type. |
-| `sources.<id>.read_only must be true: …` | The source is not read only. |
-| `sources.<id>.outputs must be empty: …` | `outputs` is set. |
+| `sources.<id>.claim_mode must be auto or atomic` | Another value of `claim_mode`. |
+| `sources.<id>.outputs must be empty while read_only is true: …` | `outputs` is set on a read-only source. |
+| `sources.<id>.outputs must be an absolute folder without . or .. parts or a slash at the end` | `outputs` is not a clean full path. |
+| `sources.<id>.outputs must be separate from sources.<id>.path` | The answers folder is the prompts folder, inside it or above it. |
 
 The prompts are the regular `.md` files directly in `path`, each at most 8 MiB; links, folders and hidden files are left out, and a folder whose listing is larger than 10000 entries or 4 MiB is refused. Each list and each read has its own `timeout`, and the connections are kept and reused, see [the connections of an SFTP source](SOURCES.md#the-connections-of-an-sftp-source). An error text from the server is cut to 300 bytes. To get the host key line, use **Fetch host key** in Settings, or run `ssh-keyscan -t ed25519 sftp.example.com` and copy the part after the host name. Then compare its fingerprint with the one the server's owner gives you (`ssh-keygen -lf` on the server's own key file prints it) before you trust it: the scan alone proves nothing about who answered. When the server later shows another key, the source stops with an error until you save the new line. See [SFTP sources](../SECURITY.md#sftp-sources) for the risks.
 

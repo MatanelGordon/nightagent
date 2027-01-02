@@ -1,0 +1,19 @@
+# Shared by both servers of the image. entrypoint.sh adds the port, the
+# number of sessions and the pid file of each one on the command line.
+HostKey /etc/ssh/ssh_host_ed25519_key
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin no
+AllowUsers night
+PubkeyAuthentication yes
+AuthorizedKeysFile .ssh/authorized_keys
+StrictModes no
+# The server of this test refuses nothing because of many connections in a row.
+MaxStartups 10:30:20
+PerSourcePenalties no
+AllowTcpForwarding no
+X11Forwarding no
+Subsystem sftp internal-sftp
+Match User night
+  ChrootDirectory /srv/sftp
+  ForceCommand internal-sftp

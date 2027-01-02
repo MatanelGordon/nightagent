@@ -41,7 +41,13 @@ func (s *s3Source) claimCollected(ctx context.Context, lease sourceLease, entrie
 		if entry.Files == nil {
 			return nil, nil
 		}
-		current, err := s.readFiles(ctx, entry.Name, s.limits, func(string, []byte) error { return nil })
+		if entry.Files.Count == 0 {
+			return []s3TakenFile{}, nil // The copy has no files. Limit 0 means no limit, so nothing is read.
+		}
+		// The copy decides, not the limit of today, which may be lower than its files.
+		// What is over the copy is not its files, and is not downloaded.
+		have := filesLimits{MaxCount: entry.Files.Count, MaxBytes: max(1, entry.Files.Bytes)}
+		current, err := s.readFiles(ctx, entry.Name, have, func(string, []byte) error { return nil })
 		var refused *filesError
 		if err != nil && !errors.As(err, &refused) {
 			return nil, err
