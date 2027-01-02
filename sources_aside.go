@@ -222,7 +222,7 @@ func (f *folderSource) settleAsides(ctx context.Context, start sourceStart, ledg
 func (f *folderSource) asideRan(ctx context.Context, dir string, start sourceStart, ledger []folderTaken) bool {
 	aside := &folderSource{config: f.config, s: f.s, inbox: dir, limits: f.limits}
 	for _, taken := range ledger {
-		if taken.Source != "" && taken.Source != f.config.ID || taken.Token != "" && !start.ran(taken.Token, taken.Name) {
+		if taken.Source != "" && taken.Source != f.config.ID || !f.claimRan(start, taken) {
 			continue
 		}
 		_, entry, err := aside.read(ctx, sourceEntry{Name: taken.Name})
