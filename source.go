@@ -247,9 +247,9 @@ func (e *engine) reopenSources(s *settings) error {
 	return nil
 }
 
-// settleCopies marks the unfinished copies to removed sources as skipped, and
-// makes those due that wait after a failure for a source whose connection
-// changed. It does so in all runs or in none. It writes the runs itself, because
+// settleCopies marks the unfinished copies (and those that gave up) to removed
+// sources as skipped, and makes those due that wait after a failure for a source
+// whose connection changed. A copy that gave up starts a fresh row of tries. It does so in all runs or in none. It writes the runs itself, because
 // persist stops the engine at the first error, and an undone change is no reason
 // for that.
 func (e *engine) settleCopies(removed, changedConnections map[string]bool) error {
@@ -266,12 +266,16 @@ func (e *engine) settleCopies(removed, changedConnections map[string]bool) error
 				continue
 			}
 			earlierState := earlier{step.Publish, *step.Publish}
-			switch waits := step.Publish.State == "queued"; {
-			case removed[step.Source] && (waits || step.Publish.State == "publishing"):
+			switch state := step.Publish.State; {
+			case removed[step.Source] && (state == "queued" || state == "publishing" || state == "failed"):
 				step.Publish.State = "skipped"
 				step.Publish.Next = time.Time{}
 				step.Publish.Error = errSourceGone.Error()
-			case changedConnections[step.Source] && waits && !step.Publish.Next.IsZero():
+			case changedConnections[step.Source] && state == "failed":
+				// A new connection may work: a fresh row of tries, as after Copy now. The last error stays.
+				step.Publish.State, step.Publish.Next = "queued", time.Time{}
+				step.Publish.Tries, step.Publish.First = 0, time.Time{}
+			case changedConnections[step.Source] && state == "queued" && !step.Publish.Next.IsZero():
 				step.Publish.Next = time.Time{}
 			default:
 				continue
@@ -497,10 +501,16 @@ type sourceStartResult struct {
 	Error   string   `json:"error,omitempty"`
 }
 
+// publishState is the copy of one step's answers. State is queued (due at
+// Next), publishing, done, skipped (it will never run) or failed (NightAgent
+// gave up after too many failures; only Copy now or a changed connection of the
+// source tries again). First is the time of the first failure in the current row
+// of failures: a copy saved before it existed has none until its next failure.
 type publishState struct {
 	State string    `json:"state"`
 	Next  time.Time `json:"next"`
 	Tries int       `json:"tries"`
 	Error string    `json:"error,omitempty"`
 	At    time.Time `json:"at"`
+	First time.Time `json:"first_failed,omitzero"`
 }

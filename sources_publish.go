@@ -19,6 +19,10 @@ const (
 	publishTimeout      = 15 * time.Minute
 	maxPublishBackoff   = time.Hour
 	firstPublishBackoff = time.Minute
+	// A copy gives up after this many failed tries in a row, or this long after
+	// the first of them, whichever comes first.
+	maxPublishTries = 100
+	maxPublishAge   = 7 * 24 * time.Hour
 )
 
 var walkPublishedOutputs = filepath.WalkDir
@@ -117,6 +121,7 @@ func (e *engine) launchPublish(src source, j job, sourceID string, publish *publ
 			stopping = true
 		default:
 		}
+		gaveUp := false
 		if stopping && ctx.Err() != nil {
 			p.Publish.State = "queued"
 			p.Publish.Next = ended
@@ -125,6 +130,10 @@ func (e *engine) launchPublish(src source, j job, sourceID string, publish *publ
 			p.Publish.Tries++
 			p.Publish.Error = err.Error()
 			p.Publish.Next = ended.Add(publishBackoff(p.Publish.Tries))
+			if p.Publish.First.IsZero() {
+				p.Publish.First = ended
+			}
+			changedMeanwhile := false
 			if current, ok := e.currentSources().byID[sourceID]; ok {
 				if sameSourceClient(current, src) {
 					state.PublishError = err.Error()
@@ -133,7 +142,15 @@ func (e *engine) launchPublish(src source, j job, sourceID string, publish *publ
 				// The failure says nothing about a connection that was changed meanwhile.
 				if changed, compareErr := sourceConnectionChanged(src.Config(), current.Config()); compareErr == nil && changed {
 					p.Publish.Next = ended
+					changedMeanwhile = true
 				}
+			}
+			// Only right after a try that failed: a source that was off, or a
+			// service that was stopped, never uses up the time of a copy.
+			if !changedMeanwhile && publishGivesUp(p.Publish, ended) {
+				p.Publish.State = "failed"
+				p.Publish.Next = time.Time{}
+				gaveUp = true
 			}
 		} else {
 			p.Publish.State = "done"
@@ -151,7 +168,11 @@ func (e *engine) launchPublish(src source, j job, sourceID string, publish *publ
 		}
 		e.updateIndex(r)
 		duration := time.Since(started).Milliseconds()
-		if err != nil && !stopping {
+		if gaveUp {
+			events.emit(sourcePublishGaveUp, where{Run: j.run, Step: j.step}, fmt.Sprintf("Outputs of %s could not be copied to source %s after %s, so NightAgent stopped trying; use Copy now when the source works again", outputName(j.step, ""), sourceID, plural(p.Publish.Tries, "try", "tries")), fields{
+				"source": sourceID, "tries": p.Publish.Tries, "first_failed_at": p.Publish.First.UTC(), "duration_ms": duration, "err": err,
+			})
+		} else if err != nil && !stopping {
 			events.emit(sourcePublishFailed, where{Run: j.run, Step: j.step}, fmt.Sprintf("Outputs of %s could not be copied to source %s and will be tried again", outputName(j.step, ""), sourceID), fields{
 				"source": sourceID, "retry_at": p.Publish.Next.UTC(), "tries": p.Publish.Tries, "duration_ms": duration, "err": err,
 			})
@@ -162,6 +183,12 @@ func (e *engine) launchPublish(src source, j job, sourceID string, publish *publ
 		}
 		e.notify()
 	}()
+}
+
+// publishGivesUp says whether a copy that has just failed at now has failed
+// too often, or for too long, to be tried again without the person asking.
+func publishGivesUp(p *publishState, now time.Time) bool {
+	return p.Tries >= maxPublishTries || (!p.First.IsZero() && now.Sub(p.First) >= maxPublishAge)
 }
 
 func publishBackoff(tries int) time.Duration {

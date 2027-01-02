@@ -11,7 +11,7 @@ Every record in NightAgent's log files names one of the events below. [LOGS.md](
 - Names of fields end in their unit: `_ms`, `_s`, `_at` (a time in UTC), `_bytes`. Others are counts, names or words.
 - `debug` events are written only when `logs.level` is `debug`. `service.*` events are written at every level.
 
-112 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [Projects](#projects) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Activity page](#the-chat-of-the-activity-page) · [Schedules](#schedules) · [MCP and hooks](#mcp-and-hooks) · [The log itself](#the-log-itself) · [source](#source) · [ui](#ui) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
+113 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [Projects](#projects) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Activity page](#the-chat-of-the-activity-page) · [Schedules](#schedules) · [MCP and hooks](#mcp-and-hooks) · [The log itself](#the-log-itself) · [source](#source) · [ui](#ui) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
 
 ## Service and web server
 
@@ -1323,7 +1323,7 @@ What to do: Check the source status and its waiting prompt, then start another r
 
 Repeats fold when `run`, `step`, `schedule`, `err` and `source` are the same.
 
-What to do: Check the source's output access and free space; NightAgent retries automatically.
+What to do: Check the source's output access and free space; NightAgent retries, and gives up after 100 failed tries or 7 days.
 
 | Field | Meaning |
 |---|---|
@@ -1331,6 +1331,22 @@ What to do: Check the source's output access and free space; NightAgent retries 
 | `retry_at` | When the next copy is due. |
 | `tries` | Failed copy attempts. |
 | `duration_ms` | Milliseconds spent copying outputs. |
+| `err` | The full error text, at most 2,000 characters. |
+
+### `source.publish_gave_up`
+
+**error**, folds. A step's outputs could not be copied to its source after too many tries or too long, and NightAgent stopped trying.
+
+Repeats fold when `run`, `step`, `schedule`, `err` and `source` are the same.
+
+What to do: Fix the source's output access, space or network, then use Copy now on the step; a changed connection of the source also tries again.
+
+| Field | Meaning |
+|---|---|
+| `source` | The source ID. |
+| `tries` | Failed copy attempts. |
+| `first_failed_at` | When the first of these failures happened. |
+| `duration_ms` | Milliseconds spent on the last try. |
 | `err` | The full error text, at most 2,000 characters. |
 
 ### `source.published`
