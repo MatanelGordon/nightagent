@@ -62,6 +62,23 @@ var _ = addEventCases(
 			t.Fatalf("records: %v", names)
 		}
 	}},
+	eventCase{event: "step.folder_waiting", cause: func(t *testing.T, got *capturedEvents) {
+		n := startSilentNight(t, time.Minute, nil).waits(t)
+		waiting := oneAbout(t, got, "step.folder_waiting", waitingStep)
+		if !is(waiting, "dir", outputDir(n.s)) || !is(waiting, "limit_s", 60) || !strings.Contains(fieldText(waiting.Data["err"]), "did not answer within 50ms, nor within 50ms more") {
+			t.Fatalf("waiting: %+v", waiting)
+		}
+		n.answers()
+		finish(t, n.e, n.id, ended)
+	}},
+	eventCase{event: "step.folder_answered", cause: func(t *testing.T, got *capturedEvents) {
+		n := startSilentNight(t, time.Minute, nil).waits(t)
+		n.answers()
+		finish(t, n.e, n.id, ended)
+		if answered := oneAbout(t, got, "step.folder_answered", waitingStep); answered.Data["waited_s"] == nil {
+			t.Fatalf("answered: %+v", answered)
+		}
+	}},
 	eventCase{event: "step.retrying", variant: "run", cause: func(t *testing.T, got *capturedEvents) {
 		s := quietSettings(t, nil)
 		e, id := startNight(t, s, map[string]string{"1a-fail.md": "[FAIL] Fail twice"})
