@@ -358,6 +358,10 @@ how the server renames:
 | A server process that dies in the middle of a plain rename      | The prompt can have both names, in the folder and in the claim. **Every** server uses a plain rename to give a prompt back, because that must never replace a new one. If another NightAgent takes the prompt from the folder before this one starts again, it can run twice.  |
 | A server that loses power                                       | SFTP cannot sync a folder, so a rename can be undone, and the prompt can run again.                                                                                                                                                                                            |
 
+The mark `.ran` of a claimed file is a rename too, atomic only in the first row. On
+the other servers a cut in it can leave both names in the claim folder, and the
+text, or a part of it, can then run once more.
+
 The server must also **refuse a plain rename onto a name that is taken**, as
 OpenSSH does. A prompt that goes back to the folder is moved with a plain
 rename, after a look that the name is free. On a server whose plain rename
