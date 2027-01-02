@@ -53,8 +53,8 @@ func TestPublishChangedConnectionResetsARunningCopy(t *testing.T) {
 }
 
 // A copy that was running when the service ended without a stop: how long the
-// service was off is not known, so its first failure is dropped. The try counts:
-// a service that is killed in every try would otherwise never come to an end.
+// service was off is not known, so its first failure is dropped. The try counts,
+// so the next failure can end the row.
 func TestPublishRecoverOfARunningCopyDropsFirst(t *testing.T) {
 	e, _, r, p := publishTestRun(t, "crash")
 	e.mu.Lock()
