@@ -23,14 +23,14 @@ workdir: packages/cart
 ---
 ```
 
-| Front matter | Where the harness works |
-| --- | --- |
-| neither key | `harness.workdir`, as before |
-| `workdir` only | As before: an absolute path, or a path relative to the configuration folder |
-| `project` only | The folder of the project |
-| `project` and a relative `workdir` | That folder inside the project. A link that leaves the project fails the step |
-| `project` and an absolute `workdir`, or one that leaves the project with `..` | The prompt is invalid: "workdir must be a folder inside the project" |
-| `project:` empty, `null`, `~` or `""` | No project |
+| Front matter                                                                  | Where the harness works                                                       |
+| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| neither key                                                                   | `harness.workdir`, as before                                                  |
+| `workdir` only                                                                | As before: an absolute path, or a path relative to the configuration folder   |
+| `project` only                                                                | The folder of the project                                                     |
+| `project` and a relative `workdir`                                            | That folder inside the project. A link that leaves the project fails the step |
+| `project` and an absolute `workdir`, or one that leaves the project with `..` | The prompt is invalid: "workdir must be a folder inside the project"          |
+| `project:` empty, `null`, `~` or `""`                                         | No project                                                                    |
 
 Any other value must be the ID of a project, such as `web-shop`. A list, a map or a text that is no ID makes the prompt invalid: "project must be the ID of a project, such as web-shop, or empty". The old key `repo` is still ignored. It does not choose a project.
 
@@ -41,16 +41,17 @@ A step that names a project works in that folder, or it fails with `project.unav
 - The folder is not the one that was stored: a link was put in its place or above it, so the path now leads to another folder. Also refused is a folder that is one of NightAgent's own.
 - The `workdir` of the prompt leads out of the project through a link, or is missing, is not a folder or cannot be opened.
 - The list of projects cannot be read. Then only the steps that name a project fail. Other steps run.
-- The harness runs behind `nightagent-ssh`, as in the Docker image. It works in a folder of another machine, so the folder of the project would not be used.
+- The harness runs behind `nightagent-ssh`, as in the Docker image. It works in a folder of another machine, so the folder of the project would not be used. NightAgent recognises only the name `nightagent-ssh` in `harness.command` and `harness.resume_command`. Another program that sends the harness to another machine, such as `ssh` or a script of your own, starts in the folder of the project, but where its agent works is up to that program.
 - The project is on another machine.
 
-A retry takes only seconds, and a disk that was unmounted is rarely back that fast, so the step fails at once. Bring the folder back, or change the project, and press **Retry** on the step. The reason is in the error of the step and in the Activity log as `project.unavailable`.
+A retry takes only seconds, and a disk that was unmounted is rarely back that fast, so the step fails at once. Bring the folder back, or change the project, and press **Retry** on the step. Retry starts the prompt from the beginning, also when the step was going on with a saved session. The reason is in the error of the step and in the Activity log as `project.unavailable`.
 
 A prompt in a project has no output note, and its `output_dir` has no effect. `{output_dir}` in the text of a prompt becomes the folder the step works in: the folder of the project, or the `workdir` inside it. See [the front matter](CONFIG.md#front-matter).
 
 ### What does not work yet
 
 - A step does not record its project yet. It looks the project up again at each attempt. When the path of a project was changed meanwhile, the new path counts from the next attempt on. A saved session then goes on in the new folder or starts over.
+- A step that goes on with a saved session waits for an [output folder](CONFIG.md#the-output-folder-check) that does not answer, but not yet for the folder of a project: it fails after 4 seconds, and Retry starts the prompt over.
 - History and Reports do not show the project yet.
 - The Add a prompt dialog, the schedule editor and the queue API have no choice of a project yet. An ID that does not exist is first seen when the step runs.
 - The defaults of a project and one at a time change nothing yet.

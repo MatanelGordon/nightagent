@@ -11,6 +11,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
 
 	"go.yaml.in/yaml/v4"
 )
@@ -116,6 +117,8 @@ func parseMarkdown(raw []byte) (body string, options overrides, issue string) {
 			return "", options, err.Error()
 		}
 		body = rest
+	} else if hiddenProject(body) {
+		issue = "project is not read: the front matter must begin with --- alone on the first line, without a byte order mark, a space or an empty line before it"
 	}
 	if options.Timeout != "" && !positiveDuration(options.Timeout) {
 		issue = "timeout must be a positive duration"
@@ -133,6 +136,22 @@ func parseMarkdown(raw []byte) (body string, options overrides, issue string) {
 		issue = "Prompt is empty"
 	}
 	return body, options, issue
+}
+
+var projectLine = regexp.MustCompile(`(?m)^["']?project["']?[ \t]*:`)
+
+// hiddenProject says that a text without front matter was meant to have one that
+// names a project: a byte order mark, a space or an empty line keeps the --- from
+// being read. Such a prompt would run in another folder, so it is refused. Any
+// other text stays a prompt as it is.
+func hiddenProject(text string) bool {
+	text = strings.TrimLeftFunc(text, func(r rune) bool { return r == '\ufeff' || unicode.IsSpace(r) })
+	first, rest, _ := strings.Cut(text, "\n")
+	if strings.TrimSpace(first) != "---" {
+		return false
+	}
+	front, _, _ := strings.Cut(rest, "\n---")
+	return projectLine.MatchString(front)
 }
 
 func positiveDuration(text string) bool {

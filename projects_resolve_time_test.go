@@ -3,66 +3,59 @@ package main
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
 
-// lookedUp asks for the folder of the project n times at once.
-func lookedUp(t *testing.T, p *placeRun, n int) <-chan error {
-	t.Helper()
-	done := make(chan error, n)
-	for range n {
+// Steps of several chains look at one folder at the same time. Each has a look
+// of its own, so none waits for another or fails because of it.
+func TestProjectLookTogether(t *testing.T) {
+	const steps = 8
+	p := newPlaceRun(t, promptWith("project: shop", "Work"), nil)
+	shortProjectLook(t, 30*time.Second)
+	asked, answers := blockedProjectLook(t)
+	done := make(chan error, steps)
+	for n := range steps {
 		go func() {
-			folder, err := p.e.attemptWorkdir(context.Background(), p.s, where{}, p.in.options)
+			folder, err := p.e.attemptWorkdir(context.Background(), p.s, where{Run: "r", Step: string(rune('a' + n))}, p.in.options)
 			if err == nil && folder != p.folder {
 				err = errors.New("the folder is " + folder)
 			}
 			done <- err
 		}()
 	}
-	return done
-}
-
-func allFound(t *testing.T, done <-chan error, n int) {
-	t.Helper()
-	for range n {
-		select {
-		case err := <-done:
-			if err != nil {
-				t.Error(err)
-			}
-		case <-time.After(10 * time.Second):
-			t.Fatal("a look did not end")
+	for range steps { // all of them look before the first one has its answer
+		inTime(t, func() outcome { <-asked; return outcome{} })
+	}
+	answers()
+	for range steps {
+		if o := inTime(t, func() outcome { return outcome{err: <-done} }); o.err != nil {
+			t.Error(o.err)
 		}
 	}
 }
 
-// Steps of two chains look at one folder at the same time. Neither may fail
-// because the other one still looks.
-func TestProjectLookTogether(t *testing.T) {
-	raw := promptWith("project: shop", "Work")
-	t.Run("a folder that answers", func(t *testing.T) {
-		p := newPlaceRun(t, raw, nil)
-		allFound(t, lookedUp(t, p, 20), 20)
-	})
-	t.Run("a folder that answers after a moment", func(t *testing.T) {
-		p := newPlaceRun(t, raw, nil)
-		shortProjectLook(t, 5*time.Second)
-		answers := blockedProjectLook(t, p.folder, "")
-		done := lookedUp(t, p, 2)
-		projectLookIs(t, p.folder, func(op *folderOp) bool { return op.users == 3 })
-		answers()
-		allFound(t, done, 2)
-	})
-	t.Run("a folder that answers in the second round", func(t *testing.T) {
-		p := newPlaceRun(t, raw, nil)
-		shortProjectLook(t, time.Second)
-		answers := blockedProjectLook(t, p.folder, "")
-		done := lookedUp(t, p, 2)
-		projectLookIs(t, p.folder, overdue)
-		answers()
-		allFound(t, done, 2)
-	})
+// A look that never ended refuses the next one of its step, and no other step.
+func TestProjectLookStuck(t *testing.T) {
+	p := newPlaceRun(t, promptWith("project: shop", "Work"), nil)
+	shortProjectLook(t, 20*time.Millisecond)
+	asked, _ := blockedProjectLook(t)
+	find := func(step string) error {
+		_, err := p.e.attemptWorkdir(t.Context(), p.s, where{Run: "r", Step: step}, p.in.options)
+		return err
+	}
+	if err := find("a"); err == nil || !strings.Contains(err.Error(), "did not answer within 40ms") {
+		t.Fatalf("a folder that does not answer: %v", err)
+	}
+	projectLook = checkedProjectFolder
+	shortProjectLook(t, 30*time.Second)
+	if err := find("a"); err == nil || len(asked) != 1 {
+		t.Errorf("the same step, while its look still runs: %v, %d looks", err, len(asked))
+	}
+	if err := find("b"); err != nil {
+		t.Errorf("another step: %v", err)
+	}
 }
 
 // A canceled attempt says nothing about the project.
@@ -93,9 +86,9 @@ func TestProjectLookCanceled(t *testing.T) {
 	t.Run("during the look", func(t *testing.T) {
 		p := newPlaceRun(t, promptWith("project: shop", "Work"), nil)
 		shortProjectLook(t, 30*time.Second)
-		blockedProjectLook(t, p.folder, "")
+		asked, _ := blockedProjectLook(t)
 		ctx, cancel := context.WithCancel(t.Context())
-		go func() { time.Sleep(50 * time.Millisecond); cancel() }()
+		go func() { <-asked; cancel() }()
 		canceled(t, p, ctx)
 	})
 }

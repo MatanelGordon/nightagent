@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	"go.yaml.in/yaml/v4"
 )
@@ -75,7 +74,7 @@ func (e *engine) attemptWorkdir(ctx context.Context, s *settings, at where, o ov
 	if !o.hasProject() {
 		return stepWorkdir(s, o), nil
 	}
-	folder, problem := e.projectWorkdir(ctx, s, o)
+	folder, problem := e.projectWorkdir(ctx, s, at, o)
 	switch {
 	case ctx.Err() != nil: // canceled, or NightAgent stops: that says nothing about the project
 		return "", ctx.Err()
@@ -93,7 +92,7 @@ func (e *engine) attemptWorkdir(ctx context.Context, s *settings, at where, o ov
 	return "", err
 }
 
-func (e *engine) projectWorkdir(ctx context.Context, s *settings, o overrides) (string, *projectProblem) {
+func (e *engine) projectWorkdir(ctx context.Context, s *settings, at where, o overrides) (string, *projectProblem) {
 	p, problem := e.activeProject(o)
 	switch {
 	case problem != nil:
@@ -103,7 +102,7 @@ func (e *engine) projectWorkdir(ctx context.Context, s *settings, o overrides) (
 	case throughSSH(s):
 		return "", &projectProblem{why: "ssh", text: "the harness runs on another machine through nightagent-ssh, and the folder is on this one"}
 	}
-	return lookedUpProject(ctx, s, p.Path, o.Workdir)
+	return lookedUpProject(ctx, s, at, p.Path, o.Workdir)
 }
 
 // activeProject is the project that the prompt names, when it can be used.
@@ -132,58 +131,43 @@ func (e *engine) activeProject(o overrides) (project, *projectProblem) {
 }
 
 // throughSSH says that the harness runs on another machine, in a folder that
-// nightagent-ssh chooses there. Also a command of a shell counts that has the
-// wrapper as one of its words.
+// nightagent-ssh chooses there. Any mention of the wrapper counts, because it
+// can be quoted in the text of a shell command.
 func throughSSH(s *settings) bool {
-	wrapper := func(word string) bool { return filepath.Base(word) == "nightagent-ssh" }
 	return slices.ContainsFunc(slices.Concat(s.list("harness", "command"), s.list("harness", "resume_command")), func(arg string) bool {
-		return wrapper(arg) || slices.ContainsFunc(strings.Fields(arg), wrapper)
+		return strings.Contains(arg, "nightagent-ssh")
 	})
 }
 
-// projectLookKey names the look at a folder of a project in projectChecks. It
-// is not the bare path, which the looks of the Projects page use.
-func projectLookKey(path, workdir string) string {
-	return "attempt " + path + "\n" + workdir
+// projectLookKey names the look of a step at a folder in projectChecks. Each
+// step has its own, so that no step waits for the look of another one. A folder
+// that never answers keeps one look for each step, also after a Retry.
+func projectLookKey(at where, path, workdir string) string {
+	return strings.Join([]string{"attempt", at.Run, at.Step, path, workdir}, "\n")
 }
 
-// lookedUpProject looks at the folder of a project until there is an answer,
-// twice folderCheckTime has passed or ctx ends, as patientOutputLook does and
-// for the same reasons: a disk that sleeps needs a moment, and a look of
-// another step that is overdue must not fail this one.
-func lookedUpProject(ctx context.Context, s *settings, path, workdir string) (string, *projectProblem) {
-	ctx, cancel := context.WithTimeout(ctx, 2*folderCheckTime)
-	defer cancel()
-	for {
-		folder, problem, err := lookOnceAtProject(ctx, s, path, workdir)
-		if err == nil {
-			return folder, problem
-		}
-		select {
-		case <-ctx.Done():
-			return "", &projectProblem{why: "no_answer", path: path, text: fmt.Sprintf("its folder %s did not answer within %s, nor within %[2]s more: check that the disk or the network share is there", path, folderCheckTime)}
-		case <-time.After(outputCheckPause):
-		}
-	}
-}
+// projectLook looks at the folder of a step. Tests replace it.
+var projectLook = checkedProjectFolder
 
-// lookOnceAtProject is one look of at most folderCheckTime. err says that there
-// was no answer. The look can go on after that, so it reads a copy of s and
-// writes only variables of its own.
-func lookOnceAtProject(ctx context.Context, s *settings, path, workdir string) (folder string, problem *projectProblem, err error) {
-	ctx, cancel := context.WithTimeout(ctx, folderCheckTime)
+// lookedUpProject is projectLook for no longer than twice
+// folderCheckTime, because a disk that sleeps needs a moment. The look can go on
+// after that, so it reads a copy of s and writes only variables of its own.
+func lookedUpProject(ctx context.Context, s *settings, at where, path, workdir string) (string, *projectProblem) {
+	limit := 2 * folderCheckTime
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	own := &settings{file: s.file, values: cloneConfig(s.values)}
-	var found string
-	var refused *projectProblem
-	err = projectChecks.answer(ctx, projectLookKey(path, workdir), func() error {
-		found, refused = checkedProjectFolder(own, path, workdir)
+	look := projectLook
+	var folder string
+	var problem *projectProblem
+	err := projectChecks.answer(ctx, projectLookKey(at, path, workdir), func() error {
+		folder, problem = look(own, path, workdir)
 		return nil
 	})
 	if err != nil {
-		return "", nil, err
+		return "", &projectProblem{why: "no_answer", path: path, text: fmt.Sprintf("its folder %s did not answer within %s: check that the disk or the network share is there", path, limit)}
 	}
-	return found, refused, nil
+	return folder, problem
 }
 
 // checkedProjectFolder is the folder to work in, with its links resolved: that

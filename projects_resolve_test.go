@@ -50,6 +50,9 @@ var unusableProjects = map[string]unusable{
 	"nightagent-ssh in a shell": {why: "ssh", says: "nightagent-ssh", config: func(_ *testing.T, c config) {
 		c["harness"]["command"] = []string{"sh", "-c", `exec /opt/bin/nightagent-ssh claude -p "$1"`, "sh", "{prompt}"}
 	}},
+	"nightagent-ssh in quotes": {why: "ssh", says: "nightagent-ssh", config: func(_ *testing.T, c config) {
+		c["harness"]["command"] = []string{"sh", "-c", `exec "$HOME/bin/nightagent-ssh" claude -p "$1"`, "sh", "{prompt}"}
+	}},
 	"nightagent-ssh for a session": {why: "ssh", says: "nightagent-ssh", config: wrapperIn("resume_command", "--resume", "{session_id}", "-p", "{prompt}")},
 	"missing":                      {why: "missing", says: " is missing", path: true, change: func(t *testing.T, _ *settings, p *project) { must(t, os.Remove(p.Path)) }},
 	"a file": {why: "not_folder", says: " is a file, not a folder", path: true, change: func(t *testing.T, _ *settings, p *project) {
@@ -132,8 +135,8 @@ func TestProjectResolve(t *testing.T) {
 		shop := shopAt(projectFolderIn(t, s, "shop"))
 		storedProjects(t, s, shop)
 		shortProjectLook(t, 50*time.Millisecond)
-		blockedProjectLook(t, shop.Path, "")
-		if failed := failsUnavailable(t, s, "", "no_answer", "its folder "+shop.Path+" did not answer within 50ms"); !is(failed, "path", shop.Path) {
+		blockedProjectLook(t)
+		if failed := failsUnavailable(t, s, "", "no_answer", "its folder "+shop.Path+" did not answer within 100ms"); !is(failed, "path", shop.Path) {
 			t.Errorf("the event: %+v", failed)
 		}
 	})
@@ -185,6 +188,9 @@ func wentOnBeside(t *testing.T, s *settings, r run, remote bool) {
 	if remote {
 		return
 	}
+	if next := r.getStep("2a-next.md"); next.Status != "done" {
+		t.Errorf("the next step of the chain: %+v", next)
+	}
 	if other := r.getStep("1b-other.md"); other.Status != "done" {
 		t.Errorf("the other chain: %+v", other)
 	}
@@ -193,6 +199,19 @@ func wentOnBeside(t *testing.T, s *settings, r run, remote bool) {
 		if folder != home {
 			t.Errorf("a harness worked in %s", folder)
 		}
+	}
+}
+
+// A prompt behind it that needs a success does not run.
+func TestProjectUnavailableSkips(t *testing.T) {
+	s := placeSettings(t, nil)
+	e, id := startNight(t, s, map[string]string{"1a-shop.md": promptWith("project: shop", "Work"), "2a-only.md": promptWith("requires_success: true", "Only")})
+	r := finish(t, e, id, ended)
+	if first, second := r.getStep("1a-shop.md"), r.getStep("2a-only.md"); first.Status != "failed" || second.Status != "skipped" {
+		t.Errorf("the steps are %s and %s, want failed and skipped", first.Status, second.Status)
+	}
+	if got := workedIn(t); len(got) != 0 {
+		t.Errorf("a harness worked in %v", got)
 	}
 }
 

@@ -104,41 +104,27 @@ func (p *placeRun) setProjects(list ...project) {
 	p.e.projects.Projects = list
 }
 
-// shortProjectLook sets the time for one look at a folder.
+// shortProjectLook sets folderCheckTime. A look at a project has twice that.
 func shortProjectLook(t *testing.T, limit time.Duration) {
 	t.Helper()
-	before, pause := folderCheckTime, outputCheckPause
-	folderCheckTime, outputCheckPause = limit, 5*time.Millisecond
-	t.Cleanup(func() { folderCheckTime, outputCheckPause = before, pause })
+	before := folderCheckTime
+	folderCheckTime = limit
+	t.Cleanup(func() { folderCheckTime = before })
 }
 
-// blockedProjectLook holds the look at the folder until the test ends or
-// answers it, as a share that does not answer does.
-func blockedProjectLook(t *testing.T, path, workdir string) (answers func()) {
+// blockedProjectLook holds every look at the folder of a project until the test
+// ends or answers it, as a share that does not answer does. asked gets one value
+// for each look.
+func blockedProjectLook(t *testing.T) (asked <-chan struct{}, answers func()) {
 	t.Helper()
-	release, blocked := make(chan struct{}), make(chan struct{})
+	begun, release := make(chan struct{}, 64), make(chan struct{})
 	answers = sync.OnceFunc(func() { close(release) })
-	t.Cleanup(answers)
-	go func() {
-		_ = projectChecks.answer(context.Background(), projectLookKey(path, workdir), func() error { close(blocked); <-release; return nil })
-	}()
-	<-blocked
-	return answers
-}
-
-// projectLookIs waits until the look at the folder is as ready says.
-func projectLookIs(t *testing.T, path string, ready func(*folderOp) bool) {
-	t.Helper()
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) {
-		projectChecks.mu.Lock()
-		op := projectChecks.ops[projectLookKey(path, "")]
-		ok := op != nil && ready(op)
-		projectChecks.mu.Unlock()
-		if ok {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the look at the folder did not get there")
-		}
+	before := projectLook
+	projectLook = func(s *settings, path, workdir string) (string, *projectProblem) {
+		begun <- struct{}{}
+		<-release
+		return checkedProjectFolder(s, path, workdir)
 	}
+	t.Cleanup(func() { answers(); projectLook = before })
+	return begun, answers
 }

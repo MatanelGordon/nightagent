@@ -18,34 +18,34 @@ const (
 func TestProjectFrontMatterValues(t *testing.T) {
 	const bad = "\x00"
 	for front, want := range map[string]string{
-		"model: m":                                  "",
-		"project:":                                  "",
-		"project: null":                             "",
-		"project: ~":                                "",
-		`project: ""`:                               "",
-		"model: &none\nproject: *none":              "",
-		"project: shop":                             "shop",
-		"project: web-shop-2":                       "web-shop-2",
-		`project: "null"`:                           "null",
-		"project: !!str null":                       "null",
-		"project: !!null shop":                      "shop",
-		"project: true":                             "true",
-		"model: &id shop\nproject: *id":             "shop",
-		"project: 5":                                bad,
-		"project: 2026-01-02":                       bad,
-		"project: none":                             bad,
-		"project: new":                              bad,
-		"project: con":                              bad,
-		"project: Shop":                             bad,
-		`project: " "`:                              bad,
-		"project: ../shop":                          bad,
-		"project: /srv/shop":                        bad,
-		"project: [shop]":                           bad,
-		"project: {id: shop}":                       bad,
-		"project: []":                               bad,
-		"extra_args: &l [shop]\nproject: *l":        bad,
-		"project: a" + strings.Repeat("b", 32):      bad,
-		"project: [shop]\noutput_dir: /srv/reports": bad,
+		"model: m":                           "",
+		"project:":                           "",
+		"project: null":                      "",
+		"project: ~":                         "",
+		`project: ""`:                        "",
+		"model: &none\nproject: *none":       "",
+		"project: shop":                      "shop",
+		"project: web-shop-2":                "web-shop-2",
+		`project: "null"`:                    "null",
+		"project: !!str null":                "null",
+		"project: !!null shop":               "shop",
+		"project: true":                      "true",
+		"model: &id shop\nproject: *id":      "shop",
+		"project: 5":                         bad,
+		"project: 2026-01-02":                bad,
+		"project: none":                      bad,
+		"project: new":                       bad,
+		"project: con":                       bad,
+		"project: Shop":                      bad,
+		`project: " "`:                       bad,
+		"project: ../shop":                   bad,
+		"project: /srv/shop":                 bad,
+		"project: [shop]":                    bad,
+		"project: {id: shop}":                bad,
+		"project: []":                        bad,
+		"extra_args: &l [shop]\nproject: *l": bad,
+		"project: abcdefghijklmnopqrstuvwxyz-123456": bad, // 33 characters
+		"project: [shop]\noutput_dir: /srv/reports":  bad,
 	} {
 		_, options, issue := parseMarkdown([]byte(promptWith(front, "Work")))
 		id, err := options.projectID()
@@ -57,6 +57,35 @@ func TestProjectFrontMatterValues(t *testing.T) {
 		}
 		if issue != "" || err != nil || id != want {
 			t.Errorf("%s: issue %q, ID %q, %v, want the ID %q", front, issue, id, err, want)
+		}
+	}
+}
+
+// Front matter that is not read would lose its project, so the prompt is
+// refused. A text without a project stays a prompt, with the same words.
+func TestProjectFrontMatterHidden(t *testing.T) {
+	const block = "---\nproject: shop\n---\nFix the cart"
+	for name, raw := range map[string]string{
+		"a byte order mark":               "\ufeff" + block,
+		"a byte order mark and CRLF":      "\ufeff" + strings.ReplaceAll(block, "\n", "\r\n"),
+		"a space behind the dashes":       "--- " + block[3:],
+		"a space before the dashes":       " " + block,
+		"an empty line before the dashes": "\n" + block,
+		"no end":                          "\ufeff---\nproject: shop\nFix the cart",
+		"behind another key":              "--- \nmodel: m\n\"project\" : shop\n---\nFix the cart",
+	} {
+		if _, _, issue := parseMarkdown([]byte(raw)); !strings.HasPrefix(issue, "project is not read: ") {
+			t.Errorf("%s: issue %q", name, issue)
+		}
+	}
+	for name, raw := range map[string]string{
+		"a byte order mark without a project": "\ufeff---\nmodel: m\n---\nWork",
+		"a rule in the text":                  "\n---\nWork on it\n---\nproject: the shop",
+		"the word in the text":                "project: shop\nWork",
+		"a longer rule":                       "\n-----\nproject: shop",
+	} {
+		if body, options, issue := parseMarkdown([]byte(raw)); issue != "" || body != raw || options.hasProject() {
+			t.Errorf("%s: issue %q, body %q", name, issue, body)
 		}
 	}
 }
