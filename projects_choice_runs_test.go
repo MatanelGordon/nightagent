@@ -233,11 +233,49 @@ func TestProjectChoiceRunAgain(t *testing.T) {
 func TestProjectChoiceRunsNotRefused(t *testing.T) {
 	e, _, _ := choiceEngine(t)
 	started := queueWant(t, queueCall(t, e, "POST", "/api/runs", fmt.Sprintf(`{"name":"work.md","content":%q}`, promptWith("project: gone", "Work"))), http.StatusCreated, "")
-	queueWant(t, queueCall(t, e, "POST", "/api/runs", `{"name":"work.md","content":"Work","project":{"use":"none"}}`), 400, "invalid_request")
 	e.startLoop()
 	p := finish(t, e, fmt.Sprint(started["id"]), ended).Steps[0]
 	if p.Status != "failed" || p.Project == nil || p.Project.Problem == "" || len(workedIn(t)) != 0 {
 		t.Errorf("the step is %s with %+v, and worked in %v", p.Status, p.Project, workedIn(t))
+	}
+}
+
+// A prompt that starts at once takes the choice that is sent with it. It wins
+// over the text and over the choice that a kept step had.
+func TestProjectChoiceRunsNow(t *testing.T) {
+	e, _, _ := choiceEngine(t)
+	upload := func(text, project string) string {
+		return fmt.Sprintf(`{"name":"work.md","content":%q%s}`, text, project)
+	}
+	start := func(t *testing.T, body string) (id string, p step) {
+		t.Helper()
+		id = fmt.Sprint(queueWant(t, queueCall(t, e, "POST", "/api/runs", body), http.StatusCreated, "")["id"])
+		locked(e, id, func(r *run) { p = *r.Steps[0] })
+		return id, p
+	}
+	inShop, other := promptWith("project: shop", "Work"), `,"project":{"use":"project","id":"other"}`
+	id, p := start(t, upload(inShop, other))
+	wantChoice(t, "the chosen project", p.ProjectChoice, "project", "other")
+	if p.Project == nil || p.Project.ID != "other" {
+		t.Errorf("the record is %+v, want other", p.Project)
+	}
+	_, p = start(t, upload(inShop, `,"project":{"use":"none"}`))
+	wantChoice(t, "no project", p.ProjectChoice, "none", "")
+	_, p = start(t, upload(inShop, `,"project":{"use":"prompt"}`))
+	wantChoice(t, "as the text says", p.ProjectChoice, "", "")
+	kept := fmt.Sprintf(`{"history_steps":{"run":%q,"steps":[%q]}`, id, p.Name)
+	_, p = start(t, kept+"}")
+	wantChoice(t, "the kept choice", p.ProjectChoice, "project", "other")
+	_, p = start(t, kept+`,"project":{"use":"prompt"}}`)
+	wantChoice(t, "the text again", p.ProjectChoice, "", "")
+
+	runs := len(e.runs)
+	for _, body := range []string{upload("Work", `,"project":{"use":"project"}`), upload("Work", `,"project":{"use":"later"}`), `{"project":{"use":"none"}}`} {
+		queueWant(t, queueCall(t, e, "POST", "/api/runs", body), 400, "invalid_request")
+	}
+	wantProjectRefused(t, queueCall(t, e, "POST", "/api/runs", upload(promptWith("workdir: /srv", "Work"), other)), 422, "invalid_prompt", "workdir must be a folder inside the project")
+	if len(e.runs) != runs {
+		t.Errorf("a refused start made a run: %d, want %d", len(e.runs), runs)
 	}
 }
 

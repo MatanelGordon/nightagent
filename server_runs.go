@@ -20,6 +20,8 @@ type runsPostInput struct {
 	File         *string                 `json:"file"`
 	History      *queueHistoryInput      `json:"history"`
 	HistorySteps *queueHistoryStepsInput `json:"history_steps"`
+	// Project is the choice for each of the prompts, as in POST /api/queue.
+	Project *projectChoice `json:"project"`
 }
 
 type immediateRunAnswer struct {
@@ -37,6 +39,10 @@ func (e *engine) postRuns(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	if !input.direct() {
+		if input.Project != nil { // the prompts of the chain have their own choices
+			respondError(w, req, invalidRequest("Send project only with a prompt that starts by itself."))
+			return
+		}
 		e.postInboxRun(w, req)
 		return
 	}
@@ -112,6 +118,10 @@ func (e *engine) postDirectRun(w http.ResponseWriter, req *http.Request, input r
 // startDirectRun begins a run of one origin and gives it as JSON. agree, when it
 // is set, has a last look at what would run, under e.mu.
 func (e *engine) startDirectRun(ctx context.Context, input runsPostInput, agree func([]prompt) error) ([]byte, error) {
+	chosen, err := input.Project.asked()
+	if err != nil {
+		return nil, err
+	}
 	queueInput := input.queueInput()
 	trigger := "immediate"
 	if input.History != nil || input.HistorySteps != nil {
@@ -120,7 +130,10 @@ func (e *engine) startDirectRun(ctx context.Context, input runsPostInput, agree 
 	ran, end := e.scheduleWaiting()
 	defer end()
 	candidates, err := e.prepareQueuePost(ctx, queueInput)
-	for i := 0; err == nil && i < len(candidates); i++ { // an edited text can have a workdir that is wrong beside the kept choice
+	for i := 0; err == nil && i < len(candidates); i++ { // a text can have a workdir that is wrong beside the choice
+		if input.Project != nil {
+			candidates[i].project = chosen
+		}
 		candidates[i], err = candidates[i].withOptions()
 	}
 	if err != nil {
