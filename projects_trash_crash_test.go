@@ -67,10 +67,11 @@ func (m *boxMove) nextSweep() {
 	m.e.sweepProjects(m.now)
 }
 
-// entryNow is the project in the file without its clock, which each sweep may change.
+// entryNow is the project in the file without its clock and the count of its days in the
+// trash, which each sweep may change.
 func (m *boxMove) entryNow() string {
 	m.Helper()
-	p := savedProject(m.T, m.s, "shop")
+	p := uncounted(savedProject(m.T, m.s, "shop"))
 	p.Clock = nil
 	b, err := json.Marshal(p)
 	must(m.T, err)

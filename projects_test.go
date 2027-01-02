@@ -176,6 +176,7 @@ func TestProjectsStoreRefusesUnknownVersionAndKeys(t *testing.T) {
 		"an unknown state":                `{"version":1,"projects":[{"id":"a",` + strings.Replace(projectRest, `"state":"active"`, `"state":"asleep"`, 1) + `}]}`,
 		"no state":                        `{"version":1,"projects":[{"id":"a",` + strings.Replace(projectRest, `"state":"active",`, ``, 1) + `}]}`,
 		"trashing without a trash":        `{"version":1,"projects":[{"id":"a",` + strings.Replace(projectRest, `"state":"active"`, `"state":"trashing"`, 1) + `}]}`,
+		"deleting without a trash":        `{"version":1,"projects":[{"id":"a",` + strings.Replace(projectRest, `"state":"active"`, `"state":"deleting"`, 1) + `}]}`,
 		"an unknown decisions":            `{"version":1,"projects":[{"id":"a",` + strings.Replace(projectRest, `"decisions":"normal"`, `"decisions":"bold"`, 1) + `}]}`,
 		"an unknown origin":               `{"version":1,"projects":[{"id":"a",` + strings.Replace(projectRest, `"kind":"folder"`, `"kind":"tape"`, 1) + `}]}`,
 	} {

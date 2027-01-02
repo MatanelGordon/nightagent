@@ -204,7 +204,7 @@ func (e *engine) projectToRestore(id, tag string) (project, error) {
 }
 
 func notRestorable() *scheduleError {
-	return newScheduleError(http.StatusConflict, "not_ready", "Only a project in the trash can be restored, and not while its folder is moved.")
+	return newScheduleError(http.StatusConflict, "not_ready", "Only a project in the trash can be restored, and not while its folder is moved or deleted.")
 }
 
 // restoreNow moves the folder back. The files in it may have changed in the trash,
@@ -376,7 +376,7 @@ func (e *engine) keepProject(w http.ResponseWriter, r *http.Request, id string) 
 		case projectTag(kept) != `"`+tag+`"`:
 			return disk, projectRevisionChanged()
 		case kept.State != projectActive:
-			return disk, newScheduleError(http.StatusConflict, "not_ready", "Only an active project can be kept. Restore a project that is in the trash first.")
+			return disk, newScheduleError(http.StatusConflict, "not_ready", "Only an active project can be kept. Restore a project that is in the trash first. A project whose folder is being deleted cannot come back.")
 		case kept.Temporary == nil:
 			return disk, errNotSaved
 		}

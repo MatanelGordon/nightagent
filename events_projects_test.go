@@ -17,6 +17,7 @@ var _ = registerEventLines(
 	"project.held info project why problem?",
 	"project.trashed info project bytes files why delete_at",
 	"project.restored info project",
+	"project.deleted info project name bytes files why last_activity",
 	"project.kept info project was_expiring",
 	"project.delete_failed warn project path stage",
 	"project.unavailable warn project why path?",
@@ -25,7 +26,7 @@ var _ = registerEventLines(
 )
 
 func init() {
-	for _, name := range []string{"project.created", "project.create_failed", "project.changed", "project.removed", "project.expiring", "project.measure_failed", "project.held", "project.trashed", "project.restored", "project.kept", "project.delete_failed", "project.unavailable", "project.save_failed", "project.state_failed"} {
+	for _, name := range []string{"project.created", "project.create_failed", "project.changed", "project.removed", "project.expiring", "project.measure_failed", "project.held", "project.trashed", "project.restored", "project.deleted", "project.kept", "project.delete_failed", "project.unavailable", "project.save_failed", "project.state_failed"} {
 		newerThanNight[name] = true
 	}
 }
@@ -76,6 +77,11 @@ var _ = addEventCases(
 		c := newClockTest(t, 7, nil)
 		c.inTrash()
 		c.ask("restore")
+	}},
+	eventCase{event: "project.deleted", cause: func(t *testing.T, got *capturedEvents) {
+		c := newClockTest(t, 7, nil)
+		c.inTrash()
+		c.hours(0, 3*day)
 	}},
 	eventCase{event: "project.kept", cause: func(t *testing.T, got *capturedEvents) {
 		newClockTest(t, 7, nil).ask("keep")

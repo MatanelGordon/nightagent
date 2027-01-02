@@ -43,24 +43,29 @@ type projectCountdown struct {
 	Warned       *bool      `json:"warned,omitempty"`
 	Held         []string   `json:"held,omitempty"` // full sentences
 	TrashedAt    *time.Time `json:"trashed_at,omitempty"`
-	DeleteAt     *time.Time `json:"delete_at,omitempty"` // the earliest time; this release deletes nothing
+	DeleteAt     *time.Time `json:"delete_at,omitempty"` // the earliest time at which it is deleted for good
 }
 
 // trashCountdown is the countdown of a project in the trash. One that waits for a
-// decision is not deleted by itself.
+// decision is not deleted by itself, and one whose deletion began has no later time.
 func (p project) trashCountdown(trashDays int) projectCountdown {
-	count := projectCountdown{TrashedAt: &p.Trash.At, Bytes: &p.Trash.Bytes}
-	if p.Trash.Stays {
+	count := projectCountdown{TrashedAt: &p.Trash.At, Bytes: &p.Trash.Bytes, Held: p.heldInTrashNow()}
+	switch {
+	case p.State == projectDeleting:
+	case p.Trash.Stays:
 		count.Held = []string{p.heldSentence(heldNameTaken)}
-		return count
+	default:
+		at := p.deleteAt(trashDays)
+		count.DeleteAt = &at
 	}
-	at := p.deleteAt(trashDays)
-	count.DeleteAt = &at
 	return count
 }
 
-// deleteAt is when a project in the trash can be deleted at the earliest.
-func (p project) deleteAt(trashDays int) time.Time { return p.Trash.At.AddDate(0, 0, trashDays) }
+// deleteAt is when a project in the trash can be deleted at the earliest. Time in which
+// NightAgent was off moves it.
+func (p project) deleteAt(trashDays int) time.Time {
+	return p.Trash.counted(projectNow(), trashDays).Due
+}
 
 // countdown is the countdown of a temporary project at now.
 func (p project) countdown(now time.Time, warnDays int) projectCountdown {
@@ -136,10 +141,25 @@ func (p project) storedHeld() []string {
 // for a word that no sweep stores. It is read some time after that look.
 func (p project) heldSentence(word string) string {
 	box := filepath.Dir(p.Path)
-	what, then := "", ""
+	switch {
+	case word == heldNameTaken:
+		return "The folder of this project is at " + p.trashPath() + ". It was not the same after its move to the trash, and it could not go back because something else was at " + box + " by then. NightAgent does not delete it by itself. Move away what is at " + box + ", then restore the project."
+	case p.State == projectStateTrashed || p.State == projectDeleting:
+		return p.trashSentence(word)
+	}
+	what, then := heldWords(word, box, filepath.Dir(box))
+	if what == "" {
+		return ""
+	}
+	return "When NightAgent last looked, " + what + ", so the project stays. " + then
+}
+
+// heldWords says what the word means for the folder box in the projects folder, and what
+// to do. Both are empty for a word that has a sentence of its own, or none.
+func heldWords(word, box, projects string) (what, then string) {
 	switch word {
 	case heldMark:
-		what, then = "it could not be sure that the folder "+filepath.Dir(box)+" is its own projects folder, or a folder that it must be separate from did not answer", "Activity has the cause that was found first. Check that the disks and shares are mounted and that the setting folders.projects names the right folder. If you moved the folder, move the hidden file "+projectsMark+" with it."
+		what, then = "it could not be sure that the folder "+projects+" is its own projects folder, or a folder that it must be separate from did not answer", "Activity has the cause that was found first. Check that the disks and shares are mounted and that the setting folders.projects names the right folder. If you moved the folder, move the hidden file "+projectsMark+" with it."
 	case heldReplaced:
 		what, then = "the folder "+box+" was gone, was not the one that NightAgent made for this project, or was not in the projects folder of the settings", "Bring the right folder back. If you cannot, move the files that you need elsewhere and remove the project."
 	case heldUnreadable:
@@ -159,13 +179,9 @@ func (p project) heldSentence(word string) string {
 	case heldChanged:
 		what, then = "the folder "+box+" was not the same after its move to the trash, or it could not be read there, and it went back", "Activity has the cause. If a program still works in the folder, wait until it has ended."
 	case heldNotMoved:
-		what, then = "the folder "+box+" could not be moved to the trash", "Activity has the error. Check that NightAgent may write in "+filepath.Dir(box)+", and that "+trashFolder+" in it is a folder on the same disk."
-	case heldNameTaken:
-		return "The folder of this project is at " + p.trashPath() + ". It was not the same after its move to the trash, and it could not go back because something else was at " + box + " by then. NightAgent does not delete it by itself. Move away what is at " + box + ", then restore the project."
-	default:
-		return ""
+		what, then = "the folder "+box+" could not be moved to the trash", "Activity has the error. Check that NightAgent may write in "+projects+", and that "+trashFolder+" in it is a folder on the same disk."
 	}
-	return "When NightAgent last looked, " + what + ", so the project stays. " + then
+	return what, then
 }
 
 func heldTime(at time.Time) string { return at.UTC().Format("2006-01-02 15:04 UTC") }
@@ -234,22 +250,24 @@ func projectAddressID(id string) error {
 	return nil
 }
 
-// listedStates is what ?state= lists. Without it the list has the projects
-// that are neither trashed nor removed.
+// listedStates is what ?state= lists. Without it the list has the projects that are
+// neither in the trash nor removed. One whose folder is being deleted is in the trash.
 func listedStates(r *http.Request) (func(project) bool, error) {
 	states, given := r.URL.Query()["state"]
 	switch {
 	case !given:
 		return listedAlways, nil
-	case len(states) == 1 && (states[0] == projectStateRemoved || states[0] == projectStateTrashed):
-		return func(p project) bool { return p.State == states[0] }, nil
+	case len(states) == 1 && states[0] == projectStateRemoved:
+		return func(p project) bool { return p.State == projectStateRemoved }, nil
+	case len(states) == 1 && states[0] == projectStateTrashed:
+		return func(p project) bool { return p.State == projectStateTrashed || p.State == projectDeleting }, nil
 	}
 	return nil, invalidRequest("The state is removed or trashed. Leave it out to list the projects in use.")
 }
 
 // listedAlways says whether the list has the project without ?state.
 func listedAlways(p project) bool {
-	return p.State != projectStateTrashed && p.State != projectStateRemoved
+	return p.State != projectStateTrashed && p.State != projectDeleting && p.State != projectStateRemoved
 }
 
 func (e *engine) listProjects(w http.ResponseWriter, r *http.Request) {
@@ -297,8 +315,8 @@ func trashDaysOf(s *settings) int { return s.integer("projects", "trash_days") }
 // projectItems adds the state of the folder to each project, and the countdown to
 // a temporary one and to one in the trash, with the days of the settings. The folders are
 // looked at together, each for no longer than folderCheckTime, and then the
-// branches of those that can be used. The folder of a removed or trashed project is
-// not looked at.
+// branches of those that can be used. The folder of a removed project, or of one in the
+// trash, is not looked at.
 func projectItems(ctx context.Context, projects []project, s *settings) []projectItem {
 	facts := lookAtProjectFolders(ctx, projects)
 	folders := []string{}
@@ -317,7 +335,7 @@ func projectItems(ctx context.Context, projects []project, s *settings) []projec
 		switch {
 		case p.isTemporary():
 			status.projectCountdown = p.countdown(projectNow(), warnDaysOf(s))
-		case p.State == projectStateTrashed && p.Trash != nil:
+		case (p.State == projectStateTrashed || p.State == projectDeleting) && p.Trash != nil:
 			status.projectCountdown = p.trashCountdown(trashDaysOf(s))
 		}
 		items[i] = projectItem{project: p, Status: status}
@@ -527,6 +545,8 @@ func (e *engine) removeProject(w http.ResponseWriter, r *http.Request, id string
 			return disk, newScheduleError(http.StatusConflict, "not_ready", "NightAgent is making the folder of this project. Try again when that has ended.")
 		case disk.Projects[i].moving():
 			return disk, newScheduleError(http.StatusConflict, "not_ready", "NightAgent is moving the folder of this project to or from the trash. Try again when that has ended.")
+		case disk.Projects[i].State == projectDeleting:
+			return disk, newScheduleError(http.StatusConflict, "not_ready", "NightAgent is deleting the folder of this project for good. The project leaves the list when that has ended.")
 		}
 		gone, gate.id = disk.Projects[i], id
 		next := slices.Clone(disk.Projects)
@@ -563,7 +583,7 @@ func emitProjectCreated(p project, took time.Duration) {
 // emitProjectExpiring logs a warning that began at this time and was saved.
 func emitProjectExpiring(p project, at time.Time, warnDays int) {
 	end := p.end(at, warnDays)
-	events.emit(projectExpiring, where{}, "The days without activity of the temporary project "+p.Name+" end on "+end.expires.Format(time.DateOnly)+". After that and a whole warning its folder goes to the trash, from where it can be restored",
+	events.emit(projectExpiring, where{}, "The days without activity of the temporary project "+p.Name+" end on "+end.expires.Format(time.DateOnly)+". After that and a whole warning its folder goes to the trash. It can be restored from there until its days in the trash are over, and then it is deleted for good",
 		fields{"project": p.ID, "expires_at": end.expires, "trash_at": p.trashAt(end, at, warnDays), "bytes": p.Clock.Bytes, "files": p.Clock.Files})
 }
 
@@ -573,15 +593,18 @@ func emitProjectMeasureFailed(p project, err error) {
 		fields{"project": p.ID, "why": p.Clock.Why, "err": err})
 }
 
-// emitProjectHeld logs a reason that keeps a project, and that was saved: its time is
-// over, or the user wanted its folder in the trash.
+// emitProjectHeld logs a reason that keeps a project, and that was saved: its time or its
+// days in the trash are over, or the user wanted its folder in the trash.
 func emitProjectHeld(p project, hold projectHold) {
 	data := fields{"project": p.ID, "why": hold.word}
 	if hold.cause != nil {
 		data["problem"] = hold.cause.Error()
 	}
 	what := "The time of the temporary project " + p.Name + " is over, and something keeps it. "
-	if p.Trash != nil && p.Trash.Why == trashUser {
+	switch {
+	case p.waitsInTrash():
+		what = "The days in the trash of the project " + p.Name + " are over, and something keeps its folder there. "
+	case p.Trash != nil && p.Trash.Why == trashUser:
 		what = "The folder of the project " + p.Name + " was to go to the trash, and something keeps it. "
 	}
 	events.emit(projectHeldBy, where{}, what+p.heldSentence(hold.word), data)
