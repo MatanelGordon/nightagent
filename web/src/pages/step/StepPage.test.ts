@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { get } from 'svelte/store';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { notices } from '../../lib/notices';
-import type { HistoryStep } from '../run/presentation';
+import { inPlaceTiming, type HistoryStep } from '../run/presentation';
 import StepPage from './StepPage.svelte';
 import { moreActions } from './test-actions';
 
@@ -170,6 +170,17 @@ describe('StepPage', () => {
     expect(header.getByRole('button', { name: 'Cancel' })).toBeEnabled();
     expect(header.getByRole('link', { name: 'Open in Activity' })).toHaveAttribute('href', '#activity/step/2026-12-21_2239/1a-work.md');
     expect(header.queryByRole('button', { name: 'More actions' })).toBeNull();
+  });
+
+  it('says in the Rerun question that a step that cannot run again keeps its result', async () => {
+    const user = userEvent.setup();
+    const header = await showStep({}, '/rerun');
+    await user.click(header.getByRole('button', { name: 'Rerun chain from here' }));
+    const question = screen.getByRole('alertdialog', { name: 'Rerun chain' });
+
+    expect(question).toHaveTextContent('Their results are replaced. A following step that cannot run again, because another step it waits for was canceled, was skipped or failed, keeps its result.');
+    expect(question).toHaveTextContent(inPlaceTiming);
+    expect(question).not.toHaveTextContent('Existing results');
   });
 
   it('says inside the question why the chain was not rerun', async () => {
