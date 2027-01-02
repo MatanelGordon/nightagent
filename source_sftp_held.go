@@ -17,15 +17,19 @@ import (
 // would show the second step of a chain without the first. List therefore adds
 // what is claimed as held, and Read finds the text of it.
 
-// The claims of others are only looked at within these limits. Past one of them
-// the rest is left out: the prompts there have no mark, and still nobody can
-// take them, because they are not in the folder.
+// The claims are only looked at within these limits. Past one of them, or
+// without the permission to look, the list fails: with a part of the claims a
+// later step of a chain would look free while another NightAgent has the first.
 const (
 	sftpClaimFoldersMost = 200            // folders of instances and of starts
 	sftpClaimFilesMost   = sftpMaxEntries // claimed prompts
 )
 
-var errSFTPManyClaims = fmt.Errorf("the folder has more than %d entries", sftpMaxEntries)
+var (
+	errSFTPManyClaims   = fmt.Errorf("the folder has more than %d entries", sftpMaxEntries)
+	errSFTPManyFolders  = fmt.Errorf("there are more than %d claim folders", sftpClaimFoldersMost)
+	errSFTPClaimsUnread = errors.New("the claims of other NightAgents on this server cannot be read completely")
+)
 
 // sftpClaimed is one claimed prompt.
 type sftpClaimed struct {
@@ -38,38 +42,29 @@ type sftpClaimed struct {
 // has claimed. It reads the claims before and after the folder, so a prompt that
 // is claimed or given back meanwhile is seen in one of the three places.
 func (s *sftpSource) List(ctx context.Context) ([]sourceEntry, error) {
-	ctx, cancel := context.WithTimeout(ctx, s.target.Timeout) // for both tries together
-	defer cancel()
 	var entries []sourceEntry
 	var claims map[string]sftpClaimed
-	cut := false
 	look := func(conn *sftpConn) error {
 		found, err := sftpClaimsOn(conn, s.folder)
-		if cut = errors.Is(err, errSFTPTooMuch); err != nil {
+		if errors.Is(err, errSFTPClaimsUnread) {
+			return err
+		}
+		if err != nil {
 			return fmt.Errorf("the folder cannot be listed: %w", err)
 		}
 		maps.Copy(claims, found)
 		return nil
 	}
-	list := func(withClaims bool) error {
+	err := s.with(ctx, func(conn *sftpConn) (err error) {
 		claims = map[string]sftpClaimed{}
-		return s.with(ctx, func(conn *sftpConn) (err error) {
-			if withClaims {
-				if err = look(conn); err != nil {
-					return err
-				}
-			}
-			if entries, err = sftpList(conn, s.folder); err != nil || !withClaims {
-				return err
-			}
-			return look(conn)
-		})
-	}
-	err := list(true)
-	if cut {
-		// The listing of some claims is too long, which closed the connection.
-		err = list(false)
-	}
+		if err = look(conn); err != nil {
+			return err
+		}
+		if entries, err = sftpList(conn, s.folder); err != nil {
+			return err
+		}
+		return look(conn)
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -102,17 +97,17 @@ func (s *sftpSource) addHeld(entries []sourceEntry, claims map[string]sftpClaime
 }
 
 // holder says who has the claim. An own one needs no name: the next start of
-// this NightAgent settles it. Any other one names its file, which a person can
-// move back when its owner is gone for good.
+// this NightAgent settles it. Any other one names its claim folder, where a
+// person finds the file when its owner is gone for good. The name of the file is
+// not in it, so the prompts of one claim have one holder, which is said once.
 func (c sftpClaimed) holder(own string, config sourceConfig) string {
-	file := path.Join(c.folder, c.entry.Name)
 	switch {
 	case c.instance != own:
-		return fmt.Sprintf("NightAgent %s, claim %s", c.instance, file)
+		return fmt.Sprintf("NightAgent %s, claim %s", c.instance, c.folder)
 	case c.source != config.ID:
-		return fmt.Sprintf("this NightAgent for its source %s, claim %s", c.source, file)
+		return fmt.Sprintf("this NightAgent for its source %s, claim %s", c.source, c.folder)
 	case config.ReadOnly: // It was not when it took the prompt, and now it settles nothing.
-		return fmt.Sprintf("this NightAgent from before the source was read only, claim %s", file)
+		return fmt.Sprintf("this NightAgent from before the source was read only, claim %s", c.folder)
 	}
 	return ""
 }
@@ -141,7 +136,6 @@ func (s *sftpSource) Read(ctx context.Context, entry sourceEntry) ([]byte, sourc
 	}
 	var body []byte
 	var current sourceEntry
-	cut := false
 	err := s.with(ctx, func(conn *sftpConn) (err error) {
 		body, current, err = sftpRead(conn, s.folder, entry.Name, sftpMaxPromptBytes)
 		if !errors.Is(err, errPromptGone) {
@@ -158,7 +152,7 @@ func (s *sftpSource) Read(ctx context.Context, entry sourceEntry) ([]byte, sourc
 		}
 		// This source may have listed nothing yet, or the claim is a newer one.
 		claims, err := sftpClaimsOn(conn, s.folder)
-		if cut = errors.Is(err, errSFTPTooMuch); err != nil {
+		if err != nil {
 			return err
 		}
 		claim, found := claims[entry.Name]
@@ -168,9 +162,6 @@ func (s *sftpSource) Read(ctx context.Context, entry sourceEntry) ([]byte, sourc
 		body, current, err = s.readClaimed(conn, claim.folder, entry.Name)
 		return err
 	})
-	if cut { // List leaves such claims out as well.
-		err = fmt.Errorf("%w: %s", errPromptGone, entry.Name)
-	}
 	if err != nil {
 		return nil, sourceEntry{}, err
 	}
@@ -192,10 +183,17 @@ func (s *sftpSource) readClaimed(conn *sftpConn, folder, name string) ([]byte, s
 }
 
 // sftpClaimsOn finds the claimed prompts of every instance by their names. What
-// is not there, may not be read or is no folder of NightAgent is left out, and
-// so is everything past the limits. A listing that is too long in bytes gives
-// errSFTPTooMuch, which has closed the connection. Any other error is one.
+// is not there or is no folder of NightAgent is left out. Claims that are there
+// and cannot all be read give errSFTPClaimsUnread, never a part of them.
 func sftpClaimsOn(conn *sftpConn, root string) (map[string]sftpClaimed, error) {
+	found, err := sftpFindClaims(conn, root)
+	if errors.Is(err, fs.ErrPermission) || errors.Is(err, errSFTPTooMuch) || errors.Is(err, errSFTPManyClaims) || errors.Is(err, errSFTPManyFolders) {
+		return nil, fmt.Errorf("%w (%w), so nothing is started from this source", errSFTPClaimsUnread, err)
+	}
+	return found, err
+}
+
+func sftpFindClaims(conn *sftpConn, root string) (map[string]sftpClaimed, error) {
 	found := map[string]sftpClaimed{}
 	base, err := sftpLookFolders(conn, root, sftpOwnFolder, sftpClaimsFolder)
 	if sftpClaimsHidden(err) {
@@ -218,7 +216,7 @@ func sftpClaimsOn(conn *sftpConn, root string) (map[string]sftpClaimed, error) {
 			continue
 		}
 		if folders++; folders > sftpClaimFoldersMost {
-			return found, nil
+			return nil, errSFTPManyFolders
 		}
 		of, err := sftpBelow(base, name)
 		if err != nil { // The path is too long, so no start can have made it.
@@ -237,7 +235,7 @@ func sftpClaimsOn(conn *sftpConn, root string) (map[string]sftpClaimed, error) {
 				continue
 			}
 			if folders++; folders > sftpClaimFoldersMost {
-				return found, nil
+				return nil, errSFTPManyFolders
 			}
 			folder, err := sftpBelow(of, start.Name())
 			if err != nil {
@@ -251,7 +249,7 @@ func sftpClaimsOn(conn *sftpConn, root string) (map[string]sftpClaimed, error) {
 				return nil, err
 			}
 			if files += len(infos); files > sftpClaimFilesMost {
-				return found, nil
+				return nil, errSFTPManyClaims
 			}
 			for _, info := range infos {
 				prompt := info.Name()
@@ -270,9 +268,8 @@ func sftpClaimsOn(conn *sftpConn, root string) (map[string]sftpClaimed, error) {
 }
 
 // sftpClaimsHidden says whether a part of the claims is left out of the list for
-// this error instead of failing it: it is gone, it may not be read, it is a link
-// or a file, or it has too many entries.
+// this error instead of failing it: it is gone, or it is a link or a file, which
+// no NightAgent made.
 func sftpClaimsHidden(err error) bool {
-	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission) ||
-		errors.Is(err, errSFTPNotFolder) || errors.Is(err, errSFTPManyClaims)
+	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, errSFTPNotFolder)
 }

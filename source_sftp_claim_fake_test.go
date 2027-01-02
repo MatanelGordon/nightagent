@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"slices"
 	"strings"
 	"sync"
@@ -25,6 +26,7 @@ type sftpClaimServer struct {
 	keyFile string
 	list    sftp.FileLister
 	cmd     sftp.FileCmder
+	get     sftp.FileReader
 
 	mu sync.Mutex
 	// before refuses a command with its error, after comes when it is done and
@@ -32,7 +34,17 @@ type sftpClaimServer struct {
 	// Rename or PosixRename.
 	before, after func(method, from, to string) error
 	listing       func(folder string) sftp.ListerAt
+	// look refuses a question that changes nothing with its error: List, Stat,
+	// Lstat, Open (of a file to read) and Read.
+	look  func(method, name string) error
+	times map[string]sftpClaimTime
 }
+
+// sftpClaimTime is a time that the library's test server does not keep: the one
+// that a client has set, or the one that a folder gets when a name in it is made,
+// moved or deleted. inner is the time of that server when it was set, so it ends
+// when the name has another file.
+type sftpClaimTime struct{ inner, shown time.Time }
 
 type sftpClaimInfo struct {
 	sftpHostileInfo
@@ -45,8 +57,8 @@ func startSFTPClaimServer(t *testing.T) *sftpClaimServer {
 	t.Helper()
 	public, private := sftpTestKey(t)
 	inner := startSFTPTestServer(t, public)
-	server := &sftpClaimServer{sftpTestServer: inner, keyFile: sftpTestKeyFile(t, private), list: inner.handlers.FileList, cmd: inner.handlers.FileCmd}
-	inner.handlers.FileList, inner.handlers.FileCmd = server, server
+	server := &sftpClaimServer{sftpTestServer: inner, keyFile: sftpTestKeyFile(t, private), list: inner.handlers.FileList, cmd: inner.handlers.FileCmd, get: inner.handlers.FileGet, times: map[string]sftpClaimTime{}}
+	inner.handlers.FileList, inner.handlers.FileCmd, inner.handlers.FileGet = server, server, server
 	server.do(t, func(conn *sftpConn) { must(t, conn.MkdirAll("/prompts")) })
 	return server
 }
@@ -75,10 +87,80 @@ func (s *sftpClaimServer) command(r *sftp.Request, do func() error) error {
 	if err := do(); err != nil {
 		return err
 	}
+	switch r.Method {
+	case "Setstat":
+		if r.AttrFlags().Acmodtime {
+			s.setTime(r.Filepath, time.Unix(int64(r.Attributes().Mtime), 0))
+		}
+	case "Rename", "PosixRename":
+		if known, ok := s.times[r.Filepath]; ok {
+			s.times[r.Target] = known
+		} else {
+			delete(s.times, r.Target)
+		}
+		delete(s.times, r.Filepath)
+		s.setTime(path.Dir(r.Target), time.Now())
+		s.setTime(path.Dir(r.Filepath), time.Now())
+	default:
+		s.setTime(path.Dir(r.Filepath), time.Now())
+	}
 	if s.after != nil {
 		return s.after(r.Method, r.Filepath, r.Target)
 	}
 	return nil
+}
+
+// setTime gives a file or a folder a time. The caller has the lock.
+func (s *sftpClaimServer) setTime(name string, shown time.Time) {
+	lister, err := s.list.(sftp.LstatFileLister).Lstat(&sftp.Request{Method: "Lstat", Filepath: name})
+	if err != nil {
+		return
+	}
+	infos := make([]os.FileInfo, 1)
+	if count, _ := lister.ListAt(infos, 0); count == 1 {
+		s.times[name] = sftpClaimTime{inner: infos[0].ModTime(), shown: shown}
+	}
+}
+
+func (s *sftpClaimServer) looked(method, name string) error {
+	if s.look == nil {
+		return nil
+	}
+	return s.look(method, name)
+}
+
+func (s *sftpClaimServer) onLook(look func(method, name string) error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.look = look
+}
+
+type sftpClaimReader struct {
+	io.ReaderAt
+	server *sftpClaimServer
+	name   string
+}
+
+func (r sftpClaimReader) ReadAt(to []byte, at int64) (int, error) {
+	r.server.mu.Lock()
+	defer r.server.mu.Unlock()
+	if err := r.server.looked("Read", r.name); err != nil {
+		return 0, err
+	}
+	return r.ReaderAt.ReadAt(to, at)
+}
+
+func (s *sftpClaimServer) Fileread(r *sftp.Request) (io.ReaderAt, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.looked("Open", r.Filepath); err != nil {
+		return nil, err
+	}
+	file, err := s.get.Fileread(r)
+	if err != nil {
+		return nil, err
+	}
+	return sftpClaimReader{file, s, r.Filepath}, nil
 }
 
 func (s *sftpClaimServer) Filecmd(r *sftp.Request) error {
@@ -92,31 +174,52 @@ func (s *sftpClaimServer) PosixRename(r *sftp.Request) error {
 func (s *sftpClaimServer) Filelist(r *sftp.Request) (sftp.ListerAt, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := s.looked(r.Method, r.Filepath); err != nil {
+		return nil, err
+	}
 	if r.Method == "List" && s.listing != nil {
 		if lister := s.listing(r.Filepath); lister != nil {
 			return lister, nil
 		}
 	}
-	return sftpClaimCopy(s.list.Filelist(r))
+	return s.copied(r)(s.list.Filelist(r))
 }
 
 func (s *sftpClaimServer) Lstat(r *sftp.Request) (sftp.ListerAt, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return sftpClaimCopy(s.list.(sftp.LstatFileLister).Lstat(r))
-}
-
-// sftpClaimCopy reads a whole listing now.
-func sftpClaimCopy(lister sftp.ListerAt, err error) (sftp.ListerAt, error) {
-	if err != nil {
+	if err := s.looked("Lstat", r.Filepath); err != nil {
 		return nil, err
 	}
+	return s.copied(r)(s.list.(sftp.LstatFileLister).Lstat(r))
+}
+
+// copied reads a whole answer now and puts the kept times into it.
+func (s *sftpClaimServer) copied(r *sftp.Request) func(sftp.ListerAt, error) (sftp.ListerAt, error) {
+	return func(lister sftp.ListerAt, err error) (sftp.ListerAt, error) {
+		if err != nil {
+			return nil, err
+		}
+		return sftpClaimCopy(lister, func(info os.FileInfo) time.Time {
+			name := r.Filepath
+			if r.Method == "List" {
+				name = path.Join(name, info.Name())
+			}
+			if known, ok := s.times[name]; ok && known.inner.Equal(info.ModTime()) {
+				return known.shown
+			}
+			return info.ModTime()
+		})
+	}
+}
+
+func sftpClaimCopy(lister sftp.ListerAt, changed func(os.FileInfo) time.Time) (sftp.ListerAt, error) {
 	var all sftpHostileInfos
 	page := make([]os.FileInfo, 100)
 	for {
 		count, err := lister.ListAt(page, int64(len(all)))
 		for _, info := range page[:count] {
-			all = append(all, sftpClaimInfo{sftpHostileInfo{name: info.Name(), size: info.Size(), mode: info.Mode()}, info.ModTime()})
+			all = append(all, sftpClaimInfo{sftpHostileInfo{name: info.Name(), size: info.Size(), mode: info.Mode()}, changed(info)})
 		}
 		if errors.Is(err, io.EOF) {
 			return all, nil
@@ -137,7 +240,8 @@ func (s *sftpClaimServer) do(t *testing.T, do func(*sftpConn)) {
 }
 
 // put writes prompts, each with its name and the text after it. A prompt that
-// is there is replaced by a new file, as an upload and a rename do it.
+// is there is replaced by a new file, as an upload and a rename do it. It is from
+// an hour ago, so it is older than what a start does with it.
 func (s *sftpClaimServer) put(t *testing.T, namesAndTexts ...string) {
 	t.Helper()
 	s.do(t, func(conn *sftpConn) {
@@ -147,6 +251,7 @@ func (s *sftpClaimServer) put(t *testing.T, namesAndTexts ...string) {
 				t.Fatal(err)
 			}
 			sftpTestPut(t, conn, full, namesAndTexts[i+1])
+			must(t, conn.Chtimes(full, time.Now(), time.Now().Add(-time.Hour)))
 		}
 	})
 }
@@ -154,12 +259,19 @@ func (s *sftpClaimServer) put(t *testing.T, namesAndTexts ...string) {
 // files are all files and links below a folder as "path=text", in order.
 func (s *sftpClaimServer) files(t *testing.T, folder string) []string {
 	t.Helper()
+	return slices.DeleteFunc(s.names(t, folder), func(name string) bool { return strings.HasSuffix(name, "/") })
+}
+
+// names are the files and also the folders, which end with a slash.
+func (s *sftpClaimServer) names(t *testing.T, folder string) []string {
+	t.Helper()
 	var all []string
 	s.do(t, func(conn *sftpConn) {
 		walker := conn.Walk(folder)
 		for walker.Step() {
 			must(t, walker.Err())
 			if walker.Stat().IsDir() {
+				all = append(all, walker.Path()+"/")
 				continue
 			}
 			file, err := conn.Open(walker.Path())

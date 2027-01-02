@@ -623,7 +623,7 @@ What to do: For a changed prompt, check whether the edit should run. For another
 | Field | Meaning |
 |---|---|
 | `file` | The name of the prompt. |
-| `why` | changed: it or its files changed after the run took them; unreadable: it could not be read again; not_removed: it could not be removed; unreachable: its source could not be reached; claim_kept: its claim could not be released. |
+| `why` | changed: it or its files changed after the run took them; unreadable: it could not be read again; not_removed: it could not be removed; unreachable: its source could not be reached; claim_kept: its claim could not be released; claim_unknown: the connection was lost while it was claimed, so it may still be claimed. |
 | `source` (optional) | The waiting-file source; absent for folders.inbox. |
 | `err` | The full error text, at most 2,000 characters. |
 

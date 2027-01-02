@@ -83,8 +83,9 @@ func TestSFTPClaimDuringAListingIsHeld(t *testing.T) {
 }
 
 // The names and the sizes in the claims folder are the server's. A listing
-// without an end cannot fill the memory. The own claims must be known, so a
-// start fails; of the others only the mark is missing.
+// without an end cannot fill the memory. What is cut off may be the first step of
+// a chain that another NightAgent has, so the source lists nothing and no start
+// takes a later step.
 func TestSFTPClaimListingsAreCut(t *testing.T) {
 	ctx := context.Background()
 	const own, other = "/prompts/.nightagent/claims/one", "/prompts/.nightagent/claims/two"
@@ -106,9 +107,9 @@ func TestSFTPClaimListingsAreCut(t *testing.T) {
 			src := server.source(t, nil)
 			_, err := src.Begin(ctx, sourceStart{Token: "next", Instance: "one"})
 			must(t, err)
-			sftpClaimWantList(t, src, "1a-one.md")
-			if _, _, err = src.Read(ctx, sourceEntry{Name: "1b-missing.md"}); !errors.Is(err, errPromptGone) {
-				t.Fatalf("a missing prompt: %v", err)
+			sftpClaimWantNoList(t, src)
+			if _, _, err = src.Read(ctx, sourceEntry{Name: "1b-missing.md"}); err == nil || errors.Is(err, errPromptGone) {
+				t.Fatalf("a prompt that may be claimed: %v", err)
 			}
 
 			server.do(t, func(conn *sftpConn) { must(t, conn.MkdirAll(own+"/old.drop")) })
@@ -141,11 +142,47 @@ func TestSFTPClaimListingsAreCut(t *testing.T) {
 			}
 			return nil
 		})
-		sftpClaimWantList(t, server.source(t, nil), "1a-one.md")
+		sftpClaimWantNoList(t, server.source(t, nil))
 		server.mu.Lock()
 		defer server.mu.Unlock()
 		if asked == 0 || asked > 2*sftpClaimFoldersMost {
 			t.Fatalf("%d folders were listed", asked)
 		}
 	})
+}
+
+// sftpClaimWantNoList wants the refusal to list with only a part of the claims.
+func sftpClaimWantNoList(t *testing.T, src *sftpSource) {
+	t.Helper()
+	listed, err := src.List(context.Background())
+	if err == nil || len(listed) != 0 || !strings.Contains(err.Error(), "the claims of other NightAgents on this server cannot be read completely") || !strings.Contains(err.Error(), "so nothing is started from this source") {
+		t.Fatalf("listed %q, %v", sftpClaimNames(listed), err)
+	}
+}
+
+// Claims that may not be read can hold the first step of a chain.
+func TestSFTPClaimsWithoutPermissionStopTheList(t *testing.T) {
+	const claims = "/prompts/.nightagent/claims"
+	for _, readOnly := range []bool{false, true} {
+		for _, denied := range []string{"Lstat " + claims, "List " + claims, "List " + claims + "/one", "List " + claims + "/one/night.drop"} {
+			server := startSFTPClaimServer(t)
+			server.put(t, "1a-one.md", "1")
+			sftpClaimStart(t, server.source(t, nil), "night", "one")
+			server.put(t, "2a-two.md", "2")
+			src := server.source(t, func(config *sourceConfig) {
+				if config.ReadOnly = readOnly; readOnly {
+					config.Snapshot = "keep"
+				}
+			})
+			server.onLook(func(method, name string) error {
+				if method+" "+name == denied {
+					return sftp.ErrSSHFxPermissionDenied
+				}
+				return nil
+			})
+			sftpClaimWantNoList(t, src)
+			server.onLook(nil)
+			sftpClaimWantList(t, src, "1a-one.md* 2a-two.md")
+		}
+	}
 }

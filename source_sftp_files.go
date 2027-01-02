@@ -76,7 +76,7 @@ func sftpRead(conn *sftpConn, base, name string, limit int64) ([]byte, sourceEnt
 	if !before.Mode().IsRegular() {
 		return nil, sourceEntry{}, fmt.Errorf("%s is not a regular file", name)
 	}
-	if before.Size() > limit {
+	if before.Size() < 0 || before.Size() > limit {
 		return nil, sourceEntry{}, fmt.Errorf("%s is larger than %d bytes", name, limit)
 	}
 	conn.allow(limit + sftpAnswerBytes)
@@ -88,7 +88,16 @@ func sftpRead(conn *sftpConn, base, name string, limit int64) ([]byte, sourceEnt
 	swapped := err == nil && (!opened.Mode().IsRegular() || sftpVersion(opened) != sftpVersion(before))
 	var body []byte
 	if err == nil && !swapped {
-		body, err = io.ReadAll(io.LimitReader(file, limit+1))
+		// One buffer for the whole prompt and one byte more, which shows a file
+		// that has more than its size says. A buffer that grows would ask the
+		// server for each small part and wait for every answer.
+		body = make([]byte, before.Size()+1)
+		var count int
+		count, err = io.ReadFull(file, body)
+		body = body[:count]
+		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) { // the usual end
+			err = nil
+		}
 	}
 	if closeErr := file.Close(); err == nil {
 		err = closeErr
@@ -99,8 +108,8 @@ func sftpRead(conn *sftpConn, base, name string, limit int64) ([]byte, sourceEnt
 	if err != nil {
 		return unreadable(err)
 	}
-	if int64(len(body)) > limit {
-		return nil, sourceEntry{}, fmt.Errorf("%s is larger than %d bytes", name, limit)
+	if int64(len(body)) > before.Size() {
+		return nil, sourceEntry{}, fmt.Errorf("%s is larger than the %d bytes that the server named", name, before.Size())
 	}
 	after, err := conn.Lstat(full)
 	if err != nil || !after.Mode().IsRegular() || sftpVersion(after) != sftpVersion(before) {

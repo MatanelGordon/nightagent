@@ -256,23 +256,30 @@ no other NightAgent runs the same prompt. An SFTP source does it by
 **moving the prompt**: it renames `<path>/<name>` to
 `<path>/.nightagent/claims/<instance>/<token>.<source ID>/<name>`. The
 destination is new for every start, so a rename never overwrites anything, and
-the name in the prompts folder exists once, so only one rename can take it
-away. The other one is told that the prompt is gone and leaves it. The moved
+the name in the prompts folder exists once, so only one atomic rename can take
+it away. The other one is told that the prompt is gone and leaves it. The moved
 file is then read again and must have the version that was listed (its size,
 its time and its content digest); if it does not, it is given back and counts
 as lost. A prompt that another start or another NightAgent holds is still
 listed, marked as **held**, so a chain such as `1a`, `2a` does not run its
-second step before the first.
+second step before the first. This needs all the claims: when those of other
+NightAgents cannot be read completely (the account has no permission, or there
+are more than 200 claim folders, 10000 claimed files or 4 MiB in one listing),
+the list fails with "the claims of other NightAgents on this server cannot be
+read completely", and nothing is started from the source until that is solved.
+This holds for a read-only source too.
 
-**What the server must do.** A rename is one step on OpenSSH. How safe a claim
-is depends on how the server renames:
+**What the server must do.** OpenSSH offers a rename that is one step,
+`posix-rename@openssh.com`, and a claim uses it. How safe a claim is depends on
+how the server renames:
 
-| Server                                                             | What is guaranteed                                                                                                           |
-| ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| Offers `posix-rename@openssh.com` (OpenSSH)                        | One atomic rename. Exactly one NightAgent wins.                                                                              |
-| Plain SFTP rename, done as a link and an unlink, or as `rename(2)` | Exactly one wins. A server process killed between the two steps can leave both names, so the prompt may run twice.           |
-| A rename done as copy and delete (some gateways and appliances)    | **Not guaranteed.** Two NightAgents can both take the prompt. **Test connection** warns; use one NightAgent for that folder. |
-| A server that loses power                                          | SFTP cannot sync a folder, so a rename can be undone, and the prompt can run again.                                          |
+| Server                                                          | What is guaranteed                                                                                                                                                                                                                                                             |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Offers `posix-rename@openssh.com` (OpenSSH)                     | One atomic rename. Exactly one NightAgent wins.                                                                                                                                                                                                                                |
+| Plain SFTP rename only, done as a link and an unlink            | **Not guaranteed.** In a rare interleaving two NightAgents can both take the prompt, and a new prompt uploaded under that name in the same instant can be removed. **Test connection** warns, and `claim_mode: atomic` refuses the server. Use one NightAgent for that folder. |
+| A rename done as copy and delete (some gateways and appliances) | **Not guaranteed**, as in the row above, and the moment is longer.                                                                                                                                                                                                             |
+| A server process that dies in the middle of a plain rename      | The prompt can have both names, in the folder and in the claim. **Every** server uses a plain rename to give a prompt back, because that must never replace a new one. If another NightAgent takes the prompt from the folder before this one starts again, it can run twice.  |
+| A server that loses power                                       | SFTP cannot sync a folder, so a rename can be undone, and the prompt can run again.                                                                                                                                                                                            |
 
 `claim_mode` (**Claiming prompts**) is `auto` by default: it uses
 `posix-rename@openssh.com` when the server offers it and plain rename
@@ -284,7 +291,9 @@ shares the folder.
 
 **After a start.** When the runs are created, NightAgent removes the claimed
 files of the prompts that ran. A prompt that did not run is moved back under
-its own name, never over a file that has appeared there since. Removing has
+its own name, never over a file that has appeared there since. So is a claimed
+file that has another text than the one that ran, such as from an upload that was
+still open. A file of which only the time changed is removed. Removing has
 5 seconds at the end of a start; what is not removed by then is removed at the
 next start, and it cannot run twice meanwhile, since it is out of the prompts
 folder.
@@ -293,26 +302,31 @@ folder.
 those in `claims/<its instance>/`:
 
 - the claim of another source ID of the same instance is left alone, and held;
-- a prompt that ran (it has a run) is deleted;
+- a prompt that ran (it has a run) is deleted. If the file was written to in the
+  second of the last claim of that start or later, it may hold a text that never
+  ran, and it is moved to `.nightagent/replaced/<token>/` instead;
 - any other prompt is given back under its name. If a new prompt has that name
   meanwhile, the **new one wins**, and the old one is moved to
-  `.nightagent/replaced/<token>/`. It never runs by itself and NightAgent never
-  deletes it; look at it and remove it by hand.
+  `.nightagent/replaced/<token>/` (or `<token>-2` and so on, when that has the
+  name already). It never runs by itself and NightAgent never deletes it; look at
+  it and remove it by hand.
 
 **Claims of another machine are never touched.** There is no time limit and no
 clock: a clock cannot tell a slow night from a lost machine. The source lists
-those prompts as held and names the holder and the path
-(`NightAgent <instance>, claim <path>`). If that NightAgent is really gone,
+those prompts as held and names the holder and the claim folder
+(`NightAgent <instance>, claim <folder>`). If that NightAgent is really gone,
 move the file back by hand, see
 [Operations](OPERATIONS.md#sftp-claims-and-leftovers).
 
 **A read-only instance does not claim**, but it still lists held prompts, so
 it does not break a chain that a writable instance holds.
 
-**The cost.** Each claim reads the file again after the move, which takes about
-8 round trips per prompt. On a link with 50 ms round trips, about 70 prompts use
-up a **Time limit** of 30 seconds, so raise `timeout` for a long link or a big
-folder.
+**The cost.** A start lists the folder and the claims, reads each prompt (about 7
+round trips) and then claims it, which reads it again after the move (about 8).
+All of this shares one **Time limit**. On a link with 50 ms round trips about 35
+prompts fit into the default of 30 seconds, so raise `timeout` for a long link or
+a big folder. Removing takes about 2 round trips per prompt, so about 45 fit into
+its 5 seconds on that link; the next start finishes what is left.
 
 ### When a connection is lost during a write
 
