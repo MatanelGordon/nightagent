@@ -117,7 +117,7 @@ func TestPlanRemoveNamesSteps(t *testing.T) {
 			var after []string
 			body := map[string]any{"name": "b.md", "content": "Second", "after_steps": steps}
 			if test.previous {
-				after = []string{add(map[string]any{"name": "first.md", "content": "First"})}
+				after = []string{add(map[string]any{"name": "first.md", "content": "First", "new_chain": true})}
 				body = map[string]any{"name": "b.md", "content": "Second", "after": after}
 			}
 			removed := add(body)
