@@ -182,4 +182,14 @@ describe('the queue as one graph', () => {
     expect(stands(split())).toEqual([['Waiting for a free lane', 'queued'], ['After 2b-docs.md', 'queued']]);
     expect(stands(split({ paused: true }))[0]).toEqual(['Paused', 'queued']);
   });
+
+  it('says which step a ready step of a run waits for in its project', () => {
+    const behind = { run: '2026-12-26_0000', step: '1a-plan.md', label: '1a', project: 'Web shop' };
+    const shown = run('2026-12-26_0000', [
+      step('1a-plan.md', 'done', { finished: '2026-12-26T00:12:00Z' }), step('2b-docs.md', 'queued', { after: ['1a-plan.md'], waits_for: 'project', behind } as object)
+    ]);
+    expect(graphOf({ runs: [shown] }).nodes[1]).toMatchObject({
+      standing: 'Waits for 1a in Web shop', help: 'Waits for 1a in Web shop. Another prompt works in the same folder. One prompt at a time works there (Settings, Projects).'
+    });
+  });
 });

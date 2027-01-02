@@ -41,7 +41,7 @@ function renderings(node: ChainNode) {
 
 const card = (inside: HTMLElement) => inside.querySelector<HTMLElement>('[data-step-card]')!;
 // The Flow node is the small one: the size of the name, the link over the whole card and the cut of its lines are all that differ.
-const markup = (inside: HTMLElement) => card(inside).innerHTML.replace(/<!--.*?-->/g, '').replace(/ aria-label="[^"]*"/g, '').replace(/ (text-xs|after:absolute after:inset-0) link/, ' link').replace(/ line-clamp-2 break-words/g, ' truncate').replace(/text-faint break-words/g, 'text-faint truncate').replace(/min-w-0 whitespace-normal break-words/g, 'min-w-0 truncate');
+const markup = (inside: HTMLElement) => card(inside).innerHTML.replace(/<!--.*?-->/g, '').replace(/ aria-label="[^"]*"/g, '').replace(/ (text-xs|after:absolute after:inset-0) link/, ' link').replace(/ line-clamp-2 break-words/g, ' truncate').replace(/text-faint break-words/g, 'text-faint truncate').replace(/min-w-0 whitespace-normal \[overflow-wrap:anywhere\]/g, 'min-w-0 truncate');
 
 describe('the step card', () => {
   afterEach(cleanup);
@@ -108,7 +108,7 @@ describe('the step card', () => {
     const { flow, list, phone } = renderings({ ...waiting, standing });
     for (const [name, inside] of Object.entries({ list, phone })) {
       const words = within(card(inside)).getByText(standing);
-      expect(words, name).toHaveClass('whitespace-normal', 'break-words');
+      expect(words, name).toHaveClass('whitespace-normal', '[overflow-wrap:anywhere]');
       expect(words, name).not.toHaveClass('truncate');
     }
     expect(within(card(flow)).getByText(standing)).toHaveClass('truncate');

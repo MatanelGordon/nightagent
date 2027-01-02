@@ -49,4 +49,4 @@
   <ProjectField id="edit-project-flags" label="Extra flags" mono multiline help={splits ? 'One per line. Added after those of Settings and before those of a prompt. A stored flag here is empty or has a line break: a change of this field makes each line a flag of its own.' : 'One per line. Added after those of Settings and before those of a prompt.'} value={draft.flags} error={problems.flags ?? ''} onchange={text('flags', 'flags')} />
 </fieldset>
 
-<div class="flex items-center justify-between gap-3"><div><p>One prompt at a time in this folder</p><p class="help">Kept and not used yet.</p></div><Switch label="One prompt at a time in this folder" checked={draft.one} onchange={(on) => onchange({ one: on }, 'one')} /></div>
+<div class="flex items-center justify-between gap-3"><div><p>One prompt at a time in this folder</p><p class="help">A second prompt waits until the first one has ended, also in a folder inside or around this one.</p></div><Switch label="One prompt at a time in this folder" checked={draft.one} onchange={(on) => onchange({ one: on }, 'one')} /></div>

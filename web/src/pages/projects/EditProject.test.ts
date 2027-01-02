@@ -56,8 +56,9 @@ describe('the sheet that edits a project', () => {
     expect(screen.getByText("A prompt's own model, time limit and retries win. Empty uses Settings.")).toBeInTheDocument();
     expect(screen.getByText('Reference files for prompts in this project. The shared context folder stays beside it.')).toBeInTheDocument();
     expect(screen.getByRole('switch', { name: 'One prompt at a time in this folder' })).toBeChecked();
-    // Only the switch is still kept and not used.
-    expect(screen.getAllByText('Kept and not used yet.')).toHaveLength(1);
+    // Every field counts by now.
+    expect(screen.queryByText('Kept and not used yet.')).toBeNull();
+    expect(screen.getByText('A second prompt waits until the first one has ended, also in a folder inside or around this one.')).toBeInTheDocument();
     expect(save()).toBeDisabled();
   });
 

@@ -1,6 +1,6 @@
 import { APIError, READ_TIMEOUT, requestJSON } from '../api';
 import { duration, elapsed, formatClock, formatInstant } from '../format';
-import type { ChainEdge, ChainLane, ChainNode, FlowState } from '../flow/types';
+import type { ChainEdge, ChainLane, ChainNode, FlowState, StepBehind, WaitsFor } from '../flow/types';
 import { readStatus } from '../page-reads';
 import { reportHash } from '../router';
 import { startNow, type StartState } from '../runs';
@@ -55,7 +55,9 @@ export type RunStep = {
   requires_success?: boolean;
   // waits_for: lane, the step is ready and waits only for a free lane, on a queued step; folder, its output folder
   // does not answer, on a running one.
-  waits_for?: 'lane' | 'folder';
+  // project: another step holds its folder, and behind is that step.
+  waits_for?: WaitsFor;
+  behind?: StepBehind;
   project?: StepProject;
 };
 

@@ -94,8 +94,8 @@ func (e *engine) dispatch(now time.Time) {
 
 // advance moves the steps of an unfinished run on: it skips those behind a
 // failed step, in the run or in an earlier one (overRuns), ends those that ran
-// out of time, launches the next ones while
-// lanes are free (engine_lanes.go), and finishes the run when every step has
+// out of time, launches the next ones while lanes and the folders of their
+// projects are free (engine_lanes.go), and finishes the run when every step has
 // ended. owner says whether the run may launch steps. Each change is saved
 // before its record; after a save that failed (e.fault), nothing more moves.
 func (e *engine) advance(r *run, owner bool, now time.Time) bool {
@@ -142,7 +142,10 @@ func (e *engine) advance(r *run, owner bool, now time.Time) bool {
 		case p.Status == "waiting_for_budget" && !r.Cutoff.IsZero() && !now.Before(r.Cutoff):
 			e.queueReport(p)
 			transition(r, p, change{event: stepFailed, state: "failed", note: "Budget retry cutoff reached", message: stepTitle(p) + " failed, because the usage limit did not end before the cutoff", fields: endedByTime(p, "cutoff", "the cutoff came while the step waited for a usage limit", now), save: save}, now)
-		case verdict == verdictRun && owner && !r.Paused && !p.Next.After(now) && (holdsLane(p.Status) || held < lanes):
+		// A step at work goes on without a look at the folder of its project, as it
+		// does with its lane: after the path or the switch of a project was changed,
+		// two of them could otherwise wait for each other for ever.
+		case verdict == verdictRun && owner && !r.Paused && !p.Next.After(now) && (holdsLane(p.Status) || held < lanes && e.projectHolder(r, p, nil).step == nil):
 			if !holdsLane(p.Status) {
 				held++
 			}

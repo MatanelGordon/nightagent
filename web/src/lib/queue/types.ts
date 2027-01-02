@@ -1,3 +1,5 @@
+import type { StepBehind, WaitsFor } from '../flow/types';
+
 // run: a step that made no attempt before the working hours closed and went on in the chain.
 export type QueueOrigin = 'upload' | 'source' | 'history' | 'import' | 'upgrade' | 'run';
 // A step of a run, and the one name it has wherever a page lists or links it.
@@ -25,10 +27,10 @@ export type When = {
 // it waits for. followed_by: the file names of the steps of its run and then of the prompts of the queue that wait
 // for it, for words only, because a prompt can have the file name of a step. line_goes_on: something carries on its
 // line already, so a new prompt does not. waits_for: it is ready and waits only for a free lane, or it is
-// running and waits until its output folder answers.
+// running and waits until its output folder answers; project: another step holds its folder (behind).
 export type QueueStep = StepRef & {
   chain: string; number: number; status: string; started?: string; next?: string; requires_success: boolean;
-  after?: string[]; followed_by?: string[]; line_goes_on?: true; waits_for?: 'lane' | 'folder';
+  after?: string[]; followed_by?: string[]; line_goes_on?: true; waits_for?: WaitsFor; behind?: StepBehind;
 };
 
 export type QueueEntry = {
