@@ -1,6 +1,7 @@
 <script lang="ts">
   // The Moon home: little moons as real buttons, the orbit scene behind them (only in the orbit view), or the plain list.
   import { onDestroy, onMount, tick } from 'svelte';
+  import { logoPress } from '../lib/ui/logo-press';
   import { anyLayer } from '../lib/ui/modal';
   import type { LookID, MoonFacts, MoonPage, MoonPageID, MoonWord, Stage } from './contracts';
   import { moonOptions, saveOptions } from './options';
@@ -17,7 +18,9 @@
   export let onopen: (id: MoonPageID) => void;
   export let onwarm: (id: MoonPageID) => void;
   export let ongear: () => void;
-  export let onlogo: (() => void) | null;
+  export let onlogo: (() => void) | null; // a click: the main page, which is this one
+  export let onsheep: () => void | Promise<void> = () => undefined; // a double-click, a long press or Shift+Enter
+  export let asleep = false; // another page (the sheep) covers the window and draws by itself
 
   type View = 'loading' | 'orbit' | 'plain';
   let view: View = 'plain'; // what a screen reader and a browser without scripts' graphics meet
@@ -44,7 +47,7 @@
   $: poster = posterOf(look);
   $: help = [facts.online === false ? 'Service offline.' : '', view === 'loading' && listed ? 'The 3D view is loading.' : reason].filter(Boolean).join(' ');
   $: stones = Object.fromEntries(pages.map((page) => [page.id, paint(page.stone, level)])) as Record<MoonPageID, string>;
-  $: if (mounted) stage?.pause(covered || hidden);
+  $: if (mounted) stage?.pause(covered || hidden || asleep);
   $: if (mounted) void stage?.setLook(look).catch(() => undefined);
   $: if (mounted) stage?.tune(readTuning(location.search, $moonOptions));
   $: rebuildKey = `${$moonOptions.plain}|${$moonOptions.still}|${pages.map((page) => page.id).join()}`;
@@ -101,7 +104,7 @@
       if (turn !== building) return void next.dispose();
       stage = next;
       testHook({ stage });
-      if (covered || hidden) stage.pause(true);
+      if (covered || hidden || asleep) stage.pause(true);
       if (look !== $moonOptions.look) void stage.setLook($moonOptions.look).catch(() => undefined);
       view = 'orbit';
       listed = false;
@@ -218,12 +221,10 @@
   <div class="moon-poster" aria-hidden="true" style={poster ? `--picture:url(${poster})` : undefined}></div>
   {#if view !== 'plain'}{#key sky}<canvas class="moon-sky" aria-hidden="true" bind:this={canvas}></canvas>{/key}{/if}
   <header class="moon-top">
-    {#if onlogo}
-      <button type="button" class="moon-logo" data-still on:click|stopPropagation={onlogo}>NightAgent</button>
-    {:else}
-      <!-- A page that covers the home has the one h1 of the document. -->
-      <svelte:element this={covered ? 'p' : 'h1'} class="moon-logo">NightAgent</svelte:element>
-    {/if}
+    <!-- A page that covers the home has the one h1 of the document. -->
+    <svelte:element this={covered ? 'p' : 'h1'} class="moon-logo">
+      {#if onlogo}<button type="button" data-still aria-current={covered ? undefined : 'page'} use:logoPress={{ go: onlogo, sheep: onsheep }} on:click|stopPropagation>NightAgent</button>{:else}NightAgent{/if}
+    </svelte:element>
   </header>
   <nav aria-label="Pages" class="moon-words">
     <ul>

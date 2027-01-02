@@ -9,7 +9,7 @@ import Home from './Home.svelte';
 const facts: MoonFacts = { running: 1, ahead: 2, atRisk: false, online: true, pages: { runs: { hint: '1 running, 2 ahead', mark: 'live' }, history: { hint: 'Last run finished', mark: null }, schedules: { hint: 'Next at 22:00', mark: 'needs' } } };
 
 function mount(pages: MoonPage[] = allMoons, extra: Record<string, unknown> = {}) {
-  const hooks = { onopen: vi.fn(), onwarm: vi.fn(), ongear: vi.fn(), onlogo: vi.fn() };
+  const hooks = { onopen: vi.fn(), onwarm: vi.fn(), ongear: vi.fn(), onlogo: vi.fn(), onsheep: vi.fn() };
   const view = render(Home, { pages, facts, covered: false, ...hooks, ...extra });
   const word = (id: MoonPageID) => view.container.querySelector<HTMLButtonElement>(`[data-moon="${id}"]`) as HTMLButtonElement;
   return { ...view, hooks, word, root: view.container.querySelector('.moon-home') as HTMLElement };
@@ -65,9 +65,50 @@ describe('events', () => {
     expect(hooks.onwarm).toHaveBeenCalledWith('history');
     await fireEvent.click(getByRole('button', { name: 'Settings' }));
     expect(hooks.ongear).toHaveBeenCalledTimes(1);
-    await fireEvent.click(getByRole('button', { name: 'NightAgent' }));
+    await fireEvent.click(getByRole('button', { name: 'NightAgent' }), { detail: 0 });
     expect(hooks.onlogo).toHaveBeenCalledTimes(1);
+    expect(hooks.onsheep).not.toHaveBeenCalled();
     expect(hooks.onopen).toHaveBeenCalledTimes(1);
+  });
+  it('goes home after a plain click and opens the sheep on a double-click, not both', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const { hooks, getByRole } = mount();
+      const logo = getByRole('button', { name: 'NightAgent' });
+      await fireEvent.click(logo, { detail: 1 });
+      expect(hooks.onlogo).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(300);
+      expect(hooks.onlogo).toHaveBeenCalledTimes(1);
+      await fireEvent.click(logo, { detail: 1 });
+      await fireEvent.click(logo, { detail: 2 });
+      vi.advanceTimersByTime(1000);
+      expect(hooks.onsheep).toHaveBeenCalledTimes(1);
+      expect(hooks.onlogo).toHaveBeenCalledTimes(1);
+      expect(hooks.onopen).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('opens the sheep on a long press', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const { hooks, getByRole } = mount();
+      getByRole('button', { name: 'NightAgent' }).dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, isPrimary: true, pointerId: 1, pointerType: 'mouse', button: 0 }));
+      vi.advanceTimersByTime(600);
+      expect(hooks.onsheep).toHaveBeenCalledTimes(1);
+      expect(hooks.onlogo).not.toHaveBeenCalled();
+      window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 1 }));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('marks the logo as the current page while the home is shown', () => {
+    const { getByRole } = mount();
+    expect(getByRole('button', { name: 'NightAgent' })).toHaveAttribute('aria-current', 'page');
+  });
+  it('keeps the heading and puts the logo button inside it', () => {
+    const { getByRole } = mount();
+    expect(getByRole('heading', { level: 1 })).toContainElement(getByRole('button', { name: 'NightAgent' }));
   });
   it('shows the name as a heading when there is no logo action', () => {
     const { queryByRole } = mount(allMoons, { onlogo: null });

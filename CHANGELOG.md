@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The moon in the corner has something to show you when you cannot sleep.
 - **Moon mode, a second interface:** a night sky with a moon for each page (Runs, History, Schedules, Logs), in three looks, with a still sky for reduced motion and a plain view for devices without WebGL 2. The classic interface stays the default. Switch in Settings, Appearance, **Interface**, with the gear on the Moon home, or for one visit with `?ui=moon` or `?ui=classic`; the choice is kept in this browser only. Moon mode adds a **Reports** tab to History. See [Moon mode](docs/MOON.md). The server now serves `.webp` files as `image/webp`.
 - Going back to an address without a page (an empty address, as after Back or Esc from a page in Moon mode) now asks before a changed draft or setting is lost.
 - **The built-in look is now the night palette:** deep blue-black surfaces, moonlight whites and a cool accent. The earlier look is chosen as **Dusk** under **Settings › Appearance** (the file `themes/dusk.css`).

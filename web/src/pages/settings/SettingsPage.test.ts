@@ -7,9 +7,13 @@ import { dismiss, notices } from '../../lib/notices';
 import { foldersView } from './folders/folder-test-data';
 import { describeFor, helpFor, keysFor, labelFor, sections } from './metadata';
 import { goBack, visit } from '../../lib/ui/test-history';
+import Rail from '../../shell/Rail.svelte';
+import { parseHash } from '../../lib/router';
 import SettingsPage from './SettingsPage.svelte';
 
 // A whole time at once, as somebody pastes it.
+const openSheep = vi.hoisted(() => vi.fn());
+vi.mock('../../sheep/open', () => ({ openSheep }));
 const setTime = (field: HTMLElement, value: string) => fireEvent.input(field, { target: { value } });
 
 const assistInfo = { ready: true, model: 'qwen3', host: 'models.internal', default_prompt: 'Shipped instructions.', request_chars: 2000, prompt_chars: 20000, reply: 4096 };
@@ -303,6 +307,31 @@ describe('SettingsPage', () => {
     await user.click(link);
     link.remove();
     expect(screen.getByRole('alertdialog', { name: 'Discard unsaved settings?' })).toBeVisible();
+  });
+
+  it('asks before a plain click on the logo goes to the main page', async () => {
+    const user = userEvent.setup();
+    window.location.hash = '#settings/sources';
+    render(Rail, { route: parseHash('#settings') });
+    render(SettingsPage);
+    await user.click(await screen.findByRole('tab', { name: 'Working hours' }));
+    setTime(screen.getByLabelText('Start'), '22:45');
+    await user.click(screen.getByRole('link', { name: 'NightAgent' }));
+    expect(await screen.findByRole('alertdialog', { name: 'Discard unsaved settings?' })).toBeVisible();
+    expect(openSheep).not.toHaveBeenCalled();
+  });
+
+  it('opens the sheep from a double-click on the logo without asking, since an overlay loses nothing', async () => {
+    const user = userEvent.setup();
+    window.location.hash = '#settings/sources';
+    render(Rail, { route: parseHash('#settings') });
+    render(SettingsPage);
+    await user.click(await screen.findByRole('tab', { name: 'Working hours' }));
+    setTime(screen.getByLabelText('Start'), '22:45');
+    await user.dblClick(screen.getByRole('link', { name: 'NightAgent' }));
+    await waitFor(() => expect(openSheep).toHaveBeenCalledOnce());
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(screen.getByLabelText('Start')).toHaveValue('22:45');
   });
 
   it('asks before the Back button drops unsaved settings', async () => {

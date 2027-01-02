@@ -29,6 +29,7 @@
 
 /* ---- the corners ---- */
 .moon-top { position: absolute; inset: 0 0 auto; z-index: 300; display: flex; align-items: center; padding: max(20px, env(safe-area-inset-top)) 24px 0; pointer-events: none; }
+.moon-logo > button { min-height: 44px; min-width: 44px; }
 .moon-logo { margin: 0; min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; pointer-events: auto; font: 600 20px/1 var(--font-display, var(--font-sans, system-ui)); letter-spacing: -0.01em; }
 .moon-help { position: absolute; z-index: 300; inset: auto 0 30px; margin: auto; width: fit-content; max-width: calc(100% - 180px); text-align: center; color: var(--color-faint); font-size: 14px; pointer-events: none; }
 .moon-home .moon-gear {

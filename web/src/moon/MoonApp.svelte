@@ -12,6 +12,7 @@
   import { createHashRouter, parseHash, settingsAddress, type Route } from '../lib/router';
   import { createPageView } from '../lib/router/page-view';
   import { browserTitle } from '../lib/router/title';
+  import { showSheep } from '../lib/show-sheep';
   import Button from '../lib/ui/Button.svelte';
   import Empty from '../lib/ui/Empty.svelte';
   import IconSprite from '../lib/ui/IconSprite.svelte';
@@ -222,7 +223,9 @@
   // Whether the entry before this one is the home. A page that adds an entry leaves the mark out, as Settings does on a
   // phone. Should one copy it, the mark still counts only for the entry it was written for: that one has its address,
   // or a page has replaced the address and the history is as long as it was.
+  // The entry of the sheep is a copy of the one of its page, which is what lies before it (Forward can lead back there).
   function fromHome(): boolean {
+    if (window.history.state?.nightagentSheep) return false;
     const mark = window.history.state?.nightagentMoon as { hash: string; length: number } | undefined;
     return !!mark && (mark.hash === window.location.hash || mark.length === window.history.length);
   }
@@ -314,6 +317,25 @@
     };
   });
 
+  // ---- the sheep page ----
+  // The home stops drawing while the sheep cover the window, so two scenes never run at once.
+  let asleep = false;
+  function openSheep() {
+    const mark = window.history.state?.nightagentMoon;
+    const counted = mark?.length === window.history.length;
+    // Their entry makes the history one longer and stays ahead after they close, so the mark of the page below is
+    // written again with the new length. Otherwise fromHome would not know a page that has replaced its address.
+    function remark() {
+      const state = window.history.state;
+      if (state?.nightagentSheep) window.addEventListener('popstate', remark, { once: true }); // the step back is still coming
+      else if (state?.nightagentMoon?.hash === mark.hash) window.history.replaceState({ ...state, nightagentMoon: { ...mark, length: window.history.length } }, '');
+    }
+    return showSheep((on) => {
+      asleep = on;
+      if (!on && counted) remark();
+    });
+  }
+
   // ---- names ----
   function nameOf(route: Route, moon: string): string {
     const { run, step, tab } = route.params;
@@ -337,10 +359,10 @@
 <NoticeHost />
 <div class="moon-app" data-phase={phase} style:--stone={stone || null}>
   <div class="moon-behind" inert={phase !== 'home'}>
-    <svelte:component this={homeView} bind:this={home} pages={moons} {facts} covered={phase === 'page'} onopen={(id) => open(moons.find((moon) => moon.id === id)?.hash ?? '')} onwarm={warm} ongear={() => { gearOpen = true; }} onlogo={null} />
+    <svelte:component this={homeView} bind:this={home} pages={moons} {facts} covered={phase === 'page'} {asleep} onopen={(id) => open(moons.find((moon) => moon.id === id)?.hash ?? '')} onwarm={warm} ongear={() => { gearOpen = true; }} onlogo={goHome} onsheep={openSheep} />
   </div>
   {#if seen}
-    <PageLayer bind:this={layer} place={seen} {label} {current} {stone} {phase} banner={riskHeight} onhome={goHome}>
+    <PageLayer bind:this={layer} place={seen} {label} {current} {stone} {phase} banner={riskHeight} onhome={goHome} onsheep={openSheep}>
       <svelte:fragment slot="risk">
         <div bind:offsetHeight={riskHeight}>
         {#if facts.online === false}<p role="status" class="border-b border-bad/40 bg-bad/10 px-4 py-2 text-sm text-bad">Service offline</p>{/if}

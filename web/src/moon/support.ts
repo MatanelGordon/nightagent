@@ -1,30 +1,20 @@
 // Which home this browser gets: the 3D orbit or the plain list. Nothing here imports three.js.
+import { probeWebgl } from '../lib/webgl';
 import type { MoonOptions, Stage, StageOptions } from './contracts';
 import type { Transmission } from './ui/transmission';
 
 export type Render = 'orbit' | 'plain';
 export type Mode = { mode: Render; reason: string | null };
 
-const SOFTWARE = /swiftshader|llvmpipe|softpipe|software/i;
 const noGraphics = 'This browser has no 3D graphics, so this is the plain view.';
 const slowGraphics = 'This browser draws 3D graphics slowly, so this is the plain view.';
 
 export function renderMode(search: string, options: Pick<MoonOptions, 'plain'>, browser: Window = window): Mode {
-  const asked = new URLSearchParams(search), force = asked.has('force');
-  if (asked.has('nowebgl')) return { mode: 'plain', reason: noGraphics };
+  if (new URLSearchParams(search).has('nowebgl')) return { mode: 'plain', reason: noGraphics };
   if (options.plain) return { mode: 'plain', reason: null };
-  let context: WebGL2RenderingContext | null = null;
-  try {
-    context = browser.document.createElement('canvas').getContext('webgl2', { failIfMajorPerformanceCaveat: !force }) as WebGL2RenderingContext | null;
-  } catch { context = null; }
-  if (!context) return { mode: 'plain', reason: noGraphics };
-  let software = false;
-  try {
-    const info = context.getExtension('WEBGL_debug_renderer_info');
-    software = Boolean(info && SOFTWARE.test(String(context.getParameter(info.UNMASKED_RENDERER_WEBGL))));
-  } catch { software = false; }
-  try { context.getExtension('WEBGL_lose_context')?.loseContext(); } catch { /* the context was only a test */ }
-  if (software && !force) return { mode: 'plain', reason: slowGraphics };
+  const graphics = probeWebgl(search, browser);
+  if (graphics === 'none') return { mode: 'plain', reason: noGraphics };
+  if (graphics === 'slow') return { mode: 'plain', reason: slowGraphics };
   return { mode: 'orbit', reason: null };
 }
 

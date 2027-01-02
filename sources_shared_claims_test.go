@@ -194,7 +194,10 @@ func TestSourcesSharedFolderClaims(t *testing.T) {
 		}
 		named := false
 		for _, r := range got.named("source.collected") {
-			named = named || strings.Contains(r.Message, files[0])
+			// A long message is cut, and the temporary folder of the development archive is long.
+			_, path, _ := strings.Cut(r.Message, "claim file ")
+			shown, cut := strings.CutSuffix(path, "…")
+			named = named || path == files[0] || cut && shown != "" && len([]rune(r.Message)) == maxMessageChars && strings.HasPrefix(files[0], shown)
 		}
 		if !named {
 			t.Fatalf("no record names the claim file: %+v", got.named("source.collected"))

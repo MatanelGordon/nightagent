@@ -9,6 +9,8 @@
   export let onwarm: (id: MoonPageID) => void;
   export let ongear: () => void;
   export let onlogo: (() => void) | null;
+  export let onsheep: (() => void) | undefined = undefined;
+  export let asleep = false;
 
   export const depart = (id: MoonPageID | null): void => { log.push(`depart ${id}`); };
   export const arrive = (): void => { log.push('arrive'); };
@@ -20,7 +22,7 @@
   }
 </script>
 
-<div inert={covered} data-running={facts.running} data-logo={!!onlogo}>
+<div inert={covered} data-asleep={asleep} data-running={facts.running} data-logo={!!onlogo} data-sheep={!!onsheep}>
   {#each pages as page (page.id)}
     <button type="button" data-moon={page.id} on:mouseenter={() => onwarm(page.id)} on:click={() => onopen(page.id)}>{page.label}</button>
   {/each}

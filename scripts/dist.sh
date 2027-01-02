@@ -54,7 +54,7 @@ cp install-go.sh rebuild.sh dev.sh test.sh "$development/"
 mkdir -p "$development/testdata" "$development/src" "$development/toolchain"
 cp -R testdata/sample-night testdata/offline-check.sh "$development/testdata/"
 cp ./*.go go.mod go.sum Makefile install.sh install-go.sh rebuild.sh dev.sh test.sh uninstall.sh nightagent.example.yaml CHANGELOG.md "$development/src/"
-cp -R vendor scripts templates themes systemd claude examples docs LICENSES testdata remote "$development/src/"
+cp -R vendor scripts templates themes systemd claude examples docs LICENSES testdata remote docker "$development/src/"
 mkdir "$development/src/web"
 tar -C web --exclude='./node_modules' --exclude='./coverage' -cf - . | tar -C "$development/src/web" -xf -
 

@@ -33,5 +33,6 @@ module.exports = [
   // chain waits for working hours that really close, which takes about two minutes.
   {scripts: ['chain'], logs: ['chat', 'chat-calls', 'db', 'models', 'models-canvas']},
   // queue-requires and queue-fanout are in the shard that had no script when the first of them was added.
-  {scripts: ['queue-requires', 'queue-fanout'], logs: ['frame', 'night', 'loads']},
+  // sheep starts two browsers (no WebGL and software WebGL) and takes about a minute.
+  {scripts: ['queue-requires', 'queue-fanout', 'sheep'], logs: ['frame', 'night', 'loads']},
 ];
