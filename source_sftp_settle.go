@@ -36,6 +36,9 @@ import (
 // run is from before its texts were recorded or the file cannot be read, the
 // file is kept in replaced, where it runs nothing.
 //
+// A file whose text ran and that has not rested stays claimed as well, but it
+// holds nothing back: the list of this start leaves it out (sftpSource.rests).
+//
 // The large files come last, the smallest of them first, after every small file
 // of every folder: on a slow link one of them can need more time than a start
 // has, and what comes after it would never be settled.
@@ -43,6 +46,15 @@ import (
 // aside is for the report of Finish, also when an error ends the work: what was
 // moved to replaced, and what changed while it was read or before its delete.
 func (s *sftpSource) settleInstance(conn *sftpConn, start sourceStart, instance string) (aside []sourceLeft, err error) {
+	rests := map[string]bool{}
+	s.mu.Lock()
+	s.rests = nil
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		s.rests = rests
+		s.mu.Unlock()
+	}()
 	folder, err := sftpLookFolders(conn, s.folder, sftpOwnFolder, sftpClaimsFolder, instance)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -61,7 +73,14 @@ func (s *sftpSource) settleInstance(conn *sftpConn, start sourceStart, instance 
 	var large []largeClaim
 	clock := s.beginClock(conn, sftpClaimFolder(instance, start.Token, s.config.ID))
 	fateOf := func(token, folder, name string) sftpClaimFate {
-		return sftpTextFate(conn, folder, name, func(digest string) (same, known bool) { return start.ranText(token, name, digest) }, clock)
+		fate := sftpTextFate(conn, folder, name, start.textsOf(token, name), func(changed time.Time) (bool, error) {
+			now, err := clock()
+			return err == nil && sftpRested(changed, now, sftpRunAge(start.Saved[token])), err
+		})
+		if fate.end == claimStays && fate.err == nil {
+			rests[path.Join(folder, name)] = true
+		}
+		return fate
 	}
 	for _, info := range infos {
 		token, source, ok := sftpClaimOf(info)
@@ -78,7 +97,7 @@ func (s *sftpSource) settleInstance(conn *sftpConn, start sourceStart, instance 
 		moved, left, err := s.settleFolder(conn, token, below, func(name string) bool { return start.ran(token, name) }, func(file os.FileInfo) sftpClaimFate {
 			if file.Size() > sftpSettleSmall {
 				large = append(large, largeClaim{token, below, file})
-				return sftpClaimFate{end: sftpClaimStays}
+				return sftpClaimFate{end: claimStays}
 			}
 			return fateOf(token, below, file.Name())
 		})
@@ -113,63 +132,42 @@ func (s *sftpSource) settleInstance(conn *sftpConn, start sourceStart, instance 
 // sftpSettleSmall is the size up to which a claimed file is compared at once.
 const sftpSettleSmall = 64 << 10
 
-// sftpTextFate says what becomes of a claimed file whose name a run has, by its
-// text. ran compares a digest with those of the run.
+// sftpTextFate says what becomes of a claimed file whose name a run has, by the
+// text that it has now (claimEndOf). texts are the digests that the run has of it.
 //
 // A file that changes while it is read says nothing about its text yet, and
 // neither does a connection that is lost in the read, or the end of the time. Such
 // a file stays claimed, and the next start compares it. In replaced, the rest of an
 // upload would arrive where nothing ever runs it.
 //
-// A file from just now stays claimed too when its text ran: an upload can still
-// have it open, and what it writes after the delete would be lost. clock gives
-// the time of the server. A file whose time is later than that, or that has none,
-// does not count as one from just now: nothing would ever make it old, and its
-// text ran, so it is deleted.
-func sftpTextFate(conn *sftpConn, folder, name string, ran func(digest string) (same, known bool), clock func() (time.Time, error)) sftpClaimFate {
+// rested says whether nobody wrote to the file for long enough. It is asked only
+// about a file whose text ran. One that has not rested, or whose age cannot be
+// known, stays claimed too: an upload can still have it open, and what it writes
+// after the delete would be lost.
+func sftpTextFate(conn *sftpConn, folder, name string, texts []string, rested func(changed time.Time) (bool, error)) sftpClaimFate {
 	conn.allow(sftpAnswerBytes)
 	_, current, err := sftpRead(conn, folder, name, sftpMaxPromptBytes)
 	if errors.Is(err, errPromptGone) {
-		return sftpClaimFate{end: sftpClaimDone}
+		return sftpClaimFate{end: claimDelete}
 	}
-	if errors.Is(err, errSFTPReadChanged) || err != nil && (conn.Dead() || conn.ctx.Err() != nil) {
-		return sftpClaimFate{end: sftpClaimStays, err: sftpHide(err, conn.secret)}
-	}
-	if err != nil {
-		return sftpClaimFate{end: sftpClaimAside}
-	}
-	same, known := ran(current.Digest)
+	now := claimText{digest: current.Digest}
 	switch {
-	case same:
-		now, err := clock()
-		if err != nil {
-			return sftpClaimFate{end: sftpClaimStays, err: sftpHide(err, conn.secret)}
-		}
-		if current.Changed.Unix() > 0 && !current.Changed.After(now.Add(time.Second)) && !sftpIsQuiet(current, now) {
-			return sftpClaimFate{end: sftpClaimStays}
-		}
-		return sftpClaimFate{end: sftpClaimDone, version: current.Version}
-	case known:
-		return sftpClaimFate{end: sftpClaimBack}
+	case errors.Is(err, errSFTPReadChanged) || err != nil && (conn.Dead() || conn.ctx.Err() != nil):
+		now.state = claimUnsettled
+	case err != nil:
+		now.state = claimUnreadable
+	case claimEndOf(texts, now) == claimStays:
+		now.rested, err = rested(current.Changed)
 	}
-	return sftpClaimFate{end: sftpClaimAside}
+	return sftpClaimFate{end: claimEndOf(texts, now), version: current.Version, err: sftpHide(err, conn.secret)}
 }
 
-// sftpClaimEnd is what becomes of a claimed file.
-type sftpClaimEnd int
-
-const (
-	sftpClaimBack  sftpClaimEnd = iota // its text did not run: back to the folder
-	sftpClaimDone                      // it ran: deleted
-	sftpClaimAside                     // its name ran, perhaps with another text: kept in replaced
-	sftpClaimStays                     // not decided now: it stays claimed, for the next Begin
-)
-
-// sftpClaimFate is the end of one claimed file. A file that is done is deleted
-// only as the version that was compared; without one nothing was there. err says
-// why a file stays claimed; without one that is no failure, and no report names it.
+// sftpClaimFate is the end of one claimed file. A file is deleted only as the
+// version that was compared; without one nothing was there. err says why a file
+// stays claimed or cannot be read; one that stays without it only waits for its
+// rest or its turn, which is no failure, and no report names it.
 type sftpClaimFate struct {
-	end     sftpClaimEnd
+	end     claimEnd
 	version string
 	err     error
 }
@@ -216,7 +214,7 @@ func (s *sftpSource) settleFolder(conn *sftpConn, token, folder string, ran func
 		settle(info, fate(info))
 	}
 	for _, info := range others {
-		settle(info, sftpClaimFate{end: sftpClaimBack})
+		settle(info, sftpClaimFate{end: claimBack})
 	}
 	if kept == 0 {
 		sftpDropFolder(conn, folder)
@@ -230,16 +228,16 @@ func (s *sftpSource) settleFile(conn *sftpConn, token, folder, name string, to s
 	why, replaced := "claim_kept", ""
 	var err error
 	switch to.end {
-	case sftpClaimStays:
+	case claimStays:
 		if to.err == nil {
 			return nil, nil, false
 		}
 		err = to.err
-	case sftpClaimDone:
+	case claimDelete:
 		if err = removeClaim(conn, folder, name, to.version); !errors.Is(err, errSFTPClaimChanged) {
 			why = "not_removed"
 		}
-	case sftpClaimAside:
+	case claimAside:
 		replaced, err = s.keepAside(conn, token, folder, name)
 	default:
 		replaced, err = s.giveBack(conn, token, folder, name)
@@ -392,13 +390,10 @@ func (s *sftpSource) Finish(ctx context.Context, lease sourceLease, committed bo
 
 // finishClaims is Finish for a start that claimed something.
 func (s *sftpSource) finishClaims(ctx context.Context, lease sourceLease, state *sftpLease, committed bool, taken []sourceEntry) []sourceLeft {
-	ran := map[string]sourceEntry{}
+	ran := map[string]string{} // the digest of each prompt that ran
 	if committed && s.snapshot() == "move" {
-		for _, entry := range taken {
-			if entry.Digest == "" { // The claim read the file, so it knows the text.
-				entry.Digest = state.digests[entry.Name]
-			}
-			ran[entry.Name] = entry
+		for _, entry := range taken { // The claim read the file, so it knows the text as well.
+			ran[entry.Name] = cmp.Or(entry.Digest, state.digests[entry.Name])
 		}
 	}
 	var left []sourceLeft
@@ -413,24 +408,22 @@ func (s *sftpSource) finishClaims(ctx context.Context, lease sourceLease, state 
 		}
 		took := func(name string) bool { _, ok := ran[name]; return ok }
 		_, left, err = s.settleFolder(conn, lease.Start.Token, folder, took, func(file os.FileInfo) sftpClaimFate {
-			if _, young := state.young[file.Name()]; young {
-				// The original of a copy in the chain, which was not seen quiet: an upload
-				// may still have it open. The next Begin compares it with the text that ran.
-				return sftpClaimFate{end: sftpClaimStays}
+			name := file.Name()
+			if state.digests[name] == "" {
+				// The original of a copy in the chain, whose text was not settled at the
+				// claim. The next Begin compares it with the run.
+				return sftpClaimFate{end: claimStays}
 			}
-			entry := ran[file.Name()]
-			version, same, err := sftpTextRan(conn, folder, file, entry)
-			switch {
-			case errors.Is(err, errSFTPReadChanged): // Somebody writes to it: the next Begin decides.
-				return sftpClaimFate{end: sftpClaimStays, err: err}
-			case err != nil: // It must neither run twice nor be lost.
-				changed[entry.Name] = sftpShort(fmt.Errorf("%w, and it is kept in %s/%s: %w", errTakenChanged, sftpOwnFolder, sftpReplacedFolder, err))
-				return sftpClaimFate{end: sftpClaimAside}
-			case !same:
-				changed[entry.Name] = errTakenChanged
-				return sftpClaimFate{end: sftpClaimBack}
+			fate := sftpTextFate(conn, folder, name, []string{ran[name]}, func(changed time.Time) (bool, error) {
+				return sftpRested(changed, state.made, 0), nil // The run is new, so its age says nothing.
+			})
+			switch fate.end {
+			case claimBack:
+				changed[name] = errTakenChanged
+			case claimAside: // It must neither run twice nor be lost.
+				changed[name] = sftpShort(fmt.Errorf("%w, and it is kept in %s/%s: %w", errTakenChanged, sftpOwnFolder, sftpReplacedFolder, fate.err))
 			}
-			return sftpClaimFate{end: sftpClaimDone, version: version}
+			return fate
 		})
 		return err
 	})
@@ -461,43 +454,6 @@ func (s *sftpSource) finishClaims(ctx context.Context, lease sourceLease, state 
 		}
 	}
 	return left
-}
-
-// sftpTextRan says whether a claimed file still has the text that ran. Somebody
-// may have written into it, such as an upload that still had the file open. The
-// size and the time alone do not tell: an uploader that sets the time when it is
-// done (put -p) changes only that, and the prompt must not run again for it. So
-// when they differ, the text decides. An error says that it is not known. version
-// is the file that has the text, for the delete; it is empty when none is there.
-func sftpTextRan(conn *sftpConn, folder string, file os.FileInfo, entry sourceEntry) (version string, same bool, err error) {
-	if sftpVersion(file) == entry.Version {
-		return entry.Version, true, nil // which came from a look at the file itself
-	}
-	// The times of a listing can be less exact than those of one file.
-	full, err := sftpBelow(folder, file.Name())
-	if err != nil {
-		return "", false, err
-	}
-	conn.allow(sftpAnswerBytes)
-	info, err := conn.Lstat(full)
-	if errors.Is(err, fs.ErrNotExist) {
-		return "", true, nil // Nothing is there to keep.
-	}
-	if err != nil {
-		return "", false, conn.problem(err)
-	}
-	if sftpVersion(info) == entry.Version {
-		return entry.Version, true, nil
-	}
-	if info.Size() != entry.Size || entry.Digest == "" {
-		return "", false, nil
-	}
-	_, current, err := sftpRead(conn, folder, file.Name(), sftpMaxPromptBytes)
-	if errors.Is(err, errPromptGone) {
-		return "", true, nil
-	}
-	// It may name the file, which problem leaves in when the time is over.
-	return current.Version, err == nil && current.Digest == entry.Digest, sftpHide(conn.problem(err), conn.secret)
 }
 
 // releasePart gives back these claims of a start. The others stay until Finish.

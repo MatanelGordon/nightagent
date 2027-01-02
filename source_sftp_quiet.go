@@ -13,12 +13,29 @@ import (
 // every write gives the file a new time. So a start takes only a prompt that
 // was quiet for a while: one that is young is watched first, and one that
 // changes meanwhile stays in the folder for the next start. An upload that
-// stalls for longer than sftpQuiet is not seen; then the text that ran is what
-// decides about the rest (settleInstance).
+// stalls for longer than sftpQuiet is not seen: its first part runs. So a claimed
+// file is deleted only when it has rested (sftpRested), and until then the rest
+// of the upload still arrives in it.
 
 // sftpQuiet is how long nobody may have written to a prompt that a start takes.
 // Tests shorten it.
 var sftpQuiet = 10 * time.Second
+
+// sftpRest is how long nobody may have written to a claimed file before it is
+// deleted. Tests change it.
+var sftpRest = 10 * time.Minute
+
+// sftpRested says whether nobody wrote to a claimed file for sftpRest, so that no
+// upload still has it open. now is the clock of the server, and the time of the
+// file decides alone when it is usable. One that is missing, or later than now by
+// more than a minute, would never get old, so the age of the run decides then:
+// the file had the text of the run when it was claimed, and it has it now.
+func sftpRested(changed, now time.Time, runAge time.Duration) bool {
+	if changed.Unix() > 0 && !changed.After(now.Add(time.Minute)) {
+		return !changed.After(now.Add(-sftpRest))
+	}
+	return runAge >= sftpRest
+}
 
 // errSFTPBeingWritten is a claim that took nothing, because what there is to take
 // was written to just now. The source itself is well (sourceUseCounts).
@@ -35,7 +52,7 @@ var errSFTPBeingWritten = errors.New("it was written to just now")
 // age, so such a prompt is watched too.
 //
 // The original of a copy in the chain is claimed without the wait: its text runs
-// in any case, so the start must take it away. lookAgain sees to one that is young.
+// in any case, so the start must take it away.
 //
 // young are the names of the prompts that make the others wait.
 func sftpQuietSplit(entries []sourceEntry, now time.Time, chainOf func(sourceEntry) string) (quiet, watch []sourceEntry, young []string) {
@@ -122,36 +139,6 @@ func (s *sftpSource) stillQuiet(conn *sftpConn, state *sftpLease, entries []sour
 		}
 	}
 	return quiet, gone, left, written, nil
-}
-
-// lookAgain reads the claimed originals from just now once more, after the quiet
-// time. One that is as it was at the first read is quiet, so Finish deletes it
-// like every other prompt that ran. One with another text did not run from its
-// copy: it goes back to the folder, and back has it. Everything else stays taken
-// and young: the copies run whatever comes here, so a failure only leaves the
-// originals claimed, and the next Begin compares them.
-func (s *sftpSource) lookAgain(conn *sftpConn, token string, state *sftpLease, folder string, entries []sourceEntry) (back []sourceEntry) {
-	for _, entry := range entries {
-		_, current, err := sftpRead(conn, folder, entry.Name, sftpMaxPromptBytes)
-		switch {
-		case conn.Dead() || conn.ctx.Err() != nil:
-			return back
-		case err != nil || state.digests[entry.Name] == "":
-			continue
-		case current.Digest == state.digests[entry.Name]:
-			if current.Version == state.young[entry.Name] {
-				delete(state.young, entry.Name)
-			}
-			continue
-		}
-		if _, err = s.giveBack(conn, token, folder, entry.Name); err != nil {
-			continue
-		}
-		delete(state.young, entry.Name)
-		state.sent[entry.Name] = false
-		back = append(back, entry)
-	}
-	return back
 }
 
 // sftpTookNothing says whether a claim that lost these entries leaves the start

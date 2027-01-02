@@ -51,9 +51,8 @@ func (u *sftpE2EUpload) write(text string) {
 
 func TestSFTPE2EQuiet(t *testing.T) {
 	host, port, keys := sftpE2EServer(t)
-	before := sftpQuiet
-	sftpQuiet = 3 * time.Second
-	t.Cleanup(func() { sftpQuiet = before })
+	quietFor(t, 3*time.Second)
+	restFor(t, 10*time.Minute)
 	ctx := context.Background()
 	const name = "quiet.md"
 	fresh := func(t *testing.T) (*sftpSource, *sftpConn) {
@@ -139,18 +138,28 @@ func TestSFTPE2EQuiet(t *testing.T) {
 	})
 
 	// stalled makes the claim of an upload that stopped for longer than
-	// sftpQuiet, with its handle open. Its first part ran, and no Finish came.
+	// sftpQuiet, with its handle open. Its first part ran, and the file has not
+	// rested, so its Finish and the next Begin keep it without a report.
 	stalled := func(t *testing.T) (*sftpSource, *sftpConn, *sftpE2EUpload, sourceStart) {
 		src, conn := fresh(t)
 		up := sftpE2EOpen(t, conn, "/prompts/"+name)
 		up.write("first part\n")
 		time.Sleep(sftpQuiet + 2*time.Second)
-		_, entries, err := take(t, src, sourceStart{Token: "s1", Instance: "one"})
+		lease, entries, err := take(t, src, sourceStart{Token: "s1", Instance: "one"})
 		must(t, err)
 		if len(entries) != 1 || onServer(t, conn, sftpClaimPath("one", "s1", "e2e", name)) != "first part\n" {
 			t.Fatalf("took %+v: the part was not claimed", entries)
 		}
-		return src, conn, up, sftpClaimRan("s2", "one", "s1", name+"="+up.text)
+		wantLeft(t, src.Finish(ctx, lease, true, entries))
+		start := sftpClaimRanAt(0, "s2", "one", "s1", name+"="+up.text)
+		lease, err = src.Begin(ctx, start)
+		must(t, err)
+		sftpClaimWantList(t, src, "")
+		wantLeft(t, src.Finish(ctx, lease, false, nil))
+		if got := onServer(t, conn, sftpClaimPath("one", "s1", "e2e", name)); got != "first part\n" {
+			t.Fatalf("the claim of s1 holds %q after its start, want the first part", got)
+		}
+		return src, conn, up, start
 	}
 	// settle is the next Begin, and what it must have done with the claim of s1.
 	settle := func(t *testing.T, src *sftpSource, conn *sftpConn, start sourceStart, want string) {
@@ -163,7 +172,7 @@ func TestSFTPE2EQuiet(t *testing.T) {
 		if names := sftpE2EQuietNames(t, conn, sftpClaimPath("one", "s1", "e2e", "")); names != "" {
 			t.Fatalf("the claim of s1 still holds %q", names)
 		}
-		if names := sftpE2EQuietNames(t, conn, "/prompts/.nightagent/replaced/s2"); names != "" {
+		if names := sftpE2EQuietNames(t, conn, "/prompts/.nightagent/replaced/s1"); names != "" {
 			t.Fatalf("something was kept aside: %q", names)
 		}
 	}
