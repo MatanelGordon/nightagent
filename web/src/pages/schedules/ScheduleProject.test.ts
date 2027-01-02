@@ -46,6 +46,18 @@ const picker = () => screen.getByLabelText('Where it works') as HTMLSelectElemen
 const save = async () => { await userEvent.setup().click(screen.getByRole('button', { name: 'Save' })); await waitFor(() => expect(puts().length).toBeGreaterThan(0)); return saved(); };
 
 describe('the project of a schedule', () => {
+  it('says that the project has just gone, and not that the schedule changed', async () => {
+    const user = userEvent.setup();
+    await editor('Work');
+    await user.selectOptions(picker(), 'Web shop');
+    const normal = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (input, init) => init?.method === 'PUT'
+      ? json({ error: 'The project shop has just gone: it was removed. Nothing was saved.', code: 'not_ready' }, 409) : normal(input, init));
+    await save();
+    expect(await screen.findByText(/The project shop has just gone: it was removed/)).toBeVisible();
+    expect(screen.queryByText('This schedule changed while you were editing')).toBeNull();
+  });
+
   it('does not save the schedule when the sheet of a new project makes a folder', async () => {
     const user = userEvent.setup();
     await editor('Work');

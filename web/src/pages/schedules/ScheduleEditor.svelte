@@ -241,7 +241,8 @@
       if (snapshot() === submittedSnapshot) window.location.hash = `#schedules/${encodeURIComponent(id)}`;
     } catch (reason) {
       const problem = reason instanceof Error ? reason.message : String(reason);
-      const changed = reason instanceof APIError && (reason.status === 409 || reason.status === 412) && mode === 'edit';
+      // not_ready: the project of the prompt has just gone. The schedule itself is as it was.
+      const changed = reason instanceof APIError && (reason.status === 409 || reason.status === 412) && reason.code !== 'not_ready' && mode === 'edit';
       const notice = changed ? 'This schedule changed while you were editing.' : problem;
       if (!pageActive()) { notify({ tone: 'error', text: notice, key: noticeKey }); return; }
       if (changed) {
