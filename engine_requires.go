@@ -166,16 +166,37 @@ func (e *engine) overRuns(r *run, p *step, verdict parentsVerdict, decider int, 
 	return verdict, nil
 }
 
-// skipWords are the words of a skip of step p of r: what the step that decided
-// it counts as (skipReason), the message of the record, and the step that is
-// named as its cause. held is the step of an earlier run that skips p, or nil
-// when a step of the run does (decider, end and cause as skipRoot takes them).
-func skipWords(r *run, p *step, decider int, end, cause string, held *earlierLink) (rootEnd, message, because string) {
+// skipWords are the words of a skip of step p of r: the code and the note
+// (skipReason) of what the step that decided it counts as, the message of the
+// record, and the step that is named as its cause. held is the step of an
+// earlier run that skips p, or nil when a step of the run does (decider, end
+// and cause as skipRoot takes them). The note of a step that an earlier run
+// holds says so, as its message does, since no step of its run was skipped.
+func skipWords(r *run, p *step, decider int, end, cause string, held *earlierLink) (code, note, message, because string) {
 	if held != nil {
-		return held.status, stepTitle(p) + " was skipped, because " + held.holds(""), held.ref.Step
+		code, _ = skipReason(held.status)
+		return code, "Skipped: " + held.holds(""), stepTitle(p) + " was skipped, because " + held.holds(""), held.ref.Step
 	}
 	root, rootEnd := skipRoot(r, decider, end, cause)
-	return rootEnd, skipMessage(p, root, rootEnd), cause
+	code, note = skipReason(rootEnd)
+	return code, note, skipMessage(p, root, rootEnd), cause
+}
+
+// heldSteps says for each step of r whether an earlier run holds it, whatever
+// its own run does with it now: the steps of earlier runs that it waited for
+// skip it, or one of its parents in the run is held. verdictsOf cannot say
+// that, since its earlier is nil for a step that the run skips itself. The
+// caller holds e.mu.
+func (e *engine) heldSteps(r *run) []bool {
+	parents, held, known := runParents(r), make([]bool, len(r.Steps)), map[stepRef]stepLink{}
+	for i, p := range r.Steps {
+		verdict, _ := e.earlierVerdict(p, known)
+		held[i] = verdict == verdictSkip
+		for _, parent := range parents[i] {
+			held[i] = held[i] || held[parent]
+		}
+	}
+	return held
 }
 
 // verdictsOf are the verdicts for every step of r as it stands now, over runs,
