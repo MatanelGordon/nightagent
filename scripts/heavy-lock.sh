@@ -83,7 +83,7 @@ find_folder() {
 # --- signals and sleeping ----------------------------------------------------
 
 hl_hold='' hl_pending='' hl_signal=TERM hl_nap=''
-hl_job='' hl_strays='' hl_heart='' hl_token='' hl_mine='' hl_lost='' hl_tmp=''
+hl_job='' hl_strays='' hl_heart='' hl_token='' hl_mine='' hl_tmp=''
 
 # on_signal NAME EXIT_CODE. The EXIT trap does the work.
 on_signal() {
@@ -94,17 +94,16 @@ on_signal() {
   fi
   trap '' INT TERM HUP QUIT USR1
   [ "$1" != INT ] || hl_signal=INT
-  [ "$1" != USR1 ] || lock_is_lost
+  if [ "$1" = USR1 ]; then
+    hl_mine=''
+    say "lock lost: $hl_file is gone or belongs to another job; stopping this one"
+  fi
   exit "$2"
 }
 release_signals() {
   hl_hold=''
   # shellcheck disable=SC2086 # two words
   [ -z "$hl_pending" ] || on_signal $hl_pending
-}
-lock_is_lost() {
-  hl_lost=1
-  say "lock lost: $hl_file is gone or belongs to another job; stopping this one"
 }
 set_traps() {
   trap cleanup EXIT
@@ -285,8 +284,10 @@ release() {
     fi
     sleep 0.2
   done
-  [ -z "$hl_mine" ] || [ -n "$hl_lost" ] ||
-    say "lock lost: $hl_file was gone or belonged to another job when this one ended"
+  [ -n "$hl_mine" ] || return 0
+  say "lock lost: $hl_file was gone or belonged to another job when this one ended"
+  # Killed: by the heartbeat, whose USR1 was ignored.
+  case $hl_status in 137 | 143) hl_status=76 ;; esac
 }
 
 # --- waiting -----------------------------------------------------------------
@@ -479,11 +480,10 @@ heartbeat() {
     # Twice, as on a full machine the tools of look may fail.
     if ! still_ours && nap 1 && ! still_ours; then
       kill -USR1 "$$"
-      # The wrapper now stops the job and this process. It cannot when USR1 was
-      # ignored from the start; then it learns it from the exit code.
-      sleep "$hl_grace"
-      stop_job TERM
-      exit 76
+      # The wrapper now stops the job and this process, unless USR1 was ignored
+      # from the start.
+      nap "$hl_grace"
+      break
     fi
     touch -c "$hl_file"
   done
@@ -501,10 +501,6 @@ cleanup() {
   if [ -n "$hl_heart" ]; then
     kill -KILL -- "-$hl_heart" 2>/dev/null
     wait "$hl_heart"
-    if [ $? = 76 ] && [ -z "$hl_lost" ]; then
-      hl_status=76
-      lock_is_lost
-    fi
   fi
   [ -z "$hl_tmp" ] || rm -f "$hl_tmp" "$hl_tmp.link"
   release
@@ -555,7 +551,7 @@ main() {
   # bash reports killed background jobs on its stderr. Those notices are noise,
   # so the real stderr moves to 19, away from the low numbers that make and
   # flock use.
-  { : >&2; } 2>/dev/null || exec 2>/dev/null
+  : >&2 || exec 2>/dev/null # closed; its complaint about that goes nowhere
   { : <&0; } 2>/dev/null || exec </dev/null
   exec 19>&2 2>/dev/null
   hl_err=19

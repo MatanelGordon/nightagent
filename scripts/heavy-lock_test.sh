@@ -2,7 +2,7 @@
 # Tests scripts/heavy-lock.sh with short times in a temp folder. Runs the
 # script with the same bash as this file, so `bash-3.2 scripts/heavy-lock_test.sh`
 # tests it on 3.2. Optional argument: a part of the test names, or 2/3 for the
-# second of three shards, which may run side by side.
+# second of three shards.
 # The tests are called by a name put together at run time (SC2317), jobs are
 # scripts for a shell of their own (SC2016), and in "a && b || bad" bad is meant
 # for both (SC2015).
@@ -88,10 +88,13 @@ start() {
   pids="$pids $pid"
 }
 
-# Waits for a wrapper and leaves its exit code in $code.
+# Waits for a wrapper and leaves its exit code in $code: 137 when it hangs.
 finish_of() {
-  wait "$1" 2>/dev/null
-  code=$?
+  {
+    await 45 none_alive "$1" || kill -KILL "$1"
+    wait "$1"
+    code=$?
+  } 2>/dev/null
 }
 
 # lock_file TOKEN HOST PID: a lock file as another owner would write it.
@@ -299,7 +302,11 @@ signal_stops() {
   await 1 none_alive $(cat family) || bad 'processes of the job are left' || return
   [ ! -s out ] || bad 'unexpected output'
 }
-t_int() { signal_stops INT 130; }
+t_int() {
+  # A shell started with & ignores INT, and so does all that it starts.
+  [ -z "$("$BASH" -c 'kill -INT $$; echo ignored' 2>/dev/null)" ] || { skip='INT is ignored here' && return; }
+  signal_stops INT 130
+}
 t_term() { signal_stops TERM 143; }
 t_hup() { signal_stops HUP 129; }
 t_stubborn_job() {
@@ -463,6 +470,13 @@ t_file_deleted() {
   loses_the_lock delete_file || return
   files_gone "$file" || bad 'the file came back'
 }
+t_file_deleted_while_usr1_is_ignored() {
+  trap '' USR1
+  loses_the_lock delete_file
+  local result=$?
+  trap - USR1
+  return "$result"
+}
 t_empty_file_is_free() {
   mkdir -p "$NIGHTAGENT_LOCK_DIR"
   : >"$file"
@@ -568,8 +582,8 @@ t_max_wait() {
 
 # --- off switch --------------------------------------------------------------
 
-# Exported variables without the two that every shell changes by itself.
-vars='env | LC_ALL=C sort | grep -v -e "^_=" -e "^SHLVL=" -e "^NIGHTAGENT_LOCK_DISABLE=" | cksum'
+# Exported variables without those that a shell changes by itself.
+vars='env | LC_ALL=C sort | grep -v -e "^_=" -e "^SHLVL=" -e "^OLDPWD=" -e "^NIGHTAGENT_LOCK_DISABLE=" | cksum'
 t_disabled() {
   printf 'line\n' | NIGHTAGENT_LOCK_DISABLE=1 "$BASH" "$lock" sh -c 'cat; printf "<%s>" "$@"; exit 9' sh 'x  y' '' >out 2>out2
   code=$?
@@ -645,7 +659,11 @@ t_job_limits() {
   [ "$got" = '2 3 3 1 3 3' ] || bad "smaller values of the caller: $got" || return
   got=$(TOKEN=mine token=mine code=mine "$BASH" "$lock" sh -c 'echo $TOKEN $token $code')
   [ "$got" = 'mine mine mine' ] || bad "variables of the caller changed: $got" || return
-  [ "$("$BASH" "$lock" nice)" -gt "$(nice)" ] || [ "$(nice)" -ge 19 ] || bad 'not nice'
+  # nice prints no value on macOS, and the ps of BusyBox knows no -p.
+  local value='nice 2>/dev/null | grep . || ps -o nice= -p $$' own
+  got=$("$BASH" "$lock" sh -c "$value")
+  own=$(sh -c "$value")
+  [ "$((got))" -gt "$((own))" ] || [ "$((own))" -ge 19 ] || bad "not nice: $got, and $own outside"
 }
 t_pipe_ends_with_the_job() {
   local begin=$SECONDS
@@ -674,6 +692,17 @@ t_no_helper_survives() {
   # shellcheck disable=SC2046 # one pid per word
   none_alive $(cat pids) || bad 'a sleep was left'
 }
+t_closed_streams() {
+  [ "$("$BASH" "$lock" echo hello 2>&-)" = hello ] || bad 'stderr closed' || return
+  [ "$("$BASH" "$lock" echo hello <&- 2>out)" = hello ] || bad 'stdin closed' || return
+  files_gone "$file" || bad 'the lock file is still there'
+}
+t_relative_folder() {
+  mkdir sub
+  NIGHTAGENT_LOCK_DIR=lock NIGHTAGENT_LOCK_MAX_WAIT=1 "$BASH" "$lock" \
+    sh -c 'cd sub && "$@"' sh "$BASH" "$lock" touch ran 2>out || bad "exit $?" || return
+  [ -e sub/ran ] && files_gone sub/lock || bad 'the nested call used another folder'
+}
 t_child_left_behind() {
   start out1 sh -c 'sh -c "trap \"\" TERM; while :; do sleep 0.2; done" & echo $! >"$1/child"; sleep 0.3' sh "$d"
   local owner=$pid
@@ -685,8 +714,29 @@ t_child_left_behind() {
   [ "$code" = 0 ] || bad 'the child lived on under the next lock'
 }
 
-# shellcheck disable=SC2013 # function names have no spaces
+# --- running them ------------------------------------------------------------
+
+# Without an argument, four shards run side by side: the tests mostly sleep. Each has a
+# process group of its own (set -m), because a plain background job ignores INT.
+shards=4
+if [ -z "$only" ]; then
+  set -m
+  for ((i = 1; i <= shards; i++)); do
+    "$BASH" "$0" "$i/$shards" >"$tmp/shard$i" 2>&1 </dev/null &
+    pids="$pids $!"
+  done
+  set +m
+  i=0
+  for pid in $pids; do
+    i=$((i + 1))
+    wait "$pid" || failed=1
+    cat "$tmp/shard$i"
+  done
+  exit "$failed"
+fi
+
 count=0
+# shellcheck disable=SC2013 # function names have no spaces
 for name in $(sed -n 's/^t_\([a-z0-9_]*\)().*/\1/p' "$0"); do
   count=$((count + 1))
   case $only in
