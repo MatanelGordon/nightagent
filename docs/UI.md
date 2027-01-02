@@ -106,7 +106,7 @@ One step can have several next steps. They start together when it ends, as far a
 
 ## The hidden page
 
-Pressing the NightAgent logo opens an overlay, not a route, with sheep that jump a fence; each press on a sheep makes it angrier and it calms down by one level every 8 seconds, and **Back to work**, Esc or the browser's Back closes it. It is loaded only on that press (`web/src/sheep/`), draws with three.js where WebGL 2 works and motion is allowed, and otherwise as a flat SVG picture in which the sheep stand still when motion is reduced.
+A click on the NightAgent logo, or Enter on it, goes to the main page (Prompts in the classic interface, the home in Moon mode). A double-click, a long press of about 600 ms (with a finger or the mouse) or Shift+Enter opens an overlay, not a route, with sheep that jump a fence; each press on a sheep makes it angrier and it calms down by one level every 8 seconds, and **Back to work**, Esc or the browser's Back closes it. It is loaded only on that press (`web/src/sheep/`), draws with three.js where WebGL 2 works and motion is allowed, and otherwise as a flat SVG picture in which the sheep stand still when motion is reduced.
 
 ## Projects in Settings
 

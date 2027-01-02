@@ -1,9 +1,11 @@
 'use strict';
 
 // The hidden sheep page, in the real app with the fixtures, in two browsers:
-//   no WebGL      the classic interface: the logo opens the page (no navigation), Esc, "Back to work" and the
-//                 browser's Back close it, the sheep are buttons whose names carry the mood, the SVG version, less
-//                 motion, what the first load requests, sound, Moon mode, and the phone
+//   no WebGL      the classic interface: a double-click, a long press or Shift+Enter on the logo opens the page (no
+//                 navigation), while a click or Enter goes to the main page; Esc, "Back to work" and the browser's
+//                 Back close it, the sheep are buttons whose names carry the mood, the SVG version, less motion,
+//                 what the first load requests, sound, Moon mode (a click on its logo stays on the home), and the
+//                 phone (a long press with a finger opens the page and selects no text)
 //   software GL   ?force draws the canvas; a press on a sheep there makes some sheep angrier; closing leaves no canvas
 // A check that the app fails is a finding: it is kept and marked in the summary, and the test fails with it.
 
@@ -131,9 +133,9 @@ const poses = (page) =>
 const frames = (page) => page.evaluate(() => window.__frames);
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// Opens the page with a plain press on the logo and waits for it.
+// Opens the page with a double-click on the logo and waits for it. A plain click goes to the main page.
 async function open(page, logo) {
-  await logo.click();
+  await logo.dblclick();
   await title(page).waitFor();
   await back(page).waitFor();
 }
@@ -159,7 +161,7 @@ async function small(locator, least = 44) {
 }
 
 async function checkLogoAndKeys({check}, service, page) {
-  await check('a plain press on the logo opens the page and changes no address', async () => {
+  await check('a double-click on the logo opens the page and changes no address', async () => {
     await classic(page, service);
     const before = await state(page);
     await open(page, logoOf(page));
@@ -168,6 +170,46 @@ async function checkLogoAndKeys({check}, service, page) {
     assert.equal(after.search, before.search, 'the search changed');
     assert.equal(after.sheep, true, 'the history entry is not marked');
     assert.equal(after.length, before.length + 1, 'the page made no history entry of its own');
+    await back(page).click();
+    await closed(page);
+  });
+
+  await check('a plain click on the logo goes to the main page and shows no sheep', async () => {
+    await classic(page, service);
+    await logoOf(page).click();
+    await page.waitForFunction(() => location.hash === '#prompts');
+    await pause(700);
+    assert.equal(await title(page).count(), 0, 'the page opened');
+    assert.equal((await state(page)).sheep, false);
+  });
+
+  await check('a long press with the mouse opens the page, keeps the address and presses nothing', async () => {
+    await classic(page, service);
+    const box = await logoOf(page).boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await pause(800);
+    await page.mouse.up();
+    await title(page).waitFor();
+    await sheepButtons(page).nth(4).waitFor();
+    assert.equal((await state(page)).hash, '#settings', 'the address changed');
+    (await names(page)).forEach((name, index) =>
+      assert.equal(name, `Sheep ${index + 1}, ${MOODS[0]}`, 'the release pressed a sheep'),
+    );
+    await back(page).click();
+    await closed(page);
+  });
+
+  await check('Enter on the logo goes to the main page, and Shift+Enter opens the page', async () => {
+    await classic(page, service);
+    await logoOf(page).focus();
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => location.hash === '#prompts');
+    assert.equal(await title(page).count(), 0, 'Enter opened the page');
+    await logoOf(page).focus();
+    await page.keyboard.press('Shift+Enter');
+    await title(page).waitFor();
+    assert.equal((await state(page)).hash, '#prompts', 'the address changed');
     await back(page).click();
     await closed(page);
   });
@@ -240,8 +282,13 @@ async function checkLogoAndKeys({check}, service, page) {
     await classic(page, service);
     const before = await state(page);
     await open(page, logoOf(page));
-    // The page covers the logo, so the second press is the click of the link itself.
-    await logoOf(page).evaluate((link) => link.click());
+    // The page covers the logo, so the second opening is a Shift+Enter at the link itself.
+    await logoOf(page).dispatchEvent('keydown', {
+      key: 'Enter',
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
     await pause(500);
     assert.equal(await back(page).count(), 1, 'more than one page');
     assert.equal(await title(page).count(), 1);
@@ -389,7 +436,7 @@ async function checkSound({check}, service, page) {
 
 async function checkMoon({check}, service, page) {
   await check(
-    'Moon mode: the logo on the home opens the same page, and Esc brings the focus back to it',
+    'Moon mode: a double-click on the logo of the home opens the same page, and Esc brings the focus back to it',
     async () => {
       await visit(page, service.app, 'ui=moon');
       await open(page, moonLogo(page));
@@ -403,7 +450,55 @@ async function checkMoon({check}, service, page) {
   );
 }
 
+async function checkMoonClick({check}, service, page) {
+  await check('Moon mode: a plain click on the logo of the home stays there and shows no sheep', async () => {
+    await visit(page, service.app, 'ui=moon');
+    await moonLogo(page).click();
+    await pause(700);
+    assert.equal(await title(page).count(), 0, 'the page opened');
+    assert.equal(await page.locator('.moon-home').count(), 1, 'the home is gone');
+    assert.equal((await state(page)).hash, '');
+  });
+}
+
 async function checkPhone({check}, service, browser) {
+  await check(
+    '390x844 with a finger in Moon mode: a long press on the logo opens the page, selects no text and the menu, if one came, was stopped',
+    async () => {
+      const {context, verify} = await newContext(browser, service, {
+        viewport: phone,
+        hasTouch: true,
+        isMobile: true,
+      });
+      try {
+        const page = await context.newPage();
+        await visit(page, service.app, 'ui=moon');
+        await page.evaluate(() => {
+          window.__menus = [];
+          window.addEventListener('contextmenu', (event) => window.__menus.push(event.defaultPrevented));
+        });
+        const box = await moonLogo(page).boundingBox();
+        const point = {x: box.x + box.width / 2, y: box.y + box.height / 2};
+        const touch = await context.newCDPSession(page);
+        await touch.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [point]});
+        await pause(900);
+        await touch.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+        await title(page).waitFor();
+        assert.equal(await page.evaluate(() => getSelection().toString()), '', 'text was selected');
+        assert.deepEqual(
+          (await page.evaluate(() => window.__menus)).filter((stopped) => !stopped),
+          [],
+          'a menu came up',
+        );
+        assert.equal((await state(page)).hash, '', 'the address changed');
+        await back(page).click();
+        await closed(page);
+        verify();
+      } finally {
+        await context.close();
+      }
+    },
+  );
   await check(
     '390x844 in Moon mode: no sideways scrolling, and the close button and the sheep are at least 44 px',
     async () => {
@@ -492,6 +587,7 @@ async function exercise(browsers, service, {check, summary}) {
     await checkLoads({check}, service, browsers.off);
     await checkSound({check}, service, barePage);
     await checkMoon({check}, service, barePage);
+    await checkMoonClick({check}, service, barePage);
     await checkPhone({check}, service, browsers.off);
 
     console.log('\nSoftware WebGL');
