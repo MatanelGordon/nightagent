@@ -73,6 +73,12 @@ func TestProjectFrontMatterHidden(t *testing.T) {
 		"an empty line before the dashes": "\n" + block,
 		"behind other front matter":       "---\ntimeout: 1h\n---\n\ufeff" + block,
 		"a second block":                  "---\ntimeout: 1h\n---\n" + block,
+		"an indented block":               "  ---\n  project: shop\n  ---\n  Fix the cart",
+		"an indented key":                 "\ufeff---\n  project: shop\n---\nFix the cart",
+		"behind a comment and a key":      "\n---\n# the shop\nmodel: m\n\nproject: shop\n---\nFix the cart",
+		"a second document":               "---\ntimeout: 1h\n--- \nproject: shop\n---\nFix the cart",
+		"a second document after dots":    "---\ntimeout: 1h\n...\nproject: shop\n---\nFix the cart",
+		"a space behind the first end":    "---\ntimeout: 1h\n--- \n" + block,
 		"no end":                          "\ufeff---\nproject: shop\nFix the cart",
 		"behind another key":              "--- \nmodel: m\n\"project\" : shop\n---\nFix the cart",
 	} {
@@ -84,11 +90,21 @@ func TestProjectFrontMatterHidden(t *testing.T) {
 	if _, options, issue := parseMarkdown([]byte(read)); issue != "" || !options.hasProject() {
 		t.Errorf("a project that is read, before a text that looks like one: issue %q", issue)
 	}
+	for name, text := range map[string]string{
+		"rules":  "---\nWrite a file with these lines:\n\nproject: demo\n\n---\nThen check it.",
+		"a diff": "Apply this:\n--- a/file\n+++ b/file\nproject: demo",
+	} {
+		if body, _, issue := parseMarkdown([]byte(promptWith("timeout: 1h", text))); issue != "" || body != text {
+			t.Errorf("%s behind front matter: issue %q, body %q", name, issue, body)
+		}
+	}
 	for name, raw := range map[string]string{
 		"a byte order mark without a project": "\ufeff---\nmodel: m\n---\nWork",
 		"a rule in the text":                  "\n---\nWork on it\n---\nproject: the shop",
 		"the word in the text":                "project: shop\nWork",
 		"a rule without an end":               "\n---\nWrite a file with these lines:\n\nproject: demo\nregion: eu\n",
+		"two rules":                           "\n---\nWrite a file with these lines:\n\nproject: demo\nregion: eu\n\n---\nThen check it.\n",
+		"a key behind the block":              "\n---\nmodel: m\n---\nproject: the shop",
 		"a longer rule":                       "\n-----\nproject: shop",
 	} {
 		if body, options, issue := parseMarkdown([]byte(raw)); issue != "" || body != raw || options.hasProject() {

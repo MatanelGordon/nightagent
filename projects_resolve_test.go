@@ -53,8 +53,8 @@ var unusableProjects = map[string]unusable{
 	"nightagent-ssh in quotes": {why: "ssh", says: "nightagent-ssh", config: func(_ *testing.T, c config) {
 		c["harness"]["command"] = []string{"sh", "-c", `exec "$HOME/bin/nightagent-ssh" claude -p "$1"`, "sh", "{prompt}"}
 	}},
-	"nightagent-ssh for a session": {why: "ssh", says: "nightagent-ssh", config: wrapperIn("resume_command", "--resume", "{session_id}", "-p", "{prompt}")},
-	"missing":                      {why: "missing", says: " is missing", path: true, change: func(t *testing.T, _ *settings, p *project) { must(t, os.Remove(p.Path)) }},
+	"the wrapper for a session": {why: "ssh", says: "nightagent-ssh", config: wrapperIn("resume_command", "--resume", "{session_id}", "-p", "{prompt}")},
+	"missing":                   {why: "missing", says: " is missing", path: true, change: func(t *testing.T, _ *settings, p *project) { must(t, os.Remove(p.Path)) }},
 	"a file": {why: "not_folder", says: " is a file, not a folder", path: true, change: func(t *testing.T, _ *settings, p *project) {
 		must(t, os.Remove(p.Path))
 		write(t, p.Path, "a file")

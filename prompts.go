@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"reflect"
 	"regexp"
 	"sort"
 	"strconv"
@@ -108,6 +109,7 @@ func frontMatter(text string) (front, body string, closed bool) {
 // validates both. The issue is empty when the prompt can run.
 func parseMarkdown(raw []byte) (body string, options overrides, issue string) {
 	body = strings.ReplaceAll(string(raw), "\r\n", "\n")
+	unread := body
 	if strings.HasPrefix(body, "---\n") {
 		front, rest, closed := frontMatter(body)
 		if !closed {
@@ -116,9 +118,9 @@ func parseMarkdown(raw []byte) (body string, options overrides, issue string) {
 		if err := decodeYAML([]byte(front), &options); err != nil {
 			return "", options, err.Error()
 		}
-		body = rest
+		body, unread = rest, unreadAfter(front, rest)
 	}
-	if !options.hasProject() && hiddenProject(body) {
+	if !options.hasProject() && hiddenProject(unread) {
 		issue = "project is not read: the front matter must be one block at the very start of the text that begins with --- alone on its line, without a byte order mark or a space"
 	}
 	if options.Timeout != "" && !positiveDuration(options.Timeout) {
@@ -139,24 +141,61 @@ func parseMarkdown(raw []byte) (body string, options overrides, issue string) {
 	return body, options, issue
 }
 
-var projectLine = regexp.MustCompile(`(?m)^["']?project["']?[ \t]*:`)
+var (
+	// keyLine is a line with a key of the front matter, and projectLine one with project.
+	keyLine     = regexp.MustCompile(`^[{"' \t]*(` + strings.Join(frontMatterKeys(), "|") + `)["']?[ \t]*:`)
+	projectLine = regexp.MustCompile(`^[{"' \t]*project["']?[ \t]*:`)
+	// documentLine ends a YAML document inside the front matter.
+	documentLine = regexp.MustCompile(`^(---|\.\.\.)([ \t]|$)`)
+)
 
-// hiddenProject says that the text of a prompt begins with front matter that
-// names a project and was not read: a byte order mark, a space, an empty line or
-// another block stands before it. Such a prompt would run in another folder, so
-// it is refused. Any other text stays a prompt as it is. A block without an end
-// is taken to its first empty line, because a text can begin with a rule.
+func frontMatterKeys() []string {
+	var keys []string
+	options := reflect.TypeOf(overrides{})
+	for i := range options.NumField() {
+		keys = append(keys, options.Field(i).Tag.Get("yaml"))
+	}
+	return keys
+}
+
+// unreadAfter is the text that no option was read from: what is behind the front
+// matter, and the part of it behind a line that ends its first YAML document.
+func unreadAfter(front, rest string) string {
+	lines := strings.Split(front, "\n")
+	for i, line := range lines {
+		if documentLine.MatchString(line) {
+			return "---\n" + strings.Join(lines[i+1:], "\n") + "\n---\n" + rest
+		}
+	}
+	return rest
+}
+
+// hiddenProject says that a text which was not read as front matter begins with
+// front matter that names a project: a byte order mark, a space, an empty line or
+// another block kept it from being read. Such a prompt would run in another
+// folder, so it is refused. What follows the --- counts as front matter when it
+// begins with one of its keys. Any other text stays a prompt as it is, because a
+// text can begin with a rule.
 func hiddenProject(text string) bool {
-	text = strings.TrimLeftFunc(text, func(r rune) bool { return r == '\ufeff' || unicode.IsSpace(r) })
-	first, rest, _ := strings.Cut(text, "\n")
-	if strings.TrimSpace(first) != "---" {
-		return false
+	marked, begun := false, false
+	for _, line := range strings.Split(text, "\n") {
+		content := strings.TrimFunc(line, func(r rune) bool { return r == '\ufeff' || unicode.IsSpace(r) })
+		switch {
+		case content == "---" || content == "...":
+			if begun {
+				return false
+			}
+			marked = true
+		case content == "" || marked && strings.HasPrefix(content, "#"):
+		case !marked || !begun && !keyLine.MatchString(content):
+			return false
+		case projectLine.MatchString(content):
+			return true
+		default:
+			begun = true
+		}
 	}
-	front, _, closed := strings.Cut(rest, "\n---")
-	if !closed {
-		front, _, _ = strings.Cut(rest, "\n\n")
-	}
-	return projectLine.MatchString(front)
+	return false
 }
 
 func positiveDuration(text string) bool {
