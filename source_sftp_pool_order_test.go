@@ -355,3 +355,112 @@ func TestSFTPPoolACallThatWaitsAgainKeepsItsOwnTimeLimit(t *testing.T) {
 		t.Fatalf("time limits %v: the call got a new one after it waited again", limits)
 	}
 }
+
+// sftpPoolSlowCloseConn is a fake connection whose Close returns only when wait is closed, after
+// the connection itself is closed. The pool closes a connection that gave way with no lock held, so
+// the call that caused it is held in the short time between its refused dial and its return to the line.
+type sftpPoolSlowCloseConn struct {
+	*sftpPoolFakeConn
+	wait <-chan struct{}
+}
+
+func (c *sftpPoolSlowCloseConn) Close() error {
+	err := c.sftpPoolFakeConn.Close()
+	<-c.wait
+	return err
+}
+
+// The line counts the dialling call, so 64 calls that wait can meet a call that comes back only in
+// the time between its refused dial and its return: there it no longer counts as dialling, and one
+// more call is let in. Do must then ask for the exception (attempt > 0), or the call loses its place.
+func TestSFTPPoolACallThatComesBackThroughDoIsNeverRefusedByTheBound(t *testing.T) {
+	dial, clock := newSFTPPoolFakeDial(), newSFTPPoolFakeClock()
+	closeHealth := make(chan struct{})
+	s := &sftpPoolFakeSetup{dial: dial, clock: clock}
+	s.pool = newSFTPPool(sftpPoolOptions{
+		Read: 1, CallTimeout: 30 * time.Second, Clock: clock,
+		Dial: func(ctx context.Context, class sftpConnClass) (sftpPoolConn, error) {
+			conn, err := dial.Dial(ctx, class)
+			if err != nil || class != sftpClassHealth {
+				return conn, err
+			}
+			return &sftpPoolSlowCloseConn{sftpPoolFakeConn: conn.(*sftpPoolFakeConn), wait: closeHealth}, nil
+		},
+	})
+	t.Cleanup(func() {
+		if err := s.pool.Close(context.Background()); err != nil {
+			t.Errorf("Close: %v", err)
+		}
+	})
+	dial.allow(1, errSFTPSessionLimit)
+	if err := s.pool.Do(context.Background(), sftpClassHealth, sftpPoolFakeNothing); err != nil {
+		t.Fatal(err)
+	}
+	// The read of the call is refused while the health connection holds the only place: the health
+	// connection gives way, and the call waits again.
+	refused, three := dial.holdDial(2), dial.holdDial(3)
+	// A failed test must not leave the held dials and the held close behind: Close would wait for them.
+	t.Cleanup(func() {
+		for _, held := range []chan struct{}{refused, three, closeHealth} {
+			select {
+			case <-held:
+			default:
+				close(held)
+			}
+		}
+	})
+	var mu sync.Mutex
+	var order []string
+	done := make(chan sftpPoolLineResult, sftpPoolQueueLimit+2)
+	call := func(name string) {
+		go func() {
+			err := s.pool.Do(context.Background(), sftpClassRead, func(context.Context, sftpPoolConn) error {
+				mu.Lock()
+				defer mu.Unlock()
+				order = append(order, name)
+				return nil
+			})
+			done <- sftpPoolLineResult{name, err}
+		}()
+	}
+	call("back")
+	sftpPoolFakeWait(t, "the call dials", func() bool { return s.pool.State().Read.Reconnecting == 1 })
+	for i := range sftpPoolQueueLimit - 1 {
+		call(fmt.Sprintf("late %02d", i))
+		sftpPoolFakeWait(t, "a late call waits", func() bool { return s.pool.State().Read.Waiting == i+1 })
+	}
+	call("refused")
+	if result := sftpPoolLineNext(t, done); result.name != "refused" || !errors.Is(result.err, errSFTPPoolBusy) {
+		t.Fatalf("a call at the bound: %+v", result)
+	}
+	close(refused)
+	// The first late call dials now, and the call that came back is held in the close of the health
+	// connection: the line has room for one call, and this one takes it.
+	sftpPoolFakeWait(t, "a late call dials", func() bool { return dial.count() == 3 })
+	sftpPoolFakeWait(t, "the line has room", func() bool {
+		state := s.pool.State().Read
+		return state.Reconnecting == 1 && state.Waiting == sftpPoolQueueLimit-2
+	})
+	call("extra")
+	sftpPoolFakeWait(t, "the extra call waits", func() bool { return s.pool.State().Read.Waiting == sftpPoolQueueLimit-1 })
+	close(closeHealth)
+	sftpPoolFakeWait(t, "the call that came back waits again", func() bool {
+		select {
+		case result := <-done:
+			t.Fatalf("the call that came back ended at once: %+v", result)
+		default:
+		}
+		return s.pool.State().Read.Waiting == sftpPoolQueueLimit
+	})
+	close(three)
+	for range sftpPoolQueueLimit + 1 {
+		if result := sftpPoolLineNext(t, done); result.err != nil {
+			t.Fatalf("%s: %v", result.name, result.err)
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(order) != sftpPoolQueueLimit+1 || order[0] != "late 00" || order[1] != "back" || dial.count() != 3 {
+		t.Fatalf("order %v with %d dials", order[:min(len(order), 3)], dial.count())
+	}
+}
