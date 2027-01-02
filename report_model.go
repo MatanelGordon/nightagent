@@ -39,11 +39,17 @@ func (m *reportModel) hideClientError(err error) error {
 	if err == nil {
 		return nil
 	}
-	values := []string{m.config.Token}
+	values := append(extraHeaderSecrets(m.config.ExtraHeaders, true), m.config.Token)
 	if written, decoded, ok := modelURLCredential(m.config.URL); ok {
 		values = append(values, written, decoded)
 	}
 	return hiddenModelClientError{err: err, text: newScrubber(values).text(err.Error())}
+}
+
+// scrubber hides the secrets of the log and every header value of this model,
+// because a server may repeat what it got in its error.
+func (m *reportModel) scrubber() *scrubber {
+	return events.scrubber(extraHeaderSecrets(m.config.ExtraHeaders, true)...)
 }
 
 func newReportModel(s *settings) *reportModel {
@@ -77,6 +83,11 @@ func (m *reportModel) post(ctx context.Context, endpoint string, input any) (*ht
 	if err != nil {
 		return nil, err
 	}
+	if endpoint == completions {
+		if b, err = withExtraBody(b, m.config.ExtraBody); err != nil {
+			return nil, fmt.Errorf("the extra body of the model: %w", err)
+		}
+	}
 	req, err := http.NewRequestWithContext(ctx, "POST", base+endpoint, bytes.NewReader(b))
 	if err != nil {
 		return nil, err
@@ -85,6 +96,7 @@ func (m *reportModel) post(ctx context.Context, endpoint string, input any) (*ht
 	if token := m.config.Token; token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
+	applyExtraHeaders(req.Header, m.config.ExtraHeaders)
 	response, err := m.client.Do(req)
 	if err != nil {
 		return nil, m.hideClientError(err)
@@ -92,7 +104,7 @@ func (m *reportModel) post(ctx context.Context, endpoint string, input any) (*ht
 	if response.StatusCode != http.StatusOK {
 		defer response.Body.Close()
 		body, _ := io.ReadAll(io.LimitReader(response.Body, maxErrorBody))
-		return nil, newModelError(endpoint, response.StatusCode, body)
+		return nil, newModelError(endpoint, response.StatusCode, body, m.scrubber())
 	}
 	return response, nil
 }
@@ -164,7 +176,7 @@ var markup = regexp.MustCompile(`<[^>]*>`)
 // FastAPI write it, or from text or HTML. It hides known secrets, because the
 // message goes to the browser, and then cuts it so that the whole error has at
 // most 300 characters.
-func newModelError(endpoint string, status int, body []byte) *modelError {
+func newModelError(endpoint string, status int, body []byte, hide *scrubber) *modelError {
 	var reply struct {
 		Message string `json:"message"`
 		Error   any    `json:"error"`
@@ -177,17 +189,17 @@ func newModelError(endpoint string, status int, body []byte) *modelError {
 		case reply.Message != "":
 			text = reply.Message
 		case inner["message"] != nil:
-			text = jsonText(inner["message"])
+			text = jsonText(inner["message"], hide)
 		case reply.Error != nil:
-			text = jsonText(reply.Error)
+			text = jsonText(reply.Error, hide)
 		case reply.Detail != nil:
-			text = jsonText(reply.Detail)
+			text = jsonText(reply.Detail, hide)
 		}
 	} else {
 		text = html.UnescapeString(markup.ReplaceAllString(string(body), " "))
 	}
 	failure := &modelError{Endpoint: endpoint, Status: status}
-	text = events.scrubber().text(text)
+	text = hide.fresh().text(text)
 	failure.Message = cutText(strings.Join(strings.Fields(text), " "), maxErrorChars-utf8.RuneCountInString(failure.Error())-2)
 	return failure
 }
@@ -195,20 +207,20 @@ func newModelError(endpoint string, status int, body []byte) *modelError {
 // jsonText is a JSON value as text: a string as it is, anything else as JSON
 // whose texts had their secrets hidden after they were decoded, so that a
 // secret that JSON writes in another form, with \" or \u0026, is found too.
-func jsonText(value any) string {
+func jsonText(value any, hide *scrubber) string {
 	if text, ok := value.(string); ok {
 		return text
 	}
-	return hiddenJSON(value)
+	return hiddenJSON(value, hide)
 }
 
 // hiddenJSON is a decoded JSON value as JSON again, with the secrets of each
 // text hidden.
-func hiddenJSON(value any) string {
+func hiddenJSON(value any, hide *scrubber) string {
 	var b strings.Builder
 	encoder := json.NewEncoder(&b)
 	encoder.SetEscapeHTML(false)
-	_ = encoder.Encode(hideDecoded(value, events.scrubber()))
+	_ = encoder.Encode(hideDecoded(value, hide))
 	return strings.TrimSuffix(b.String(), "\n")
 }
 
@@ -262,7 +274,7 @@ func (m *reportModel) send(ctx context.Context, c modelCall) (modelReply, error)
 	response, err := m.post(ctx, completions, input)
 	var reply modelReply
 	if err == nil {
-		reply, err = readReply(response, c.onText)
+		reply, err = readReply(response, c.onText, m.scrubber)
 		response.Body.Close()
 	}
 	m.called(c.purpose, completions, start, statusOf(response, err), reply.usage)
@@ -271,9 +283,9 @@ func (m *reportModel) send(ctx context.Context, c modelCall) (modelReply, error)
 
 // readReply reads an answer as one JSON object, or as a stream of server-sent
 // events when the server streams.
-func readReply(response *http.Response, onText func(string)) (modelReply, error) {
+func readReply(response *http.Response, onText func(string), hide func() *scrubber) (modelReply, error) {
 	if onText != nil && strings.HasPrefix(response.Header.Get("Content-Type"), "text/event-stream") {
-		return readStream(response.Body, onText)
+		return readStream(response.Body, onText, hide)
 	}
 	var body struct {
 		Choices []struct {
@@ -302,7 +314,7 @@ func (s streamStopped) Unwrap() error { return s.error }
 
 // readStream reads the parts of a streamed answer until [DONE]. The server's
 // own words in an error line have known secrets hidden before they are cut.
-func readStream(body io.Reader, onText func(string)) (modelReply, error) {
+func readStream(body io.Reader, onText func(string), hide func() *scrubber) (modelReply, error) {
 	var reply modelReply
 	var text strings.Builder
 	scanner := bufio.NewScanner(body)
@@ -327,7 +339,7 @@ func readStream(body io.Reader, onText func(string)) (modelReply, error) {
 			return reply, streamStopped{fmt.Errorf("the model server sent a broken part: %w", err)}
 		}
 		if len(part.Error) > 0 && string(part.Error) != "null" {
-			return reply, streamStopped{fmt.Errorf("the model server stopped: %s", cutText(streamError(part.Error), maxErrorChars))}
+			return reply, streamStopped{fmt.Errorf("the model server stopped: %s", cutText(streamError(part.Error, hide()), maxErrorChars))}
 		}
 		if part.Usage != nil {
 			reply.usage = *part.Usage
@@ -351,12 +363,12 @@ func readStream(body io.Reader, onText func(string)) (modelReply, error) {
 
 // streamError is the error of a stream with its secrets hidden after it was
 // decoded, as JSON as the server sent it.
-func streamError(raw json.RawMessage) string {
+func streamError(raw json.RawMessage, hide *scrubber) string {
 	var value any
 	if json.Unmarshal(raw, &value) != nil {
-		return events.scrubber().text(string(raw))
+		return hide.text(string(raw))
 	}
-	return hiddenJSON(value)
+	return hiddenJSON(value, hide)
 }
 
 type modelUsage struct {

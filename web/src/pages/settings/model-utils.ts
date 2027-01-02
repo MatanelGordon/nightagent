@@ -1,5 +1,6 @@
 import { MODEL_SECRET_MASK, type Model, type ModelDraft, type ModelField, type ModelList, type ModelMove } from '../../lib/models';
 import { normalizedField, numericField, submittedFields } from './field-utils';
+import { bodyProblem, extraKeys, bodyText, headerProblem, headersObject } from './model-extras';
 
 export const cloneModel = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
@@ -19,7 +20,7 @@ export function newModelDraft(list: ModelList): ModelDraft {
 }
 
 export function modelConnectionKey(draft: ModelDraft): string {
-  return JSON.stringify({ id: draft.id, kind: draft.kind, url: draft.fields.url, model: draft.fields.model, token: draft.fields.token });
+  return JSON.stringify({ id: draft.id, kind: draft.kind, url: draft.fields.url, model: draft.fields.model, token: draft.fields.token, extra_headers: headersObject(draft.fields.extra_headers), extra_body: bodyText(draft.fields.extra_body) });
 }
 
 export function modelProblems(draft: ModelDraft, baseline: ModelDraft, list: ModelList, isNew: boolean, cleared: Record<string, boolean>): Record<string, string> {
@@ -28,6 +29,11 @@ export function modelProblems(draft: ModelDraft, baseline: ModelDraft, list: Mod
   if (isNew && !/^[a-z][a-z0-9-]{0,31}$/.test(draft.id)) problems.id = 'Start with a letter, then use lowercase letters, digits and hyphens, at most 32.';
   else if (isNew && list.items.some((item) => item.id === draft.id)) problems.id = 'A model with this ID already exists.';
   for (const field of list.kinds.find((item) => item.name === draft.kind)?.fields ?? []) {
+    if (field.type === 'headers' || field.type === 'json') {
+      const problem = field.type === 'headers' ? headerProblem(draft.fields[field.key]) : bodyProblem(draft.fields[field.key]);
+      if (problem) problems[field.key] = problem;
+      continue;
+    }
     const value = String(draft.fields[field.key] ?? '').trim();
     if (numericField(field)) {
       if (!value && field.default === undefined) problems[field.key] = `${field.label} is needed.`;
@@ -44,9 +50,10 @@ export function modelProblems(draft: ModelDraft, baseline: ModelDraft, list: Mod
 export function modelRefusedFields(message: string, draft: ModelDraft, fields: ModelField[]): Record<string, string> {
   const prefix = `models.${draft.id}.`;
   if (!message.startsWith(prefix)) return {};
-  const [, key, rest] = /^([a-z_]+)[\s:]+(.*)$/s.exec(message.slice(prefix.length)) ?? [];
+  const [, key, rest] = /^([a-z_]+)(?:[.[][^\s:]*)?[\s:]+(.*)$/s.exec(message.slice(prefix.length)) ?? [];
   const labels = { id: 'ID', name: 'Name', ...Object.fromEntries(fields.map((field) => [field.key, field.label])) };
-  return key && labels[key as keyof typeof labels] ? { [key]: `${labels[key as keyof typeof labels]} ${rest}`.replace(/\.?$/, '.') } : {};
+  const colon = extraKeys.includes(key) ? ':' : '';
+  return key && labels[key as keyof typeof labels] ? { [key]: `${labels[key as keyof typeof labels]}${colon} ${rest}`.replace(/\.?$/, '.') } : {};
 }
 
 export function modelProblem(reason: unknown): string {
@@ -133,7 +140,7 @@ export function modelChangeNote(before: Model, after: Model, list: ModelList): s
 }
 
 export function modelDeleteVariable(model: Model): string {
-  const keys = model.builtin ? ['url', 'model', 'token'] : Object.keys(model.environment);
+  const keys = model.builtin ? ['url', 'model', 'token', 'extra_headers', 'extra_body'] : Object.keys(model.environment);
   return keys.map((key) => model.environment[key]).find(Boolean) ?? '';
 }
 

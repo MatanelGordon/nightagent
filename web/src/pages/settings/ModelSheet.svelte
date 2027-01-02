@@ -12,7 +12,10 @@
   import Drawer from '../../lib/ui/Drawer.svelte';
   import ConnectionTestResult from './ConnectionTestResult.svelte';
   import FieldInput from './FieldInput.svelte';
+  import ModelExtraBody from './ModelExtraBody.svelte';
+  import ModelExtraHeaders from './ModelExtraHeaders.svelte';
   import RemoveModel from './RemoveModel.svelte';
+  import { advancedSummary, credentialsAgain, extraTypes, hasMaskedHeader } from './model-extras';
   import {
     cloneModel, mergeModelDraft, modelChanged, modelChangeNote, modelConnectionKey, modelDeleteVariable, modelDraft,
     modelID, modelProblem, modelProblems, modelRefusedFields, modelUseVariable, moveSentence, newModelDraft, plannedMoves, submittedModel
@@ -46,12 +49,15 @@
   let leaveOpen = false;
   let removing = false;
   let sheet: HTMLElement | null = null;
+  let advancedOpen = false;
 
   $: shown = model && !gone ? list.items.find((item) => item.id === model?.id) ?? model : null;
   $: locks = shown?.environment ?? {};
   $: kind = list.kinds.find((item) => item.name === draft.kind) ?? list.kinds[0];
   $: connectionFields = kind?.fields.filter((field) => ['url', 'model', 'token'].includes(field.key)) ?? [];
-  $: limitFields = kind?.fields.filter((field) => !['url', 'model', 'token'].includes(field.key)) ?? [];
+  $: advancedFields = kind?.fields.filter((field) => extraTypes.includes(field.type)) ?? [];
+  $: limitFields = kind?.fields.filter((field) => !['url', 'model', 'token'].includes(field.key) && !extraTypes.includes(field.type)) ?? [];
+  $: if (advancedFields.some((field) => fieldErrors[field.key])) advancedOpen = true;
   $: dirty = modelChanged(draft, baseline, list);
   $: needsTest = isNew || modelConnectionKey(draft) !== modelConnectionKey(baseline);
   $: canSave = dirty && !saving && !reloading && !gone && (!needsTest || !!result?.ok && !!result.test_id);
@@ -107,7 +113,11 @@
       if (reason.code === 'model_test_required') { result = null; testError = 'Test this connection again before saving it.'; return; }
       if (reason.code === 'credentials_required') {
         result = null; testError = `${message}. Replace the masked secret or restore the saved URL.`;
-        if (draft.fields.token === MODEL_SECRET_MASK && !locks.token) void showProblems({ token: 'Enter it again: the place it is sent to has changed.' });
+        const again = {
+          ...(draft.fields.token === MODEL_SECRET_MASK && !locks.token ? { token: credentialsAgain } : {}),
+          ...(hasMaskedHeader(draft.fields.extra_headers) && !locks.extra_headers ? { extra_headers: credentialsAgain } : {})
+        };
+        if (Object.keys(again).length) void showProblems(again);
         return;
       }
       const problems = { ...reason.fields, ...(reason.code === 'id_exists' ? { id: `${message}.` } : {}), ...modelRefusedFields(reason.message, draft, kind?.fields ?? []) };
@@ -188,6 +198,7 @@
       <section class="mt-7 border-t border-line pt-5" aria-labelledby="model-test-title"><h3 id="model-test-title" class="subheading">Test connection</h3><p class="mt-1 text-xs text-muted">A new or changed connection must pass before you can save it.</p><div class="mt-3"><button type="button" class="btn" aria-disabled={testing} on:click={runTest}>{testing ? 'Testing…' : 'Test connection'}</button></div>{#if testError}<Notice class="mt-3">{testError}</Notice>{/if}{#if result}<ConnectionTestResult {result} />{/if}</section>
       <section class="mt-7 border-t border-line pt-5" aria-labelledby="model-use-title"><h3 id="model-use-title" class="subheading">Used for</h3><div class="mt-3 space-y-3">{#each list.uses as use}{@const variable = useVariable(use.name)}{@const useID = `model-use-${use.name}`}<div class="choice relative"><input id={useID} class="relative z-10" type="checkbox" checked={draft.uses.includes(use.name)} disabled={!!variable} aria-describedby={variable ? `${useID}-help` : undefined} on:change={(event) => setUse(use.name, event.currentTarget.checked)}><span><label class="cursor-pointer after:absolute after:inset-0" for={useID}>{use.label}</label>{#if variable}<span id={`${useID}-help`} class="block text-xs text-faint">Set by <span class="font-mono">{variable}</span></span>{/if}</span></div>{/each}</div>{#if moveNote}<p class="mt-3 rounded-panel border border-warn/40 bg-warn/10 p-3 text-warn">{moveNote}</p>{/if}</section>
       <details class="mt-7 border-t border-line pt-5"><summary class="cursor-pointer font-semibold text-muted hover:text-fg">Limits</summary><div class="mt-4 grid min-w-0 gap-4 tab:grid-cols-2">{#each limitFields as field (`${kind.name}/${field.key}`)}<FieldInput {field} value={(draft.fields[field.key] ?? '') as string | number} variable={locks[field.key] ?? ''} error={fieldErrors[field.key] ?? ''} onchange={(value) => setField(field.key, value)} />{/each}</div></details>
+      {#if advancedFields.length}<details class="mt-7 border-t border-line pt-5" bind:open={advancedOpen} data-advanced><summary class="cursor-pointer font-semibold text-muted hover:text-fg">{advancedSummary(draft.fields.extra_headers, draft.fields.extra_body)}</summary><div class="mt-4 grid min-w-0 gap-4 tab:grid-cols-2">{#each advancedFields as field (`${kind.name}/${field.key}`)}{#if field.type === 'headers'}<ModelExtraHeaders {field} value={draft.fields[field.key]} variable={locks[field.key] ?? ''} error={fieldErrors[field.key] ?? ''} onchange={(rows) => setField(field.key, rows)} />{:else}<ModelExtraBody {field} value={draft.fields[field.key]} variable={locks[field.key] ?? ''} error={fieldErrors[field.key] ?? ''} onchange={(text) => setField(field.key, text)} />{/if}{/each}</div></details>{/if}
       {#if shown}<div class="mt-7 flex flex-wrap items-center gap-2"><button type="button" class="btn-quiet -ml-2.5 text-bad" disabled={!!deleteVariable} on:click={() => removing = true}>Remove this model…</button>{#if deleteVariable}<span class="text-xs text-faint">Set by <span class="break-all font-mono">{deleteVariable}</span></span>{/if}</div>{/if}
     </fieldset>
   <footer slot="footer" class="flex flex-none items-center gap-2 border-t border-line px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3"><span class="min-w-0 flex-1 text-xs text-muted">{footer}</span><button type="button" class="btn-quiet" disabled={saving} on:click={requestClose}>{isNew ? 'Cancel' : 'Close'}</button><button type="button" class="btn-primary" disabled={!canSave} on:click={save}>{saving ? 'Saving…' : isNew ? 'Add model' : 'Save'}</button></footer>

@@ -20,8 +20,8 @@ var sourceIDPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 var sourceCommonKeys = []string{"name", "enabled", "priority", "schedule_by_name", "snapshot", "read_only", "timeout"}
 
 func splitSettingsDocument(content []byte) (config, []map[string]any, []map[string]any, error) {
-	var document map[string]any
-	if err := yaml.Unmarshal(content, &document); err != nil {
+	document, err := decodeSettings(content)
+	if err != nil {
 		return nil, nil, nil, err
 	}
 	rawSources, hasSources := document["sources"]
@@ -472,6 +472,9 @@ func writeSettingsDocument(path string, stored config, sources, models []map[str
 	if stored["ui"]["theme"] == "" {
 		delete(document, "ui")
 	}
+	if report, has := stored["report"]; has {
+		document["report"] = modelExtrasForFile(report)
+	}
 	if len(sources) > 0 {
 		document["sources"] = cloneSourceMaps(sources)
 	}
@@ -488,7 +491,11 @@ func writeSettingsDocument(path string, stored config, sources, models []map[str
 		}
 	}
 	if len(models) > 0 {
-		document["models"] = cloneSourceMaps(models)
+		items := make([]map[string]any, len(models))
+		for i, model := range models {
+			items[i] = modelExtrasForFile(model)
+		}
+		document["models"] = items
 	}
 	b, err := yaml.Marshal(document)
 	if err == nil {

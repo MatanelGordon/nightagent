@@ -29,6 +29,8 @@ const MODEL_SETTING_KEYS = [
   'report.temperature',
   'report.request_timeout',
   'report.chars_per_token',
+  'report.extra_headers',
+  'report.extra_body',
 ];
 
 async function healthy(child, endpoint, output) {
@@ -418,7 +420,7 @@ async function main() {
     const modelFields = await modelSheet.locator('[data-field]').evaluateAll((fields) =>
       fields.map((field) => ({
         key: field.getAttribute('data-field'),
-        editable: [...field.querySelectorAll('input, select, button')].some(
+        editable: [...field.querySelectorAll('input, select, textarea, button')].some(
           (control) => !control.disabled && !('readOnly' in control && control.readOnly),
         ),
       })),

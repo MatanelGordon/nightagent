@@ -34,8 +34,8 @@ func (e *engine) saveSettings(w http.ResponseWriter, r *http.Request, s *setting
 		respondError(w, r, err)
 		return
 	}
-	var input config
-	if err := readJSON(w, r, &input); err != nil {
+	input, err := readSettingsInput(w, r)
+	if err != nil {
 		apiError(w, 400, err)
 		return
 	}
@@ -56,6 +56,31 @@ func (e *engine) saveSettings(w http.ResponseWriter, r *http.Request, s *setting
 	view := e.settingsView()
 	view["restart_required"] = draft.restart
 	respondSettings(w, view)
+}
+
+// readSettingsInput reads the sections of a save. The extra headers stay as they
+// were sent, because a decode would drop a name that is there twice.
+func readSettingsInput(w http.ResponseWriter, r *http.Request) (config, error) {
+	var sections map[string]map[string]json.RawMessage
+	if err := readJSON(w, r, &sections); err != nil {
+		return nil, err
+	}
+	input := config{}
+	for section, keys := range sections {
+		input[section] = map[string]any{}
+		for key, raw := range keys {
+			if section == "report" && key == "extra_headers" {
+				input[section][key] = raw
+				continue
+			}
+			var value any
+			if err := json.Unmarshal(raw, &value); err != nil {
+				return nil, err
+			}
+			input[section][key] = value
+		}
+	}
+	return input, nil
 }
 
 // hostSettings refuses what this API may not change: some settings belong to
@@ -214,6 +239,16 @@ func draftSettings(saved, running *settings, input config) (savedDraft, error) {
 			}
 		}
 	}
+	if raw, ok := input["report"]["extra_headers"]; ok {
+		headers, err := sentExtraHeaders(rawJSON(raw), saved.stored["report"]["extra_headers"])
+		if err != nil {
+			return savedDraft{}, fmt.Errorf("report.extra_headers: %w", err)
+		}
+		input["report"]["extra_headers"] = headers
+	}
+	if text, ok := input["report"]["extra_body"]; ok && text == nil {
+		return savedDraft{}, fmt.Errorf("report.extra_body: %w", errBodyText)
+	}
 	if raw, ok := input["mcp"]["hooks"]; ok {
 		hooks, err := withHookURLs(raw, saved.hooks())
 		if err != nil {
@@ -225,6 +260,14 @@ func draftSettings(saved, running *settings, input config) (savedDraft, error) {
 		return savedDraft{}, err
 	}
 	return draftOf(saved, running, input)
+}
+
+// rawJSON is a value of a save as JSON, as it was sent when that was kept.
+func rawJSON(value any) []byte {
+	if raw, ok := value.(json.RawMessage); ok {
+		return raw
+	}
+	return encodeJSON(value, false)
 }
 
 // draftOf is what a change makes of the saved settings, whoever asked for it.
@@ -292,6 +335,8 @@ func settingChanges(before, after *settings) []map[string]any {
 			from, to = hiddenValue(from), hiddenValue(to)
 		} else if section == "report" && key == "url" {
 			from, to = publicModelURL(fieldText(from)), publicModelURL(fieldText(to))
+		} else if section == "report" && key == "extra_body" {
+			from, to = extraBodyNames(from), extraBodyNames(to)
 		}
 		from, to = hookNames(from), hookNames(to)
 		changes = append(changes, map[string]any{"key": name, "from": from, "to": to})
@@ -306,15 +351,19 @@ func sameValue(a, b any) bool {
 }
 
 // secretSettings are the settings whose values are secrets: masked in the
-// browser, hidden in settings.changed.
+// browser, hidden in settings.changed. report.extra_headers is one too, but it
+// has a mask for each of its values.
 var secretSettings = [][2]string{{"report", "token"}, {"server", "password"}, {"mcp", "read_token_sha256"}, {"mcp", "write_token_sha256"}}
 
 func isSecretSetting(section, key string) bool {
-	return slices.Contains(secretSettings, [2]string{section, key})
+	return slices.Contains(secretSettings, [2]string{section, key}) || section == "report" && key == "extra_headers"
 }
 
 // hiddenValue keeps only whether a secret is set.
 func hiddenValue(value any) any {
+	if headers, ok := value.(map[string]string); ok && len(headers) == 0 {
+		return ""
+	}
 	if fieldText(value) == "" {
 		return value
 	}
@@ -351,6 +400,7 @@ func (e *engine) settingsView() map[string]any {
 func settingsView(s *settings) map[string]any {
 	values := cloneConfig(s.values)
 	values["report"]["url"] = publicModelURL(fieldText(values["report"]["url"]))
+	values["report"]["extra_headers"] = publicExtraHeaders(s.values["report"]["extra_headers"].(map[string]string))
 	values["mcp"]["hooks"] = publicHooks(s.hooks())
 	for _, key := range secretSettings {
 		if values[key[0]][key[1]] != "" {
@@ -386,6 +436,11 @@ func settingsReportCredentialsAllowed(s *settings, input config) error {
 	}
 	if newURL == "" {
 		return nil
+	}
+	headers, headersSent := report["extra_headers"]
+	had := len(s.values["report"]["extra_headers"].(map[string]string)) > 0
+	if err := extraHeadersMayMove(oldURL, newURL, had, had, retainsExtraHeaders(rawJSON(headers), headersSent), s.env["report.extra_headers"], s.env["report.url"]); err != nil {
+		return err
 	}
 	return connectionCredentialsAllowed(oldURL, oldSecret, newURL, newSecret, retained,
 		s.env["report.token"], s.env["report.url"], "NIGHTAGENT_REPORT_URL")

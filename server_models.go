@@ -111,6 +111,7 @@ func modelItem(s *settings, model modelConfig) modelAPIItem {
 		"context_window": model.ContextWindow, "reserved_output": model.ReservedOutput,
 		"reasoning_effort": model.ReasoningEffort, "temperature": model.Temperature,
 		"request_timeout": model.RequestTimeout.String(), "chars_per_token": model.CharsPerToken,
+		"extra_headers": publicExtraHeaders(model.ExtraHeaders), "extra_body": model.ExtraBody,
 	}
 	if model.Token != "" {
 		fields["token"] = maskedSecret
@@ -150,7 +151,7 @@ func modelsETag(s *settings) string {
 }
 
 func modelReportKeys() []string {
-	return []string{"url", "model", "token", "context_window", "reserved_output", "reasoning_effort", "temperature", "request_timeout", "chars_per_token"}
+	return []string{"url", "model", "token", "context_window", "reserved_output", "reasoning_effort", "temperature", "request_timeout", "chars_per_token", "extra_headers", "extra_body"}
 }
 
 func (e *engine) testModelDraft(w http.ResponseWriter, req *http.Request) {
@@ -206,7 +207,11 @@ func modelDraftFailure() string {
 }
 
 func modelConnectionDigest(config modelConfig) [sha256.Size]byte {
-	b, _ := json.Marshal(struct{ ID, Kind, URL, Model, Token string }{config.ID, config.Kind, config.URL, config.Model, config.Token})
+	b, _ := json.Marshal(struct {
+		ID, Kind, URL, Model, Token string
+		ExtraHeaders                map[string]string // json.Marshal sorts the names
+		ExtraBody                   string
+	}{config.ID, config.Kind, config.URL, config.Model, config.Token, config.ExtraHeaders, config.ExtraBody})
 	return sha256.Sum256(b)
 }
 
@@ -220,6 +225,15 @@ func modelCredentialsAllowed(saved, draft *settings, input modelAPIInput) error 
 		return nil
 	}
 	old, existed := saved.modelNamed(input.ID)
+	if !existed && input.ID == defaultModelID {
+		// Without a URL it is in no list, but its secrets are still saved.
+		old, existed = modelFromReport(saved), true
+	}
+	raw, sent := input.Fields["extra_headers"]
+	if err := extraHeadersMayMove(old.URL, model.URL, len(old.ExtraHeaders) > 0, len(model.ExtraHeaders) > 0, retainsExtraHeaders(raw, sent),
+		draft.modelEnv[input.ID+".extra_headers"], draft.modelEnv[input.ID+".url"]); err != nil {
+		return err
+	}
 	return connectionCredentialsAllowed(old.URL, old.Token, model.URL, model.Token, !existed || modelInputRetainsSecret(input, "token"),
 		draft.modelEnv[input.ID+".token"], draft.modelEnv[input.ID+".url"], modelEnvironmentName(input.ID, "url"))
 }

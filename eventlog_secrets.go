@@ -65,10 +65,10 @@ func (l *eventLog) secretValues() []string {
 }
 
 // scrubber returns a new scrubber with the current and all earlier secrets.
-// The environment is the one read at open or configure.
-func (l *eventLog) scrubber() *scrubber {
+// The environment is the one read at open or configure. more are values to hide too.
+func (l *eventLog) scrubber(more ...string) *scrubber {
 	l.mu.Lock()
-	values := append(l.secretValues(), l.env...)
+	values := append(append(l.secretValues(), l.env...), more...)
 	environ, reread := l.environ, l.reread
 	l.mu.Unlock()
 	if reread {

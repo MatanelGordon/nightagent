@@ -27,7 +27,7 @@ const labels: Record<string, string> = {
   'chains.max_parallel_chains': 'Prompts at once', 'chains.branch_pattern': 'Branch name', 'chains.pattern': 'Prompt file names',
   'harness.command': 'Command', 'harness.extra_args': 'Extra args', 'harness.resume_command': 'Resume command', 'harness.resume_args': 'Resume args', 'harness.model': 'Model', 'harness.timeout': 'Time per attempt', 'harness.workdir': 'Working folder', 'harness.output_dir': 'Output folder', 'harness.night_note': 'Night note', 'harness.continue_prompt': 'Continue message',
   'claude.settings_wanted': 'Wanted settings', 'claude.settings_prompt': 'Merge instructions',
-  'report.url': 'Server URL', 'report.model': 'Model', 'report.token': 'Token', 'report.context_window': 'Context window', 'report.reasoning_effort': 'Reasoning effort', 'report.reserved_output': 'Reserved output', 'report.request_timeout': 'Request timeout', 'report.retry_interval': 'Retry a failed report after', 'report.parallel': 'Reports at the same time', 'report.chars_per_token': 'Characters per token', 'report.map_template': 'Part summary', 'report.reduce_template': 'Shorter summaries', 'report.final_template': 'Final summary', 'report.html_template': 'Report page',
+  'report.url': 'Server URL', 'report.model': 'Model', 'report.token': 'Token', 'report.context_window': 'Context window', 'report.reasoning_effort': 'Reasoning effort', 'report.reserved_output': 'Reserved output', 'report.request_timeout': 'Request timeout', 'report.retry_interval': 'Retry a failed report after', 'report.parallel': 'Reports at the same time', 'report.chars_per_token': 'Characters per token', 'report.extra_headers': 'Extra headers', 'report.extra_body': 'Extra body (JSON)', 'report.map_template': 'Part summary', 'report.reduce_template': 'Shorter summaries', 'report.final_template': 'Final summary', 'report.html_template': 'Report page',
   'logs.level': 'Level', 'logs.file_mb': 'Start a new file at', 'logs.keep_days': 'Keep log files for', 'logs.total_mb': 'All log files up to', 'logs.step_keep_days': 'Keep step output for', 'logs.step_max_mb': 'Output kept per attempt', 'logs.chat_context': 'Tokens per call', 'logs.chat_rounds': 'Lookups per question', 'logs.chat_template': 'Instructions',
   'recurring.enabled': 'Run schedules', 'recurring.scripts_enabled': 'Allow script schedules', 'recurring.scan_interval': 'Look for changes every',
   'folders.share': 'Data folder', 'folders.inbox': 'Inbox', 'folders.scheduled': 'Schedules', 'folders.results': 'Results', 'folders.responses': 'Reports', 'folders.archive': 'History folder', 'folders.context': 'Shared context', 'folders.logs': 'NightAgent’s logs', 'folders.snapshot': 'When a run starts', 'folders.run_id_format': 'Run names', 'folders.schedule_by_name': 'Run new inbox files by their names',
@@ -81,6 +81,7 @@ const help: Record<string, string> = {
   'report.context_window': 'All tokens one request may use.', 'report.reserved_output': 'The most tokens of an answer. Smaller than the context window.',
   'report.reasoning_effort': 'Empty, none, minimal, low, medium, high or xhigh.', 'report.temperature': 'How random the sampling is, from 0 through 2.',
   'report.request_timeout': 'The longest one request may take, such as 2m.', 'report.chars_per_token': 'The estimate used when the server cannot count tokens.',
+  'report.extra_headers': 'Sent with every request to this model. An Authorization header replaces the one made from the token. The values stay masked.', 'report.extra_body': 'A JSON object merged into every chat request. It is not secret, so keep keys in the extra headers.',
   'report.parallel': 'How many are written at once.', 'report.retry_interval': 'The wait before a failed report is tried again, such as 5m.',
   'report.map_template': 'The file with the prompt that summarises one part of an answer. It fills {input}.',
   'report.reduce_template': 'The file with the prompt that shortens summaries. It fills {input}.',
@@ -158,7 +159,7 @@ export function sectionFor(section: string, key: string): SectionID {
 
 const modelKeys = new Set([
   'report.url', 'report.model', 'report.token', 'report.context_window', 'report.reasoning_effort',
-  'report.reserved_output', 'report.temperature', 'report.request_timeout', 'report.chars_per_token'
+  'report.reserved_output', 'report.temperature', 'report.request_timeout', 'report.chars_per_token', 'report.extra_headers', 'report.extra_body'
 ]);
 
 const order: Partial<Record<SectionID, string[]>> = {

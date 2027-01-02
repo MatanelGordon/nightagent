@@ -30,7 +30,7 @@ func defaults() config {
 		"chains":   {"max_parallel_chains": 2, "pattern": `^(\d+)([a-z]?)(?:[-_ ](.+))?\.md$`, "branch_pattern": "night/{date}/chain-{chain}"},
 		"harness":  {"command": claude.Command, "resume_command": claude.ResumeCommand, "resume_args": claude.ResumeArgs, "extra_args": []string{}, "dir_args": []string{}, "workdir": ".", "output_dir": "", "model": "", "timeout": "2h", "night_note": "templates/night-note.txt", "continue_prompt": "templates/continue.txt", "join_note": "templates/join.txt", "files_note": "templates/files.txt"},
 		"claude":   {"settings_wanted": "templates/claude-settings.json", "settings_prompt": "templates/claude-settings-merge.txt"},
-		"report":   {"url": "", "token": "", "model": "", "context_window": 64000, "reserved_output": 4096, "reasoning_effort": "", "temperature": 0.2, "request_timeout": "2m", "parallel": 1, "chars_per_token": 3.0, "retry_interval": "5m", "map_template": "templates/map.txt", "reduce_template": "templates/reduce.txt", "final_template": "templates/final.txt", "html_template": "templates/report.html"},
+		"report":   {"url": "", "token": "", "model": "", "context_window": 64000, "reserved_output": 4096, "reasoning_effort": "", "temperature": 0.2, "request_timeout": "2m", "parallel": 1, "chars_per_token": 3.0, "extra_headers": map[string]string{}, "extra_body": "", "retry_interval": "5m", "map_template": "templates/map.txt", "reduce_template": "templates/reduce.txt", "final_template": "templates/final.txt", "html_template": "templates/report.html"},
 		"folders":  {"share": "share", "inbox": "inbox", "scheduled": "scheduled", "results": "results", "responses": "responses", "archive": "archive", "logs": "logs", "context": "context", "snapshot": "move", "run_id_format": "2006-01-02_1504", "schedule_by_name": true},
 		"server":   {"bind": "0.0.0.0", "port": 8080, "base_path": "", "username": "", "password": ""},
 
@@ -144,6 +144,14 @@ func merge(values, input config) error {
 			if !ok {
 				return fmt.Errorf("unknown setting %s.%s", section, key)
 			}
+			if isModelExtra(section, key) {
+				extra, err := readModelExtra(key, v)
+				if err != nil {
+					return fmt.Errorf("%s.%s: %w", section, key, err)
+				}
+				values[section][key] = extra
+				continue
+			}
 			b, err := yaml.Marshal(v)
 			if err != nil {
 				return err
@@ -244,7 +252,12 @@ func effectiveWith(path string, stored config, contextSet bool, lists ...[]map[s
 				if !ok {
 					continue
 				}
-				if _, ok := value.(string); ok {
+				if isModelExtra(section, key) {
+					var err error
+					if value, err = modelExtraFromEnvironment(key, raw); err != nil {
+						return nil, fmt.Errorf("%s.%s (%s): %w", section, key, name, err)
+					}
+				} else if _, ok := value.(string); ok {
 					value = raw
 				} else {
 					var err error

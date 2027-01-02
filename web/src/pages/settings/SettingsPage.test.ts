@@ -347,7 +347,7 @@ describe('SettingsPage', () => {
     const settings = Object.fromEntries(groups.map(([, group, keys]) => [group, Object.fromEntries([...keys.matchAll(/"([a-z_]+)":/g)].map(([, key]) => [key, '']))]));
     const known = Object.entries(settings).flatMap(([group, keys]) => Object.keys(keys).map((key) => `${group}.${key}`));
     expect(known).toEqual(expect.arrayContaining(['schedule.days', 'files.max_mb', 'files.max_count', 'server.password']));
-    const modelFields = ['report.url', 'report.model', 'report.token', 'report.context_window', 'report.reasoning_effort', 'report.reserved_output', 'report.temperature', 'report.request_timeout', 'report.chars_per_token'];
+    const modelFields = ['report.url', 'report.model', 'report.token', 'report.context_window', 'report.reasoning_effort', 'report.reserved_output', 'report.temperature', 'report.request_timeout', 'report.chars_per_token', 'report.extra_headers', 'report.extra_body'];
     expect(sections.flatMap((section) => keysFor(settings, section.id)).sort()).toEqual(known.filter((key) => !modelFields.includes(key)).sort());
     expect(sections.flatMap((section) => keysFor(settings, section.id))).toEqual(expect.not.arrayContaining(modelFields));
     expect(labelFor('files.max_mb')).toBe('Files of one prompt up to');

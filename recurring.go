@@ -296,6 +296,12 @@ func checkJSONObject(dec *json.Decoder, path string) error {
 			return fmt.Errorf("unknown field %q", path+key)
 		}
 		seen[key] = true
+		if path+key == "fields.extra_headers" { // Names of HTTP headers, which headersFromJSON checks.
+			if err = dec.Decode(new(json.RawMessage)); err != nil {
+				return err
+			}
+			continue
+		}
 		if err = checkJSONValue(dec, path+key); err != nil {
 			return err
 		}

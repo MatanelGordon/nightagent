@@ -11,17 +11,19 @@ export const fields: ModelField[] = [
   { key: 'reasoning_effort', label: 'Reasoning effort', help: 'Empty uses the provider default.', type: 'choice', choices: ['', 'low', 'medium', 'high'], default: '' },
   { key: 'temperature', label: 'Temperature', help: 'From 0 to 2.', type: 'decimal', default: 0.2 },
   { key: 'request_timeout', label: 'Request timeout', help: 'How long one call may take.', type: 'duration', default: '2m' },
-  { key: 'chars_per_token', label: 'Characters per token', help: 'Used to estimate prompt size before sending.', type: 'decimal', default: 3 }
+  { key: 'chars_per_token', label: 'Characters per token', help: 'Used to estimate prompt size before sending.', type: 'decimal', default: 3 },
+  { key: 'extra_headers', label: 'Extra headers', help: 'Sent with every request to this model, such as a key or a tenant for a gateway.', type: 'headers', default: {}, secret: true },
+  { key: 'extra_body', label: 'Extra body (JSON)', help: 'A JSON object merged into every chat request, such as {"top_k": 20}.', type: 'json', default: '' }
 ];
 
 export const night: Model = {
   id: 'night-qwen', kind: 'openai', name: 'Night Qwen', uses: ['report', 'logs', 'settings'], builtin: false, environment: {},
-  fields: { url: 'http://vllm.example:8000/v1', model: 'qwen/qwen3', token: MASK, context_window: 64000, reserved_output: 4096, reasoning_effort: '', temperature: 0.2, request_timeout: '2m0s', chars_per_token: 3 }
+  fields: { url: 'http://vllm.example:8000/v1', model: 'qwen/qwen3', token: MASK, context_window: 64000, reserved_output: 4096, reasoning_effort: '', temperature: 0.2, request_timeout: '2m0s', chars_per_token: 3, extra_headers: {}, extra_body: '' }
 };
 
 export const lab: Model = {
   id: 'lab', kind: 'openai', name: 'Lab', uses: [], builtin: false, environment: {},
-  fields: { url: 'https://openrouter.example/api/v1', model: 'vendor/lab', token: MASK, context_window: 32000, reserved_output: 2048, reasoning_effort: 'medium', temperature: 0.4, request_timeout: '45s', chars_per_token: 3.2 }
+  fields: { url: 'https://openrouter.example/api/v1', model: 'vendor/lab', token: MASK, context_window: 32000, reserved_output: 2048, reasoning_effort: 'medium', temperature: 0.4, request_timeout: '45s', chars_per_token: 3.2, extra_headers: {}, extra_body: '' }
 };
 
 export function modelList(items: Model[] = [night, lab]): ModelList {
