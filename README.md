@@ -212,6 +212,7 @@ Review the project and write a short implementation plan.
 | Field | What it does |
 | --- | --- |
 | `workdir` | The folder the harness works in. |
+| `output_dir` | Where new files of this prompt go, an absolute path. Empty means no note for this prompt. |
 | `model` | Passed to the harness as `--model`. |
 | `timeout` | Time limit per attempt, such as `25m` or `1h15m`. |
 | `max_retries` | Retries after an ordinary failure. `0` turns them off. |
@@ -363,7 +364,7 @@ Every pull request to `main` runs `make test`, the log tests with the race detec
 | `main.go` | Command line and commands |
 | `engine.go`, `engine_*.go` | Run state and recovery; starting runs (`engine_start.go`), dispatch and step changes (`engine_dispatch.go`), pause, retry and cancel (`engine_control.go`) |
 | `runner.go`, `runner_*.go` | The harness process and usage limits; attempts (`runner_attempt.go`), their end and retries (`runner_complete.go`) |
-| `output_note.go`, `output_check.go` | The output folder (`harness.output_dir`): the note that names it and its rules; the checks at the start, at a save and before a session |
+| `output_note.go`, `output_check.go` | The output folder (`harness.output_dir`, or `output_dir` of a prompt): the note that names it (`harness.output_note`) and its rules; the checks at the start, at a save and before a session |
 | `harness.go`, `harnessoutput.go` | The harness command, presets and reading its output |
 | `prompts.go` | Prompt names and front matter |
 | `source*.go`, `s3*.go`, `server_sources*.go` | Prompt sources: settings, shared folders and S3 storage, collecting at a start, claims, copies of answers, and the API |

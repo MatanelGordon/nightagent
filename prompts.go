@@ -27,6 +27,9 @@ type overrides struct {
 	SkipReport bool      `yaml:"skip_report" json:"skip_report,omitempty"`
 	// RequiresSuccess is nil when the prompt does not say it (requires_success.go).
 	RequiresSuccess *bool `yaml:"requires_success" json:"requires_success,omitempty"`
+	// OutputDir is where new files go. Like Repo, it is not in run.json, so that
+	// an empty value stays different from a missing key: the archived prompt has it.
+	OutputDir yaml.Node `yaml:"output_dir" json:"-"`
 }
 type prompt struct {
 	Name        string         `json:"name"`
@@ -115,6 +118,9 @@ func parseMarkdown(raw []byte) (body string, options overrides, issue string) {
 	}
 	if options.MaxRetries != nil && *options.MaxRetries < 0 {
 		issue = "max_retries must be nonnegative"
+	}
+	if problem := outputDirIssue(options); problem != "" {
+		issue = problem
 	}
 	if strings.TrimSpace(body) == "" {
 		issue = "Prompt is empty"

@@ -512,6 +512,11 @@ var (
 			field("why", "changed: it or its files changed after the run took them; unreadable: it could not be read again; not_removed: it could not be removed; unreachable: its source could not be reached; claim_kept: its claim could not be released"),
 			field("source?", "The waiting-file source; absent for folders.inbox"),
 		}})
+	promptOutputNoteFailed = define(eventDef{Name: "prompt.output_note_failed", Level: "warn",
+		Meaning: "The file of harness.output_note cannot be used, so the built-in output note is used",
+		Hint:    "Check the file and its permissions. The built-in text is used until then.",
+		Fields:  []fieldDef{field("file", "The path of the file")},
+	})
 )
 
 // 6. Reports and the model. chat.answered and chat.failed come with the Activity page.

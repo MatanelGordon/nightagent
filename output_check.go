@@ -70,7 +70,7 @@ func loadedOutputDir(s *settings) (problem, err error) {
 	if value == "" {
 		return nil, nil
 	}
-	if err := outputDirValue(value); err != nil {
+	if err := outputDirValue(outputDirKey, value); err != nil {
 		return nil, err
 	}
 	found := boundedOutputDir(context.Background(), s, validateOutputDir)
@@ -169,17 +169,29 @@ type outputPlace struct {
 	// earlier says that the session was told dir by another harness.output_dir
 	// than the one of now.
 	earlier bool
+	// fromPrompt says that the prompt names dir itself, in its output_dir.
+	fromPrompt bool
+}
+
+// key is how messages name the setting or the key that gave the folder.
+func (p outputPlace) key() string {
+	if p.fromPrompt {
+		return "output_dir of the prompt"
+	}
+	return outputDirKey
 }
 
 // attemptOutputPlace is the folder that an attempt may be writing new files to.
-// A new session is told the folder of the setting. A session that goes on has
-// the folder it was told, whatever the setting says now. Only a step that an
+// A new session is told the folder of promptFolder. The output_dir of a prompt
+// stays the same for all its sessions. Any other session that goes on has the
+// folder it was told, whatever the setting says now. Only a step that an
 // earlier release started can lack it: then the setting stands for it when the
 // prompt names {output_dir}.
 func attemptOutputPlace(s *settings, p prompt, session string, told *toldOutput) outputPlace {
-	place := outputPlace{dir: promptOutputDir(s, p), inside: outputDirInside(s), resumed: session != ""}
+	folder := promptFolder(s, p)
+	place := outputPlace{dir: folder.dir, inside: folder.inside, fromPrompt: folder.named(), resumed: session != ""}
 	switch {
-	case session == "" || told == nil && strings.Contains(p.Body, "{output_dir}"):
+	case session == "" || folder.own || told == nil && strings.Contains(p.Body, "{output_dir}"):
 		return place
 	case told == nil:
 		return outputPlace{resumed: true}
@@ -190,7 +202,7 @@ func attemptOutputPlace(s *settings, p prompt, session string, told *toldOutput)
 // refusal is why new files may not go to the folder. It says where the folder
 // leads when that is not its path: the owner sees that it is a link.
 func (p outputPlace) refusal(s *settings) error {
-	err := outputFolderRules(s, p.dir, p.inside)
+	err := outputFolderRules(s, p.key(), p.dir, p.inside)
 	if err == nil {
 		return nil
 	}
@@ -202,7 +214,7 @@ func (p outputPlace) refusal(s *settings) error {
 	case p.earlier:
 		return fmt.Errorf("%w (the session was told %s%s)", err, p.dir, leads)
 	case leads != "":
-		return fmt.Errorf("%w (harness.output_dir is %s%s)", err, p.dir, leads)
+		return fmt.Errorf("%w (%s is %s%s)", err, p.key(), p.dir, leads)
 	}
 	return err
 }
@@ -212,7 +224,7 @@ func (p outputPlace) named() string {
 	if p.earlier {
 		return p.dir + ", from an earlier harness.output_dir"
 	}
-	return "harness.output_dir"
+	return p.key()
 }
 
 // stopped is what a folder that cannot be used means for its attempt.
@@ -225,7 +237,11 @@ func (p outputPlace) stopped() string {
 
 // refused is the reason of an attempt whose folder is refused.
 func (p outputPlace) refused(refusal error) error {
-	return fmt.Errorf("%s, because its output folder is no longer allowed: %w", p.stopped(), refusal)
+	allowed := "no longer allowed"
+	if p.fromPrompt && !p.resumed { // nobody looked at this folder before
+		allowed = "not allowed"
+	}
+	return fmt.Errorf("%s, because its output folder is %s: %w", p.stopped(), allowed, refusal)
 }
 
 // silence says that the folder gave no answer to patientOutputLook.

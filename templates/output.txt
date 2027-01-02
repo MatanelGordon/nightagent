@@ -1,0 +1,3 @@
+This prompt has no project. Put new files in {output_dir}, and make that folder if it is missing.
+This is not for files that this prompt gives another place, or that belong to the code or documents you are changing.
+Name the full path of each new file in your summary.
