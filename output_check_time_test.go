@@ -91,14 +91,14 @@ func TestOutputDirCheckInTime(t *testing.T) {
 	})
 	t.Run("an answer in the second round", func(t *testing.T) {
 		s, e, j := outputCheckRun(t, "Work")
-		answers := blockedOutputCheck(t, s, 500*time.Millisecond)
+		answers := blockedOutputCheck(t, s, 2*time.Second) // the second round is as long: room for a busy machine
 		go func() { waitForLook(s, overdue); answers() }()
 		harnessGiven(t, inTime(t, func() outcome { return attempt(context.Background(), e, s, j, attemptInput{}) }))
 	})
 	t.Run("a refusal in the second round", func(t *testing.T) {
 		s, e, j := outputCheckRun(t, "Work")
 		linkOrSkip(t, folderPath(s, "inbox"), filepath.Join(filepath.Dir(s.file), "out"))
-		answers := blockedOutputCheck(t, s, 500*time.Millisecond)
+		answers := blockedOutputCheck(t, s, 2*time.Second) // the second round is as long: room for a busy machine
 		go func() { waitForLook(s, overdue); answers() }()
 		refusedAttempt(t, s, j, inTime(t, func() outcome { return attempt(context.Background(), e, s, j, attemptInput{}) }), "folders.share")
 	})

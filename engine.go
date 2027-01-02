@@ -46,6 +46,8 @@ type step struct {
 	Options     overrides `json:"options"`
 	// Digest pins the archived prompt of a recurring run or of a rerun.
 	Digest string `json:"digest,omitempty"`
+	// Told is the output folder that the saved session was told.
+	Told *toldOutput `json:"told_output,omitempty"`
 	// Output says that the step log was cut at its limit or removed by age.
 	Output *outputState `json:"output,omitempty"`
 	// Source is the source ID the prompt came from; "" for folders.inbox,

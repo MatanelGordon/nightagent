@@ -63,6 +63,20 @@ describe('Settings warnings', () => {
     expect(input.getAttribute('aria-describedby')).toBeNull();
   });
 
+  it('marks the Harness tab, and reads the warnings again when it is opened or the page is shown', async () => {
+    service([{ setting: 'harness.output_dir', text }]);
+    render(SettingsPage);
+    const tab = await screen.findByRole('tab', { name: 'Harness' });
+    await waitFor(() => expect(within(tab).getByLabelText('Warning')).toBeInTheDocument());
+    service([]);
+    await fireEvent.click(tab);
+    await waitFor(() => expect(within(tab).queryByLabelText('Warning')).toBeNull());
+    expect(screen.queryByText(shown)).toBeNull();
+    service([{ setting: 'harness.output_dir', text }]);
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(await screen.findByText(shown)).toHaveAttribute('role', 'status');
+  });
+
   it('shows the warning of the answer to a save', async () => {
     service([], [{ setting: 'harness.output_dir', text: 'harness.output_dir cannot be checked' }]);
     const input = await open();

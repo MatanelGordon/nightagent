@@ -27,6 +27,13 @@ func outputDir(s *settings) string {
 	return filepath.Clean(s.path(value))
 }
 
+// outputDirInside says that harness.output_dir is a relative path, which has to
+// stay inside the folder of the configuration file.
+func outputDirInside(s *settings) bool {
+	value, _ := s.values["harness"]["output_dir"].(string)
+	return value != "" && !filepath.IsAbs(value)
+}
+
 // promptOutputDir is the folder a prompt is told to put new files in: none
 // when the setting is empty or the prompt has a workdir of its own.
 func promptOutputDir(s *settings, p prompt) string {
@@ -84,7 +91,7 @@ func validateOutputDir(s *settings) error {
 	if err := outputDirValue(value); err != nil {
 		return err
 	}
-	return outputFolderRules(s, outputDir(s), !filepath.IsAbs(value))
+	return outputFolderRules(s, outputDir(s), outputDirInside(s))
 }
 
 // outputDirValue has the rules for the text of the setting, which need no disk.
@@ -215,9 +222,36 @@ func containsFold(parent, path string) bool {
 	return contains(strings.ToLower(parent), strings.ToLower(path))
 }
 
-// recordOutputDir keeps on the step the folder its new session was told to put
-// new files in, for the report, and nothing when no note was added. A state that cannot be
-// saved is an error: the harness is not started.
+// toldOutput is the output folder that a session was told, by the note or in
+// place of {output_dir}. Dir is "" when a prompt with {output_dir} had none.
+type toldOutput struct {
+	Dir string `json:"dir"`
+	// Inside says that the setting was a relative path, so that the folder has
+	// to stay inside the folder of the configuration file.
+	Inside bool `json:"inside,omitempty"`
+}
+
+// newToldOutput is what a new session of a prompt is told, or nil for nothing.
+func newToldOutput(s *settings, p prompt) *toldOutput {
+	dir := promptOutputDir(s, p)
+	if dir == "" && (p.Options.Workdir != "" || !strings.Contains(p.Body, "{output_dir}")) {
+		return nil
+	}
+	return &toldOutput{Dir: dir, Inside: dir != "" && outputDirInside(s)}
+}
+
+// toldOutputDir is what the saved session of the step was told. A step of an
+// earlier release has only the folder of the note.
+func (p *step) toldOutputDir() *toldOutput {
+	if p.Told == nil && p.OutputDir != "" {
+		return &toldOutput{Dir: p.OutputDir}
+	}
+	return p.Told
+}
+
+// recordOutputDir keeps on the step the folder its new session was told, for
+// the check of a session that goes on, and for the report when the note named
+// it. A state that cannot be saved is an error: the harness is not started.
 func (e *engine) recordOutputDir(s *settings, j job, input prompt, in attemptInput) error {
 	dir := promptOutputDir(s, input)
 	if strings.Contains(input.Body, "{output_dir}") {
@@ -226,13 +260,17 @@ func (e *engine) recordOutputDir(s *settings, j job, input prompt, in attemptInp
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	r := e.getRun(j.run)
-	if r == nil || r.getStep(j.step) == nil || r.getStep(j.step).OutputDir == dir {
+	if r == nil || r.getStep(j.step) == nil {
 		return nil
 	}
-	before := r.getStep(j.step).OutputDir
-	r.getStep(j.step).OutputDir = dir
+	p, told := r.getStep(j.step), newToldOutput(s, input)
+	beforeDir, beforeTold := p.OutputDir, p.Told
+	if beforeDir == dir && (beforeTold == told || beforeTold != nil && told != nil && *beforeTold == *told) {
+		return nil
+	}
+	p.OutputDir, p.Told = dir, told
 	if err := e.persist(r); err != nil {
-		r.getStep(j.step).OutputDir = before
+		p.OutputDir, p.Told = beforeDir, beforeTold
 		in.cancel(errStateNotSaved)
 		return fmt.Errorf("save the output folder of the step: %w", err)
 	}

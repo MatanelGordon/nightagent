@@ -296,6 +296,9 @@ func (e *engine) api(w http.ResponseWriter, r *http.Request, parts []string) {
 		if !ok {
 			return
 		}
+		// A save checks the output folder under the lock. A disk that hangs is
+		// waited for here, and the look under the lock is then refused at once.
+		_, _ = e.outputProblemsNow(r.Context())
 	}
 	if len(parts) >= 3 && parts[0] == "prompts" && parts[2] == "files" {
 		e.filesAPI(w, r, "prompt", parts[1:])

@@ -216,7 +216,7 @@ func TestOutputDirSaves(t *testing.T) {
 		}
 	})
 	t.Run("a dead folder is repaired before the restart", func(t *testing.T) {
-		// Until the restart the dead folder stays in use, which is no news.
+		// Until the restart the dead folder stays in use, and prompts are checked with it.
 		s := quietSettings(t, func(c config) {
 			deadLink(t, filepath.Join(c["harness"]["workdir"].(string), "snippets"))
 			c["harness"]["output_dir"] = "out"
@@ -225,8 +225,18 @@ func TestOutputDirSaves(t *testing.T) {
 		if s.outputProblem == nil {
 			t.Fatal("the dead folder is no problem")
 		}
-		if code, body := put(idleEngine(t, s), `{"folders":{"scheduled":"scheduled"}}`); code != 200 || len(settingsWarnings(t, []byte(body))) != 0 {
-			t.Errorf("%d %s", code, body)
+		e := idleEngine(t, s)
+		code, body := put(e, `{"folders":{"scheduled":"scheduled"}}`)
+		if code != 200 {
+			t.Fatalf("%d %s", code, body)
+		}
+		for name, answer := range map[string][]byte{"PUT": []byte(body), "GET": send(e, "GET", "/api/settings", "", nil).Body.Bytes()} {
+			if found := settingsWarnings(t, answer); len(found) != 1 || !strings.Contains(found[0].Text, "folders.scheduled") || !strings.Contains(found[0].Text, "until NightAgent is restarted") {
+				t.Errorf("%s until the restart: %+v", name, found)
+			}
+		}
+		if code, body = put(e, `{"harness":{"output_dir":"made"}}`); code != 400 || !strings.Contains(body, "in use until the restart") {
+			t.Errorf("another folder before the restart: %d %s", code, body)
 		}
 	})
 	for name, test := range map[string]struct{ dir, body, want string }{
@@ -306,7 +316,35 @@ func TestOutputDirWarningsWithoutLock(t *testing.T) {
 	<-answered
 }
 
+// A save checks the folder under the lock of the engine. The wait for a disk
+// that hangs is over before that.
+func TestOutputDirSaveWithoutLock(t *testing.T) {
+	s := quietSettings(t, func(c config) { c["harness"]["output_dir"] = "out" })
+	e := idleEngine(t, s)
+	blockedOutputCheck(t, s, 2*time.Second)
+	saved := make(chan int, 1)
+	go func() { saved <- send(e, "PUT", "/api/settings", `{"budget":{"max_retries":7}}`, nil).Code }()
+	if !waitForLook(s, func(op *folderOp) bool { return op.users == 2 }) { // the held look and the one of the save
+		t.Error("the save does not look at the folder")
+	}
+	if !e.mu.TryLock() {
+		t.Error("the save holds the engine while it waits for the folder")
+	} else {
+		e.mu.Unlock()
+	}
+	if code := <-saved; code != 200 {
+		t.Errorf("the save: %d", code)
+	}
+}
+
+// The assistant may not propose a setting that decides about the folder, so a
+// problem with it refuses none of its proposals.
 func TestOutputDirAssistant(t *testing.T) {
+	for _, key := range outputRuleSettings() {
+		if assistRefusal(quietSettings(t, nil), key) == "" {
+			t.Errorf("the assistant may propose %s, so assistCheck has to refuse one with a problem", key)
+		}
+	}
 	s := deadOutputSettings(t)
 	e := idleEngine(t, s)
 	changes, rejected := e.assistCheck(s, s, assistAnswer{Changes: []assistProposal{{Key: "budget.max_retries", Value: json.RawMessage("7")}}})

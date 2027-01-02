@@ -100,6 +100,7 @@
   let foldersPage: FoldersSettings | undefined;
   $: current = sections.find((item) => item.id === section) ?? sections[0];
   $: if (section === 'schedule') void loadStart();
+  $: if (section === 'harness') void loadWarnings();
   // The page wears the theme of the form at once. Leaving Settings brings the saved one back.
   const themeOf = (values: SettingsValues) => String(valueIn(values, 'ui.theme') ?? '');
   $: if (data) showTheme(themeOf(draft));
@@ -194,6 +195,15 @@
     changed = new Set(keys.filter((key) => !same(valueIn(draft, key), valueIn(saved, key))));
     restartRequired = !!next.restart_required;
     warnings = next.warnings ?? [];
+  }
+
+  // A disk can be mounted, or go away, while the page is open. Only the notices are taken from the answer, and
+  // not when a save was answered meanwhile.
+  async function loadWarnings() {
+    if (section !== 'harness' || !data || document.visibilityState === 'hidden') return;
+    const before = data;
+    const next = await requestJSON<SettingsResponse>('settings').catch(() => null);
+    if (next && pageActive() && data === before) warnings = next.warnings ?? [];
   }
 
   async function load() {
@@ -402,7 +412,8 @@
       ask: (go) => { pendingLeave = go; leaveOpen = true; }
     });
     const timer = window.setInterval(loadStart, 5_000);
-    return () => { window.clearInterval(timer); unguard(); window.removeEventListener('beforeunload', beforeUnload); if (data) showTheme(themeOf(saved)); };
+    document.addEventListener('visibilitychange', loadWarnings);
+    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', loadWarnings); unguard(); window.removeEventListener('beforeunload', beforeUnload); if (data) showTheme(themeOf(saved)); };
   });
 </script>
 
@@ -415,7 +426,7 @@
   {:else if data}
     <div class="mb-6 max-w-[820px]"><SettingsAssistant info={assist} infoError={assistError} values={draft} environment={data.environment} {section} onapply={applyAssist} onopen={() => void loadAssist()} onprompt={() => { show('assistant'); window.scrollTo?.({ top: 0 }); }} /></div>
     <div class="grid gap-y-6 tab:grid-cols-[184px_minmax(0,1fr)] tab:gap-x-8 desk:grid-cols-[216px_minmax(0,1fr)] desk:gap-x-12">
-      <nav class={`min-w-0 tab:sticky tab:top-[76px] tab:self-start ${listed ? '' : 'max-tab:hidden'}`} aria-label="Settings sections"><ul role="tablist" aria-label="Settings" class="-mx-4 border-y border-line tab:mx-0 tab:space-y-0.5 tab:border-0">{#each sections as item}<li role="presentation" class="border-b border-line/60 tab:border-0"><button type="button" role="tab" id={`tab-${item.id}`} aria-controls={`panel-${item.id}`} aria-selected={section === item.id} tabindex={section === item.id ? 0 : -1} aria-label={item.title} class={`flex min-h-14 w-full items-center gap-3 px-4 text-left hover:bg-ink-800 tab:h-9 tab:min-h-0 tab:rounded-ctl tab:px-2.5 ${section === item.id ? 'bg-ink-700 text-fg' : 'text-muted'}`} aria-current={section === item.id ? 'true' : undefined} on:click={() => openSection(item.id)} on:keydown={(event) => sectionKey(event, item.id)}><span class="min-w-0 flex-1"><span class="block text-sm font-medium tab:text-sm">{item.title}</span><span class="block truncate text-xs text-faint tab:hidden">{item.description}</span></span>{#if keysFor(draft, item.id).some((key) => pending.includes(key))}<i class="dot bg-muted" aria-label="Unsaved changes"></i>{/if}<Icon name="chevron-right" size="tab:hidden" /></button></li>{/each}</ul></nav>
+      <nav class={`min-w-0 tab:sticky tab:top-[76px] tab:self-start ${listed ? '' : 'max-tab:hidden'}`} aria-label="Settings sections"><ul role="tablist" aria-label="Settings" class="-mx-4 border-y border-line tab:mx-0 tab:space-y-0.5 tab:border-0">{#each sections as item}<li role="presentation" class="border-b border-line/60 tab:border-0"><button type="button" role="tab" id={`tab-${item.id}`} aria-controls={`panel-${item.id}`} aria-selected={section === item.id} tabindex={section === item.id ? 0 : -1} aria-label={item.title} class={`flex min-h-14 w-full items-center gap-3 px-4 text-left hover:bg-ink-800 tab:h-9 tab:min-h-0 tab:rounded-ctl tab:px-2.5 ${section === item.id ? 'bg-ink-700 text-fg' : 'text-muted'}`} aria-current={section === item.id ? 'true' : undefined} on:click={() => openSection(item.id)} on:keydown={(event) => sectionKey(event, item.id)}><span class="min-w-0 flex-1"><span class="block text-sm font-medium tab:text-sm">{item.title}</span><span class="block truncate text-xs text-faint tab:hidden">{item.description}</span></span>{#if keysFor(draft, item.id).some((key) => pending.includes(key))}<i class="dot bg-muted" aria-label="Unsaved changes"></i>{/if}{#if keysFor(draft, item.id).some((key) => warningOf(key, warnings, fieldError, changed))}<i class="dot bg-warn" role="img" aria-label="Warning"></i>{/if}<Icon name="chevron-right" size="tab:hidden" /></button></li>{/each}</ul></nav>
       <div class={`min-w-0 ${listed ? 'max-tab:hidden' : ''}`} data-section-page>
         <button type="button" class="btn-quiet -ml-2 mb-3 min-h-11 tab:hidden" data-section-back on:click={backToList}><Icon name="back" />All settings</button>
         <div role="tabpanel" id={`panel-${section}`} class={section === 'models' && modelsView === 'canvas' ? '' : section === 'sources' || section === 'models' || section === 'folders' || section === 'mcp' ? 'max-w-[760px]' : 'max-w-[600px]'} aria-labelledby={`tab-${section}`}><h2 id={`settings-${section}`} class="page-title scroll-mt-20">{current.title}</h2><p class="mt-1 text-sm text-muted">{current.description}</p>

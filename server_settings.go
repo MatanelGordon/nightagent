@@ -19,10 +19,11 @@ import (
 // readSettings answers GET /api/settings. The look at the output folder can take
 // folderCheckTime, so it is made outside the lock of the engine.
 func (e *engine) readSettings(w http.ResponseWriter, r *http.Request) {
+	warnings := outputWarnings(e.outputProblemsNow(r.Context()))
 	e.mu.Lock()
-	saved, view := e.pending, e.settingsView()
+	view := e.settingsView()
 	e.mu.Unlock()
-	view["warnings"] = outputWarnings(outputDirNow(r.Context(), saved))
+	view["warnings"] = warnings
 	respondSettings(w, view)
 }
 
@@ -344,7 +345,7 @@ func (e *engine) settingsView() map[string]any {
 	}
 	view["restart_required"] = restart
 	view["etag"] = settingsETag(e.pending)
-	view["warnings"] = outputWarnings(e.pending.outputProblem)
+	view["warnings"] = outputWarnings(e.pending.outputProblem, e.s.outputProblem)
 	return view
 }
 func settingsView(s *settings) map[string]any {

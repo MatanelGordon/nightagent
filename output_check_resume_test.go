@@ -26,8 +26,9 @@ func resumableOutput(t *testing.T, body string, options overrides) resumedOutput
 	first, _ := e.attempt(context.Background(), j, s, in)
 	harnessGiven(t, first)
 	in.session = first.session
-	locked(e, j.run, func(r *run) { in.told = r.getStep(j.step).OutputDir })
-	return resumedOutput{s, e, j, in.told, in}
+	told := ""
+	locked(e, j.run, func(r *run) { in.told, told = r.getStep(j.step).toldOutputDir(), r.getStep(j.step).OutputDir })
+	return resumedOutput{s, e, j, told, in}
 }
 
 func (r resumedOutput) attempt(s *settings) outcome {
@@ -119,19 +120,53 @@ func TestOutputDirResumed(t *testing.T) {
 		})
 	}
 	t.Run("another setting, and the folder is outside the configuration folder", func(t *testing.T) {
-		// Only a relative setting must stay inside.
+		// It was told by a relative path, which must stay inside, and a later
+		// change of the setting does not end that.
 		r := resumableOutput(t, "Work", overrides{})
 		linkOrSkip(t, t.TempDir(), r.told)
+		r.refused(t, r.attempt(r.with(t, "other")), "must stay inside the folder of the configuration file")
+		r.refused(t, r.attempt(r.s), "must stay inside the folder of the configuration file")
+		// A step of an earlier release does not say how it was told.
+		r.in.told = (&step{OutputDir: r.told}).toldOutputDir()
 		r.goesOn(t, r.attempt(r.with(t, "other")))
-		r.refused(t, r.attemptAgain(t), "must stay inside the folder of the configuration file")
 	})
 	t.Run("told by the prompt itself", func(t *testing.T) {
 		r := resumableOutput(t, "Write to {output_dir}/a.txt", overrides{})
 		if r.told != "" {
 			t.Fatalf("the step keeps the folder %q", r.told)
 		}
+		other, off := r.with(t, "other"), r.with(t, "")
 		intoInbox(t, r)
 		r.refused(t, r.attempt(r.s), "folders.share")
+		for _, s := range []*settings{other, off} {
+			r.refused(t, r.attempt(s), "folders.share", "the session was told "+outputDir(r.s))
+		}
+	})
+	t.Run("told by the prompt itself, and only the setting of now is bad", func(t *testing.T) {
+		r := resumableOutput(t, "Write to {output_dir}/a.txt", overrides{})
+		other := r.with(t, "other")
+		linkOrSkip(t, folderPath(r.s, "inbox"), filepath.Join(filepath.Dir(r.s.file), "other"))
+		r.goesOn(t, r.attempt(other))
+	})
+	t.Run("told by the prompt itself in an earlier release", func(t *testing.T) {
+		r := resumableOutput(t, "Write to {output_dir}/a.txt", overrides{})
+		r.in.told = nil // the step does not say it, so the setting stands for it
+		intoInbox(t, r)
+		r.refused(t, r.attempt(r.s), "folders.share")
+	})
+	t.Run("a prompt that names the folder while there was none", func(t *testing.T) {
+		s := quietSettings(t, nil)
+		e := idleEngine(t, s)
+		r, err := e.createRun(time.Now(), []prompt{{Name: "1a-work.md", Chain: "a", Raw: []byte("Write to {output_dir}/a.txt")}}, nil, nil, "manual")
+		must(t, err)
+		first := resumedOutput{s: s, e: e, j: job{r.ID, r.Steps[0].Name}, in: attemptInput{at: time.Now(), cancel: func(error) {}}}
+		o := first.attempt(s)
+		harnessGiven(t, o)
+		first.in.session = o.session
+		locked(e, r.ID, func(r *run) { first.in.told = r.Steps[0].toldOutputDir() })
+		bad := first.with(t, "out")
+		linkOrSkip(t, folderPath(s, "inbox"), outputDir(bad))
+		first.goesOn(t, first.attempt(bad)) // it only saw the words
 	})
 	t.Run("a project, so the words stay", func(t *testing.T) {
 		r := resumableOutput(t, "Write to {output_dir}/a.txt", overrides{Workdir: t.TempDir()})
@@ -140,7 +175,7 @@ func TestOutputDirResumed(t *testing.T) {
 	})
 	t.Run("slow, then it answers", func(t *testing.T) {
 		r := resumableOutput(t, "Work", overrides{})
-		answers := blockedOutputCheck(t, r.s, 500*time.Millisecond)
+		answers := blockedOutputCheck(t, r.s, 2*time.Second)
 		go func() { waitForLook(r.s, overdue); answers() }()
 		r.goesOn(t, inTime(t, func() outcome { return r.attempt(r.s) }))
 	})
@@ -151,14 +186,6 @@ func TestOutputDirResumed(t *testing.T) {
 	})
 }
 
-// attemptAgain is attempt with the settings of the first session, on a log that
-// holds nothing of the attempts before it.
-func (r resumedOutput) attemptAgain(t *testing.T) outcome {
-	t.Helper()
-	must(t, os.Remove(filepath.Join(r.s.folder("results"), r.j.run, ".state", r.j.step+".log")))
-	return r.attempt(r.s)
-}
-
 // A step that waits for its usage limit goes on with its session. Its folder
 // was pointed into the inbox meanwhile: the step fails before the harness
 // starts and keeps what a person needs to look at.
@@ -166,12 +193,14 @@ func TestOutputDirResumedStep(t *testing.T) {
 	got := captureEvents(t)
 	s := quietSettings(t, func(c config) {
 		c["harness"]["output_dir"] = "out"
-		c["budget"]["retry_minutes"] = 0.03
+		c["budget"]["retry_minutes"] = 60.0
 	})
 	e, id := startNight(t, s, map[string]string{"1a-work.md": "[BUDGET:1] Work"})
 	waiting := finish(t, e, id, func(r *run) bool { return r.getStep("1a-work.md").Status == "waiting_for_budget" })
 	before := waiting.getStep("1a-work.md")
 	linkOrSkip(t, folderPath(s, "inbox"), outputDir(s))
+	locked(e, id, func(r *run) { r.getStep("1a-work.md").Next = time.Now() }) // the wait is over once the link is there
+	e.notify()
 	r := finish(t, e, id, ended)
 	p := r.getStep("1a-work.md")
 	if p.Status != "failed" || p.Attempts != 2 || before.Session == "" || p.Session != before.Session || p.OutputDir != outputDir(s) {

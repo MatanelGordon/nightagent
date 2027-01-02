@@ -85,7 +85,9 @@ func outputDirNow(ctx context.Context, s *settings) error {
 	if outputDir(s) == "" {
 		return nil
 	}
-	return boundedOutputDir(ctx, s, func(own *settings) error { return outputPlace{dir: outputDir(own)}.refusal(own) })
+	return boundedOutputDir(ctx, s, func(own *settings) error {
+		return outputPlace{dir: outputDir(own), inside: outputDirInside(own)}.refusal(own)
+	})
 }
 
 // boundedOutputDir is one look at harness.output_dir of at most
@@ -105,14 +107,31 @@ func boundedOutputDir(ctx context.Context, s *settings, rules func(*settings) er
 // A problem that was there already refuses no save, or a service that started
 // with it could save nothing.
 func outputSaveRefusal(before, after *settings) error {
-	changed := func(name string) bool {
-		section, key, _ := strings.Cut(name, ".")
-		return before.values[section][key] != after.values[section][key]
-	}
-	if after.outputProblem == nil || !slices.ContainsFunc(outputRuleSettings(), changed) {
+	if after.outputProblem == nil || !outputRulesDiffer(before, after) {
 		return nil
 	}
 	return after.outputProblem
+}
+
+// outputRulesDiffer says whether a and b decide differently about the output folder.
+func outputRulesDiffer(a, b *settings) bool {
+	return slices.ContainsFunc(outputRuleSettings(), func(name string) bool {
+		section, key, _ := strings.Cut(name, ".")
+		return a.values[section][key] != b.values[section][key]
+	})
+}
+
+// outputProblemsNow looks at the output folder of the saved settings, and by
+// those in use when they decide differently until a restart. No lock is held.
+func (e *engine) outputProblemsNow(ctx context.Context) (saved, inUse error) {
+	e.mu.Lock()
+	pending, running := e.pending, e.s
+	e.mu.Unlock()
+	saved = outputDirNow(ctx, pending)
+	if outputRulesDiffer(pending, running) {
+		inUse = outputDirNow(ctx, running)
+	}
+	return saved, inUse
 }
 
 // settingsWarning is one problem of the saved settings that the Settings page
@@ -122,16 +141,23 @@ type settingsWarning struct {
 	Text    string `json:"text"`
 }
 
-func outputWarnings(problem error) []settingsWarning {
-	if problem == nil {
-		return []settingsWarning{}
+// outputWarnings has the problem of the saved settings, or else the one of the
+// settings in use: prompts are checked with those until the restart.
+func outputWarnings(saved, inUse error) []settingsWarning {
+	switch {
+	case saved != nil:
+		return []settingsWarning{{Setting: "harness.output_dir", Text: saved.Error()}}
+	case inUse != nil:
+		return []settingsWarning{{Setting: "harness.output_dir", Text: inUse.Error() + ". This holds until NightAgent is restarted: the saved settings are fine"}}
 	}
-	return []settingsWarning{{Setting: "harness.output_dir", Text: problem.Error()}}
+	return []settingsWarning{}
 }
 
 // outputPlace is the output folder of one attempt: dir, or "" for none.
 type outputPlace struct {
 	dir string
+	// inside says that dir has to stay inside the folder of the configuration file.
+	inside bool
 	// resumed says that a session goes on with the folder.
 	resumed bool
 	// earlier says that the session was told dir by another harness.output_dir
@@ -141,28 +167,24 @@ type outputPlace struct {
 
 // attemptOutputPlace is the folder that an attempt may be writing new files to.
 // A new session is told the folder of the setting. A session that goes on has
-// the folder it was told, whatever the setting says now. A prompt that names
-// {output_dir} itself has no folder on its step, so the setting stands for it.
-func attemptOutputPlace(s *settings, p prompt, session, told string) outputPlace {
+// the folder it was told, whatever the setting says now. Only a step that an
+// earlier release started can lack it: then the setting stands for it when the
+// prompt names {output_dir}.
+func attemptOutputPlace(s *settings, p prompt, session string, told *toldOutput) outputPlace {
+	place := outputPlace{dir: promptOutputDir(s, p), inside: outputDirInside(s), resumed: session != ""}
 	switch {
-	case session == "":
-		return outputPlace{dir: promptOutputDir(s, p)}
-	case told != "":
-		return outputPlace{dir: told, resumed: true, earlier: told != outputDir(s)}
-	case strings.Contains(p.Body, "{output_dir}"):
-		return outputPlace{dir: promptOutputDir(s, p), resumed: true}
+	case session == "" || told == nil && strings.Contains(p.Body, "{output_dir}"):
+		return place
+	case told == nil:
+		return outputPlace{resumed: true}
 	}
-	return outputPlace{resumed: true}
+	return outputPlace{dir: told.Dir, inside: told.Inside, resumed: true, earlier: told.Dir != outputDir(s)}
 }
 
 // refusal is why new files may not go to the folder. It says where the folder
 // leads when that is not its path: the owner sees that it is a link.
 func (p outputPlace) refusal(s *settings) error {
-	rules := validateOutputDir
-	if p.earlier {
-		rules = func(s *settings) error { return outputFolderRules(s, p.dir, false) }
-	}
-	err := rules(s)
+	err := outputFolderRules(s, p.dir, p.inside)
 	if err == nil {
 		return nil
 	}
