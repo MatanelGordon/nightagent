@@ -26,11 +26,11 @@
 
   // The page that the action opens has no action of its own. The link goes while it has the focus, so the focus
   // goes on to that page and is not lost, unless the page has taken it.
-  let link: HTMLAnchorElement | null = null;
+  let opener: HTMLAnchorElement | null = null;
   let focused = false;
-  beforeUpdate(() => { focused = !!link && document.activeElement === link; });
+  beforeUpdate(() => { focused = !!opener && document.activeElement === opener; });
   afterUpdate(() => {
-    if (focused && !link && document.activeElement === document.body) document.querySelector<HTMLElement>('#main')?.focus({ preventScroll: true });
+    if (focused && !opener && document.activeElement === document.body) document.querySelector<HTMLElement>('#main')?.focus({ preventScroll: true });
     focused = false;
   });
 
@@ -47,7 +47,7 @@
     </a>
   {/if}
   <!-- Last before Settings, so that the pill is left of it and the action never moves. -->
-  {#if action}<a bind:this={link} href={action.href} class="btn-primary flex-none max-tab:min-h-11" data-page-action><Icon name="plus" />{action.label}</a>{/if}
+  {#if action}<a bind:this={opener} href={action.href} class="btn-primary flex-none max-tab:min-h-11" data-page-action><Icon name="plus" />{action.label}</a>{/if}
   <!-- On a phone Settings is behind the More entry of the bottom bar, and from the desktop width the rail names it. -->
   <div class="hidden tab:flex desk:hidden" data-top-settings>
     <IconButton label={words.settings} icon="settings" onclick={() => navigateHash('#settings')} />
