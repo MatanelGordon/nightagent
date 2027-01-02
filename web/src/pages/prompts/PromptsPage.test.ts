@@ -695,6 +695,8 @@ describe('PromptsPage', () => {
     keepEditedText(address, '# Archived, edited');
     render(PromptsPage, { props: { poll: false } });
     expect(await screen.findByLabelText('Prompt text')).toHaveValue('# Archived, edited');
+    // Once the kept original is read, the form knows that the text was edited.
+    await waitFor(() => expect(JSON.parse(String(sent().at(-1)?.[1]?.body)).history.content).toBe('# Archived, edited'));
 
     // The address leaves Add a prompt by a link that openAdd and the tabs never see.
     await visit('#prompts');
