@@ -1,5 +1,7 @@
 @import "tailwindcss";
 @import "./tokens.css";
+@source not "./moon";
+@source not "./sheep";
 
 @font-face {
   font-family: "Inter";

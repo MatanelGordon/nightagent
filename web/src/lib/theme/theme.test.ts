@@ -57,16 +57,16 @@ describe('the theme of the page', () => {
 
 describe('the colours of the SQL editor', () => {
   it('reads what a browser answers for a colour', () => {
-    expect(hexOf('rgb(242, 184, 75)')).toBe('F2B84B');
-    expect(hexOf('color(srgb 0.0588 0.0706 0.1608)')).toBe('0F1229');
+    expect(hexOf('rgb(143, 220, 255)')).toBe('8FDCFF');
+    expect(hexOf('color(srgb 0.0314 0.0471 0.0941)')).toBe('080C18');
     expect(hexOf('')).toBeUndefined();
     expect(hexOf('var(--color-accent)')).toBeUndefined();
   });
 
   it('takes a colour of the page, and the built-in one where it cannot be worked out', () => {
     const theme = editorTheme();
-    expect(theme.colors['editor.background']).toBe('#0F1229');
-    expect(theme.rules.find((rule) => rule.token === 'comment')).toEqual({ token: 'comment', foreground: '8A8FB8', fontStyle: 'italic' });
+    expect(theme.colors['editor.background']).toBe('#0A0F1C');
+    expect(theme.rules.find((rule) => rule.token === 'comment')).toEqual({ token: 'comment', foreground: '9BA8CD', fontStyle: 'italic' });
     expect(document.body.querySelector('i')).toBeNull();
   });
 });
