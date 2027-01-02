@@ -65,6 +65,8 @@ When a change fixes old problems, lower the baseline with `LINT_BASELINE=update 
 
 These checks run on every pull request, whatever its base branch: **Unit tests**, **Race tests**, **Changed tests**, **Browser tests** with its shards, and one **Lint** job per tool, including **Lint (secrets)**. **Unit tests** also fails when the first visit of the UI downloads more than the limit of `make ui-check`.
 
+A new base branch starts no checks: the results from the old base stay on the pull request. This also happens when a base branch is merged and deleted, and GitHub moves its pull requests to `main`. So close and reopen the pull request after such a change, or push to it.
+
 ### Make lint required
 
 **Unit tests** and **Race tests** are the only required checks. The **Lint** jobs run the pull request's own `lint.yml` and `scripts/lint/`. They hold no secret, but a pull request can change how it is linted, and only its diff shows that. So review every change to `scripts/lint/`, the linters' configs (`.golangci.yml`, `.shellcheckrc`, `ruff.toml`, `.hadolint.yaml`, `eslint.config.mjs`, `.prettierrc.json`, `.prettierignore`, `.markdownlint-cli2.jsonc`, `.gitleaks.toml`) and `.github/workflows/` with care. To make the lint jobs block a merge:
