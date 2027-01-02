@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { tick, type ComponentType } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RouteID } from '../lib/router';
@@ -114,6 +114,7 @@ describe('in from the home', () => {
 describe('back to the moon', () => {
   const ways: [string, () => unknown][] = [
     ['the button', () => fireEvent.click(screen.getByRole('button', { name: 'Back to the moon' }))],
+    ['the logo', () => fireEvent.click(within(layer()!).getByRole('button', { name: 'NightAgent' }))],
     ['Escape', () => press(document.body)],
     ["the browser's Back", () => goBack()]
   ];
@@ -256,6 +257,7 @@ describe('unsaved work', () => {
   const ways: [string, () => unknown][] = [
     ['Escape', () => press(document.body)],
     ['the button', () => fireEvent.click(screen.getByRole('button', { name: 'Back to the moon' }))],
+    ['the logo', () => fireEvent.click(within(layer()!).getByRole('button', { name: 'NightAgent' }))],
     ['Back', () => window.history.back()]
   ];
   it.each(ways)('is asked about on %s: stay keeps it, leave goes home', async (_, go) => {

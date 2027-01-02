@@ -126,6 +126,13 @@ async function checkKeyboard({check}, service, page) {
       await homeAgain(page, 'schedules');
     },
   );
+  await check('the logo in the header of a page goes home and gives the focus to the moon', async () => {
+    await home(service, page);
+    await moon(page, 'schedules').click();
+    await opens(page, 'schedules');
+    await role(page, 'button', 'NightAgent').click();
+    await homeAgain(page, 'schedules');
+  });
   await check("the browser's Back closes the page and Forward opens it again", async () => {
     await home(service, page);
     await moon(page, 'logs').click();
