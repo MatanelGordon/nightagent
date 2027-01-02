@@ -375,3 +375,25 @@ func TestSFTPPublishRemovesManyFolders(t *testing.T) {
 	}
 	hooks.holds(t, sftpPublishStep+"/f03/a.md", "A")
 }
+
+// Folders and the files of the step do not use up the limit of old files.
+func TestSFTPPublishCountsOldFilesAlone(t *testing.T) {
+	_, src, hooks := startSFTPPublishHooks(t, nil)
+	present := map[string]bool{}
+	for i := range 3 {
+		hooks.folder(t, fmt.Sprintf("%s/f%d", sftpPublishStep, i))
+		hooks.file(t, fmt.Sprintf("%s/new%d", sftpPublishStep, i), "new")
+		present[fmt.Sprintf("results/run/step/new%d", i)] = true
+	}
+	look := func() error {
+		stale := newSFTPStaleLook("/answers", []string{"results", "run", "step"}, present, nil)
+		stale.strange = sftpMaxOutputFiles - 1 // found so far
+		return src.withWrite(context.Background(), func(conn *sftpConn) error { return stale.next(conn, &sftpProblems{}) })
+	}
+	hooks.file(t, sftpPublishStep+"/old1", "old")
+	must(t, look())
+	hooks.file(t, sftpPublishStep+"/old2", "old")
+	if err := look(); err == nil || !strings.Contains(err.Error(), "more than 10000 files") {
+		t.Fatalf("error = %v, want the limit", err)
+	}
+}

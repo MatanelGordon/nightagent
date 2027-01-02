@@ -50,7 +50,7 @@ func (p *sftpProblems) add(err error) {
 func (p *sftpProblems) with(stop error) error {
 	all := []error{stop}
 	if p.more > 0 {
-		all = append(all, fmt.Errorf("%d problems and %d more:", len(p.kept), p.more))
+		all = append(all, fmt.Errorf("%d problems and %d more, the first ones are", len(p.kept), p.more))
 	}
 	return errors.Join(append(all, p.kept...)...)
 }
