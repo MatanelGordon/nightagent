@@ -3,6 +3,6 @@
   "private": true,
   "description": "Pinned Playwright for the browser tests. Install it with make chromium; scripts/e2e-browser.cjs finds it here.",
   "devDependencies": {
-    "playwright-core": "1.65.2"
+    "playwright-core": "1.66.1"
   }
 }
