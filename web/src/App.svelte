@@ -17,6 +17,7 @@
     schedule: () => import('./pages/schedules/SchedulePage.svelte'),
     'schedule-edit': () => import('./pages/schedules/EditSchedulePage.svelte'),
     settings: () => import('./pages/settings/SettingsPage.svelte'),
+    project: () => import('./pages/projects/ProjectPage.svelte'),
     logs: () => import('./pages/logs/LogsPage.svelte'),
     'logs-run': () => import('./pages/logs/LogsRunPage.svelte'),
     'logs-step': () => import('./pages/logs/LogsStepPage.svelte'),
@@ -64,7 +65,7 @@
     <Empty state="error" title="This page could not load" description="NightAgent was updated, or the connection was lost.">
       <div class="mt-4"><Button label="Reload the page" variant="primary" onclick={() => window.location.reload()} /></div>
     </Empty>
-  {:else if route.id === 'schedule' || route.id === 'schedule-edit'}
+  {:else if route.id === 'schedule' || route.id === 'schedule-edit' || route.id === 'project'}
     {#key route.hash}
       <svelte:component this={$view.page} title={route.title} />
     {/key}

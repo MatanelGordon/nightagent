@@ -5,7 +5,7 @@ import { writable, type Readable } from 'svelte/store';
 export type RouteID =
   | 'runs' | 'run' | 'step' | 'report' | 'page' | 'night'
   | 'prompts' | 'schedules' | 'schedule-new' | 'schedule' | 'schedule-edit'
-  | 'settings' | 'logs' | 'logs-run' | 'logs-step' | 'not-found';
+  | 'settings' | 'project' | 'logs' | 'logs-run' | 'logs-step' | 'not-found';
 
 export type Route = {
   id: RouteID;
@@ -56,6 +56,7 @@ const definitions: RouteDefinition[] = [
   { id: 'settings', title: words.settings, section: 'settings', pattern: /^settings$/ },
   { id: 'settings', title: words.settings, section: 'settings', pattern: /^settings\/(models)(?:\/(canvas))?$/, params: ['section', 'view'] },
   { id: 'settings', title: words.settings, section: 'settings', pattern: /^settings\/(schedule|appearance|budget|harness|logs|recurring|folders|server|sources|projects|assistant|mcp)$/, params: ['section'] },
+  { id: 'project', title: 'Project', section: 'settings', pattern: /^project\/([^/]+)$/, params: ['project'] },
   { id: 'logs', title: words.activity, section: 'logs', pattern: /^activity$/ },
   { id: 'logs-run', title: words.activity, section: 'logs', pattern: /^activity\/run\/([^/]+)$/, params: ['run'] },
   { id: 'logs-step', title: words.activity, section: 'logs', pattern: /^activity\/step\/([^/]+)\/([^/]+)$/, params: ['run', 'step'] }
@@ -74,6 +75,8 @@ function notFound(hash: string): Route {
 }
 
 export const reportHash = (run: string, step: string) => `#run/${encodeURIComponent(run)}/${encodeURIComponent(step)}/report`;
+
+export const projectHash = (id: string) => `#project/${encodeURIComponent(id)}`;
 
 export type StepTab = 'answer' | 'report' | 'log';
 

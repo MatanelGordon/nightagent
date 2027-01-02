@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { render } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
-import { createHashRouter, parseHash, runsHash, stepHash, settingsAddress, settingsLocation, settingsSections } from './index';
+import { createHashRouter, parseHash, projectHash, runsHash, stepHash, settingsAddress, settingsLocation, settingsSections } from './index';
 import RouterHarness from './RouterHarness.svelte';
 import { goBack, goForward, visit } from '../ui/test-history';
 
@@ -38,6 +38,7 @@ describe('parseHash', () => {
     ['#schedules/new', 'schedule-new', 'New schedule'],
     ['#schedules/release-watch', 'schedule', 'Schedule'],
     ['#schedules/release-watch/edit', 'schedule-edit', 'Edit schedule'],
+    ['#project/web-shop', 'project', 'Project'],
     ['#settings/projects', 'settings', 'Settings'],
     ['#settings', 'settings', 'Settings'],
     ['#settings/sources', 'settings', 'Settings'],
@@ -113,6 +114,14 @@ describe('parseHash', () => {
     expect(parseHash('#report/run/p.md').hash).toBe('#run/run/p.md/report');
     expect(parseHash('#raw/run/p%20q.md').hash).toBe('#step/run/p%20q.md');
     expect(parseHash('#raw/run').unknown).toBe(true);
+  });
+
+  it('gives a project its own address under Settings, and #projects still leads to the section', () => {
+    expect(projectHash('web shop')).toBe('#project/web%20shop');
+    expect(parseHash(projectHash('web shop'))).toMatchObject({ id: 'project', section: 'settings', hash: '#project/web%20shop', params: { project: 'web shop' } });
+    expect(parseHash('#project/a/b').unknown).toBe(true);
+    expect(parseHash('#project').unknown).toBe(true);
+    expect(parseHash('#projects')).toMatchObject({ id: 'settings', hash: '#settings/projects', params: { section: 'projects' } });
   });
 
   it('gives each tab of a step an address, next to the report page and the rerun address', () => {
