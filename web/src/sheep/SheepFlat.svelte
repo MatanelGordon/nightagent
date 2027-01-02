@@ -31,9 +31,9 @@
     {@const eye = places ? look.eye : 'closed'}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -- the buttons beside the scene are the keyboard way -->
     <g class="sheep-hit" aria-hidden="true" transform="translate({sheep.x} {sheep.y}) scale(1 {sheep.squash})" on:click={() => onpress(sheep.index)}>
-      <g stroke="var(--color-ink-600)" stroke-width="3" stroke-linecap="round"><line x1="-11" y1="-10" x2="-11" y2="0" /><line x1="11" y1="-10" x2="11" y2="0" /></g>
+      <g stroke="var(--color-faint)" stroke-width="3" stroke-linecap="round"><line x1="-11" y1="-10" x2="-11" y2="0" /><line x1="11" y1="-10" x2="11" y2="0" /></g>
       <ellipse cx="0" cy="-22" rx="22" ry="15" fill={look.wool} stroke="var(--color-ink-600)" stroke-width="1.5" />
-      <circle cx="-23" cy="-26" r="9" fill="var(--color-ink-800)" stroke="var(--color-ink-600)" stroke-width="1.5" />
+      <circle cx="-23" cy="-26" r="9" fill="var(--color-ink-800)" stroke="var(--color-faint)" stroke-width="1.5" />
       {#if eye === 'closed'}<path d="M-30 -27 q3 3 6 0" fill="none" stroke="var(--color-fg)" stroke-width="1.5" stroke-linecap="round" />
       {:else if eye === 'half'}<path d="M-30 -27 h6" stroke="var(--color-fg)" stroke-width="1.5" stroke-linecap="round" />
       {:else}<circle cx="-27" cy="-27" r={eye === 'wide' ? 3 : 2} fill="var(--color-fg)" />{/if}
