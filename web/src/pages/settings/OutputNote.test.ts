@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { goBack, visit } from '../../lib/ui/test-history';
 import OutputNote from './OutputNote.svelte';
 import { bytesOf, fillIn } from './output-note';
 
@@ -27,7 +28,7 @@ function service(start: Partial<typeof base> = {}) {
     tag += 1;
     return answer();
   }));
-  return { calls, state, elsewhere: (next: string) => { note = { ...note, text: next, is_default: false }; tag += 1; } };
+  return { calls, state, elsewhere: (next: string, more: Partial<typeof base> = {}) => { note = { ...note, text: next, is_default: false, ...more }; tag += 1; } };
 }
 const mount = (props: Record<string, unknown> = {}) => render(OutputNote, { folder: '/srv/out', savedFolder: '/srv/out', revision: 'a', ...props });
 const edit = () => screen.findByRole('button', { name: 'Edit the note' });
@@ -265,5 +266,101 @@ describe('OutputNote leaving', () => {
     expect(reload.defaultPrevented).toBe(true);
     await userEvent.setup().keyboard('{Escape}');
     expect(await screen.findByRole('alertdialog', { name: 'Discard what you typed?' })).toBeVisible();
+  });
+
+  it('asks when a link is pressed, and then follows it', async () => {
+    service();
+    mount();
+    const link = document.body.appendChild(Object.assign(document.createElement('a'), { href: '#runs', textContent: 'Runs' }));
+    await open();
+    await typeText('Mine {output_dir}');
+    const user = userEvent.setup();
+    await fireEvent.click(link);
+    await user.click(within(await screen.findByRole('alertdialog', { name: 'Discard what you typed?' })).getByRole('button', { name: 'Keep editing' }));
+    expect(window.location.hash).toBe('');
+    expect(box()).toHaveValue('Mine {output_dir}');
+    await fireEvent.click(link);
+    await user.click(within(await screen.findByRole('alertdialog', { name: 'Discard what you typed?' })).getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(window.location.hash).toBe('#runs'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    link.remove();
+  });
+
+  it('asks when the browser goes back, and then goes on', async () => {
+    service();
+    await visit('#runs', '#settings/harness');
+    mount();
+    await open();
+    await typeText('Mine {output_dir}');
+    await goBack();
+    const dialog = await screen.findByRole('alertdialog', { name: 'Discard what you typed?' });
+    expect(window.location.hash).toBe('#settings/harness');
+    await userEvent.setup().click(within(dialog).getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(window.location.hash).toBe('#runs'));
+  });
+});
+
+describe('OutputNote after another answer', () => {
+  it('shows the typed folder until the note was read for it', async () => {
+    const api = service();
+    const { rerender } = mount();
+    await edit();
+    let go = () => {};
+    api.state.slow = new Promise((done) => { go = done; });
+    await rerender({ folder: '/next', savedFolder: '/next', revision: 'b' });
+    expect(screen.getByTestId('note-preview').textContent).toBe('Put new files in /next. Keep /next tidy.');
+    go();
+    await waitFor(() => expect(screen.getByTestId('note-preview')).toHaveTextContent('/srv/out'));
+  });
+
+  it('drops a read that was sent before a save, and its error', async () => {
+    const api = service();
+    const { rerender } = mount();
+    await open();
+    await typeText('Mine {output_dir}');
+    let go = () => {};
+    api.state.slow = new Promise((done) => { go = done; });
+    await rerender({ revision: 'b' });
+    await userEvent.setup().click(save());
+    await screen.findByText('The note is saved. New sessions use it.');
+    go();
+    await new Promise((done) => setTimeout(done, 20));
+    expect(screen.getByTestId('note-preview').textContent).toBe('Mine /srv/out');
+  });
+
+  it('does not say that a note is used while no folder is set, and clears the line with the next settings', async () => {
+    service();
+    const { rerender } = mount({ folder: '', savedFolder: '' });
+    await open();
+    await typeText('Mine {output_dir}');
+    await userEvent.setup().click(save());
+    expect(await screen.findByText('The note is saved. It is used once a folder is set.')).toBeVisible();
+    await rerender({ revision: 'b' });
+    await waitFor(() => expect(screen.queryByText(/The note is saved/)).toBeNull());
+  });
+
+  it('gives the reason and no choice when the changed file is no note any more', async () => {
+    const api = service();
+    mount();
+    await open();
+    await typeText('Mine {output_dir}');
+    api.elsewhere(text, { editable: false, problem: 'The note file is a symbolic link.' });
+    await userEvent.setup().click(save());
+    expect(await screen.findByText(/cannot be edited here now\. The note file is a symbolic link\. What you typed is still here\./)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Keep my text' })).toBeNull();
+    expect(box()).toHaveValue('Mine {output_dir}');
+  });
+
+  it('brings the notice of a conflict into sight', async () => {
+    const api = service();
+    mount();
+    await open();
+    await typeText('Mine {output_dir}');
+    api.elsewhere('Theirs {output_dir}');
+    const body = box().closest<HTMLElement>('.overflow-y-auto')!;
+    body.scrollTop = 200;
+    await userEvent.setup().click(save());
+    await screen.findByText(/The note was changed elsewhere/);
+    await waitFor(() => expect(body.scrollTop).toBe(0));
   });
 });

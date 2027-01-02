@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"sync"
 	"syscall"
 	"testing"
+	"time"
 )
 
 type noteAnswer struct {
@@ -243,6 +245,12 @@ func TestOutputNoteAPI(t *testing.T) {
 				if got := noteRead(t, e); got.Editable || got.Problem == "" {
 					t.Fatalf("read-only folder: %+v", got)
 				}
+				must(t, os.Chmod(filepath.Dir(path), 0o700))
+				must(t, os.Remove(path))
+				must(t, os.Chmod(filepath.Dir(path), 0o500))
+				if got := noteRead(t, e); got.Editable || !strings.Contains(got.Problem, "may not write to its folder") {
+					t.Fatalf("read-only folder without the file: %+v", got)
+				}
 			})
 		}
 		cases := map[string]func(t *testing.T, s *settings){
@@ -295,6 +303,81 @@ func TestOutputNoteAPI(t *testing.T) {
 			noteRefused(t, noteRequest(e, method, "", "{}"), 404, "not_found")
 		}
 		noteRefused(t, send(e, "GET", "/api/output-note/x", "", nil), 404, "not_found")
+	})
+	t.Run("no answer", func(t *testing.T) {
+		e, s := setup(t, nil)
+		path := noteFile(t, s, "templates/output.txt", goodNote)
+		tag := noteRead(t, e).ETag
+		refused := func(t *testing.T) {
+			t.Helper()
+			for _, method := range []string{"GET", "PUT", "DELETE"} {
+				if method == "GET" && len(noteWriting) == 1 {
+					continue // Reading does not wait for a write.
+				}
+				body := map[string]string{"PUT": noteBody("New {output_dir}"), "DELETE": "{}"}[method]
+				response := send(e, method, "/api/output-note", body, func(r *http.Request) {
+					ifMatch(tag)(r)
+					ctx, cancel := context.WithTimeout(r.Context(), 50*time.Millisecond)
+					t.Cleanup(cancel)
+					*r = *r.WithContext(ctx)
+				})
+				noteRefused(t, response, 503, "no_answer")
+			}
+			if noteFileText(t, path) != goodNote {
+				t.Fatal("the file changed")
+			}
+		}
+		t.Run("the disk", func(t *testing.T) {
+			release, blocked, ended := make(chan struct{}), make(chan struct{}), make(chan struct{})
+			go func() {
+				defer close(ended)
+				_ = folderChecks.answer(context.Background(), "output note "+path, func() error { close(blocked); <-release; return nil })
+			}()
+			<-blocked
+			refused(t)
+			close(release)
+			<-ended
+		})
+		t.Run("another change", func(t *testing.T) {
+			noteWriting <- struct{}{}
+			defer func() { <-noteWriting }()
+			refused(t)
+			noteRead(t, e)
+		})
+	})
+	t.Run("a write that fails", func(t *testing.T) {
+		e, s := setup(t, nil)
+		path := noteFile(t, s, "templates/output.txt", goodNote)
+		defer func() { writeNoteFile = atomic }()
+		writeNoteFile = func(string, []byte, os.FileMode) error { return syscall.ENOSPC }
+		tag := noteRead(t, e).ETag
+		noteRefused(t, noteRequest(e, "PUT", tag, noteBody("New {output_dir}")), 500, "internal_error")
+		if noteFileText(t, path) != goodNote || noteRead(t, e).ETag != tag {
+			t.Fatal("the note changed")
+		}
+		// The new file is there, and only its folder could not be synced.
+		writeNoteFile = func(path string, b []byte, mode os.FileMode) error {
+			must(t, atomic(path, b, mode))
+			return errUnsynced
+		}
+		if got := noteAnswerOf(t, noteRequest(e, "PUT", tag, noteBody("New {output_dir}")), 200); got.Text != "New {output_dir}" {
+			t.Fatalf("saved without a sync: %+v", got)
+		}
+	})
+	t.Run("the answer of a change is what the next read gives", func(t *testing.T) {
+		e, _ := setup(t, nil)
+		saved := noteAnswerOf(t, noteRequest(e, "PUT", noteRead(t, e).ETag, noteBody("\n"+goodNote+"\n")), 200)
+		if next := noteRead(t, e); next != saved {
+			t.Fatalf("after PUT: %+v, then %+v", saved, next)
+		}
+		same := noteAnswerOf(t, noteRequest(e, "PUT", saved.ETag, noteBody(builtinOutputNote())), 200)
+		if next := noteRead(t, e); next != same || !same.IsDefault {
+			t.Fatalf("after PUT of the built-in text: %+v, then %+v", same, next)
+		}
+		gone := noteAnswerOf(t, noteRequest(e, "DELETE", same.ETag, "{}"), 200)
+		if next := noteRead(t, e); next != gone {
+			t.Fatalf("after DELETE: %+v, then %+v", gone, next)
+		}
 	})
 	t.Run("two edits with one tag", func(t *testing.T) {
 		e, s := setup(t, nil)

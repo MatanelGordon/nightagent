@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"syscall"
 )
 
@@ -38,9 +37,25 @@ type noteLook struct {
 	mode    os.FileMode // the permissions of a file that is there
 }
 
-// outputNoteWrites lets one change of the file run at a time, from the check of
-// the tag to the write.
-var outputNoteWrites sync.Mutex
+// noteWriting is held by the one change of the file that runs, from the check of
+// the tag to the write. A write can hang on a dead share, so others wait for it
+// only as long as they wait for a folder.
+var noteWriting = make(chan struct{}, 1)
+
+// writeNoteFile writes the file. Tests let it fail.
+var writeNoteFile = atomic
+
+// noteTurn waits for the change that runs. done lets the next one go on.
+func noteTurn(ctx context.Context) (done func(), err error) {
+	ctx, cancel := context.WithTimeout(ctx, browseTime)
+	defer cancel()
+	select {
+	case noteWriting <- struct{}{}:
+		return func() { <-noteWriting }, nil
+	case <-ctx.Done():
+		return nil, newScheduleError(http.StatusServiceUnavailable, "no_answer", "Another change of the note is not finished. Check that the disk or the network share of the file is there.")
+	}
+}
 
 // outputNoteAPI answers GET, PUT and DELETE of /api/output-note.
 func (e *engine) outputNoteAPI(w http.ResponseWriter, r *http.Request, parts []string) {
@@ -94,8 +109,11 @@ func (e *engine) changeNote(w http.ResponseWriter, r *http.Request, save bool) e
 			return fieldError("invalid_output_note", "text", "The note cannot be saved: "+err.Error()+".")
 		}
 	}
-	outputNoteWrites.Lock()
-	defer outputNoteWrites.Unlock()
+	done, err := noteTurn(r.Context())
+	if err != nil {
+		return err
+	}
+	defer done()
 	s := e.savedSettings() // Read here, so that a path that was just changed in Settings gives another tag.
 	look, err := lookAtNoteInTime(r, s)
 	switch {
@@ -109,20 +127,21 @@ func (e *engine) changeNote(w http.ResponseWriter, r *http.Request, save bool) e
 	case !look.view.Editable:
 		return newScheduleError(http.StatusConflict, "not_editable", look.view.Problem)
 	}
+	// The answer is what was just done. Another look could fail, and then a
+	// change that was made would be reported as refused.
 	if save {
 		err = saveNote(look, *input.Text)
+		look.view.Text, look.tag = strings.TrimSpace(*input.Text), noteTag(look.view.Path, true, []byte(*input.Text))
 	} else {
-		err = os.Remove(look.view.Path)
-		if errors.Is(err, fs.ErrNotExist) {
+		if err = os.Remove(look.view.Path); errors.Is(err, fs.ErrNotExist) {
 			err = nil
 		}
+		look.view.Text, look.tag = look.view.DefaultText, noteTag(look.view.Path, false, nil)
 	}
 	if err != nil {
 		return err
 	}
-	if look, err = lookAtNoteInTime(r, s); err != nil {
-		return err
-	}
+	look.view.IsDefault = look.view.Text == look.view.DefaultText
 	sendNote(w, look)
 	return nil
 }
@@ -143,7 +162,7 @@ func saveNote(look noteLook, text string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return err
 	}
-	if err := atomic(path, []byte(text), mode); err != nil && !errors.Is(err, errUnsynced) {
+	if err := writeNoteFile(path, []byte(text), mode); err != nil && !errors.Is(err, errUnsynced) {
 		return err
 	}
 	return nil
@@ -194,10 +213,13 @@ func lookAtNote(s *settings) noteLook {
 func noteProblem(path string, info os.FileInfo, statErr, readErr error) string {
 	switch {
 	case errors.Is(statErr, fs.ErrNotExist):
-		if danglingLink(filepath.Dir(path)) != "" || !folderCreatable(path) {
-			return "The note file does not exist and its folder cannot be made here, so the built-in text is used."
+		if danglingLink(filepath.Dir(path)) == "" && folderCreatable(path) {
+			return ""
 		}
-		return ""
+		if folder, err := os.Stat(filepath.Dir(path)); err == nil && folder.IsDir() {
+			return "The note file does not exist and NightAgent may not write to its folder, so the built-in text is used."
+		}
+		return "The note file does not exist and its folder cannot be made here, so the built-in text is used."
 	case statErr != nil:
 		return "The note file cannot be looked at (" + templateProblem(statErr).Error() + "), so the built-in text is used."
 	case info.Mode()&os.ModeSymlink != 0:

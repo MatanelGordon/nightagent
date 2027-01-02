@@ -17,11 +17,14 @@
   const limit = NOTE_LIMIT.toLocaleString('en-US');
   let note: OutputNote | null = null;
   let etag = '';
+  // The revision that the answer was read for: until the next answer, its folder is the one before.
+  let noteFor = '';
   let readError = '';
   let reads = 0;
   let answered = 0;
   let status = '';
   let editButton: HTMLButtonElement | undefined;
+  let part: HTMLElement | undefined;
 
   let editing = false;
   let text = '';
@@ -38,36 +41,38 @@
   // The tag of the version that the typed text is based on. The note can be read again meanwhile.
   let baseTag = '';
 
-  $: load(revision);
+  $: { status = ''; void load(revision); }
   $: dirty = editing && text !== baseText;
   $: bytes = bytesOf(text);
   $: problem = textProblem(text);
   $: canSave = dirty && !problem && !saving;
-  $: preview = previewFor(note, folder, savedFolder, note?.text ?? '');
-  $: draftPreview = previewFor(note, folder, savedFolder, text);
+  $: preview = previewFor(note, folder, savedFolder, note?.text ?? '', noteFor === revision);
+  $: draftPreview = previewFor(note, folder, savedFolder, text, noteFor === revision);
   $: unsavedFolder = folder !== savedFolder;
 
   // The saved folder comes from the answer as a full path; a folder typed into the form is shown as typed.
-  function previewFor(current: OutputNote | null, typedFolder: string, saved: string, shown: string) {
+  function previewFor(current: OutputNote | null, typedFolder: string, saved: string, shown: string, fresh: boolean) {
     if (!typedFolder) return shown;
-    return fillIn(shown, typedFolder === saved && current?.output_dir ? current.output_dir : typedFolder);
+    return fillIn(shown, fresh && typedFolder === saved && current?.output_dir ? current.output_dir : typedFolder);
   }
 
-  async function load(_revision: string) {
+  async function load(wanted: string) {
     const read = ++reads;
     try {
       const answer = await getNote();
       if (read < answered) return;
-      answered = read;
-      take(answer);
-      readError = '';
+      take(answer, wanted);
     } catch (reason) {
       if (read < answered) return;
       answered = read;
       readError = problemOf(reason);
     }
   }
-  function take(answer: NoteAnswer) {
+  // Every read that was sent before this answer is older than it, and is dropped.
+  function take(answer: NoteAnswer, wanted = revision) {
+    answered = ++reads;
+    readError = '';
+    noteFor = wanted;
     note = answer.note;
     etag = answer.etag;
   }
@@ -88,7 +93,7 @@
   async function closeEditor() {
     editing = false; resetAsk = false; leaveOpen = false; latest = null; alert = '';
     await tick();
-    editButton?.focus();
+    (editButton ?? part)?.focus();
   }
 
   async function finish(answer: NoteAnswer, said: string) {
@@ -97,19 +102,25 @@
     await closeEditor();
   }
   async function conflict() {
-    try { latest = await getNote(); alert = ''; }
+    try {
+      const answer = await getNote();
+      if (answer.note.editable) { latest = answer; alert = ''; return; }
+      take(answer);
+      alert = `The note was changed elsewhere and cannot be edited here now. ${answer.note.problem} What you typed is still here.`;
+    }
     catch (reason) { alert = `The note was changed elsewhere, and the new version could not be read: ${problemOf(reason)}. What you typed is still here.`; }
   }
   async function refused(reason: unknown, verb: string) {
     resetAsk = false;
-    if (reason instanceof NoteError && reason.code === 'revision_changed') { await conflict(); return; }
-    alert = `${verb}: ${problemOf(reason)}. What you typed is still here.`;
+    if (reason instanceof NoteError && reason.code === 'revision_changed') await conflict();
+    else alert = `${reason instanceof NoteError ? verb : 'It is not known whether the note changed'}: ${problemOf(reason)}. What you typed is still here.`;
+    await tick();
     if (content) content.scrollTop = 0;
   }
   async function save() {
     if (!canSave) return;
     saving = true; alert = '';
-    try { await finish(await saveNote(text, baseTag), 'The note is saved. New sessions use it.'); }
+    try { await finish(await saveNote(text, baseTag), savedFolder ? 'The note is saved. New sessions use it.' : 'The note is saved. It is used once a folder is set.'); }
     catch (reason) { await refused(reason, 'Not saved'); }
     finally { saving = false; }
   }
@@ -163,7 +174,7 @@
 </script>
 
 <svelte:window on:beforeunload={beforeUnload} on:click|capture={navigate} />
-<section class="mt-4 min-w-0" aria-label="Output note">
+<section class="mt-4 min-w-0 outline-none" aria-label="Output note" tabindex="-1" bind:this={part}>
   {#if readError}<Notice class="mb-3 break-words" action="Try again" onclick={() => load(revision)}><p>The output note could not be read: {readError}</p></Notice>{/if}
   {#if note}
     <p class="text-sm text-muted">{#if !folder}{unsavedFolder ? 'The output folder is empty, so after you save no note is sent.' : 'No output folder is set, so no note is sent.'} The prompt decides where its new files go.{:else}{unsavedFolder ? 'After you save, a prompt' : 'A prompt'} without a project and without a working folder of its own starts with this note:{/if}</p>
@@ -183,10 +194,10 @@
     <IconButton label="Close output note editor" icon="x" onclick={requestClose} />
   </header>
   <fieldset class="min-w-0" disabled={saving}>
-    {#if latest}<Notice class="mb-4"><p class="font-semibold text-fg">The note was changed elsewhere.</p><p class="mt-1 text-muted">What you typed is still here and nothing was saved. Take the version that is saved now, or keep your text and save it over that one.</p><svelte:fragment slot="actions"><Button label="Use the saved version" onclick={useSaved} /><Button label="Keep my text" onclick={keepMine} /></svelte:fragment></Notice>{/if}
+    {#if latest}<Notice class="mb-4"><p class="font-semibold text-fg">The note was changed elsewhere.</p><p class="mt-1 text-muted">What you typed is still here and nothing was saved. Take the version that is saved now, or keep your text and press Save to replace that one.</p><svelte:fragment slot="actions"><Button label="Use the saved version" onclick={useSaved} /><Button label="Keep my text" onclick={keepMine} /></svelte:fragment></Notice>{/if}
     {#if alert}<Notice class="mb-4 break-words">{alert}</Notice>{/if}
     <label class="label" for="output-note-text">Output note</label>
-    <textarea id="output-note-text" data-autofocus class="input mt-1 min-h-48 font-mono" rows="10" spellcheck="false" value={text} aria-invalid={typed && !!problem} aria-describedby="output-note-help output-note-count" on:input={(event) => setText(event.currentTarget.value)}></textarea>
+    <textarea id="output-note-text" data-autofocus class="input mt-1 h-auto min-h-48 py-2 font-mono" rows="10" spellcheck="false" value={text} aria-invalid={typed && !!problem} aria-describedby="output-note-help output-note-count" on:input={(event) => setText(event.currentTarget.value)}></textarea>
     <p id="output-note-help" class="help mt-1">{'{output_dir}'} stands for the folder and must stay in the text.</p>
     <p id="output-note-count" class="mt-1 text-xs tabular-nums {bytes > NOTE_LIMIT ? 'text-bad' : 'text-muted'}">{bytes.toLocaleString('en-US')} of {limit} bytes</p>
     {#if typed && problem}<p class="mt-1 break-words text-xs text-bad" role="alert">{problem}</p>{/if}

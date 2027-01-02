@@ -1,4 +1,4 @@
-import { requestResponse } from '../../lib/api';
+import { READ_TIMEOUT, requestResponse } from '../../lib/api';
 
 export type OutputNote = {
   text: string;
@@ -50,7 +50,7 @@ async function call(method: string, body?: unknown, etag?: string): Promise<Note
   const headers = new Headers();
   if (method !== 'GET') headers.set('Content-Type', 'application/json');
   if (etag) headers.set('If-Match', etag);
-  const response = await requestResponse('output-note', { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  const response = await requestResponse('output-note', { method, headers, timeout: READ_TIMEOUT, body: body === undefined ? undefined : JSON.stringify(body) });
   if (!response.ok) throw await refusal(response);
   const note = readNote(await response.json().catch(() => { throw new Error(unreadable); }));
   return { note, etag: response.headers.get('ETag') ?? '' };
