@@ -34,11 +34,15 @@ func (s *s3Source) takenFiles(name string, objects []s3Object) []s3TakenFile {
 }
 
 // claimCollected claims the prompts of a start. Their files are copied after
-// that, so a claim begins without a list of them. An entry that has a manifest already
-// is in the queue with its own copy, and is only taken out of the inbox.
+// that, so a claim begins without a list of them. The original of a queued copy
+// is only taken out of the inbox, and its claim lists the files of the copy from
+// the beginning: an empty list when it has none.
 func (s *s3Source) claimCollected(ctx context.Context, lease sourceLease, entries []sourceEntry) ([]sourceEntry, error) {
 	return s.claim(ctx, lease, entries, func(entry sourceEntry) ([]s3TakenFile, error) {
 		if entry.Files == nil {
+			if entry.Copied {
+				return []s3TakenFile{}, nil
+			}
 			return nil, nil
 		}
 		current, err := s.readFiles(ctx, entry.Name, s.limits, func(string, []byte) error { return nil })
@@ -63,8 +67,10 @@ func (s *s3Source) refreshCollected(ctx context.Context, lease sourceLease, entr
 	for _, entry := range entries {
 		id := s.entryID(entry)
 		claim, ours := state.claims[id]
-		if !ours || entry.Files != nil && entry.Files.objects == nil {
-			continue // The files of a queued copy are in its claim already.
+		if !ours || entry.Copied {
+			// The files of a queued copy are in its claim already. When they changed,
+			// another NightAgent can have the prompt by now, with a claim of its own.
+			continue
 		}
 		var objects []s3Object
 		if entry.Files != nil {
