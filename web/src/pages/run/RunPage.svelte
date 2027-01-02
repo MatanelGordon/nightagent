@@ -219,7 +219,7 @@
               {#each steps as step (step.name)}
                 <li class="panel relative min-w-0 space-y-2 p-3 [overflow-wrap:anywhere]">
                   <div class="flex flex-wrap items-center justify-between gap-2">
-                    <a href={`#step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`} class="min-w-0 font-mono link [overflow-wrap:anywhere] after:absolute after:inset-0">{step.name}</a>
+                    <a href={`#step/${encodeURIComponent(run.id)}/${encodeURIComponent(step.name)}`} class="min-w-0 py-3 font-mono link [overflow-wrap:anywhere] after:absolute after:inset-0">{step.name}</a>
                     <Status state={stepState(step.status)} {...laneWords(step)} />
                   </div>
                   {#if failureReason(step)}<p class="text-xs text-bad">{failureReason(step)}</p>{/if}

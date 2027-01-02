@@ -221,6 +221,18 @@ var _ = addEventCases(
 			t.Fatalf("records: %v", names)
 		}
 	}},
+	eventCase{event: "step.answer_not_saved", cause: func(t *testing.T, got *capturedEvents) {
+		e, s, id := canceledChain(t)
+		blockAnswer(t, s, id, "a.md")
+		e.complete(job{id, "a.md"}, s, outcome{answer: "partial"}, attemptEnd{})
+		saved := oneAbout(t, got, "step.answer_not_saved", "a.md")
+		if !is(saved, "file", "a.md") || saved.Data["err"] == nil {
+			t.Fatalf("saved: %+v", saved)
+		}
+		if names := stepRecords(got, "a.md"); strings.Join(names, " ") != "step.canceled step.answer_not_saved" {
+			t.Fatalf("records: %v", names)
+		}
+	}},
 	eventCase{event: "step.requeued", cause: func(t *testing.T, got *capturedEvents) {
 		s := testSettings(t, func(c config) { c["budget"]["max_retries"] = 0 })
 		e, id := startNight(t, s, map[string]string{"1a-work.md": "Work", "2a-next.md": "Next", "1b-fail.md": "[FAIL] Fail"})

@@ -16,7 +16,8 @@ describe('the Settings button of the top bar', () => {
 
 describe('the breadcrumb of the top bar', () => {
   it.each([
-    ['#run/r1', ['Runs'], 'Run'],
+    ['#run/r1', ['Runs'], 'r1'],
+    ['#run/2026-12-21_2239', ['Runs'], '2026-12-21_2239'],
     ['#step/r1/1a-x.md', ['Runs', 'r1'], '1a-x.md'],
     ['#step/r1/1a-x.md/rerun', ['Runs', 'r1'], '1a-x.md'],
     ['#report/r1/1a-x.md', ['Runs', 'r1'], '1a-x.md'],

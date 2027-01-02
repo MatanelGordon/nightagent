@@ -189,6 +189,15 @@
     void loadWaiting();
   }
 
+  // A run that starts takes drafts into it, and the quick look reads only the queue: read the drafts too, once,
+  // so that no prompt is counted in both tabs. The first look finds no start, and a run seen again is not new.
+  let seenRuns: Set<string> | null = null;
+  function takeInDrafts(now: Run[]) {
+    const ids = new Set(now.map((run) => run.id));
+    if (seenRuns && now.some((run) => !isTime(run.finished) && !seenRuns!.has(run.id))) pollWaiting();
+    seenRuns = ids;
+  }
+
   // load answers when the chain is read: a slow source never holds up the rest of the page.
   function load(background = false, withWaiting = true, polling = false): Promise<PageRead> {
     const previous = activeLoad;
@@ -209,6 +218,7 @@
         next = nextRunOf(statusResult.value);
         start = statusResult.value.start;
         runs = statusResult.value.runs ?? [];
+        takeInDrafts(runs);
         resolve('load:prompts-status');
       } else notify({ tone: 'error', text: 'Prompt timing could not be updated. Try again or check the Activity page.', key: 'load:prompts-status' });
       loading = false;

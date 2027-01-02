@@ -72,6 +72,15 @@ export const listIsOld = (source: Source, now: number): boolean =>
 export function sourcePlace(source: Source, part: 'inbox' | 'outputs'): string {
   const text = (key: string) => typeof source.fields?.[key] === 'string' ? source.fields[key] as string : '';
   const trim = (value: string) => value.replace(/^\/+|\/+$/g, '');
+  // An SFTP source has a host and a path, no inbox field, and keeps no answers. No user name: the place is shown to read, not to sign in.
+  if (source.kind === 'sftp') {
+    const host = text('host').trim();
+    const port = String(source.fields?.port ?? '').trim();
+    const path = text('path');
+    if (part !== 'inbox' || !host || !path) return '';
+    const name = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
+    return `sftp://${name}${port && port !== '22' ? `:${port}` : ''}${path}`;
+  }
   const root = text('bucket') ? `s3://${text('bucket')}` : text('path').replace(/\/+$/, '');
   if (!root || !text(part)) return '';
   return [root, text('bucket') ? trim(text('prefix')) : '', trim(text(part))].filter(Boolean).join('/');

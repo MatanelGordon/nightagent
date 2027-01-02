@@ -12,7 +12,7 @@
 
 <svelte:window on:hashchange={() => more = false} />
 
-<nav class="fixed inset-x-0 bottom-0 z-30 flex h-16 border-t border-line bg-ink-850/95 pb-[env(safe-area-inset-bottom)] backdrop-blur tab:hidden" aria-label="Main">
+<nav data-notice-floor class="fixed inset-x-0 bottom-0 z-30 flex h-16 border-t border-line bg-ink-850/95 pb-[env(safe-area-inset-bottom)] backdrop-blur tab:hidden" aria-label="Main">
   {#each primaryNavigation as item}
     <a class="tabbar-link" href={item.href} aria-current={route.section === item.section ? 'page' : undefined}>
       <Icon name={item.icon} size="size-5" />{item.label}

@@ -161,7 +161,7 @@ describe('The count of waiting files', () => {
     show({ tab: 'waiting', source: 'bucket' });
     await screen.findByText(/Reading bucket…/);
     await user.click(screen.getByRole('button', { name: 'Add a prompt' }));
-    await user.click(await screen.findByRole('button', { name: 'Drafts/Shares' }));
+    await user.click(await screen.findByRole('button', { name: 'Drafts' }));
     expect(lists('bucket')).toBe(1);
     answer(Response.json({ source: 'bucket', by_name: false, items: [] }));
     expect(await screen.findByText('No prompts here.')).toBeVisible();

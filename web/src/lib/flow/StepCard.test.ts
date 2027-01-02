@@ -26,9 +26,11 @@ const sentence = 'After 1-moon-facts.md and 1-moon-reader.md';
 
 // The three renderings of one step: the Flow node, the List card and the phone card.
 function renderings(node: ChainNode) {
-  const flow = render(ChainNodeView, { id: node.id, data: { node, waits: waitsFor(node, nodes, edges) }, selected: false, standalone: true });
-  const list = render(ChainGraph, { label: 'Run', nodes, edges, lanes, initialView: 'list' });
-  const phone = render(ChainGraph, { label: 'Run', nodes, edges, lanes, initialView: 'flow' });
+  // The step stands in the graph as it was given, also when a test changed it.
+  const drawn = nodes.map((other) => other.id === node.id ? node : other);
+  const flow = render(ChainNodeView, { id: node.id, data: { node, waits: waitsFor(node, drawn, edges) }, selected: false, standalone: true });
+  const list = render(ChainGraph, { label: 'Run', nodes: drawn, edges, lanes, initialView: 'list' });
+  const phone = render(ChainGraph, { label: 'Run', nodes: drawn, edges, lanes, initialView: 'flow' });
   const item = (view: typeof list, name: string) => within(within(view.container).getByRole('list', { name })).getByRole('listitem', { name: new RegExp(`^${node.label}`) });
   return {
     flow: flow.container.querySelector<HTMLElement>('article')!,
@@ -38,8 +40,8 @@ function renderings(node: ChainNode) {
 }
 
 const card = (inside: HTMLElement) => inside.querySelector<HTMLElement>('[data-step-card]')!;
-// The Flow node is the small one: the size of the name and the link over the whole card are all that differ.
-const markup = (inside: HTMLElement) => card(inside).innerHTML.replace(/<!--.*?-->/g, '').replace(/ aria-label="[^"]*"/g, '').replace(/ (text-xs|after:absolute after:inset-0) link/, ' link');
+// The Flow node is the small one: the size of the name, the link over the whole card and the cut of its lines are all that differ.
+const markup = (inside: HTMLElement) => card(inside).innerHTML.replace(/<!--.*?-->/g, '').replace(/ aria-label="[^"]*"/g, '').replace(/ (text-xs|after:absolute after:inset-0) link/, ' link').replace(/ line-clamp-2 break-words/g, ' truncate').replace(/text-faint break-words/g, 'text-faint truncate').replace(/min-w-0 whitespace-normal break-words/g, 'min-w-0 truncate');
 
 describe('the step card', () => {
   afterEach(cleanup);
@@ -84,6 +86,34 @@ describe('the step card', () => {
     }
   });
 
+  it('shows its words whole in a list card and cut in the fixed Flow node', () => {
+    const long: ChainNode = { ...joined, summary: 'A first line of the answer that is long enough to need two lines in a list card' };
+    const { flow, list, phone } = renderings(long);
+    for (const [name, inside] of Object.entries({ list, phone })) {
+      const waits = card(inside).querySelector('[data-step-waits]')!;
+      expect(waits.className, name).not.toMatch(/\btruncate\b/);
+      expect(waits.className, name).toMatch(/\bbreak-words\b/);
+      const line = within(card(inside)).getByText(long.summary!);
+      expect(line.className, name).toMatch(/\bline-clamp-2\b/);
+      expect(line.className, name).not.toMatch(/\btruncate\b/);
+    }
+    expect(card(flow).querySelector('[data-step-waits]')!.className).toMatch(/\btruncate\b/);
+    const cut = within(card(flow)).getByText(long.summary!);
+    expect(cut.className).toMatch(/\btruncate\b/);
+    expect(cut.className).not.toMatch(/line-clamp/);
+  });
+
+  it('shows whole where a prompt of the Queue stands in a list card, and cut in the fixed Flow node', () => {
+    const standing = 'After 1a-collect-the-facts-for-the-long-quarterly-report.md and 1b-read-what-the-last-reviewer-said.md';
+    const { flow, list, phone } = renderings({ ...waiting, standing });
+    for (const [name, inside] of Object.entries({ list, phone })) {
+      const words = within(card(inside)).getByText(standing);
+      expect(words, name).toHaveClass('whitespace-normal', 'break-words');
+      expect(words, name).not.toHaveClass('truncate');
+    }
+    expect(within(card(flow)).getByText(standing)).toHaveClass('truncate');
+  });
+
   it('says why a chain stopped above the Flow canvas and in both lists', () => {
     const flow = render(ChainGraph, { label: 'Run', nodes, edges, lanes, initialView: 'flow' });
     expect(within(flow.container).getByRole('list', { name: 'Run chains' })).toHaveTextContent('Chain B · 2 of 4 done');
@@ -122,5 +152,25 @@ describe('the step card', () => {
     const flow = render(ChainNodeView, { id: ran.id, data: { node: { ...ran, canToggle: true } }, selected: false, standalone: true });
     expect(within(flow.container).queryByRole('switch')).toBeNull();
     expect(within(flow.container).queryByText('Runs only if the previous step succeeded')).toBeNull();
+  });
+
+  it('gives the name of a step a target of 44 px on a phone, in every card', () => {
+    for (const [name, inside] of Object.entries(renderings(first)))
+      expect(within(card(inside)).getByRole('link', { name: new RegExp(first.label) }), name).toHaveClass('max-tab:min-h-11');
+  });
+
+  it('lets the duration and the usage-limit wait go under the links of a list card, whole', () => {
+    const waited = [{ ...first, wait: '1 m 20 s' }, reader, joined, waiting];
+    for (const initialView of ['list', 'flow'] as const) {
+      const view = render(ChainGraph, { label: 'Run', nodes: waited, edges, lanes, initialView });
+      const item = within(view.container).getAllByRole('listitem', { name: new RegExp(`^${first.label}`) })[0];
+      const times = item.querySelector<HTMLElement>('[data-step-times]')!;
+      expect(times.parentElement).toHaveClass('flex-wrap', 'max-w-full');
+      // Each of the two times stays whole; only the space between them may break.
+      const parts = [...times.children];
+      expect(parts.map((part) => part.textContent)).toEqual(['12 s', '· usage-limit wait 1 m 20 s']);
+      for (const part of parts) expect(part).toHaveClass('whitespace-nowrap');
+      expect(times.textContent).toBe('12 s · usage-limit wait 1 m 20 s');
+    }
   });
 });

@@ -27,6 +27,8 @@ const told = () => within(flow()).getAllByRole('listitem').map((item) => item.ge
 describe('ChainTab', () => {
   beforeEach(() => {
     location.hash = '#prompts';
+    // These tests read the Flow and its list for a phone, also with a few steps: they store that choice.
+    localStorage.setItem('nightagent.flow.view.queue', 'flow');
     vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       if (String(input).endsWith(`/api/queue/${entry.id}`) && (!init?.method || init.method === 'GET')) {
@@ -36,6 +38,7 @@ describe('ChainTab', () => {
     }));
   });
   afterEach(() => {
+    localStorage.removeItem('nightagent.flow.view.queue');
     for (const notice of get(notices)) dismiss(notice.id);
     vi.useRealTimers();
     vi.unstubAllGlobals();
@@ -99,6 +102,61 @@ describe('ChainTab', () => {
     expect(within(flow()).getByRole('link', { name: 'Every day' })).toHaveAttribute('href', '#schedules/day');
   });
 
+  it('opens as a List with three steps or fewer and as a Flow with more, until the person chooses', () => {
+    localStorage.removeItem('nightagent.flow.view.queue');
+    const few = render(ChainTab, { props: { queue, next: closed } });
+    expect(screen.getByRole('list', { name: 'Queue as a list' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Queue flow canvas')).not.toBeInTheDocument();
+    few.unmount();
+
+    const many = render(ChainTab, { props: { queue: chainOf([entry, entryOf(3), entryOf(4), entryOf(5)]), next: closed } });
+    expect(screen.getByLabelText('Queue flow canvas')).toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Queue as a list' })).not.toBeInTheDocument();
+    many.unmount();
+
+    localStorage.setItem('nightagent.flow.view.queue', 'flow');
+    render(ChainTab, { props: { queue, next: closed } });
+    expect(screen.getByLabelText('Queue flow canvas')).toBeInTheDocument();
+  });
+
+  it('gives the panel the room of its content from the tab width on, and none below', () => {
+    render(ChainTab, { props: { queue, next: closed } });
+    const panel = flow().closest('.panel')!;
+    const classes = panel.className.split(/\s+/);
+    expect(classes).toContain('tab:min-h-[280px]');
+    // Below the tab width no height is forced: the cards stand one under the other.
+    expect(classes.filter((name) => /^min-h-|^h-/.test(name))).toEqual([]);
+  });
+
+  it('counts every step it draws up to three, keeps the first view while the queue grows, and keeps a stored List', async () => {
+    localStorage.removeItem('nightagent.flow.view.queue');
+    const four = chainOf([entry, entryOf(3), entryOf(4), entryOf(5)]);
+    const list = () => screen.queryByRole('list', { name: 'Queue as a list' });
+    const canvas = () => screen.queryByLabelText('Queue flow canvas');
+
+    const three = render(ChainTab, { props: { queue: chainOf([entry, entryOf(3), entryOf(4)]), next: closed } });
+    expect(list()).toBeInTheDocument();
+    expect(canvas()).not.toBeInTheDocument();
+    three.unmount();
+
+    // One queued prompt and the three steps of the run at work are four steps.
+    const withRun = render(ChainTab, { props: { queue, next: open, runs: [working] } });
+    expect(canvas()).toBeInTheDocument();
+    expect(list()).not.toBeInTheDocument();
+    withRun.unmount();
+
+    const grown = render(ChainTab, { props: { queue, next: closed } });
+    await grown.rerender({ queue: four });
+    expect(within(list()!).getAllByRole('button', { name: /^Details / })).toHaveLength(4);
+    expect(canvas()).not.toBeInTheDocument();
+    grown.unmount();
+
+    localStorage.setItem('nightagent.flow.view.queue', 'list');
+    render(ChainTab, { props: { queue: four, next: closed } });
+    expect(list()).toBeInTheDocument();
+    expect(canvas()).not.toBeInTheDocument();
+  });
+
   it('shows the answer preview and report state when a step finishes', async () => {
     const active = run('test-run', [step('work.md', 'running')]);
     vi.mocked(fetch).mockImplementation(async () => new Response('First line of the answer\nSecond line'));
@@ -137,6 +195,8 @@ describe('ChainTab', () => {
     const status = view.container.querySelector<HTMLElement>('[data-chain-status]')!;
 
     expect(within(status).getByRole('link', { name: working.id })).toHaveAttribute('href', `#run/${working.id}`);
+    // On a phone the link is a target of 44 px.
+    expect(within(status).getByRole('link', { name: working.id })).toHaveClass('max-tab:min-h-11');
     expect(status).toHaveTextContent('1 of 3 steps finished');
     expect(status).toHaveTextContent('Since 00:00');
     await user.click(within(status).getByRole('button', { name: 'Pause' }));

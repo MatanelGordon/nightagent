@@ -42,6 +42,7 @@ const routes = [
   ['#schedules/new', 'schedule-new', 'New schedule'],
   ['#schedules/shell', 'schedule', 'Schedule', 'Shell browser check'],
   ['#schedules/shell/edit', 'schedule-edit', 'Edit schedule', 'Edit Shell browser check'],
+  ['#settings/projects', 'settings', 'Settings'],
   ['#settings', 'settings', 'Settings'],
   ['#settings/sources', 'settings', 'Settings'],
   ['#settings/models', 'settings', 'Settings'],
@@ -57,6 +58,7 @@ const routes = [
 const moved = [
   ['#responses', '#runs'],
   ['#prompts/history', '#runs/prompts'],
+  ['#projects', '#settings/projects'],
   ['#logs?range=hour', '#activity?range=hour'],
 ];
 const sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
@@ -316,17 +318,24 @@ async function checkBase(browser, temp, port, basePath) {
         if (heading) await page.getByRole('heading', {name: heading, exact: true}).waitFor();
         assert.equal(
           await page.locator('[data-page-title]').innerText(),
-          // The bar names a step, its report and its page by the step; the others by the route table.
+          // The bar names a step, its report and its page by the step, a run by its id; the others by the route table.
           ['step', 'report', 'page'].includes(route)
             ? decodeURIComponent(hash.split('/')[2])
-            : title,
+            : route === 'run'
+              ? decodeURIComponent(hash.split('/')[1])
+              : title,
           `${basePath || '/'} ${hash || '(empty)'}`,
         );
         assert.equal(
           await page.title(),
+          // A page of a run names the run, a page of a step the step before it; a viewer says what it shows.
           ['run', 'night'].includes(route)
             ? `${hash.split('/')[1]} · Runs · NightAgent`
-            : `${title} · NightAgent`,
+            : ['step', 'report', 'page'].includes(route)
+              ? [hash.split('/')[2], ...(route === 'step' ? [] : [title]), hash.split('/')[1]].join(
+                  ' · ',
+                ) + ' · Runs · NightAgent'
+              : `${title} · NightAgent`,
         );
         const layout = await page.locator('main').evaluate((main) => {
           // An address that names a section opens scrolled to it on a phone; the gutter is measured from the top.

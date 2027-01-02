@@ -114,9 +114,8 @@ func (f *eventFeed) take(r record) {
 	f.changed = make(chan struct{})
 }
 
-// once lets a step end once for each time it runs. A canceled step whose worker
-// then fails, or one that was not started and is then skipped, has a second
-// record, which only says that the run changed.
+// once lets a step end once for each time it runs. One that was not started and
+// is then skipped has a second record, which only says that the run changed.
 func (f *eventFeed) once(e *feedEvent) {
 	step := job{e.Run, e.Step}
 	switch {

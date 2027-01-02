@@ -91,19 +91,19 @@ func (e *engine) chainTakesBack(r *run, back []int, now time.Time) (map[string]s
 		ids[p.Name], staged[entry.ID] = entry.ID, folder
 		entry.Name = freePromptName(p.Name, names)
 		names[foldedName(entry.Name)] = true
-		// A step with several parents keeps them all, since it is told of every
-		// answer. The only parent of a step is dropped once it is done.
-		join := len(parents[i])+len(p.AfterSteps) > 1
+		// A step keeps every parent that is not gone, done or not: a parent can be
+		// run again, and the prompt must then wait for it, or be held when that
+		// Retry is canceled. A parent that goes back too stays in After; any other
+		// is a link to a step of the run, then those of earlier runs.
 		for _, parent := range parents[i] {
-			switch other := r.Steps[parent]; {
-			case slices.Contains(back, parent):
+			if other := r.Steps[parent]; slices.Contains(back, parent) {
 				entry.After = append(entry.After, "step:"+other.Name)
-			case join || other.Status != "done":
+			} else {
 				entry.AfterSteps = append(entry.AfterSteps, stepRef{r.ID, other.Name})
 			}
 		}
 		for _, ref := range p.AfterSteps {
-			if join && e.stepLink(ref).status != "gone" {
+			if e.stepLink(ref).status != "gone" {
 				entry.AfterSteps = append(entry.AfterSteps, ref)
 			}
 		}

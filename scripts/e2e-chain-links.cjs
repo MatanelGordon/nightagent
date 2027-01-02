@@ -46,6 +46,8 @@ async function linked(service) {
   const {context, host, api, state} = service;
   const verify = watch(context, host);
   const page = await context.newPage();
+  // The Queue opens as a List with three steps or fewer; this script looks at the Flow.
+  await page.addInitScript(() => localStorage.setItem('nightagent.flow.view.queue', 'flow'));
   const {request, goto, finished, upload, add} = helpers(service, page);
   const queue = async () => (await request('/queue')).entries;
   try {
@@ -222,6 +224,8 @@ async function closing(now, schedule, service) {
   const {context, host, api, state} = service;
   const verify = watch(context, host);
   const page = await context.newPage();
+  // The Queue opens as a List with three steps or fewer; this script looks at the Flow.
+  await page.addInitScript(() => localStorage.setItem('nightagent.flow.view.queue', 'flow'));
   const {request, goto, finished} = helpers(service, page);
   const {text: at} = opening(now, schedule.start);
   try {

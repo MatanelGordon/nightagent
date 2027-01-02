@@ -1,0 +1,300 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"slices"
+	"time"
+)
+
+// projectItem is a project as it is stored, with what is computed for each
+// answer.
+type projectItem struct {
+	project
+	Status projectStatus `json:"status"`
+}
+
+type projectStatus struct {
+	Folder string `json:"folder"` // ok, missing, unreadable or unchecked
+}
+
+// projectFolderStatus is the word of status.folder for a state of
+// lookAtFolder. A folder that did not answer was not checked.
+func projectFolderStatus(state string) string {
+	switch state {
+	case folderReady, folderReadOnly:
+		return "ok"
+	case folderMissing:
+		return "missing"
+	case folderNotFolder, folderDenied:
+		return "unreadable"
+	}
+	return "unchecked"
+}
+
+// projectsAPI answers GET and POST /api/projects, and GET and DELETE
+// /api/projects/{id}. It takes the engine lock only for short looks at the
+// list in memory, because a folder of a project can be on a share that does
+// not answer.
+func (e *engine) projectsAPI(w http.ResponseWriter, r *http.Request, parts []string) {
+	e.mu.Lock()
+	s, pending := e.s, e.pending
+	e.mu.Unlock()
+	switch {
+	case len(parts) == 0 && r.Method == http.MethodGet:
+		e.listProjects(w, r)
+	case len(parts) == 0 && r.Method == http.MethodPost:
+		e.addProject(w, r, s, pending)
+	case len(parts) == 1 && r.Method == http.MethodGet:
+		e.getProject(w, r, parts[0])
+	case len(parts) == 1 && r.Method == http.MethodDelete:
+		e.removeProject(w, r, parts[0])
+	default:
+		respondError(w, r, newScheduleError(http.StatusNotFound, "not_found", "This project route does not exist."))
+	}
+}
+
+// projectAddressID refuses an ID in the address that no project can have.
+func projectAddressID(id string) error {
+	if !sourceIDPattern.MatchString(id) {
+		return invalidRequest("Invalid project ID.")
+	}
+	return nil
+}
+
+// listedStates is what ?state= lists. Without it the list has the projects
+// that are neither trashed nor removed.
+func listedStates(r *http.Request) (func(project) bool, error) {
+	states, given := r.URL.Query()["state"]
+	switch {
+	case !given:
+		return func(p project) bool { return p.State != projectStateTrashed && p.State != projectStateRemoved }, nil
+	case len(states) == 1 && (states[0] == projectStateRemoved || states[0] == projectStateTrashed):
+		return func(p project) bool { return p.State == states[0] }, nil
+	}
+	return nil, invalidRequest("The state is removed or trashed. Leave it out to list the projects in use.")
+}
+
+func (e *engine) listProjects(w http.ResponseWriter, r *http.Request) {
+	show, err := listedStates(r)
+	if err != nil {
+		respondError(w, r, err)
+		return
+	}
+	disk, err := e.projectsNow()
+	if err != nil {
+		respondError(w, r, err)
+		return
+	}
+	w.Header().Set("ETag", projectsTag(disk))
+	respond(w, projectsView(r.Context(), disk, show))
+}
+
+func (e *engine) getProject(w http.ResponseWriter, r *http.Request, id string) {
+	if err := projectAddressID(id); err != nil {
+		respondError(w, r, err)
+		return
+	}
+	disk, err := e.projectsNow()
+	if err != nil {
+		respondError(w, r, err)
+		return
+	}
+	i := slices.IndexFunc(disk.Projects, func(p project) bool { return p.ID == id })
+	if i < 0 {
+		respondError(w, r, projectNotFound())
+		return
+	}
+	w.Header().Set("ETag", projectTag(disk.Projects[i]))
+	respond(w, projectItems(r.Context(), disk.Projects[i:i+1])[0])
+}
+
+func projectNotFound() *scheduleError {
+	return newScheduleError(http.StatusNotFound, "not_found", "This project does not exist.")
+}
+
+// projectItems adds the state of the folder to each project. The folders are
+// looked at together, each for no longer than folderCheckTime. The folder of a
+// removed project is not looked at.
+func projectItems(ctx context.Context, projects []project) []projectItem {
+	paths := []string{}
+	for _, p := range projects {
+		if p.State != projectStateRemoved {
+			paths = append(paths, p.Path)
+		}
+	}
+	facts := lookAtProjectFolders(ctx, paths)
+	items := make([]projectItem, len(projects))
+	for i, p := range projects {
+		status := "unchecked"
+		if p.State != projectStateRemoved {
+			status = projectFolderStatus(facts[p.Path].state)
+		}
+		items[i] = projectItem{project: p, Status: projectStatus{Folder: status}}
+	}
+	return items
+}
+
+// projectsView is the list answer. Nothing fills machines, managed_root, disk
+// and issue yet.
+func projectsView(ctx context.Context, disk projectsDisk, show func(project) bool) map[string]any {
+	shown := slices.DeleteFunc(slices.Clone(disk.Projects), func(p project) bool { return !show(p) })
+	return map[string]any{"items": projectItems(ctx, shown), "machines": []string{}, "managed_root": "", "disk": nil, "issue": nil}
+}
+
+// errNotSaved is what a change returns to leave the file as it is without
+// refusing the request.
+var errNotSaved = errors.New("nothing to save")
+
+// changeProjects lets one change at a time run. change gets a copy of the
+// list and returns the next one, which is saved, and only then is the list in
+// memory replaced. A save that fails leaves the list as it was, and the
+// fault of failProjects stops every later request until a restart.
+func (e *engine) changeProjects(action string, change func(projectsDisk) (projectsDisk, error)) (projectsDisk, error) {
+	e.projectSaves.Lock()
+	defer e.projectSaves.Unlock()
+	disk, err := e.projectsNow()
+	if err != nil {
+		return disk, err
+	}
+	next, err := change(disk)
+	if errors.Is(err, errNotSaved) {
+		return disk, nil
+	}
+	if err != nil {
+		return disk, err
+	}
+	e.mu.Lock()
+	s := e.s
+	e.mu.Unlock()
+	if err = writeProjects(s, next); err != nil {
+		e.failProjects(s, err, action)
+		return disk, err
+	}
+	e.mu.Lock()
+	e.projects = next
+	e.mu.Unlock()
+	return next, nil
+}
+
+// addProject checks the body and appends the project under projectSaves, so
+// an add needs no tag: two at the same time are both kept, and the second of
+// two with one ID or one folder is refused. With dry_run nothing is written.
+func (e *engine) addProject(w http.ResponseWriter, r *http.Request, s, pending *settings) {
+	started := time.Now()
+	var in projectInput
+	if err := readScheduleBody(w, r, &in); err != nil {
+		respondError(w, r, err)
+		return
+	}
+	from, err := projectSource(in.From)
+	if err != nil {
+		respondError(w, r, err)
+		return
+	}
+	wanted, err := projectOf(in)
+	if err != nil {
+		respondError(w, r, err)
+		return
+	}
+	var added projectAdded
+	_, err = e.changeProjects("add", func(disk projectsDisk) (projectsDisk, error) {
+		// The ID comes first, so that no answer about the folder hides that it is taken.
+		if err := projectIDTaken(disk.Projects, wanted.ID); err != nil {
+			return disk, err
+		}
+		// The folder can be on a share that does not answer, so the look at it
+		// has a time limit, and with it the time that the lock is held.
+		checked, err := inFolderTime(r.Context(), "project "+from, func(ctx context.Context) (projectAdded, error) {
+			return checkProject(ctx, s, pending, disk.Projects, wanted, from)
+		})
+		added = checked
+		switch {
+		case err != nil:
+			return disk, err
+		case in.DryRun:
+			return disk, errNotSaved
+		}
+		return projectsDisk{Version: projectsVersion, Projects: append(disk.Projects, added.project)}, nil
+	})
+	if err != nil {
+		respondError(w, r, err)
+		return
+	}
+	if !in.DryRun {
+		emitProjectCreated(added.project, time.Since(started))
+		w.Header().Set("ETag", projectTag(added.project))
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+	}
+	respond(w, added)
+}
+
+// projectRemoval is the body of DELETE /api/projects/{id}. Without files the
+// folder is kept.
+type projectRemoval struct {
+	Files *string `json:"files"`
+}
+
+// removeProject marks the project removed and keeps its entry, so that its
+// ID is never used again. The folder is not touched.
+func (e *engine) removeProject(w http.ResponseWriter, r *http.Request, id string) {
+	if err := projectAddressID(id); err != nil {
+		respondError(w, r, err)
+		return
+	}
+	var in projectRemoval
+	if err := readScheduleBody(w, r, &in); err != nil {
+		respondError(w, r, err)
+		return
+	}
+	files := "keep"
+	if in.Files != nil {
+		files = *in.Files
+	}
+	if files != "keep" && files != "trash" {
+		respondError(w, r, fieldError("invalid_project", "files", "The files are kept or trashed. Send files keep."))
+		return
+	}
+	sent, err := requiredTag(r)
+	if err != nil {
+		respondError(w, r, err)
+		return
+	}
+	var gone project
+	disk, err := e.changeProjects("remove", func(disk projectsDisk) (projectsDisk, error) {
+		i := slices.IndexFunc(disk.Projects, func(p project) bool { return p.ID == id && p.State != projectStateRemoved })
+		switch {
+		case i < 0:
+			return disk, projectNotFound()
+		case projectTag(disk.Projects[i]) != `"`+sent+`"`:
+			return disk, newScheduleError(http.StatusPreconditionFailed, "revision_changed", "This project changed since it was opened. Read it again and repeat your change.")
+		case files == "trash" && disk.Projects[i].Managed:
+			return disk, fieldError("invalid_project", "files", "This release cannot move a folder to the trash yet. Send files keep.")
+		case files == "trash":
+			return disk, newScheduleError(http.StatusConflict, "not_managed", "NightAgent did not make this folder, so it does not move it to the trash. Send files keep.").at("files")
+		}
+		gone = disk.Projects[i]
+		next := slices.Clone(disk.Projects)
+		next[i].State = projectStateRemoved
+		return projectsDisk{Version: projectsVersion, Projects: next}, nil
+	})
+	if err != nil {
+		respondError(w, r, err)
+		return
+	}
+	events.emit(projectRemoved, where{}, gone.Name+" was removed from the projects", fields{"project": gone.ID, "name": gone.Name, "files_kept": true})
+	w.Header().Set("ETag", projectsTag(disk))
+	respond(w, projectsView(r.Context(), disk, func(p project) bool { return p.State != projectStateTrashed && p.State != projectStateRemoved }))
+}
+
+// emitProjectCreated logs an add that was saved. It has no description,
+// context or path.
+func emitProjectCreated(p project, took time.Duration) {
+	data := fields{"project": p.ID, "name": p.Name, "kind": p.Origin.Kind, "managed": p.Managed, "duration_ms": took.Milliseconds()}
+	if p.Temporary != nil {
+		data["temporary_days"] = p.Temporary.Days
+	}
+	events.emit(projectCreated, where{}, p.Name+" was added to the projects", data)
+}

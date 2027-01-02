@@ -144,9 +144,9 @@ func TestFanOutClosingTime(t *testing.T) {
 	})
 }
 
-// TestFanOutClosingDoneParent: a step with several parents goes back to the
-// chain with all of them, also those that are done, so that it is told of
-// every answer in the next run.
+// TestFanOutClosingDoneParent: a step goes back to the chain with all its
+// parents, also those that are done, so that it is told of every answer in the
+// next run and waits for a parent that is run again.
 func TestFanOutClosingDoneParent(t *testing.T) {
 	t.Run("a diamond with one sibling done", func(t *testing.T) {
 		e, s := chainEngine(t, nil)
@@ -161,7 +161,7 @@ func TestFanOutClosingDoneParent(t *testing.T) {
 		e.mu.Lock()
 		right, join := e.queue.Entries[0], e.queue.Entries[1]
 		e.mu.Unlock()
-		if len(right.After)+len(right.AfterSteps) != 0 || !slices.Equal(join.After, []string{right.ID}) || !slices.Equal(join.AfterSteps, []stepRef{{run, "left.md"}}) {
+		if len(right.After) != 0 || !slices.Equal(right.AfterSteps, []stepRef{{run, "root.md"}}) || !slices.Equal(join.After, []string{right.ID}) || !slices.Equal(join.AfterSteps, []stepRef{{run, "left.md"}}) {
 			t.Fatalf("what went back: %+v, %+v", right, join)
 		}
 		advanceRun(t, e, saturday(s, "07:30:01"))
@@ -192,7 +192,7 @@ func TestFanOutClosingDoneParent(t *testing.T) {
 		e.mu.Lock()
 		defer e.mu.Unlock()
 		e.advance(e.runs[0], false, saturday(s, "07:30:00"))
-		if join, single := e.queue.Entries[0], e.queue.Entries[1]; !slices.Equal(join.AfterSteps, refs) || len(single.AfterSteps) != 0 {
+		if join, single := e.queue.Entries[0], e.queue.Entries[1]; !slices.Equal(join.AfterSteps, refs) || !slices.Equal(single.AfterSteps, refs[1:]) {
 			t.Fatalf("what went back: %+v, %+v", join, single)
 		}
 	})

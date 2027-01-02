@@ -67,10 +67,8 @@ async function exercise({context, app, api}) {
     assert.equal(second.entry.requires_success, false, 'a new prompt runs anyway by default');
     await page.goto(app + '#prompts');
 
-    const list = page.getByRole('list', {
-      name: phone ? 'Queue as a vertical flow' : 'Queue as a list',
-      exact: true,
-    });
+    // Two steps: the Queue opens as a List, and that is the list a phone shows, since it has no toggle.
+    const list = page.getByRole('list', {name: 'Queue as a list', exact: true});
     const toggle = list.getByRole('switch', {name: NAME, exact: true});
     const view = (name) => page.getByRole('button', {name, exact: true}).click();
     const shows = (value) =>
