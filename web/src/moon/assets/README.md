@@ -1,6 +1,6 @@
 # Moon assets
 
-Pictures of the Moon for Moon mode. Nothing imports them yet; the scene and the plain view will.
+Pictures of the Moon for Moon mode: the scene wraps them around its moons, and the posters are the plain view.
 
 Source: the NASA CGI Moon Kit, prepared for the prototype (same bytes).
 Credit: NASA's Scientific Visualization Studio, Ernie Wright (USRA), Noah Petro (NASA/GSFC).

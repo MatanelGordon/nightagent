@@ -98,14 +98,14 @@ function tracksOf(layer: HTMLElement, app: Element | null, frame: Element): Trac
   ];
 }
 
-/** animate is for tests only: jsdom has no Web Animations API. */
-export function createTransmission(layer: HTMLElement, { animate }: { animate?: Animate } = {}): Transmission {
+/** animate is for tests only: jsdom has no Web Animations API. reduced: the owner's own choice, in place of the system's. */
+export function createTransmission(layer: HTMLElement, { animate, reduced: asked }: { animate?: Animate; reduced?: () => boolean } = {}): Transmission {
   let playing: Animation[] = [];
   let plain = false; // Only the layer fades: reduced motion, or there is no frame.
   let way: Way = 'open';
   let waiting: Array<(arrived: boolean) => void> = [];
 
-  const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reduced = asked ?? (() => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
   const progress = () => (playing.length ? Math.min(1, Math.max(0, Number(playing[0].currentTime ?? 0) / LENGTH)) : 0);
   const answer = (arrived: boolean) => { const all = waiting; waiting = []; for (const resolve of all) resolve(arrived); };
   const cancel = () => { for (const one of playing) { one.onfinish = null; one.cancel(); } playing = []; };
