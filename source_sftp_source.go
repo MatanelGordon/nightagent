@@ -30,10 +30,11 @@ type sftpSource struct {
 	outputs   string // the answers folder, or empty
 	claimMode string // sftpClaimAuto or sftpClaimAtomic
 
-	mu       sync.Mutex // guards pool, closed, held and instance; never held during I/O
+	mu       sync.Mutex // guards pool, closed, held, rests and instance; never held during I/O
 	pool     sftpPooler
 	closed   bool
 	held     map[string]string // the claimed prompts of the last listing, each with its claim folder
+	rests    map[string]bool   // the claimed files that the last Begin found to have run and only kept for their rest; never changed in place
 	instance string            // this NightAgent, as its last start named it
 
 	// kept is the source whose pool this one uses instead of its own: the one

@@ -26,9 +26,9 @@ func TestSFTPClaimOfARunIsRemovedAtBegin(t *testing.T) {
 	server.wantFiles(t, "/prompts/1b-two.md=2")
 	sftpClaimWantList(t, again, "1b-two.md")
 	server.do(t, func(conn *sftpConn) {
-		// The folder of the instance stays: another source may be using it. In it is
-		// only the one of the new start, which gave the time of the server.
-		if infos, err := conn.ReadDir("/prompts/.nightagent/claims/one"); err != nil || len(infos) != 1 || infos[0].Name() != "next.drop" {
+		// The folder of the instance stays: another source may be using it. The one
+		// that gave the time of the server is gone again.
+		if infos, err := conn.ReadDir("/prompts/.nightagent/claims/one"); err != nil || len(infos) != 0 {
 			t.Fatalf("folders left: %d, %v", len(infos), err)
 		}
 	})
