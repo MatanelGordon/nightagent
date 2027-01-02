@@ -15,6 +15,8 @@
   export let picked = new Set<string>();
   export let displayName = '';
   export let summary = '';
+  // takesTurns: the prompt works in a project, where prompts that share it wait for each other.
+  export let takesTurns = false;
   export let onpick: (id: string) => void = () => undefined;
   // requires: the new prompt runs only if what it waits for succeeded. It can be set once something is picked.
   export let requires = false;
@@ -22,7 +24,7 @@
 
   // The new prompt stands on a line of its own when nothing is picked, and behind steps whose lines go on already.
   $: ownChain = !lineGoesOn(queue, picked);
-  $: hints = fixed ? [] : splitHints(queue, picked);
+  $: hints = fixed ? [] : splitHints(queue, picked, takesTurns);
   $: lanes = graphLanes(queue, ownChain);
   $: nodes = graphNodes(queue, picked, ownChain, displayName, next);
   $: steps = queue.steps ?? [];

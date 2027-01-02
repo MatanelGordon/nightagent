@@ -1,11 +1,15 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const {mkdir, mkdtemp, realpath, rename, rm} = require('node:fs/promises');
+const {tmpdir} = require('node:os');
+const path = require('node:path');
 const {atRest, until} = require('./e2e-locator.cjs');
 const {checkCanvas} = require('./e2e-screenshot-support.cjs');
 const {dailySchedule, opening, withService} = require('./e2e-schedule-support.cjs');
 const {launch} = require('./e2e-browser.cjs');
 
+const screenshots = process.env.NIGHTAGENT_SCREENSHOTS || '';
 const firstPort = Number(process.env.NIGHTAGENT_E2E_SCHEDULE_PORT || 18380);
 
 async function runCase(browser, basePath, port) {
@@ -228,12 +232,171 @@ async function runCase(browser, basePath, port) {
   });
 }
 
+// Where a prompt works: picked in Add a prompt, where the text stays as it is, and in the editor of a schedule,
+// where only the project key of its text changes. At a desk and at a phone.
+async function runPickers(browser, port) {
+  const folders = await realpath(await mkdtemp(path.join(tmpdir(), 'nightagent-pickers-')));
+  const shop = path.join(folders, 'shop');
+  await mkdir(shop);
+  const options = {
+    basePath: '',
+    port,
+    schedule: dailySchedule(),
+    viewport: {width: 1440, height: 1000},
+    more: {recurring: {enabled: true}},
+  };
+  try {
+    await withService(browser, options, async ({context, app, api}) => {
+      const errors = [];
+      const page = await context.newPage();
+      page.on('pageerror', (error) => errors.push(String(error)));
+      page.on('console', (message) => {
+        if (message.type() === 'error') errors.push(message.text());
+      });
+      const read = async (address) => await (await context.request.get(api + address)).json();
+      const fits = async (what) =>
+        assert.ok(
+          await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+          what + ' is wider than the page',
+        );
+      const picture = async (name) => {
+        if (screenshots) await page.screenshot({path: path.join(screenshots, name + '.png')});
+      };
+      const where = page.getByLabel('Where it works');
+
+      for (const [size, viewport] of [
+        ['desktop', {width: 1440, height: 1000}],
+        ['phone', {width: 390, height: 844}],
+      ]) {
+        const first = size === 'desktop';
+        await page.setViewportSize(viewport);
+        await page.goto(app + '#prompts/add');
+        await page.getByRole('heading', {name: 'Add a prompt'}).waitFor();
+        const text = '---\n# mine\nmodel: opus\noutput_dir: /srv/reports\n---\nWork in the shop.';
+        await page.getByLabel('Name', {exact: true}).fill(size);
+        await page.getByLabel('Prompt text').fill(text);
+        await where.waitFor();
+        assert.equal(await where.locator('option:checked').innerText(), 'None: plain folder');
+
+        if (first) {
+          // No project exists yet: the picker makes the first one, and picks it.
+          await page.getByRole('button', {name: 'New project…'}).click();
+          const sheet = page.getByRole('dialog', {name: 'New project'});
+          await sheet.getByLabel('Folder', {exact: true}).fill(shop);
+          await sheet.getByLabel('Name', {exact: true}).fill('Web shop');
+          await sheet.getByRole('button', {name: 'Create project'}).click();
+          await sheet.waitFor({state: 'detached'});
+        } else {
+          // Escape closes the sheet and not the page below it.
+          await page.getByRole('button', {name: 'New project…'}).click();
+          const sheet = page.getByRole('dialog', {name: 'New project'});
+          await sheet.waitFor();
+          await page.keyboard.press('Escape');
+          await sheet.waitFor({state: 'detached'});
+          await where.selectOption({label: 'Web shop'});
+        }
+        await until(
+          'the project to be picked',
+          async () => (await where.inputValue()) === 'id:web-shop',
+        );
+        await page.getByText('has no effect with a project').waitFor();
+        await page.getByText(/Save draft and Put back do not keep it/).waitFor();
+        await fits('Add a prompt at ' + size);
+        await picture('picker-add-' + size);
+
+        // A folder that is away is a warning of the check, and no refusal.
+        await rename(shop, shop + '-away');
+        await where.selectOption('none');
+        await where.selectOption('id:web-shop');
+        await page.getByText(/The project web-shop cannot be used now/).waitFor();
+        await fits('The warning at ' + size);
+        await picture('picker-warning-' + size);
+        await rename(shop + '-away', shop);
+        await where.selectOption('none');
+        // The warning goes as soon as something is picked, so the answer itself is what says that there is none.
+        const checked = page.waitForResponse((response) => {
+          const sent = response.request();
+          if (sent.method() !== 'POST' || !response.url().endsWith('/api/queue')) return false;
+          const body = sent.postDataJSON();
+          return body.dry_run === true && body.project?.id === 'web-shop';
+        });
+        await where.selectOption('id:web-shop');
+        assert.deepEqual((await (await checked).json()).warnings ?? [], []);
+        await page
+          .getByText(/The project web-shop cannot be used now/)
+          .waitFor({state: 'detached'});
+
+        const add = page.getByRole('button', {name: 'Add to queue', exact: true});
+        await until('the prompt to be ready', () => add.isEnabled());
+        await add.click();
+        await page
+          .getByRole('region', {name: 'Notices'})
+          .getByText(size + '.md was added.')
+          .waitFor();
+        const entry = (await read('/queue')).entries.find((item) => item.name === size + '.md');
+        assert.deepEqual(entry.project, {use: 'project', id: 'web-shop'});
+        assert.equal(
+          (await read('/queue/' + entry.id)).content,
+          text,
+          'the choice changed the text',
+        );
+
+        // The schedule: only the one line of the front matter is new.
+        const name = 'Shop ' + size;
+        await page.goto(app + '#schedules/new');
+        await page.getByLabel('Name', {exact: true}).fill(name);
+        const plain =
+          '---\n# who: the night team\nmodel:   opus # the big one\n---\nCheck the shop.';
+        const prompt = page.getByLabel('Prompt', {exact: true});
+        await prompt.fill(plain);
+        await where.selectOption({label: 'Web shop'});
+        const named = plain.replace('\n---\nCheck', '\nproject: web-shop\n---\nCheck');
+        assert.equal(await prompt.inputValue(), named);
+        await fits('The schedule editor at ' + size);
+        await where.scrollIntoViewIfNeeded();
+        await picture('picker-schedule-' + size);
+        await page.getByRole('button', {name: 'Create schedule'}).click();
+        const id = 'shop-' + size;
+        await page.waitForURL(new RegExp('#schedules/' + id + '$'));
+        const saved = await read('/schedules/' + id);
+        assert.equal(saved.prompt, named);
+        assert.ok(
+          !JSON.stringify(saved.settings).includes('project'),
+          'the settings name the project',
+        );
+
+        await page.goto(app + '#schedules');
+        await page.getByRole('link', {name: 'Web shop'}).first().waitFor();
+        await fits('Schedules at ' + size);
+        await picture('picker-schedules-' + size);
+
+        await page.goto(app + '#schedules/' + id + '/edit');
+        await until(
+          'the schedule to name its project',
+          async () => (await where.inputValue()) === 'id:web-shop',
+        );
+        await where.selectOption('none');
+        assert.equal(await prompt.inputValue(), plain);
+        await page.getByRole('button', {name: 'Save', exact: true}).click();
+        await page.waitForURL(new RegExp('#schedules/' + id + '$'));
+        assert.equal((await read('/schedules/' + id)).prompt, plain);
+      }
+      assert.deepEqual(errors, []);
+    });
+  } finally {
+    await rm(folders, {recursive: true, force: true});
+  }
+}
+
 async function main() {
   const browser = await launch();
   try {
+    await runPickers(browser, firstPort + 2);
     await runCase(browser, '', firstPort);
     await runCase(browser, '/night', firstPort + 1);
-    console.log('Adding prompts to the chain passed in the browser under / and /night/.');
+    console.log(
+      'Adding prompts, with and without a project, passed in the browser under / and /night/.',
+    );
   } finally {
     await browser.close();
   }

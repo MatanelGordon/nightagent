@@ -8,6 +8,7 @@ export type ScheduleSummary = {
   id: string; name: string; revision: string; enabled: boolean; timezone: string; type: string; summary: string;
   state: string; next_at?: string | null; last_run?: RunRef | null; active_run?: RunRef | null; blocking_run_id?: string; issue?: ScheduleIssue | null;
   schedule?: Rule | null;
+  project?: { id: string; name?: string; problem?: string };
 };
 export type Capabilities = {
   enabled: boolean; scripts_enabled: boolean; service_timezone: string; default_time: string;

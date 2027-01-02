@@ -148,6 +148,17 @@ describe('what a new prompt can wait for, as a graph', () => {
     const queue: QueueState = { ...queued, entries: [plan, ...followers], chains: [], steps: [{ ...building, followed_by }] };
     expect(splitHints(queue, new Set([followed_by.length ? stepKey(building) : plan.id]))).toEqual(hints);
   });
+  it.each([
+    ['one follower', ['build.md'], '1a plan.md already has a next step: 2a build.md. Both start when it ends, side by side if a lane is free and they do not work in the same project.'],
+    ['two followers', ['build.md', 'docs.md'], '1a plan.md already has next steps: 2a build.md and 2b docs.md. All start when it ends, side by side while lanes are free, but one after the other in the same project.']
+  ])('adds what a project means when the prompt takes turns: %s', (_, names, hint) => {
+    const followers = names.map((name, index) => ({ ...tail, id: `f${index}`, name, chain: 'abcde'[index], label: `2${'abcde'[index]}`, after: [plan.id] }));
+    const queue: QueueState = { ...queued, entries: [plan, ...followers], chains: [] };
+    expect(splitHints(queue, new Set([plan.id]), true)).toEqual([hint]);
+    expect(splitHints(queue, new Set([plan.id]), false)).toEqual(splitHints(queue, new Set([plan.id])));
+    expect(splitHints(queue, new Set([plan.id]), false)[0]).not.toContain('project');
+  });
+
 
   it('says of a join behind a followed step that it runs beside the next step, once all it waits for has ended', () => {
     const other = { ...tail, id: '4444444444444444', name: 'other.md', chain: 'c', label: '1c' };

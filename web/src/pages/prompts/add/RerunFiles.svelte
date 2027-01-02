@@ -19,7 +19,8 @@
   const pageActive = resolveLoadsOnDestroy();
 
   let loadedFor = '';
-  let details: Record<string, HistoryDetail> = {};
+  // details: what the kept prompts say, for the page to use as well.
+  export let details: Record<string, HistoryDetail> = {};
   let problems: Record<string, string> = {};
   let open = new Set<string>();
 

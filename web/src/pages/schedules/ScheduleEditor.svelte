@@ -13,6 +13,10 @@
   import WeekdayPicker from '../settings/WeekdayPicker.svelte';
   import { weekdays, type Weekday } from '../settings/schedule-window';
   import PromptEditor from '../../lib/ui/PromptEditor.svelte';
+  import ProjectPicker from '../prompts/project/ProjectPicker.svelte';
+  import ScheduleOutput from './ScheduleOutput.svelte';
+  import { readKey, writeKey } from '../../lib/queue/front-matter';
+  import type { ProjectChoice } from '../../lib/queue';
   import Segmented from '../../lib/ui/Segmented.svelte';
   import Switch from '../../lib/ui/Switch.svelte';
   import TimeZone from '../../lib/ui/TimeZone.svelte';
@@ -43,6 +47,7 @@
   let script = exampleScript;
   let prompt = '';
   let promptError = '';
+  let outputError = '';
   let original = '';
   let rawSettings = '';
   let preview: Array<{ at: string }> = [];
@@ -63,6 +68,8 @@
   let loadedHadScript = false;
   let scriptRemovalConfirmed = false;
   let removeScriptOpen = false;
+  // Counts the prompts taken from the saved version: what was picked for the one before is over then.
+  let promptsTaken = 0;
   let conflict: { current: ScheduleDefinition; etag: string; fields: string[] } | null = null;
 
   $: {
@@ -85,14 +92,22 @@
   $: nameInvalid = !name.trim() || Array.from(name.trim()).length > 120;
   $: idInvalid = !/^[a-z0-9][a-z0-9-]{0,62}$/.test(id) || /^(new|preview|con|prn|aux|nul|com[0-9]|lpt[0-9])$/.test(id);
   $: promptProblem = promptError || optionsProblem(prompt);
+  $: projectKey = readKey(prompt, 'project');
+  $: outputKey = readKey(prompt, 'output_dir');
+  $: choice = projectKey.state === 'set' && projectKey.value ? { use: 'project' as const, id: projectKey.value } : undefined;
+  $: projectLocked = projectKey.state === 'unclear' ? 'The front matter of this prompt names its project in a way that only the text can change. Edit it in the prompt below.' : '';
   $: missing = loading || saving ? ''
     : nameInvalid ? 'Enter a name.'
     : !id ? 'Enter a folder ID.'
     : !prompt.trim() ? 'Enter a prompt.'
     : ruleType === 'script' && !script.trim() ? 'Enter the script.'
-    : idInvalid || promptProblem || previewError ? 'Correct the marked field.' : '';
+    : idInvalid || promptProblem || outputError || previewError ? 'Correct the marked field.' : '';
   $: noDays = ruleType === 'weekly' && !days.length;
   $: submitDisabled = loading || saving || !!missing || previewPending;
+
+  // The choice lives only in the text. Picking changes one line of it and nothing else.
+  function edit(text: string) { prompt = text; promptError = ''; }
+  const pickProject = (next: ProjectChoice | undefined) => edit(writeKey(prompt, 'project', next?.use === 'project' ? next.id : null));
 
   function snapshot() {
     return JSON.stringify({ name, id, enabled, timezone, ruleType, at, days, expression, everyCount, everyUnit, anchor, script, prompt, rawSettings });
@@ -226,7 +241,8 @@
       if (snapshot() === submittedSnapshot) window.location.hash = `#schedules/${encodeURIComponent(id)}`;
     } catch (reason) {
       const problem = reason instanceof Error ? reason.message : String(reason);
-      const changed = reason instanceof APIError && (reason.status === 409 || reason.status === 412) && mode === 'edit';
+      // not_ready: the project of the prompt has just gone. The schedule itself is as it was.
+      const changed = reason instanceof APIError && (reason.status === 409 || reason.status === 412) && reason.code !== 'not_ready' && mode === 'edit';
       const notice = changed ? 'This schedule changed while you were editing.' : problem;
       if (!pageActive()) { notify({ tone: 'error', text: notice, key: noticeKey }); return; }
       if (changed) {
@@ -268,7 +284,7 @@
       if (field === 'Time zone') timezone = saved.settings?.timezone ?? timezone;
       if (field === 'Timing' && saved.settings) applyRule(saved.settings.schedule);
       if (field === 'Script') script = saved.script ?? '';
-      if (field === 'Prompt') { prompt = saved.prompt; promptError = ''; }
+      if (field === 'Prompt') { prompt = saved.prompt; promptError = ''; promptsTaken += 1; }
     }
     etag = conflict.etag;
     conflict = null;
@@ -339,7 +355,7 @@
         </div>
 
         <section class="mt-6" aria-labelledby="next-dates"><h2 id="next-dates" class="heading">Next 5 dates</h2>{#if previewPending}<p class="mt-2 text-xs text-muted" role="status">Working out the dates…</p>{:else if previewHint}<p class="mt-2 text-xs text-muted" role="status">{previewHint}</p>{:else if !previewError}<ol class="mt-2 space-y-1">{#each preview as item}<li class="grid min-h-8 grid-cols-[10px_1fr] items-center gap-3"><i class="dot bg-faint"></i><span>{nightly(item.at, { timeZone: timezone })}</span></li>{/each}</ol>{/if}{#each warnings as warning}<p class="mt-1 text-warn">{warning.message}</p>{/each}</section>
-        <div class="mt-6 border-t border-line pt-5"><label class="label" for="schedule-prompt">Prompt</label><div class="mt-1"><PromptEditor id="schedule-prompt" label="Prompt" name="prompt.md" {dirty} body={prompt} required invalid={!!promptProblem} describedby={promptProblem ? 'schedule-prompt-error' : undefined} onedit={(value) => { prompt = value; promptError = ''; }} /></div>{#if promptProblem}<p class="mt-1 text-xs text-bad" id="schedule-prompt-error" role="alert">{promptProblem}</p>{/if}<p class="help mt-1">Markdown with optional model, max_retries, timeout and workdir front matter.</p></div>
+        <div class="mt-6 border-t border-line pt-5"><ProjectPicker id="schedule-project" value={choice} own={{ id: '', from: 'prompt' }} onpick={pickProject} outputDir={outputKey.state === 'set'} locked={projectLocked} />{#key promptsTaken}<ScheduleOutput text={prompt} inProject={projectKey.state === 'set' && !!projectKey.value} onchange={edit} bind:error={outputError} />{/key}<label class="label mt-5 block" for="schedule-prompt">Prompt</label><div class="mt-1"><PromptEditor id="schedule-prompt" label="Prompt" name="prompt.md" {dirty} body={prompt} required invalid={!!promptProblem} describedby={promptProblem ? 'schedule-prompt-error' : undefined} onedit={edit} /></div>{#if promptProblem}<p class="mt-1 text-xs text-bad" id="schedule-prompt-error" role="alert">{promptProblem}</p>{/if}<p class="help mt-1">Markdown with optional model, max_retries, timeout, workdir, project and output_dir front matter.</p></div>
 
         <details class="mt-6 border-t border-line pt-4" open={advancedOpen}><summary class="label cursor-pointer max-tab:py-3.5">Advanced</summary><div class="mt-3"><Field id="schedule-id" label="Folder ID" mono value={id} readonly={mode === 'edit'} onchange={(next) => { id = next; idEdited = true; }} required help="The name of the schedule's folder. It is made from the name and cannot change later." error={id && idInvalid ? 'Use 1 to 63 lowercase letters, digits and dashes. Some names are reserved.' : ''} /></div></details>
 

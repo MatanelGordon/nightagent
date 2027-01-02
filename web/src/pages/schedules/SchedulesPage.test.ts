@@ -709,3 +709,50 @@ describe('the When column', () => {
     expect(await screen.findAllByRole('link', { name: /Build check/ })).toHaveLength(2);
   });
 });
+
+describe('the Project column', () => {
+  const withShop = { ...schedule, id: 'shop-run', name: 'Shop run', project: { id: 'shop', name: 'Web shop' } };
+  const withGone = { ...schedule, id: 'gone-run', name: 'Gone run', project: { id: 'old', problem: 'The project cannot be used: it was removed.' } };
+  beforeEach(() => { vi.stubGlobal('fetch', vi.fn(async () => json({ capabilities, items: [schedule], next_cursor: '' }))); });
+  afterEach(() => vi.unstubAllGlobals());
+  const serve = (items: object[]) => vi.mocked(fetch).mockImplementation(async () => json({ capabilities, items, next_cursor: '' }));
+  const heads = () => screen.getAllByRole('columnheader').map((head) => head.textContent);
+
+  it('is not there when no schedule has a project', async () => {
+    const { container } = render(SchedulesPage);
+    await screen.findAllByRole('link', { name: /Build check/ });
+    expect(heads()).toEqual(['Name', 'When', 'Next due', 'Last run', 'On']);
+    expect(container.querySelectorAll('col')).toHaveLength(5);
+  });
+
+  it('sits between When and Next due, with a link to the project and a dash for the others', async () => {
+    serve([withShop, schedule]);
+    render(SchedulesPage);
+    await screen.findAllByRole('link', { name: /Shop run/ });
+    expect(heads()).toEqual(['Name', 'When', 'Project', 'Next due', 'Last run', 'On']);
+    const links = screen.getAllByRole('link', { name: /Web shop/ });
+    expect(links).toHaveLength(2);
+    expect(links[0]).toHaveAttribute('href', '#project/shop');
+    expect(links[0]).toHaveClass('relative', 'z-10', 'truncate');
+    expect(links[0]).toHaveAttribute('title', 'Web shop');
+    const build = screen.getAllByRole('link', { name: /Build check/ })[1].closest('tr')!;
+    expect(within(build).getByText('—', { selector: '.text-faint' })).toBeInTheDocument();
+  });
+
+  it('shows the ID when the project has no name, and the problem in red, as title and for a reader', async () => {
+    serve([withGone]);
+    render(SchedulesPage);
+    const links = await screen.findAllByRole('link', { name: /old/ });
+    expect(links[0]).toHaveAttribute('href', '#project/old');
+    expect(links[0]).toHaveAttribute('title', 'The project cannot be used: it was removed.');
+    expect(links[0]).toHaveClass('text-bad');
+    expect(screen.getAllByText('The project cannot be used: it was removed.', { selector: '.sr-only' }).length).toBeGreaterThan(0);
+  });
+
+  it('shows the project on the phone card too', async () => {
+    serve([withShop]);
+    render(SchedulesPage);
+    const card = (await screen.findAllByRole('link', { name: /Shop run/ }))[0].closest('li')!;
+    expect(within(card).getByRole('link', { name: /Web shop/  })).toHaveAttribute('href', '#project/shop');
+  });
+});

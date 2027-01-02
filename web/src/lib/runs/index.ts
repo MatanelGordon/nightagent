@@ -1,4 +1,5 @@
 import { APIError, requestJSON } from '../api';
+import type { ProjectChoice } from '../queue/types';
 import type { Run } from '../timeline/run-data';
 
 export type Fetcher = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
@@ -6,9 +7,9 @@ export type StartState = { ok: boolean; code?: string };
 export type RerunInput =
   | { history: { run: string; step: string; content?: string } }
   | { history_steps: { run: string; steps: string[] } };
-export type RunInput = RerunInput
+export type RunInput = (RerunInput
   | { name: string; content: string }
-  | { source: string; file: string; name?: string };
+  | { source: string; file: string; name?: string }) & { project?: ProjectChoice };
 
 const startText: Record<string, string> = {
   nothing_scheduled: 'The queue is empty. Add a prompt first.',
