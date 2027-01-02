@@ -52,7 +52,10 @@
     from = to;
     step = 0;
     place();
-    from = lastPlace.at = open.get(box)?.at ?? to;
+    const at = open.get(box)?.at ?? to;
+    from = lastPlace.at = at;
+    // The place it really got, and not the one that was asked for: the next box starts there and asks who stands there.
+    open.set(box, { at, step, from });
   }
 
   function grab(event: PointerEvent) {

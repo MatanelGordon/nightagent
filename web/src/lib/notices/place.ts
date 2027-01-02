@@ -34,11 +34,11 @@ export function clamp(at: Point, box: Size, seen: View): Point {
 }
 
 // The lowest line a box may reach: the top of the highest bar that is in sight, or the navigation's height above the lower edge.
-// A marked row that scrolls with its page does not count: it moves, and a box beside it must not jump with it.
+// A marked row that is a bar only on a phone does not count where it scrolls with its page: a box must not jump with it.
 export function floor(seen: View): number {
   const edge = seen.y + seen.height;
   const tops = [...document.querySelectorAll(FLOOR)]
-    .filter((bar) => ['fixed', 'sticky'].includes(getComputedStyle(bar).position))
+    .filter((bar) => getComputedStyle(bar).position === 'fixed')
     .map((bar) => bar.getBoundingClientRect())
     .filter((rect) => rect.width > 0 && rect.height > 0 && rect.bottom > seen.y && rect.top < edge)
     .map((rect) => rect.top);

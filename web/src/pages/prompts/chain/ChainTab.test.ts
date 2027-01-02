@@ -138,10 +138,13 @@ describe('ChainTab', () => {
     expect(row).toContainElement(within(dialog).getByRole('link', { name: 'Download original' }));
     expect(row).toContainElement(within(dialog).getByRole('button', { name: 'Remove from the queue' }));
     const classes = row.className.split(/\s+/);
-    // The sheet has p-4: the bar reaches its sides and its lower edge, and only below the tab width.
-    for (const name of ['max-tab:sticky', 'max-tab:bottom-0', 'max-tab:-mx-4', 'max-tab:-mb-4', 'max-tab:border-t', 'max-tab:bg-ink-900', 'max-tab:z-10']) expect(classes).toContain(name);
+    for (const name of ['max-tab:fixed', 'max-tab:inset-x-0', 'max-tab:bottom-0', 'max-tab:border-t', 'max-tab:bg-ink-900', 'max-tab:z-10']) expect(classes).toContain(name);
     expect(classes.some((name) => name.startsWith('max-tab:pb-[') && name.includes('env(safe-area-inset-bottom)'))).toBe(true);
-    expect(classes.filter((name) => /^(sticky|fixed|bottom-|z-)/.test(name))).toEqual([]);
+    // From the tab width on it is a row of the sheet, as before.
+    expect(classes.filter((name) => /^(sticky|fixed|inset-|bottom-|z-)/.test(name))).toEqual([]);
+    // What has the focus or is typed stops above the bar.
+    expect(dialog).toHaveClass('max-tab:scroll-pb-[var(--bar)]');
+    expect(dialog.style.getPropertyValue('--bar')).toMatch(/^\d+px$/);
   });
 
   it('counts every step it draws up to three, keeps the first view while the queue grows, and keeps a stored List', async () => {
@@ -645,6 +648,8 @@ describe('ChainTab', () => {
       }
       return json(queue);
     });
+    const seen: string[] = [];
+    Element.prototype.scrollIntoView = function () { seen.push(this.textContent ?? ''); };
     render(ChainTab, { props: { queue, onrefresh: async () => ({ ...queue, revision: 'bbbbbbbbbbbbbbbb' }) } });
     await user.click(details());
     const dialog = await screen.findByRole('dialog', { name: '2a follow-up.md' });
@@ -653,6 +658,9 @@ describe('ChainTab', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
 
     const conflict = await within(dialog).findByRole('region', { name: 'This prompt changed while you were editing' });
+    // The bar with Save changes lies over the end of the sheet, so the question comes into sight by itself.
+    expect(seen.at(-1)).toContain('This prompt changed while you were editing');
+    Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
     expect(conflict).toHaveTextContent('other-tab.md');
     expect(conflict).toHaveTextContent('# Other tab');
     expect(within(dialog).getByLabelText('File name')).toHaveValue('my-name.md');

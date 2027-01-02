@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
+import { tick } from 'svelte';
 import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { APIError } from '../api';
@@ -272,6 +273,29 @@ describe('the message box', () => {
     await fireEvent(window, new Event('resize'));
     expect(place('Newer')).not.toEqual(place('Older'));
     bar.remove();
+  });
+
+  it('counts a box that was dragged past the edge as the one that holds its place, also when the view grows', async () => {
+    const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get');
+    const seen = (room: number) => vi.stubGlobal('visualViewport', { offsetLeft: 0, offsetTop: 0, width: 390, height: room, addEventListener: vi.fn(), removeEventListener: vi.fn() });
+    seen(500);
+    notify({ tone: 'error', text: 'Dragged' });
+    render(NoticeHost);
+    const [x, y] = place('Dragged');
+    await fireEvent.pointerDown(bar('Dragged'), pointer(x, y));
+    await fireEvent.pointerMove(bar('Dragged'), pointer(16.4, 900.6));
+    await fireEvent.lostPointerCapture(bar('Dragged'), pointer(16.4, 900.6));
+    expect(place('Dragged')).toEqual([16, 372]);
+    height.mockImplementation(function (this: HTMLElement) { return this.textContent?.includes('Higher') ? 190 : 120; });
+    notify({ tone: 'error', text: 'Higher' });
+    await screen.findByText('Higher');
+    seen(844);
+    await fireEvent(window, new Event('resize'));
+    expect(place('Dragged')).toEqual([16, 372]);
+    expect(place('Higher')).not.toEqual([16, 372]);
+    for (const notice of get(notices)) dismiss(notice.id);
+    await tick();
+    vi.unstubAllGlobals();
   });
 
   it('takes no focus, and gives it back to the field the person typed in', async () => {

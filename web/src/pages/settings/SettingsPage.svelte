@@ -421,7 +421,8 @@
 
 <svelte:window on:hashchange={followAddress} on:click|capture={interceptNavigation} />
 
-<section data-route="settings" aria-label={title} class="min-w-0 overflow-x-clip pb-32 max-tab:-mx-4 max-tab:px-4">
+<!-- The list of a phone reaches both edges of the screen (-mx-4), so nothing may clip it at the sides of the page. -->
+<section data-route="settings" aria-label={title} class={`min-w-0 pb-32 ${listed ? 'tab:overflow-x-clip' : 'overflow-x-clip'}`}>
   <h1 class="sr-only">{title}</h1>
   {#if loading}<Empty title="Loading settings…" state="loading" />
   {:else if error && !data}<Notice action="Try again" onclick={load}><p>{error}</p></Notice>

@@ -122,10 +122,11 @@ async function standsAboveSave(page, name) {
   const seen = await atRest('the message box and the Save button', async () => {
     const box = await notice.boundingBox();
     const button = await save.boundingBox();
-    return box && button && {box, button};
+    const bar = await sheet.locator('[data-notice-floor]').boundingBox();
+    return box && button && bar && {box, button, bar};
   });
   await page.unroute(/\/api\/status/);
-  const {box, button} = seen;
+  const {box, button, bar} = seen;
   const window = await page.evaluate(() => ({width: innerWidth, height: innerHeight}));
   assert.ok(
     button.x >= 0 &&
@@ -134,6 +135,7 @@ async function standsAboveSave(page, name) {
       button.y + button.height <= window.height,
     'Save changes is not wholly in the window: ' + JSON.stringify({button, window}),
   );
+  assert.equal(bar.y + bar.height, window.height, 'the bar does not reach the lower edge');
   for (const following of [0, 1, 2, 3]) {
     const end = box.y + box.height + following * 32;
     assert.ok(

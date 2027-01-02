@@ -89,11 +89,9 @@ describe('the place of a message box', () => {
     expect(home(box, { ...low, y: 40 }).y).toBe(40 + EDGE);
   });
 
-  it('takes no notice of a marked row that scrolls with its sheet, and counts one that sticks', () => {
+  it('takes no notice of a marked row that scrolls with its sheet', () => {
     bar(700, { width: 390, height: 64 }, true, 'static');
     expect(floor(phone)).toBe(844 - 64);
-    bar(740, { width: 390, height: 64 }, true, 'sticky');
-    expect(floor(phone)).toBe(740);
   });
 
   it('takes the highest of two bars', () => {
