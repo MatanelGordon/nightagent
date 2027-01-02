@@ -677,36 +677,6 @@ describe('PromptsPage', () => {
     expect(screen.queryByText('dropped.md')).toBeNull();
   });
 
-  it('forgets the edited text of a prompt that is run again when the address leaves Add a prompt', async () => {
-    const normal = mockAPI();
-    const historical = {
-      run: '2026-12-21_2239', step: '1a-archived.md', chain: 'a', slug: 'archived', trigger: 'manual', schedule: '', source: '',
-      rerun_of: null, status: 'done', attempts: 1, started: '2026-12-21T22:39:00Z', finished: '2026-12-21T22:40:00Z',
-      run_finished: '2026-12-21T22:40:00Z', prompt: 'kept', removes_at: '2026-12-28T22:40:00Z', title: 'Archived prompt',
-      bytes: 11, report: '', page: false, output: null, links: {}, content: '# Archived', utf8: true, too_large: false,
-      digest: '1234567890abcdef', options: {}, issue: ''
-    };
-    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
-      if (String(input).endsWith(`/api/history/${historical.run}/${historical.step}`)) return json(historical);
-      return normal(input, init);
-    });
-    const address = runAgainHash({ id: historical.run }, [{ name: historical.step }]);
-    await visit(address);
-    keepEditedText(address, '# Archived, edited');
-    render(PromptsPage, { props: { poll: false } });
-    expect(await screen.findByLabelText('Prompt text')).toHaveValue('# Archived, edited');
-    // Once the kept original is read, the form knows that the text was edited.
-    await waitFor(() => expect(JSON.parse(String(sent().at(-1)?.[1]?.body)).history.content).toBe('# Archived, edited'));
-
-    // The address leaves Add a prompt by a link that openAdd and the tabs never see.
-    await visit('#prompts');
-    await userEvent.setup().click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Discard and leave' }));
-    await screen.findByRole('heading', { name: 'Queue' });
-    await waitFor(() => expect(location.hash).toBe('#prompts'));
-    await visit(address);
-    expect(await screen.findByLabelText('Prompt text')).toHaveValue('# Archived');
-  });
-
   it('asks before the top bar leaves a dirty draft for Add a prompt, and goes there after Discard and leave', async () => {
     const user = userEvent.setup();
     await visit('#runs', '#prompts/waiting');

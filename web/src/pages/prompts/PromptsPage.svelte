@@ -384,10 +384,10 @@
     const hash = () => {
       navigatingTo = '';
       if (!explicitParams) readRoute();
-      // A link of the top bar changes the address without openAdd: a file or an edited text kept for Add a prompt
-      // must not wait for the next visit. Into Add they stay, as openAdd sets the file before the address changes.
+      // The link of the top bar opens Add a prompt without openAdd, so a dropped file is forgotten when the address
+      // leaves it. On the way in it stays: openAdd sets the file before the address changes.
       const address = parseHash(window.location.hash);
-      if (address.id === 'prompts' && address.params.tab !== 'add') { pendingFile = null; initialHistoryContent = null; }
+      if (address.id === 'prompts' && address.params.tab !== 'add') pendingFile = null;
       reload();
     };
     window.addEventListener('hashchange', hash, { capture: true });
