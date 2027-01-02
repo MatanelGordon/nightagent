@@ -23,6 +23,7 @@ mark(here);
 
 // Chromium sends no hashchange for a step in the history to an entry whose query differs as well, other browsers do.
 // Moon mode names its pages in the query, so it says here that such a step was taken; a second telling is dropped.
+// The browser tells of a step before the next one, or not at all, so what was told is forgotten at the next popstate.
 let told: string | null = null;
 export function stepTaken() {
   told = window.location.hash;
@@ -65,6 +66,7 @@ function changed(event: HashChangeEvent) {
 
 // A link to the address that is already shown replaces its entry, and the place is lost with it.
 function visited() {
+  told = null;
   if (window.location.hash !== address) return;
   const place = placeOf(window.history.state);
   if (place === null) mark(here); else here = place;
