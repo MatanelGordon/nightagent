@@ -248,7 +248,7 @@ export async function createStage({ canvas, room, words, look, tuning: firstTuni
   const lost = (event: Event) => { event.preventDefault(); onslow('The graphics card stopped the 3D view.', true); };
   const observer = new ResizeObserver(resize);
   // A font that arrives late, or a hint that changes, makes a word wider while the window keeps its size.
-  const letters = new ResizeObserver(() => { if (gone) return; remeasure(); if (still) draw(); });
+  const letters = new ResizeObserver(() => { if (gone) return; remeasure(); if (still && !paused) draw(); });
 
   async function dispose(): Promise<{ geometries: number; textures: number } | null> {
     if (gone) return null;
