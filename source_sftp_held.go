@@ -175,12 +175,16 @@ func (s *sftpSource) readClaimed(conn *sftpConn, folder, name string) ([]byte, s
 	instance, start := path.Base(path.Dir(folder)), path.Base(folder)
 	full, err := sftpLookFolders(conn, s.folder, sftpOwnFolder, sftpClaimsFolder, instance, start)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, sourceEntry{}, fmt.Errorf("%w: %s", errPromptGone, name)
+		return nil, sourceEntry{}, fmt.Errorf("%w: %s", errPromptGone, conn.named(name))
 	}
 	if err != nil {
 		return nil, sourceEntry{}, err
 	}
-	return sftpRead(conn, full, name, sftpMaxPromptBytes)
+	body, current, err := sftpRead(conn, full, name, sftpMaxPromptBytes)
+	if conn.named(name) != name { // Only then: a password can be a word of NightAgent's own text.
+		err = sftpHide(err, conn.secret)
+	}
+	return body, current, err
 }
 
 // sftpClaimsOn finds the claimed prompts of every instance by their names. What

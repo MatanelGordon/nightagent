@@ -388,7 +388,7 @@ func TestSFTPClaimErrorsHideAFolderWithThePassword(t *testing.T) {
 	for _, entry := range listed {
 		if entry.Held {
 			held++
-			if sftpHolds(entry.HeldBy, password) || !strings.HasSuffix(entry.HeldBy, "claim an entry") {
+			if sftpHolds(entry.HeldBy, password) || !strings.HasSuffix(entry.HeldBy, "claim /prompts/.nightagent/claims/an entry") {
 				t.Errorf("%s is held by %q", entry.Name, entry.HeldBy)
 			}
 		}
@@ -585,6 +585,7 @@ func TestSFTPClaimLateReadHidesThePassword(t *testing.T) {
 	server.onLook(func(method, _ string) error {
 		if method == "Open" {
 			cancel()
+			return sftp.ErrSSHFxFailure // so the read never wins against the end of the time
 		}
 		return nil
 	})

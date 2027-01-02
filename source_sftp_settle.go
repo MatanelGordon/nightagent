@@ -165,12 +165,7 @@ func (s *sftpSource) settleFolder(conn *sftpConn, token, folder string, end func
 // sftpClaimLabel is the name of a claimed file, or a claim folder, for a text.
 // The server knows the password and can list either with it in the name, which
 // no text repeats.
-func sftpClaimLabel(conn *sftpConn, name string) string {
-	if conn.secret != "" && sftpHolds(name, conn.secret) {
-		return "an entry"
-	}
-	return name
-}
+func sftpClaimLabel(conn *sftpConn, name string) string { return conn.named(name) }
 
 // sftpDropFolder removes a folder that was seen to be empty. It may fail: an
 // empty folder does no harm, and the next Begin finds it again.
