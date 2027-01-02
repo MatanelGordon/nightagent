@@ -340,7 +340,7 @@ NightAgent reads `projects.json` once, at the start. If the file cannot be read 
 | Status and code | When |
 | --- | --- |
 | 400 `invalid_request` | An unknown property, a malformed body, tag or ID in the address, or a `state` that is not `removed` or `trashed`. |
-| 403 `denied` | The service account may not open the folder. `fields` names `path`. |
+| 403 `denied` | NightAgent cannot open the folder: the service account may not open it or a folder above it, also when the path is a link that leads there. POST with `dry_run` answers the same. `fields` names `path`. |
 | 404 `not_found` | No project has this ID, the project is removed and DELETE is sent, or the route does not exist. |
 | 409 `id_exists` | Another project has this ID, or a removed one had it. `fields` names `id`. |
 | 409 `folder_taken` | Another project that is not removed has this folder. Capitals do not count: `/srv/Shop` and `/srv/shop` cannot both be projects. Folders are compared where their links lead; the folder of a project that does not answer in time is compared as it is stored. `fields` names `path`. |
