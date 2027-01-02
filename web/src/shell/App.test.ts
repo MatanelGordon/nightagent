@@ -24,7 +24,7 @@ describe('App routing', () => {
   it('has a loader for the page of every route', () => {
     const addresses = [
       '#runs', '#run/r', '#step/r/s', '#report/r/s', '#page/r/s', '#night/r', '#prompts',
-      '#schedules', '#schedules/new', '#schedules/s', '#schedules/s/edit', '#settings', '#activity', '#activity/run/r', '#activity/step/r/s', '#no-such-page'
+      '#schedules', '#schedules/new', '#schedules/s', '#schedules/s/edit', '#settings', '#project/p', '#activity', '#activity/run/r', '#activity/step/r/s', '#no-such-page'
     ];
     const ids = addresses.map((address) => parseHash(address).id);
     expect(new Set(ids).size).toBe(addresses.length);

@@ -40,11 +40,11 @@ describe('the page of one project', () => {
     expect(folder).toHaveTextContent('Existing folder');
     expect(folder).toHaveTextContent('On branch main');
     expect(folder).toHaveTextContent('Several prompts at once');
-    expect(folder).toHaveTextContent('This is where the agent works, not a fence. It can still reach everything that NightAgent’s account can.');
+    expect(folder).toHaveTextContent('This is where the agent will work, not a fence. It can still reach everything that NightAgent’s account can.');
     expect(panel('Context folder')).toHaveTextContent('/srv/work/shop/docs/agent');
     const defaults = panel('Defaults for prompts here');
     for (const text of ['qwen', '45m', '2', '--a', '--b', 'Loose', 'Ask only about what cannot be undone.', 'It changes nothing in a run.']) expect(defaults).toHaveTextContent(text);
-    expect(screen.getByText('A project does not yet change where a prompt runs. Its defaults are kept and not used yet.')).toBeInTheDocument();
+    expect(screen.getByText('A project does not yet change where a prompt runs. Its context folder, its defaults and one at a time are kept and not used yet.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Remove/ })).not.toBeInTheDocument();
   });
 
@@ -139,6 +139,67 @@ describe('the page of one project', () => {
     expect(await screen.findByText('There is no project web-shop.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Back to projects' })).toHaveAttribute('href', '#settings/projects');
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+  });
+
+  it('says the same of an address that no project can have', async () => {
+    answers(refused(400, 'invalid_request', 'Invalid project ID.'));
+    render(ProjectPage);
+    expect(await screen.findByText('There is no project web-shop.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+  });
+
+  async function conflictThenClose(after: Response) {
+    const fetcher = answers(read(full()), refused(412, 'revision_changed', 'Changed.'), after);
+    const user = userEvent.setup();
+    render(ProjectPage);
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    await user.type(screen.getByRole('textbox', { name: 'Name' }), '!');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('This project was changed somewhere else.');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await user.click(await screen.findByRole('button', { name: 'Discard' }));
+    return { fetcher, user };
+  }
+  it('reads the project again when the sheet closes after a conflict', async () => {
+    await conflictThenClose(read({ ...full(), description: 'New text.' }, '"t2"'));
+    await waitFor(() => expect(panel('Description')).toHaveTextContent('New text.'));
+  });
+  it('shows that the project is gone when the sheet closes after a conflict', async () => {
+    await conflictThenClose(read({ ...full(), state: 'removed' }, '"t2"'));
+    expect(await screen.findByText('This project was removed. Its folder was left as it is.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+  });
+
+  it('gives the focus to Edit when Look again finds the folder, and says so when it does not', async () => {
+    const gone: Project = { ...full(), status: { folder: 'missing' } };
+    answers(read(gone), read(gone), read(full()));
+    const user = userEvent.setup();
+    render(ProjectPage);
+    await user.click(await screen.findByRole('button', { name: 'Look again' }));
+    expect(await screen.findByText('NightAgent looked again just now.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Look again' })).toHaveFocus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Edit' })).toHaveFocus());
+  });
+
+  it('shows the newest project when the sheet was closed before its own Read again was answered', async () => {
+    let release: (answer: Response) => void = () => undefined;
+    const late = read({ ...full(), description: 'Older.' }, '"t2"');
+    answers(read(full()), refused(412, 'revision_changed', 'Changed.'), new Promise<Response>((done) => { release = done; }), read({ ...full(), description: 'Newest.' }, '"t3"'));
+    const user = userEvent.setup();
+    render(ProjectPage);
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    await user.type(screen.getByRole('textbox', { name: 'Name' }), '!');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await user.click(await screen.findByRole('button', { name: 'Read again' }));
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await user.click(await screen.findByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(panel('Description')).toHaveTextContent('Newest.'));
+    release(late);
+    await waitFor(() => expect(late.bodyUsed).toBe(true));
+    await new Promise((done) => setTimeout(done));
+    expect(panel('Description')).toHaveTextContent('Newest.');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('reads again after a load error', async () => {

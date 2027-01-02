@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Project } from './api';
 import EditProject from './EditProject.svelte';
+import { visit } from '../../lib/ui/test-history';
 import { json, project, refused } from './project-test-data';
 
 function answers(...bodies: Array<Response | Promise<Response>>) {
@@ -20,9 +21,9 @@ async function open(given: Project = stored(), focus?: 'path') {
   const user = userEvent.setup();
   const onsaved = vi.fn();
   const onclose = vi.fn();
-  render(EditProject, { project: given, tag: '"t1"', focus, onsaved, onclose });
+  const { unmount } = render(EditProject, { project: given, tag: '"t1"', focus, onsaved, onclose });
   await screen.findByRole('dialog', { name: 'Edit project' });
-  return { user, onsaved, onclose };
+  return { user, onsaved, onclose, unmount };
 }
 const box = (name: string) => screen.getByRole('textbox', { name });
 const save = () => screen.getByRole('button', { name: /^Save|Saving/ });
@@ -54,7 +55,8 @@ describe('the sheet that edits a project', () => {
     expect(screen.getByText('One per line.')).toBeInTheDocument();
     expect(screen.getByText('These defaults are kept and not used yet.')).toBeInTheDocument();
     expect(screen.getByRole('switch', { name: 'One prompt at a time in this folder' })).toBeChecked();
-    expect(screen.getByText('Kept and not used yet.')).toBeInTheDocument();
+    // Under the context folder and under the switch.
+    expect(screen.getAllByText('Kept and not used yet.')).toHaveLength(2);
     expect(save()).toBeDisabled();
   });
 
@@ -125,6 +127,34 @@ describe('the sheet that edits a project', () => {
     await user.click(save());
     await waitFor(() => expect(fetcher).toHaveBeenCalled());
     expect(sent(fetcher).defaults).toEqual({ model: ' m ', timeout: '', max_retries: 0, extra_args: ['--prompt=a\nb', ' x '] });
+  });
+
+  it('says that a change of the flags splits a stored one that has a line break, and only then', async () => {
+    const odd = { ...stored(), defaults: { ...stored().defaults, extra_args: ['--note', 'one\ntwo'] } };
+    const { unmount } = await open(odd);
+    expect(screen.getByText(/A stored flag here is empty or has a line break/)).toBeInTheDocument();
+    unmount();
+    await open({ ...odd, defaults: { ...odd.defaults, extra_args: ['--note', 'one'] } });
+    expect(screen.getByText('One per line.')).toBeInTheDocument();
+  });
+
+  it('asks when the person leaves the page with something typed', async () => {
+    const { user } = await open();
+    await user.type(box('Name'), '!');
+    const link = document.createElement('a');
+    link.href = '#runs';
+    document.body.append(link);
+    await user.click(link);
+    link.remove();
+    expect(screen.getByRole('alertdialog', { name: 'Discard what you typed?' })).toBeInTheDocument();
+    expect(window.location.hash).not.toBe('#runs');
+  });
+
+  it('asks before the browser goes back, too', async () => {
+    const { user } = await open();
+    await user.type(box('Name'), '!');
+    await visit('#runs');
+    expect(await screen.findByRole('alertdialog', { name: 'Discard what you typed?' })).toBeInTheDocument();
   });
 
   it('keeps the temporary setting of a managed project and does not let the folder change', async () => {
@@ -352,19 +382,67 @@ describe('the sheet that edits a project', () => {
       expect(save()).toBeDisabled();
     });
 
-    it('changes nothing when the answer comes after the sheet was closed', async () => {
+    it('keeps saying which fields Save replaces, until the field is put back', async () => {
+      const { user } = await conflict({ ...elsewhere(), name: 'Theirs' });
+      await user.click(screen.getByRole('button', { name: 'Read again' }));
+      const warning = 'You both changed Name: Save replaces that with yours.';
+      expect(await screen.findByRole('status')).toHaveTextContent(warning);
+      await user.type(box('Description, optional'), '!');
+      expect(screen.getByRole('status')).toHaveTextContent(warning);
+      await retype(user, 'Name', 'Theirs');
+      expect(screen.getByRole('status')).not.toHaveTextContent('You both changed');
+    });
+
+    it('takes a second conflict in a row, and still names what the first one left', async () => {
+      const again = { ...elsewhere(), name: 'Theirs', decisions: 'strict' };
+      const fetcher = answers(refused(412, 'revision_changed', 'Changed.'), json({ ...elsewhere(), name: 'Theirs' }, 200, { ETag: '"t2"' }),
+        refused(412, 'revision_changed', 'Changed.'), json(again, 200, { ETag: '"t3"' }), saved());
+      const { user } = await open();
+      await retype(user, 'Name', 'Mine');
+      await user.click(save());
+      await user.click(await screen.findByRole('button', { name: 'Read again' }));
+      await waitFor(() => expect(save()).toBeEnabled());
+      await user.click(save());
+      await user.click(await screen.findByRole('button', { name: 'Read again' }));
+      await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Changed somewhere else: Decisions.'));
+      expect(screen.getByRole('status')).toHaveTextContent('You both changed Name');
+      await user.click(save());
+      await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(5));
+      expect(tagOf(fetcher, 4)).toBe('"t3"');
+      expect(sent(fetcher, 4)).toMatchObject({ name: 'Mine', description: 'New text.', decisions: 'strict' });
+    });
+
+    it('leaves the focus in the field that the person went on to while it was read', async () => {
       let release: (response: Response) => void = () => undefined;
       answers(refused(412, 'revision_changed', 'Changed.'), new Promise<Response>((resolve) => { release = resolve; }));
-      const { user, onclose } = await open();
+      const { user } = await open();
       await retype(user, 'Name', 'Shop');
       await user.click(save());
       await user.click(await screen.findByRole('button', { name: 'Read again' }));
-      await user.click(screen.getByRole('button', { name: 'Close edit project' }));
-      await user.click(await screen.findByRole('button', { name: 'Discard' }));
-      expect(onclose).toHaveBeenCalled();
+      await user.type(box('Model'), 'qw');
       release(json(elsewhere(), 200, { ETag: '"t2"' }));
-      await Promise.resolve();
-      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+      await screen.findByText(/^Read again\. Changed/);
+      expect(box('Model')).toHaveFocus();
+      expect(box('Model')).toHaveValue('qw');
+    });
+
+    it('keeps the focus on Read again when it fails, and gives it to the sheet when it works', async () => {
+      answers(refused(412, 'revision_changed', 'Changed.'), refused(503, 'no_answer', 'No answer.'), json(elsewhere(), 200, { ETag: '"t2"' }));
+      const { user } = await open();
+      await retype(user, 'Name', 'Shop');
+      await user.click(save());
+      await user.click(await screen.findByRole('button', { name: 'Read again' }));
+      await screen.findByText(/could not be read again/);
+      expect(screen.getByRole('button', { name: 'Read again' })).toHaveFocus();
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(screen.getByRole('dialog', { name: 'Edit project' })).toHaveFocus());
+    });
+
+    it('tells the page on closing that the project changed elsewhere', async () => {
+      const { user, onclose } = await conflict();
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+      await user.click(await screen.findByRole('button', { name: 'Discard' }));
+      expect(onclose).toHaveBeenCalledWith(true);
     });
   });
 });

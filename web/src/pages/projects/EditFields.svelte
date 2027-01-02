@@ -11,6 +11,8 @@
   export let onchange: (patch: Partial<Draft>, key: Key) => void;
   export let onpick: () => void;
 
+  // Each line is an argument, so an argument that is empty or has a line break does not survive a change here.
+  $: splits = project.defaults.extra_args.some((flag) => flag === '' || /[\r\n]/.test(flag));
   const text = (key: keyof Draft, name: Key) => (value: string) => onchange({ [key]: value }, name);
   $: contexts = [
     { kind: 'none', label: 'None', help: 'Only the shared context folder.' },
@@ -27,12 +29,13 @@
 
 <fieldset class="min-w-0"><legend class="label">Decisions</legend>
   <p class="mt-1 font-semibold">When you are asked about a prompt</p>
-  {#each TIERS as tier, index}<label class="choice mt-2"><input type="radio" name="project-decisions" id={index === 0 ? 'edit-project-decisions' : undefined} checked={draft.decisions === tier.id} data-problem={!!problems.decisions} on:change={() => onchange({ decisions: tier.id }, 'decisions')}><span>{tier.label} <span class="block text-xs text-muted">{tier.text}</span></span></label>{/each}
+  {#each TIERS as tier}<label class="choice mt-2"><input type="radio" name="project-decisions" checked={draft.decisions === tier.id} data-problem={!!problems.decisions} on:change={() => onchange({ decisions: tier.id }, 'decisions')}><span>{tier.label} <span class="block text-xs text-muted">{tier.text}</span></span></label>{/each}
   <p class="help mt-2">For the questions step that comes later. {decisionsNote}</p>
   {#if problems.decisions}<p class="mt-1 text-xs text-bad" role="alert">{problems.decisions}</p>{/if}
 </fieldset>
 
 <fieldset class="min-w-0"><legend class="label">Context folder</legend>
+  <p class="help">Kept and not used yet.</p>
   {#each contexts as option}<label class="choice mt-2"><input type="radio" name="project-context" checked={draft.contextKind === option.kind} data-problem={!!problems.context && draft.contextKind !== 'folder'} on:change={() => onchange({ contextKind: option.kind }, 'context')}><span>{option.label}{#if option.help} <span class="block text-xs text-muted">{option.help}</span>{/if}</span></label>{/each}
   {#if draft.contextKind === 'folder'}<div class="mt-3"><ProjectField id="edit-project-context" label="Context folder path" mono placeholder="docs/agent" value={draft.contextPath} error={problems.context ?? ''} onchange={text('contextPath', 'context')} /></div>
   {:else if problems.context}<p class="mt-1 text-xs text-bad" role="alert">{problems.context}</p>{/if}
@@ -43,7 +46,7 @@
   <ProjectField id="edit-project-model" label="Model" placeholder="As in Settings" value={draft.model} error={problems.model ?? ''} onchange={text('model', 'model')} />
   <ProjectField id="edit-project-timeout" label="Time limit" mono placeholder="As in Settings" help="For example 45m or 1h30m." value={draft.timeout} error={problems.timeout ?? ''} onchange={text('timeout', 'timeout')} />
   <ProjectField id="edit-project-retries" label="Retries" mono inputmode="numeric" placeholder="As in Settings" value={draft.retries} error={problems.retries ?? ''} onchange={text('retries', 'retries')} />
-  <ProjectField id="edit-project-flags" label="Extra flags" mono multiline help="One per line." value={draft.flags} error={problems.flags ?? ''} onchange={text('flags', 'flags')} />
+  <ProjectField id="edit-project-flags" label="Extra flags" mono multiline help={splits ? 'One per line. A stored flag here is empty or has a line break: a change of this field makes each line a flag of its own.' : 'One per line.'} value={draft.flags} error={problems.flags ?? ''} onchange={text('flags', 'flags')} />
 </fieldset>
 
 <div class="flex items-center justify-between gap-3"><div><p>One prompt at a time in this folder</p><p class="help">Kept and not used yet.</p></div><Switch label="One prompt at a time in this folder" checked={draft.one} onchange={(on) => onchange({ one: on }, 'one')} /></div>

@@ -21,7 +21,7 @@
       <dt>Made by</dt><dd>{KINDS[project.origin.kind] ?? project.origin.kind}</dd>
       {#if project.status.branch}<dt>Git</dt><dd>On branch <span class="font-mono [overflow-wrap:anywhere]">{project.status.branch}</span></dd>{/if}
       <dt>At once</dt><dd>{project.one_at_a_time ? 'One prompt at a time' : 'Several prompts at once'}</dd></dl>
-    <p class="help mt-3">This is where the agent works, not a fence. It can still reach everything that NightAgent’s account can.</p>
+    <p class="help mt-3">This is where the agent will work, not a fence. It can still reach everything that NightAgent’s account can.</p>
   </section>
   <section class="panel min-w-0 p-4" aria-labelledby="project-context-title"><h2 id="project-context-title" class="heading">Context folder</h2>
     <p class="mt-3 [overflow-wrap:anywhere]">{#if project.context === ''}Only the shared context folder.{:else if project.context === 'managed'}One that NightAgent makes{:else}<span class="font-mono break-all">{context}</span>{/if}</p>

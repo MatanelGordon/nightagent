@@ -18,11 +18,15 @@
   let missing = false;
   let looking = false;
   let lookError = '';
+  let looked = false;
   let editing: { focus?: 'path' } | null = null;
   let editButton: HTMLButtonElement | null = null;
   let alive = true;
 
   $: folder = project ? badge(project.status.folder) : null;
+
+  // 400 is the answer for an address whose ID no project can have.
+  const isMissing = (reason: unknown) => reason instanceof ProjectError && (reason.status === 404 || reason.status === 400);
 
   async function load() {
     loading = true; error = ''; missing = false;
@@ -32,7 +36,7 @@
       project = read.project; tag = read.tag;
     } catch (reason) {
       if (!alive) return;
-      missing = reason instanceof ProjectError && reason.status === 404;
+      missing = isMissing(reason);
       error = reason instanceof Error ? reason.message : String(reason);
     } finally { if (alive) loading = false; }
   }
@@ -43,27 +47,34 @@
   // The page stays as it is while the project is read again; a failed read says so.
   async function lookAgain() {
     if (looking) return;
-    looking = true; lookError = '';
+    const pressed = document.activeElement;
+    looking = true; lookError = ''; looked = false;
     const turn = ++version;
     try {
       const read = await readProject(id);
       if (!alive || turn !== version) return;
-      project = read.project; tag = read.tag;
+      project = read.project; tag = read.tag; looked = true;
+      await tick();
+      // The button goes with its notice when the folder is back.
+      if (pressed && !pressed.isConnected && document.activeElement === document.body) editButton?.focus();
     } catch (reason) {
-      if (alive && turn === version) lookError = `The project could not be read again: ${reason instanceof Error ? reason.message : String(reason)}`;
+      if (!alive || turn !== version) return;
+      if (isMissing(reason)) missing = true;
+      else lookError = `The project could not be read again: ${reason instanceof Error ? reason.message : String(reason)}`;
     } finally { if (alive) looking = false; }
   }
 
   async function saved(answer: SavedProject) {
-    version++; lookError = '';
+    version++; lookError = ''; looked = false;
     project = answer.project; tag = answer.tag;
     notify({ tone: answer.warnings.length ? 'warning' : 'success', text: [`${answer.project.name} was saved.`, ...answer.warnings].join(' '), key: 'success:projects' });
     await closeEdit();
   }
-  async function closeEdit() {
+  async function closeEdit(elsewhere = false) {
     editing = null;
     await tick();
     editButton?.focus();
+    if (elsewhere) await lookAgain();
   }
 
   onMount(() => { void load(); return () => { alive = false; }; });
@@ -85,12 +96,13 @@
       <p class="mt-1 break-all font-mono text-sm text-muted">{project.path}</p>
       {#if project.state !== 'active'}<p class="mt-1 text-muted">State: {project.state}</p>{/if}
     </div>{#if project.state === 'active'}<button type="button" class="btn" bind:this={editButton} on:click={() => editing = {}}>Edit</button>{/if}</header>
+    {#if lookError}<Notice class="mt-4 break-words" action="Read again" onclick={lookAgain}><p>{lookError}</p></Notice>{/if}
     {#if project.status.folder === 'missing' || project.status.folder === 'unreadable'}
-      <Notice class="mt-4"><p>{project.status.folder === 'missing' ? 'The folder is not there.' : 'NightAgent cannot open the folder.'}</p>{#if lookError}<p class="mt-1 break-words">{lookError}</p>{/if}
-        <svelte:fragment slot="actions"><button type="button" class="btn" disabled={looking} on:click={lookAgain}>Look again</button>{#if project.state === 'active' && !project.managed}<button type="button" class="btn" on:click={() => editing = { focus: 'path' }}>Change the folder</button>{/if}</svelte:fragment></Notice>
+      <Notice class="mt-4"><p>{project.status.folder === 'missing' ? 'The folder is not there.' : 'NightAgent cannot open the folder.'}</p>{#if looked}<p class="mt-1">NightAgent looked again just now.</p>{/if}
+        <svelte:fragment slot="actions"><button type="button" class="btn" aria-disabled={looking} on:click={lookAgain}>Look again</button>{#if project.state === 'active' && !project.managed}<button type="button" class="btn" on:click={() => editing = { focus: 'path' }}>Change the folder</button>{/if}</svelte:fragment></Notice>
     {/if}
     <ProjectPanels {project} />
-    <p class="mt-5 text-sm text-muted">A project does not yet change where a prompt runs. Its defaults are kept and not used yet.</p>
+    <p class="mt-5 text-sm text-muted">A project does not yet change where a prompt runs. Its context folder, its defaults and one at a time are kept and not used yet.</p>
   {/if}
 </section>
 {#if editing && project}<EditProject {project} {tag} focus={editing.focus} onsaved={saved} onclose={closeEdit} />{/if}

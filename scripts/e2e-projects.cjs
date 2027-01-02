@@ -24,6 +24,8 @@ const sizes = [
 ];
 // The time limit that the project gives to its prompts, as text.
 const promptLimit = '45m';
+// It ends in a word that is wider than a phone.
+const bigger = 'Sells small things, and a few big ones: ' + 'wardrobe'.repeat(12);
 // The browser writes one line for each answer that is an error. These two are asked for.
 const expectedConsole = /status of (412|404)\b/;
 
@@ -46,12 +48,12 @@ function editable(project) {
   };
 }
 
-// What a finger presses at 390 px: the controls of the sheet when it is open, else of the page.
+// What a finger presses at 390 px: the controls of the sheet when it is open, else of the page or the list.
 const smallTargets = (page) =>
   page.evaluate(() => {
     const scope =
       document.querySelector('[role="dialog"][aria-label="Edit project"]') ||
-      document.querySelector('[data-route="project"]');
+      document.querySelector('[data-route="project"], [data-projects]');
     const inText = (element) =>
       [...element.parentElement.childNodes].some(
         (node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim() !== '',
@@ -75,13 +77,16 @@ const smallTargets = (page) =>
       .filter((target) => target.width > 0 && (target.width < 44 || target.height < 44));
   });
 
-// The sheet scrolls up and down only: a box of it that scrolls sideways is a fault.
+// The sheet scrolls up and down only. A box of it that scrolls sideways is a fault, and so is one that cuts off
+// what does not fit, except a title that ends in dots and what only a screen reader gets.
 const sideways = (page) =>
   page.evaluate(() =>
     [...document.querySelectorAll('[role="dialog"] *, [role="dialog"]')]
       .filter(
         (element) =>
-          ['auto', 'scroll'].includes(getComputedStyle(element).overflowX) &&
+          ['auto', 'scroll', 'hidden'].includes(getComputedStyle(element).overflowX) &&
+          getComputedStyle(element).textOverflow !== 'ellipsis' &&
+          element.clientWidth > 1 &&
           element.scrollWidth > element.clientWidth + 1,
       )
       .map((element) => `${element.tagName}.${element.getAttribute('class') || ''}`),
@@ -177,6 +182,8 @@ async function main() {
     await creating.getByRole('button', {name: 'Create project', exact: true}).click();
     await creating.waitFor({state: 'detached'});
     const id = `shop-${width}`;
+    await page.getByRole('link', {name, exact: true}).waitFor();
+    await stands(width, 'the list');
     await page.getByRole('link', {name, exact: true}).click();
     await hashIs('#project/' + id);
     await page.getByRole('heading', {name, level: 1, exact: true}).waitFor();
@@ -187,7 +194,7 @@ async function main() {
 
     // 2. Edit it: every kind of field, then see the page and the service agree.
     await openSheet();
-    await field('Description, optional').fill('Sells small things, and a few big ones.');
+    await field('Description, optional').fill(bigger);
     await choose(/^Loose/);
     await choose(/^A folder you choose/);
     await field('Context folder path').fill('docs/agent');
@@ -200,13 +207,13 @@ async function main() {
     await shot(width, 'sheet');
     await save();
     await sheet().waitFor({state: 'detached'});
-    await page.getByText('Sells small things, and a few big ones.', {exact: true}).waitFor();
+    await page.getByText(bigger, {exact: true}).waitFor();
     for (const text of [promptLimit, '3', '--one', '--two', 'Several prompts at once'])
       await page.getByText(text, {exact: true}).waitFor();
     const edited = await stored(id);
     assert.deepEqual(
       [edited.name, edited.path, edited.description, edited.context, edited.decisions],
-      [name, folder, 'Sells small things, and a few big ones.', 'docs/agent', 'loose'],
+      [name, folder, bigger, 'docs/agent', 'loose'],
     );
     assert.deepEqual(edited.defaults, {
       model: '',

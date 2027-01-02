@@ -121,7 +121,7 @@
       <div class="mb-3 flex justify-end"><button type="button" class="btn" data-new-project on:click={() => adding = true}><Icon name="plus" />New project</button></div>
       <Table label={words.projects} columns={['Project', 'State', 'Actions']} {rows} keys={items.map((item) => item.id)}>
         <svelte:fragment slot="cell" let:cell let:column let:index>
-          {#if column === 0}<a class="link block" href={projectHash(items[index].id)}>{cell}</a><span class="block font-mono text-xs text-faint">{items[index].id}</span><span class="block font-mono text-xs text-muted break-all">{items[index].path}</span>
+          {#if column === 0}<a class="link block max-tab:flex max-tab:min-h-11 max-tab:items-center" href={projectHash(items[index].id)}>{cell}</a><span class="block font-mono text-xs text-faint">{items[index].id}</span><span class="block font-mono text-xs text-muted break-all">{items[index].path}</span>
           {:else if column === 1}<span class="inline-flex items-center gap-2"><i class={`dot ${badge(items[index].status.folder).tone}`}></i>{cell}</span>
           {:else}<button type="button" class="btn-quiet text-bad" aria-label={`Remove ${items[index].name}`} on:click={() => removing = items[index]}>Remove</button>{/if}
         </svelte:fragment>
