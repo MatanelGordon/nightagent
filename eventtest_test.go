@@ -135,7 +135,7 @@ func addEventCases(cases ...eventCase) bool {
 
 var eventTestAreas = map[string][]string{
 	"system":    {"service", "server", "settings", "login", "request", "harness", "ui"},
-	"runs":      {"run", "prompt", "history", "queue"},
+	"runs":      {"run", "prompt", "history", "queue", "project"},
 	"steps":     {"step"},
 	"reports":   {"report", "model", "chat"},
 	"schedules": {"schedule"},

@@ -11,7 +11,7 @@ Every record in NightAgent's log files names one of the events below. [LOGS.md](
 - Names of fields end in their unit: `_ms`, `_s`, `_at` (a time in UTC), `_bytes`. Others are counts, names or words.
 - `debug` events are written only when `logs.level` is `debug`. `service.*` events are written at every level.
 
-106 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Activity page](#the-chat-of-the-activity-page) · [Schedules](#schedules) · [MCP and hooks](#mcp-and-hooks) · [The log itself](#the-log-itself) · [source](#source) · [ui](#ui) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
+110 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [Projects](#projects) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Activity page](#the-chat-of-the-activity-page) · [Schedules](#schedules) · [MCP and hooks](#mcp-and-hooks) · [The log itself](#the-log-itself) · [source](#source) · [ui](#ui) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
 
 ## Service and web server
 
@@ -736,6 +736,54 @@ What to do: Fix or remove the file and restart NightAgent; until then nothing st
 | Field | Meaning |
 |---|---|
 | `file` | The queue.json file. |
+| `err` | The full error text, at most 2,000 characters. |
+
+## Projects
+
+### `project.created`
+
+**info**. A project was added and saved.
+
+| Field | Meaning |
+|---|---|
+| `project` | The ID of the project. |
+| `name` | The name of the project. |
+| `kind` | Where its folder came from: folder, empty or clone. |
+| `managed` | Whether NightAgent made the folder. |
+| `temporary_days` (optional) | After how many days a temporary project is deleted. |
+| `duration_ms` | How long the add took. |
+
+### `project.removed`
+
+**info**. A project was removed from the list. Its ID is not used again.
+
+| Field | Meaning |
+|---|---|
+| `project` | The ID of the project. |
+| `name` | The name of the project. |
+| `files_kept` | Whether its folder was left as it is. |
+
+### `project.save_failed`
+
+**error**. A change of the projects could not be saved, so no project changes until NightAgent is restarted.
+
+What to do: Check the free space and permissions of the results folder, then restart NightAgent.
+
+| Field | Meaning |
+|---|---|
+| `file` | The projects.json file. |
+| `action` | add or remove. |
+| `err` | The full error text, at most 2,000 characters. |
+
+### `project.state_failed`
+
+**error**. The saved projects could not be loaded or were invalid, so no project changes.
+
+What to do: Fix the file and restart. Until then no project changes and nothing is deleted.
+
+| Field | Meaning |
+|---|---|
+| `file` | The projects.json file. |
 | `err` | The full error text, at most 2,000 characters. |
 
 ## History
