@@ -209,13 +209,16 @@ func TestProjectChoiceWarnings(t *testing.T) {
 			}
 		}
 	})
-	t.Run("one for each project", func(t *testing.T) {
+	t.Run("one for each reason", func(t *testing.T) {
 		e, s, folder := choiceEngine(t)
 		must(t, os.Remove(folder))
 		id := finishedHistoryRun(t, e, time.Now(), "manual", historyInboxPrompt(s, "1a-one.md", named), historyInboxPrompt(s, "2a-two.md", named), historyInboxPrompt(s, "3a-in.md", promptWith("project: shop\nworkdir: cart", "Work")))
-		body := fmt.Sprintf(`{"history_steps":{"run":%q,"steps":["1a-one.md","2a-two.md","3a-in.md"]},"new_chain":true}`, id)
-		if got := warnings(t, queueCall(t, e, "POST", "/api/queue", body), 201); len(got) != 2 {
-			t.Errorf("warnings %q, want one for the folder and one for its workdir", got)
+		body := fmt.Sprintf(`{"history_steps":{"run":%q,"steps":["1a-one.md","2a-two.md","3a-in.md"]},"new_chain":true,"dry_run":true}`, id)
+		for _, missing := range []string{"its folder " + folder, "its workdir " + filepath.Join(folder, "cart")} {
+			if got := warnings(t, queueCall(t, e, "POST", "/api/queue", body), 200); len(got) != 1 || !strings.Contains(fmt.Sprint(got), missing+" is missing") {
+				t.Errorf("warnings %q, want one that says that %s is missing", got, missing)
+			}
+			_ = os.Mkdir(folder, 0700) // then only the workdir is missing
 		}
 	})
 	t.Run("a share that does not answer", func(t *testing.T) {
