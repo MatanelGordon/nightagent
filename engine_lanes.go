@@ -174,7 +174,10 @@ func (e *engine) behind(holder stepHolder) *folderStep {
 	if now := e.listedEntry(p.Project.ID); now != nil {
 		name = cmp.Or(now.Name, name)
 	}
-	label := fmt.Sprintf("%d%s", stepNumber(r, slices.Index(r.Steps, p)), p.Chain)
+	label := stepTitle(p)
+	if p.Number > 0 {
+		label = fmt.Sprintf("%d%s", p.Number, p.Chain)
+	}
 	return &folderStep{Run: r.ID, Step: p.Name, Label: label, Project: name}
 }
 

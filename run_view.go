@@ -22,7 +22,7 @@ type stepWait struct {
 type folderStep struct {
 	Run     string `json:"run"`
 	Step    string `json:"step"`
-	Label   string `json:"label"`   // its number and the letter of its chain, such as 1a
+	Label   string `json:"label"`   // its number and the letter of its chain, such as 1a; the file name without .md for a prompt that runs by its file name
 	Project string `json:"project"` // the name of its own project
 }
 

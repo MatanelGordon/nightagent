@@ -27,7 +27,8 @@ func projectEngine(t *testing.T, lanes int, list ...project) *engine {
 }
 
 // projectRun is fanRun with the project of a step behind its name, such as
-// "x@shop b root".
+// "x@shop b root". Its steps have the number of their place on the line, as
+// steps from the Queue do.
 func projectRun(t *testing.T, e *engine, lines ...string) *run {
 	t.Helper()
 	ids, plain := map[string]string{}, []string{}
@@ -37,7 +38,8 @@ func projectRun(t *testing.T, e *engine, lines ...string) *run {
 		ids[name+".md"], plain = id, append(plain, name+" "+rest)
 	}
 	r := fanRun(t, e, plain...)
-	for _, p := range r.Steps {
+	for i, p := range r.Steps {
+		p.Number = stepNumber(r, i)
 		if id := ids[p.Name]; id != "" {
 			p.Project = pinNow(t, e, id)
 		}
