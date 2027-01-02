@@ -196,7 +196,8 @@
     {#if onlogo}
       <button type="button" class="moon-logo" data-still on:click|stopPropagation={onlogo}>NightAgent</button>
     {:else}
-      <h1 class="moon-logo">NightAgent</h1>
+      <!-- A page that covers the home has the one h1 of the document. -->
+      <svelte:element this={covered ? 'p' : 'h1'} class="moon-logo">NightAgent</svelte:element>
     {/if}
   </header>
   <nav aria-label="Pages" class="moon-words">

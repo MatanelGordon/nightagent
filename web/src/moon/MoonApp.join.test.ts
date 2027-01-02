@@ -105,6 +105,25 @@ describe('the transmission', () => {
   });
 });
 
+describe('the fade of reduced motion', () => {
+  it('begins at nothing for every page, not only for the first', async () => {
+    const drawn: unknown[] = [];
+    const animate = vi.fn((frames: Keyframe[]) => { drawn.push(frames.map((frame) => String(frame.opacity))); return { cancel() {} } as unknown as Animation; });
+    Object.defineProperty(Element.prototype, 'animate', { configurable: true, value: animate });
+    try {
+      saveOptions({ still: true });
+      show();
+      for (const id of ['runs', 'logs']) {
+        await fireEvent.click(moon(id));
+        await inPhase('page');
+        await escape();
+        await inPhase('home');
+      }
+      expect(drawn).toEqual([['0', '1'], ['1', '0'], ['0', '1'], ['1', '0']]);
+    } finally { Reflect.deleteProperty(Element.prototype, 'animate'); }
+  });
+});
+
 describe('the gear', () => {
   it('opens its panel over the home, closes with Escape and has the focus again', async () => {
     show();
