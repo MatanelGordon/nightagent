@@ -395,7 +395,8 @@ func (e *engine) collectSource(src source, start sourceStart, holds map[sourceHo
 		}
 		if p.Issue != "" {
 			item.release()
-			item.skip("invalid_prompt", p.Name, fmt.Errorf("%s: %s", p.Name, p.Issue))
+			name := item.reportName(p.Name)
+			item.skip("invalid_prompt", name, fmt.Errorf("%s: %s", name, item.reportText(p.Issue)))
 			return item
 		}
 		entry := current[p.Name]
@@ -419,7 +420,8 @@ func (e *engine) collectSource(src source, start sourceStart, holds map[sourceHo
 		var fits bool
 		if p.Name, fits = sourceStepName(sourceID, p.File); !fits {
 			item.release()
-			item.skip("invalid_prompt", p.File, fmt.Errorf("%s: its source-prefixed name is longer than 200 bytes", p.File))
+			name := item.reportName(p.File)
+			item.skip("invalid_prompt", name, fmt.Errorf("%s: its source-prefixed name is longer than 200 bytes", name))
 			return item
 		}
 		item.prompts = append(item.prompts, *p)
@@ -465,13 +467,8 @@ func (e *engine) collectSource(src source, start sourceStart, holds map[sourceHo
 		if err != nil {
 			item.release()
 			var issue *filesError
-			if errors.As(err, &issue) {
-				file := ""
-				if failedPrompt != nil {
-					file = failedPrompt.File
-					noteFilesRefused(file, failedPrompt.Source, issue)
-				}
-				item.skip("invalid_prompt", file, fmt.Errorf("%s: its files were refused: %w", file, issue))
+			if failedPrompt != nil && errors.As(err, &issue) {
+				item.refuseFiles(failedPrompt, issue)
 			} else {
 				item.skip(sourceFailureReason(err), "", err)
 			}

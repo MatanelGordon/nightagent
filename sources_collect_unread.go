@@ -35,10 +35,26 @@ func (item *sourceCollection) chainsNotRead(parsed []prompt, unread map[string]e
 // reportName is the name of a prompt for an event or an error: the one of an SFTP
 // server can hold its password.
 func (item *sourceCollection) reportName(name string) string {
-	if src, ok := item.source.(*sftpSource); ok {
+	if src, ok := baseSource(item.source).(*sftpSource); ok {
 		return sftpNamed(name, src.target.Password)
 	}
 	return name
+}
+
+// reportText is reportName for a text that can repeat a name.
+func (item *sourceCollection) reportText(text string) string {
+	if src, ok := baseSource(item.source).(*sftpSource); ok {
+		return sftpHide(errors.New(text), src.target.Password).Error()
+	}
+	return text
+}
+
+// refuseFiles skips the source for a prompt whose files cannot be used.
+func (item *sourceCollection) refuseFiles(p *prompt, issue *filesError) {
+	file := item.reportName(p.File)
+	shown := &filesError{Why: issue.Why, Path: item.reportText(issue.Path), Limit: issue.Limit}
+	noteFilesRefused(file, p.Source, shown)
+	item.skip("invalid_prompt", file, fmt.Errorf("%s: its files were refused: %w", file, shown))
 }
 
 // leaveWritten notes a prompt that stays in the folder, because it or one of its
