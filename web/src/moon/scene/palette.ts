@@ -1,11 +1,10 @@
 // The stones of the little moons. A page says which one it has (registry.ts), not a place on a ring, so a moon keeps its
 // colour when the order changes. Tints of minerals, not paint: palette.test.ts checks that they stay apart, also for the
-// common kinds of colour blindness. Four moons use the first four, five use all.
+// common kinds of colour blindness.
 import type { ColourLevel, LookID, Stone } from '../contracts';
 
 export const stones: Record<Stone, string> = {
-  ice: '#9fd3f1', moss: '#879e4c', sand: '#e6cc80', ember: '#a05130',
-  amethyst: '#7866b8' // Projects: a deeper violet, farther from ice and, without red and green, from moss
+  ice: '#9fd3f1', moss: '#879e4c', sand: '#e6cc80', ember: '#a05130'
 };
 // How much of the colour is left; the rest is grey of the same brightness.
 export const levels: Record<ColourLevel, number> = { off: 0, soft: 0.6, full: 1 };

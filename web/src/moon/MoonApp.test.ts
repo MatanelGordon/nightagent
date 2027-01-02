@@ -262,6 +262,15 @@ describe('addresses', () => {
     expect(query().get('page')).toBe('logs');
   });
 
+  it.each(['&page=projects', '#projects', '#settings/projects'])('opens Settings at the section Projects with %s', async (asked) => {
+    show(`/?ui=moon${asked}`);
+    await onPage();
+    expect(window.location.search + window.location.hash).toBe('?ui=moon&page=settings#settings/projects');
+    expect(named()).toBe('Settings');
+    expect(document.title).toBe('Settings · NightAgent');
+    expect(loaders.settings).toHaveBeenCalled();
+  });
+
   it('says of an unknown page that it is not there', async () => {
     show('/?ui=moon#nowhere');
     expect((await screen.findAllByText('Page not found')).length).toBeGreaterThan(0);

@@ -165,6 +165,7 @@ async function checkAddresses({check}, service, page) {
     ['&page=reports', 'history', '#reports', 'reports'],
     ['&page=activity', 'logs', '#activity', ''],
     ['&page=schedules', 'schedules', '#schedules', ''],
+    ['&page=projects', 'settings', '#settings/projects', ''],
   ];
   await check(
     'direct addresses and their aliases open the page, the tab and write both names',
