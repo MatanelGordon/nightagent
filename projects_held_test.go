@@ -196,6 +196,12 @@ func TestProjectHeld(t *testing.T) {
 		"work replaced in the walk": {meddled: true, set: func(c *clockTest) {
 			c.atWalk(onceAt("work/old.txt", func() { replaceFolder(c.T, c.under("shop", "work")) }))
 		}, want: "replaced"},
+		"the box replaced in the walk": {meddled: true, set: func(c *clockTest) {
+			c.atWalk(onceAt("work/old.txt", func() {
+				must(c.T, os.Rename(c.box(), c.under("away")))
+				c.folder("shop", "work")
+			}))
+		}, want: "replaced"},
 		"another folder has its inode": {set: func(c *clockTest) {
 			must(c.T, os.Rename(c.box(), c.under("away")))
 			c.folder("shop", "work")
@@ -375,6 +381,14 @@ func TestProjectHeldMarkHangs(t *testing.T) {
 	}
 }
 
+// A word that is not in heldOrder still holds the project, after the others.
+func TestProjectHeldNewWord(t *testing.T) {
+	check := newProjectCheck([]projectHold{{word: "later"}, {word: heldGit}, {word: "later"}}, boxWalk{})
+	if got := strings.Join(check.words(), " "); got != "git later" {
+		t.Errorf("it is held by %q", got)
+	}
+}
+
 // A project that nothing works on any more leaves nothing behind.
 func TestProjectHeldBusyEnds(t *testing.T) {
 	c := newClockTest(t, 7, nil)
@@ -417,28 +431,16 @@ func TestProjectHeldPrint(t *testing.T) {
 	}
 	must(t, os.Rename(c.under("moved"), c.box()))
 	work := func(name string) string { return c.under("shop", "work", name) }
-	// The times of the files stay as they were where a change can keep them.
+	// The times of the files stay as they were where a change can keep them, and the
+	// change time of the system counts only at the end, because every change moves it.
+	t.Cleanup(func() { changedAt = statChange })
+	changedAt = func(fs.FileInfo) string { return "" }
+	first = look("shop")
 	for _, change := range []struct {
 		name string
 		do   func()
 	}{
 		{"a write", func() { c.write("same.txt", "more than one"); datedBox(t, c.box(), clockStart) }},
-		{"a write in place that keeps the size and the time", func() {
-			changed := func() string {
-				info, err := os.Lstat(work("old.txt"))
-				must(t, err)
-				return changedAt(info)
-			}
-			before := changed()
-			eventually(t, "the next tick of the clock of the file system", func() bool {
-				file, err := os.OpenFile(work("old.txt"), os.O_WRONLY, 0)
-				must(t, err)
-				_, err = file.WriteString("new")
-				must(t, errors.Join(err, file.Close()))
-				datedBox(t, c.box(), clockStart)
-				return changed() != before
-			})
-		}},
 		{"a new time", func() { c.date("same.txt", time.Nanosecond) }},
 		{"a rename", func() { must(t, os.Rename(work("same.txt"), work("other.txt"))); datedBox(t, c.box(), clockStart) }},
 		{"a new empty folder", func() { c.folder("shop", "work", "empty"); datedBox(t, c.box(), clockStart) }},
@@ -459,6 +461,40 @@ func TestProjectHeldPrint(t *testing.T) {
 		}
 		first = next
 	}
+	changedAt = statChange
+	first = look("shop")
+	changed := func() string {
+		info, err := os.Lstat(work("old.txt"))
+		must(t, err)
+		return changedAt(info)
+	}
+	before := changed()
+	eventually(t, "the next tick of the clock of the file system", func() bool {
+		file, err := os.OpenFile(work("old.txt"), os.O_WRONLY, 0)
+		must(t, err)
+		_, err = file.WriteString("new")
+		must(t, errors.Join(err, file.Close()))
+		datedBox(t, c.box(), clockStart)
+		return changed() != before
+	})
+	changedAt = func(info fs.FileInfo) string { // of this file only
+		if info.Name() == "old.txt" {
+			return statChange(info)
+		}
+		return ""
+	}
+	written := look("shop")
+	changedAt = func(info fs.FileInfo) string {
+		if info.Name() == "old.txt" {
+			return before
+		}
+		return ""
+	}
+	if look("shop") == written {
+		t.Error("after a write in place that keeps the size and the time the print is the same")
+	}
+	changedAt = statChange
+	first = look("shop")
 	// The token is not in it, and the box itself is not.
 	must(t, os.Chtimes(c.under("shop", boxToken), time.Now(), time.Now()))
 	must(t, os.Chtimes(c.box(), time.Now(), time.Now()))

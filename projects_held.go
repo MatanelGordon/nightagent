@@ -73,6 +73,11 @@ func newProjectCheck(holds []projectHold, walk boxWalk) projectCheck {
 			check.holds = append(check.holds, holds[i])
 		}
 	}
+	for _, hold := range holds { // a word that heldOrder forgot must not free a folder
+		if !slices.Contains(check.words(), hold.word) {
+			check.holds = append(check.holds, hold)
+		}
+	}
 	return check
 }
 
@@ -136,6 +141,7 @@ func (e *engine) heldByDisk(p project, clock func() time.Time) ([]projectHold, b
 	s := e.s
 	e.mu.Unlock()
 	holds := heldByMounts(filepath.Dir(p.Path)) // also when the walk hangs, as in a share that is gone
+	handed := make(chan *os.Root, 1)            // the open projects folder, which whoever takes it closes
 	walkAll := func(ctx context.Context) boxWalk { return walkPlaced(ctx, p, clock) }
 	switch root, err := e.markedRoot(s, disk); {
 	case errors.Is(err, context.Canceled):
@@ -146,12 +152,23 @@ func (e *engine) heldByDisk(p project, clock func() time.Time) ([]projectHold, b
 		_ = root.Close()
 		holds = append(holds, projectHold{heldReplaced, errBoxElsewhere})
 	default:
+		handed <- root
 		walkAll = func(ctx context.Context) boxWalk {
-			defer func() { _ = root.Close() }() // it was only read
-			return walkIn(ctx, root, p, clock)
+			select {
+			case root := <-handed:
+				defer func() { _ = root.Close() }() // it was only read
+				return walkIn(ctx, root, p, clock)
+			default:
+				return boxWalk{err: errNotLooked}
+			}
 		}
 	}
 	walk := e.walkInTime(p, walkAll)
+	select {
+	case root := <-handed: // the walk did not begin in time
+		_ = root.Close()
+	default:
+	}
 	return append(holds, walk.holds()...), walk
 }
 
@@ -163,7 +180,15 @@ var openMarkedRoot = openManagedRoot
 // them that does not answer must not stop a measurement of a project.
 func (e *engine) markedRoot(s *settings, disk projectsDisk) (*os.Root, error) {
 	var root *os.Root
-	err := e.inMeasureTime("the mark of the projects folder", func(context.Context) (err error) { root, err = openMarkedRoot(s, disk); return err })
+	err := e.inMeasureTime("the mark of the projects folder", func(ctx context.Context) error {
+		opened, err := openMarkedRoot(s, disk)
+		if err == nil && ctx.Err() != nil { // nobody waits for it any more
+			_ = opened.Close()
+			return ctx.Err()
+		}
+		root = opened
+		return err
+	})
 	if errors.Is(err, context.DeadlineExceeded) {
 		return nil, fmt.Errorf("the projects folder, or a folder that it must be separate from, such as that of a source, did not answer: %w", err)
 	}
@@ -265,10 +290,13 @@ var walkDevice = func(_ string, info fs.FileInfo) uint64 {
 	return 0
 }
 
-// changedAt is the time of the last change of anything about a name, as the system
+// changedAt is statChange. Tests replace it.
+var changedAt = statChange
+
+// statChange is the time of the last change of anything about a name, as the system
 // writes it, or "". No program can set it, and a rename of a folder above leaves it. The
 // field has another name on macOS.
-func changedAt(info fs.FileInfo) string {
+func statChange(info fs.FileInfo) string {
 	stat := reflect.Indirect(reflect.ValueOf(info.Sys()))
 	if stat.Kind() != reflect.Struct {
 		return ""
@@ -281,13 +309,13 @@ func changedAt(info fs.FileInfo) string {
 	return ""
 }
 
-// checkBox is nil when the folder name in root is the box that NightAgent made: it
-// has the token, and the folder work in it has the inode.
-func checkBox(root *os.Root, name string, made *projectBox) error {
+// in is nil when the open folder is the box that NightAgent made: it has the token,
+// and the folder work in it has the inode.
+func (made *projectBox) in(box *os.Root) error {
 	if made == nil || made.Inode == 0 {
 		return errBoxOther
 	}
-	inode, err := boxInode(root, name, made.Token)
+	inode, err := inodeIn(box, made.Token)
 	if err == nil && inode != made.Inode {
 		err = errBoxOther
 	}

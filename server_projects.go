@@ -119,7 +119,7 @@ func (p project) heldSentence(word string) string {
 	what, then := "", ""
 	switch word {
 	case heldMark:
-		what, then = "it could not be sure that the folder "+filepath.Dir(box)+" is its own projects folder", "Check that its disk is mounted and that the setting folders.projects names the right folder. If you moved the folder, move the hidden file "+projectsMark+" with it."
+		what, then = "it could not be sure that the folder "+filepath.Dir(box)+" is its own projects folder, or a folder that it must be separate from did not answer", "Activity has the cause that was found first. Check that the disks and shares are mounted and that the setting folders.projects names the right folder. If you moved the folder, move the hidden file "+projectsMark+" with it."
 	case heldReplaced:
 		what, then = "the folder "+box+" was gone, was not the one that NightAgent made for this project, or was not in the projects folder of the settings", "Bring the right folder back. If you cannot, move the files that you need elsewhere and remove the project."
 	case heldUnreadable:

@@ -168,31 +168,63 @@ func takeBox(root *os.Root, id, token string) (uint64, error) {
 // boxInode returns the inode of the folder work in the box, when the box has the
 // token and both are real folders. No link counts.
 func boxInode(root *os.Root, id, token string) (uint64, error) {
-	before, err := root.Lstat(id)
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return 0, errBoxMissing
-	case err != nil:
-		return 0, err
-	case !before.IsDir():
-		return 0, errBoxOther
-	}
-	box, err := root.OpenRoot(id)
+	box, err := openBox(root, id)
 	if err != nil {
 		return 0, err
 	}
 	defer func() { _ = box.Close() }()
-	after, err := box.Stat(".")
-	if err != nil {
-		return 0, err
+	return inodeIn(box, token)
+}
+
+// openBox opens the folder with this name, which is not a link.
+func openBox(root *os.Root, name string) (*os.Root, error) {
+	info, err := root.Lstat(name)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil, errBoxMissing
+	case err != nil:
+		return nil, err
+	case !info.IsDir():
+		return nil, errBoxOther
 	}
+	box, err := root.OpenRoot(name)
+	if err != nil {
+		return nil, err
+	}
+	if err = stillAt(root, name, box); err != nil {
+		_ = box.Close()
+		return nil, err
+	}
+	return box, nil
+}
+
+// stillAt is nil when the open box is the folder with this name.
+func stillAt(root *os.Root, name string, box *os.Root) error {
+	opened, err := box.Stat(".")
+	if err != nil {
+		return err
+	}
+	there, err := root.Lstat(name)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return errBoxMissing
+	case err != nil:
+		return err
+	case !os.SameFile(opened, there):
+		return errBoxOther
+	}
+	return nil
+}
+
+// inodeIn is boxInode for a box that is open.
+func inodeIn(box *os.Root, token string) (uint64, error) {
 	found, err := readBoxToken(box)
 	switch {
 	case errors.Is(err, errMarkMissing), errors.Is(err, errMarkDamaged):
 		return 0, errBoxOther
 	case err != nil:
 		return 0, err
-	case found != token || !os.SameFile(before, after):
+	case found != token:
 		return 0, errBoxOther
 	}
 	work, err := box.Lstat(boxWork)

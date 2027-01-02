@@ -171,14 +171,14 @@ func (b boxWalk) failed(err error) boxWalk {
 // still ours, also after the walk. The box itself has the time when something in it
 // was taken away.
 func walkBox(ctx context.Context, root *os.Root, name string, made *projectBox, clock func() time.Time) boxWalk {
-	if err := checkBox(root, name, made); err != nil {
-		return boxWalk{err: err}
-	}
-	box, err := root.OpenRoot(name)
+	box, err := openBox(root, name)
 	if err != nil {
 		return boxWalk{err: err}
 	}
 	defer func() { _ = box.Close() }() // it was only read
+	if err = made.in(box); err != nil {
+		return boxWalk{err: err}
+	}
 	info, err := box.Lstat(".")
 	if err != nil {
 		return boxWalk{err: err}
@@ -186,7 +186,7 @@ func walkBox(ctx context.Context, root *os.Root, name string, made *projectBox, 
 	w := &projectWalk{ctx: ctx, box: box, clock: clock, device: walkDevice(".", info)}
 	w.saw(info.ModTime())
 	if err = w.below("."); err == nil {
-		err = checkBox(root, name, made)
+		err = errors.Join(made.in(box), stillAt(root, name, box))
 	}
 	w.found.print = fmt.Sprintf("%x%016x", w.sum, w.names)
 	return w.found.failed(err)
