@@ -306,6 +306,17 @@ the list fails with "the claims of other NightAgents on this server cannot be
 read completely", and nothing is started from the source until that is solved.
 This holds for a read-only source too.
 
+**Only a prompt that is quiet is taken.** SFTP cannot say whether an upload is
+still open, but an upload writes, and every write changes the time of the file.
+So a start takes a prompt at once only when nobody wrote to it for 10 seconds, by
+the clock of the server. When one is younger, the start waits 10 seconds, once for
+all of them, and looks again. So a start can take up to 10 seconds longer. If the
+prompt is unchanged, it runs; if it changed, it is still being uploaded, and it
+waits in the folder for the next start with the rest of its chain. The same
+happens, without an error, when less than 15 seconds of the **Time limit** of the
+source are left: with a limit below about 20 seconds a fresh prompt always waits
+for a later start.
+
 **What the server must do.** OpenSSH offers a rename that is one step,
 `posix-rename@openssh.com`, and a claim uses it. How safe a claim is depends on
 how the server renames:
@@ -349,9 +360,15 @@ folder.
 those in `claims/<its instance>/`:
 
 - the claim of another source ID of the same instance is left alone, and held;
-- a prompt that ran (it has a run) is deleted. If the file was written to in the
-  second of the last claim of that start or later, it may hold a text that never
-  ran, and it is moved to `.nightagent/replaced/<token>/` instead;
+- a prompt whose name is in the run of that start is read again, and its text is
+  compared with the text that the run has. The same text ran, and the file is
+  deleted. Another text never ran, such as the rest of a late upload or a newer
+  version of a prompt that the run has from the chain: it is given back and can
+  run;
+- when that cannot be compared, the file is moved to
+  `.nightagent/replaced/<token>/`. That is so for a run from before NightAgent
+  recorded the texts (`source_digest` of a step), and for a file that cannot be
+  read, is too large or changes while it is read;
 - any other prompt is given back under its name. If a new prompt has that name
   meanwhile, the **new one wins**, and the old one is moved to
   `.nightagent/replaced/<token>/` (or `<token>-2` and so on, when that has the
@@ -365,33 +382,20 @@ start fails, the file is still kept in `.nightagent/replaced` and no event
 names it, so look into `.nightagent/replaced` after a crash even when the log
 says nothing.
 
-**What this misses: an upload that was still open.** The rule compares the time
-of the claimed file with the time of its claim folder, and that does not show
-every late write. A prompt that was still being uploaded under its final name
-when NightAgent took it, and whose run was saved, is **deleted by the next start
-without having run in full** when no end of the start settled it (a crash, or
-an end that missed its 5 seconds) and one of these is true:
+A claimed file that changes in the moment between the comparison and its removal
+is not removed. It stays claimed, `prompt.kept` names it (`why` `claim_kept`), and
+the next start compares it again.
 
-- the upload wrote last after the claim of this prompt, but before a later prompt
-  of the same start was claimed;
-- another claim of that start was given back or removed after the last write,
-  because a part of the start was released or its end was only half done. That
-  moves the time of the folder on;
-- the uploader set an older time at the end, as `put -p` and `rsync -t` do.
-
-One rule avoids all three: **upload under another name that does not end in
-`.md`, or into another folder on the same file system, and rename the file to its
-final name when the upload is complete.**
-
-**What this also misses: an older text of the same file in the chain.** A run
-counts as having a prompt by the file name, not by the text. When the chain
-holds an older text of `1a-plan.md` from this source, and a start claims a newer
-`1a-plan.md` but cannot finish the claims or give them back (the connection is
-lost), a run with the older text makes the newer file count as run. The next
-start then **deletes it although it never ran**, and no event names it. Renaming
-after the upload does not help here. Until the text itself is compared, give a
-new version of a prompt a new name while an older one waits in the chain, and
-keep your own copy.
+**What this misses: an upload that stalls.** An upload under the final name that
+writes nothing for more than 10 seconds just when a start looks is taken with the
+part of the text that is there, and that part runs. What arrives before the file
+is settled, at the end of that start or by the next one, goes back to the folder as
+a new text and is not deleted. What arrives **after the file was deleted is lost**,
+because the upload writes into a file that has no name any more. A change that
+leaves the size and the second of the time as they were can also be missed at the
+end of a start (see above). One rule avoids all of this: **upload under another name
+that does not end in `.md`, or into another folder on the same file system, and
+rename the file to its final name when the upload is complete.**
 
 **Claims of another machine are never touched.** There is no time limit and no
 clock: a clock cannot tell a slow night from a lost machine. The source lists
@@ -405,10 +409,13 @@ it does not break a chain that a writable instance holds.
 
 **The cost.** A start lists the folder and the claims, reads each prompt (about 7
 round trips) and then claims it, which reads it again after the move (about 8).
-All of this shares one **Time limit**. On a link with 50 ms round trips about 35
-prompts fit into the default of 30 seconds, so raise `timeout` for a long link or
+All of this, and the wait for a fresh prompt, shares one **Time limit**. On a link
+with 50 ms round trips about 35 prompts fit into the default of 30 seconds, and
+about 20 when one of them is fresh, so raise `timeout` for a long link or
 a big folder. Removing takes about 2 round trips per prompt, so about 45 fit into
-its 5 seconds on that link; the next start finishes what is left.
+its 5 seconds on that link; the next start finishes what is left. It reads each of
+those again (about 8 round trips), one after the other, so a start that runs out
+of time there has still settled some, and the next one goes on.
 
 ### When a connection is lost during a write
 
