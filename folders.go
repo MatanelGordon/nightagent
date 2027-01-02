@@ -125,6 +125,7 @@ type folderFacts struct {
 	took      time.Duration
 	creatable bool // missing, and its nearest folder can be written to
 	marked    bool // it has the mark of a projects folder
+	filled    bool // it has more than such a mark
 }
 
 // lookAtFolder looks at a path without changing anything there.
@@ -176,6 +177,7 @@ func (f *folderFacts) read(path string, info fs.FileInfo) string {
 	}
 	mark, err := os.Lstat(filepath.Join(path, projectsMark))
 	f.marked = err == nil && mark.Mode().IsRegular()
+	f.filled = slices.ContainsFunc(names, notProjectsMark)
 	f.entries, f.more = min(len(names), folderCheckNames), len(names) > folderCheckNames
 	if syscall.Access(path, mayWrite) != nil {
 		return folderReadOnly
@@ -277,7 +279,7 @@ func checkFolders(ctx context.Context, s, before, running *settings) foldersView
 				report.Issues = append(pathIssues(key, found, report, view), overlapIssues(s, key, facts)...)
 				if key == "projects" { // A save does not make it. The first project in it does.
 					report.CanCreate = false
-					if found.entries > 0 && !found.marked {
+					if found.filled && !found.marked {
 						report.Issues = append(report.Issues, folderIssue{"error", fmt.Sprintf("%s is not empty, and NightAgent did not make it. Choose an empty folder or a new name.", found.path)})
 					}
 				}

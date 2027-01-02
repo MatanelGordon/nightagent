@@ -463,6 +463,7 @@ In a container, a folder outside the volumes is refused, because it is lost with
 - NightAgent does not make it at the start or on a save. The first project that NightAgent makes will make it and write the hidden file `.nightagent-projects` in it, with a random id that `.projects/projects.json` also keeps as `managed_root_id`.
 - A folder that exists, has something in it and has no mark is refused, also by a save in Settings that chooses it. A folder that holds only a mark is taken over, because NightAgent may have stopped between writing the mark and saving the list. A folder with a mark and other files that the list does not know is refused.
 - When the mark is missing or is another one, for example because a disk is not mounted, NightAgent makes and deletes nothing there.
+- When a change of the folder waits for a restart, the first project is refused until then, so that it is not made in the old place.
 - To move the folder, stop NightAgent, move it together with the hidden file `.nightagent-projects`, change the setting and start again.
 - If the folder is lost for good, NightAgent does not start a new one by itself. Stop it, make an empty folder, and write the `managed_root_id` of `.projects/projects.json` and a line end into `.nightagent-projects` in it. Files that were lost stay lost; their projects stay in the list with a missing folder until you remove them.
 - The default is in the Data folder, so everyone who can read the share can read the code of the projects in it. Point it at a full path elsewhere if that matters.

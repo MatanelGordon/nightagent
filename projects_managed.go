@@ -165,6 +165,7 @@ var (
 	errRootNotEmpty = errors.New("the projects folder has files and no mark")
 	errRootTaken    = errors.New("the projects folder has files and a mark that no list knows")
 	errRootLink     = errors.New("the path of the projects folder has a link to nothing")
+	errRootPending  = errors.New("another projects folder waits for a restart")
 	errRootMoved    = errors.New("the path of the projects folder changed during the check")
 )
 
@@ -200,8 +201,9 @@ func openManagedRoot(s *settings, disk projectsDisk) (*os.Root, error) {
 // managedRoot is openManagedRoot, and for the first managed project it makes
 // the folder and the mark. It returns the list with the id, which the caller
 // saves before it makes anything in the folder. An id that the list has is
-// never replaced.
-func managedRoot(s *settings, disk projectsDisk) (*os.Root, projectsDisk, error) {
+// never replaced, so the first use waits for a restart when pending, the saved
+// settings, have another projects folder or one that cannot be used.
+func managedRoot(s, pending *settings, disk projectsDisk) (*os.Root, projectsDisk, error) {
 	if disk.RootID != "" {
 		root, err := openManagedRoot(s, disk)
 		return root, disk, err
@@ -209,6 +211,15 @@ func managedRoot(s *settings, disk projectsDisk) (*os.Root, projectsDisk, error)
 	path, real, err := managedFolder(s, disk.Projects)
 	if err != nil {
 		return nil, disk, err
+	}
+	if pending != nil && pending != s {
+		next, _, err := managedFolder(pending, disk.Projects)
+		if err != nil {
+			return nil, disk, err
+		}
+		if next != path {
+			return nil, disk, rootUnavailable("The projects folder is "+path+" until NightAgent is restarted, and "+next+" after that. Restart NightAgent first.", errRootPending)
+		}
 	}
 	if err = makeRootFolder(path, real); err != nil {
 		return nil, disk, newRootRefused(path, err)
@@ -356,8 +367,12 @@ func hasOtherFiles(root *os.Root) (bool, error) {
 	if err != nil && !errors.Is(err, io.EOF) {
 		return false, err
 	}
-	return slices.ContainsFunc(names, func(name string) bool { return name != projectsMark && name != projectsMarkNew }), nil
+	return slices.ContainsFunc(names, notProjectsMark), nil
 }
+
+// notProjectsMark says whether a name in the projects folder is content: neither
+// the mark nor one that was not finished.
+func notProjectsMark(name string) bool { return name != projectsMark && name != projectsMarkNew }
 
 // linkMark gives the finished file the name of the mark. Tests replace it.
 var linkMark = func(root *os.Root) error { return root.Link(projectsMarkNew, projectsMark) }
@@ -366,7 +381,7 @@ var linkMark = func(root *os.Root) error { return root.Link(projectsMarkNew, pro
 // only when the whole file is on the disk. A mark that appeared meanwhile stays
 // as it is, because a list can have its id, so the caller reads which one is
 // there.
-func writeProjectsMark(root *os.Root) error {
+func writeProjectsMark(root *os.Root) (err error) {
 	id := make([]byte, 16)
 	if _, err := rand.Read(id); err != nil {
 		return err
@@ -382,6 +397,11 @@ func writeProjectsMark(root *os.Root) error {
 	if err == nil {
 		err = file.Sync()
 	}
+	defer func() {
+		if err != nil { // What is left does not count as content, but the disk can be full.
+			_ = root.Remove(projectsMarkNew)
+		}
+	}()
 	if err = errors.Join(err, file.Close()); err != nil {
 		return err
 	}

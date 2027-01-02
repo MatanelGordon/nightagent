@@ -331,6 +331,11 @@ func TestFoldersProjectsChosen(t *testing.T) {
 	if code, body := saveFolders(t, e, map[string]any{"projects": full}); code != 400 {
 		t.Errorf("a folder with files was saved: %d %s", code, body)
 	}
+	unfinished := t.TempDir()
+	write(t, filepath.Join(unfinished, projectsMarkNew), "0123")
+	if got := folderNamed(t, checkDraft(t, e, map[string]string{"projects": unfinished}), "projects"); len(got.Issues) != 0 {
+		t.Errorf("a folder with only a mark that was not done: %+v", got.Issues)
+	}
 	write(t, filepath.Join(full, projectsMark), strings.Repeat("a", 32)+"\n")
 	if got := folderNamed(t, checkDraft(t, e, map[string]string{"projects": full}), "projects"); len(got.Issues) != 0 {
 		t.Errorf("a folder with files and a mark: %+v", got.Issues)
