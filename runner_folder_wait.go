@@ -28,6 +28,10 @@ var (
 	errFolderWaitStopped = errors.New("the stop time came while the step waited for its output folder")
 )
 
+// folderWaitNote is the note of the wait in run.json. The timeline of the report
+// knows the wait by it, because the step is "running" before and after.
+const folderWaitNote = "Waiting for the output folder: it does not answer"
+
 // runStanding is what a run says to a step of it that waits for its folder.
 type runStanding int
 
@@ -110,7 +114,7 @@ func (e *engine) waitForFolder(ctx context.Context, s *settings, j job, in attem
 func (e *engine) beginFolderWait(ctx context.Context, j job, in attemptInput, place outputPlace, now time.Time) error {
 	return e.noteFolderWait(ctx, j, in, true, now, func(p *step) change {
 		return change{
-			event: stepFolderWaiting, note: "Waiting for the output folder: it does not answer",
+			event: stepFolderWaiting, note: folderWaitNote,
 			message: fmt.Sprintf("%s is waiting for the folder %s, which does not answer. It looks again every %s, for at most %s", stepTitle(p), place.dir, spelledTime(folderWaitEvery), spelledTime(folderWaitLimit)),
 			fields:  fields{"dir": place.dir, "limit_s": int(folderWaitLimit.Seconds()), "err": "the output folder " + place.silence()},
 		}

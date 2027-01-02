@@ -121,7 +121,7 @@ What to do: On a new installation, save the settings once. Otherwise check that 
 
 ### `settings.output_dir`
 
-**warn**. NightAgent started, but harness.output_dir could not be checked: a symbolic link cannot be followed, or the disk did not answer. Prompts that are told this folder fail until it is repaired.
+**warn**. NightAgent started, but harness.output_dir could not be checked: a symbolic link cannot be followed, or the disk did not answer. Until it is repaired, a new session that is told this folder fails, and one that goes on waits up to 15 minutes for a disk that does not answer.
 
 What to do: Mount the disk or repair the link that the error names, or change the output folder in Settings › Harness. No restart is needed.
 

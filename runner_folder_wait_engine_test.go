@@ -216,6 +216,31 @@ func TestFolderWaitLimit(t *testing.T) {
 	}
 }
 
+// A look that begins during the wait and hangs is given up too, so the limit
+// still comes. The look that hangs here is not known to be overdue, as when
+// the folder answered in between: folderChecks refuses nobody at once then, and
+// only the time limit of the look itself ends it.
+func TestFolderWaitLookHangs(t *testing.T) {
+	n := startSilentNight(t, time.Second, nil).waits(t)
+	key := outputCheckKey(n.s, outputDir(n.s))
+	folderChecks.mu.Lock()
+	op := folderChecks.ops[key]
+	if !op.late {
+		t.Error("the look before the wait is not overdue")
+	}
+	op.late, op.stuck = false, make(chan struct{})
+	folderChecks.mu.Unlock()
+	r := finish(t, n.e, n.id, ended)
+	if p := r.getStep(waitingStep); p.Status != "failed" || p.Attempts != 2 {
+		t.Errorf("the step is %s after %d attempts", p.Status, p.Attempts)
+	}
+	if !waitForLook(n.s, overdue) {
+		t.Error("no look of the wait gave up on the one that hangs")
+	}
+	n.free(t, &r)
+	n.records(t, "step.started step.folder_waiting step.failed")
+}
+
 // A refusal is an answer, also when it comes during the wait.
 func TestFolderWaitRefused(t *testing.T) {
 	n := startSilentNight(t, time.Minute, nil).waits(t)

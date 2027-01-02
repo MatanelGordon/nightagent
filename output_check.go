@@ -17,7 +17,8 @@ import (
 // outputUnchecked is a problem of harness.output_dir that a repair of the disk
 // ends without a change of the settings: a link that cannot be followed, or a
 // file system that does not answer. It warns at the start and stops no start;
-// a prompt that is told the folder fails until it is repaired.
+// until it is repaired a new session that is told the folder fails, and one that
+// goes on waits for a disk that does not answer (runner_folder_wait.go).
 type outputUnchecked struct{ text string }
 
 func (p *outputUnchecked) Error() string { return p.text }

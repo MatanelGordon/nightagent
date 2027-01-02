@@ -183,7 +183,7 @@ var (
 		Hint:    "On a new installation, save the settings once. Otherwise check that the configuration folder is mounted, then restart NightAgent.",
 		Fields:  []fieldDef{field("path", "Where the settings file should be")}})
 	settingsOutputDir = define(eventDef{Name: "settings.output_dir", Level: "warn",
-		Meaning: "NightAgent started, but harness.output_dir could not be checked: a symbolic link cannot be followed, or the disk did not answer. Prompts that are told this folder fail until it is repaired",
+		Meaning: "NightAgent started, but harness.output_dir could not be checked: a symbolic link cannot be followed, or the disk did not answer. Until it is repaired, a new session that is told this folder fails, and one that goes on waits up to 15 minutes for a disk that does not answer",
 		Hint:    "Mount the disk or repair the link that the error names, or change the output folder in Settings › Harness. No restart is needed.",
 		Fields:  []fieldDef{field("path", "The output folder")}})
 	settingsAssistAsked = define(eventDef{Name: "settings.assist_asked", Level: "info",

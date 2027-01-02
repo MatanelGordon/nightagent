@@ -117,7 +117,7 @@ p,li,dd,a{overflow-wrap:anywhere}
     <div class="section-content">
       {{if .Timeline}}
       <div class="timeline" aria-label="Execution timeline">{{range .Timeline}}<span class="{{.Class}}" style="width:{{printf "%.4f" .Width}}%" role="img" aria-label="{{.Label}}" title="{{.Label}}"></span>{{end}}</div>
-      <div class="legend"><span class="working">Working</span><span class="budget">Usage-limit wait</span><span>Queued</span></div>
+      <div class="legend"><span class="working">Working</span><span class="budget">Usage-limit wait</span>{{if .FolderWait}}<span class="budget">Waiting for the folder</span>{{end}}<span>Queued</span></div>
       {{else}}<p class="notes">No execution intervals recorded.</p>{{end}}
       <div class="metrics"><span><strong>{{.Step.Attempts}}</strong> {{if eq .Step.Attempts 1}}attempt{{else}}attempts{{end}}</span><span><strong>{{.Step.Waits}}</strong> {{if eq .Step.Waits 1}}usage-limit wait{{else}}usage-limit waits{{end}}</span>{{if and (not .Step.Started.IsZero) (not .Step.Finished.IsZero)}}<span><strong>{{duration (.Step.Finished.Sub .Step.Started)}}</strong> elapsed</span>{{end}}</div>
     </div>
