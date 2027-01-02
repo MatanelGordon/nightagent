@@ -1,0 +1,1 @@
+import{Nt as e,Un as t,en as n,mt as r,nn as i,wn as a,yn as o}from"./index-BUPvZNI1.js";import{t as s}from"./ScheduleEditor-BrJ7wTRd.js";var c=i(`<section data-route="schedule-new"><!></section>`);function l(i,l){let u=r(l,`title`,8,`New schedule`);var d=c(),f=a(d);s(f,{mode:`new`}),t(d),o(()=>e(d,`aria-label`,u())),n(i,d)}export{l as default};

@@ -1,0 +1,1 @@
+function e(){let e=null;function t(t,n=!1){let r=e;if(n&&r)return r;let i=(async()=>{if(r)try{await r}catch{}await t()})();return e=i,i.finally(()=>{e===i&&(e=null)})}return{run:t,reset:()=>{e=null}}}export{e as t};

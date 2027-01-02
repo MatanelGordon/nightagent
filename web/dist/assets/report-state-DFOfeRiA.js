@@ -1,0 +1,1 @@
+import{h as e,m as t}from"./index-BUPvZNI1.js";function n(n){return n.report===`ready`?`Report`:n.report===`queued`&&e(n.report_next)?`Failed · Retry`:[`queued`,`generating`].includes(n.report??``)?`Generating`:t(n.status)?n.options?.skip_report?`Off for this step`:n.attempts?`Not generated`:`Step did not run`:`Step unfinished`}export{n as t};
