@@ -119,6 +119,16 @@ describe('guardLeave', () => {
     expect(router).toHaveBeenCalledOnce();
   });
 
+  // A page compares the address with the one it goes to itself, which is '' while it goes nowhere (PromptsPage).
+  it('asks before an empty address too, so that a dirty draft is not lost on the way out', async () => {
+    await visit('#one', '#prompts/waiting');
+    const ask = vi.fn();
+    removals.push(guardLeave({ blocks: (target) => target !== '', ask }));
+    window.location.hash = '';
+    await vi.waitFor(() => expect(ask).toHaveBeenCalledOnce());
+    expect(hash()).toBe('#prompts/waiting');
+  });
+
   it('lets an address through that loses nothing, and everything once it is removed', async () => {
     await visit('#settings');
     const ask = vi.fn();

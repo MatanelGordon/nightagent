@@ -42,7 +42,8 @@ function changed(event: HashChangeEvent) {
     guard.ask(() => window.history.go(target - home));
     return;
   }
-  const guard = [...guards].reverse().find((item) => item.blocks(address));
+  // An empty address is a place too: a page that compares it with its own '' (going nowhere) would not ask.
+  const guard = [...guards].reverse().find((item) => item.blocks(address || '#'));
   if (!guard || place === from) return;
   event.stopImmediatePropagation();
   undoing = { home: from, target: place, guard };
