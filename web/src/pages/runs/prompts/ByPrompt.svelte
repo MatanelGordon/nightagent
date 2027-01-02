@@ -332,7 +332,7 @@
         <button type="button" class="chip" aria-pressed={status === 'done'} on:click={() => setStatus('done')}><i class="dot bg-ok"></i>Done</button>
       </div>
       {#if runFilter}
-        <span class="chip" aria-pressed="true">Run <span class="font-mono">{runFilter}</span><a class="-mr-1 grid place-items-center text-faint hover:text-fg" href={address(null, '')} aria-label="Show every run"><Icon name="x" /></a></span>
+        <span class="chip" aria-pressed="true">Run <span class="font-mono">{runFilter}</span><a class="-my-px -mr-1 grid size-control-compact place-items-center text-faint max-tab:size-11 hover:text-fg" href={address(null, '')} aria-label="Show every run"><Icon name="x" /></a></span>
       {/if}
     </div>
     {#if sourceChoices.length > 1 || sourceFilter !== null}

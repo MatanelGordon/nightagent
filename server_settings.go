@@ -16,6 +16,17 @@ import (
 
 // The settings API: saving what the browser sent, and the settings.changed record.
 
+// readSettings answers GET /api/settings. The look at the output folder can take
+// folderCheckTime, so it is made outside the lock of the engine.
+func (e *engine) readSettings(w http.ResponseWriter, r *http.Request) {
+	warnings := outputWarnings(e.outputProblemsNow(r.Context()))
+	e.mu.Lock()
+	view := e.settingsView()
+	e.mu.Unlock()
+	view["warnings"] = warnings
+	respondSettings(w, view)
+}
+
 // saveSettings stores the settings that the browser sent. What needs no
 // restart is used at once, by the log too. The caller holds e.mu.
 func (e *engine) saveSettings(w http.ResponseWriter, r *http.Request, s *settings) {
@@ -226,6 +237,9 @@ func draftOf(saved, running *settings, input config) (savedDraft, error) {
 	draft := savedDraft{stored: stored, contextSet: saved.contextSet || supplied}
 	var err error
 	draft.next, err = effectiveWith(running.file, stored, draft.contextSet, saved.storedSources, saved.storedModels)
+	if err == nil {
+		err = outputSaveRefusal(saved, draft.next)
+	}
 	if err != nil {
 		return savedDraft{}, err
 	}
@@ -244,6 +258,9 @@ func draftOf(saved, running *settings, input config) (savedDraft, error) {
 		}
 	}
 	draft.runtime, err = effectiveWith(running.file, active, draft.contextSet, saved.storedSources, saved.storedModels)
+	if err == nil { // Compared with what runs, so that a save can repair a folder that stays in use until the restart.
+		err = outputSaveRefusal(running, draft.runtime)
+	}
 	if err != nil {
 		return savedDraft{}, fmt.Errorf("%w, with the values that are in use until the restart", err)
 	}
@@ -328,6 +345,7 @@ func (e *engine) settingsView() map[string]any {
 	}
 	view["restart_required"] = restart
 	view["etag"] = settingsETag(e.pending)
+	view["warnings"] = outputWarnings(e.pending.outputProblem, e.s.outputProblem)
 	return view
 }
 func settingsView(s *settings) map[string]any {

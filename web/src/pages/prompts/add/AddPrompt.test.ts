@@ -47,7 +47,7 @@ describe('AddPrompt', () => {
       return normal(input, init);
     });
     render(AddPrompt, { props: props({ queue: empty }) });
-    expect(within(screen.getByRole('group', { name: 'Prompt source' })).getByRole('button', { name: 'Write' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(screen.getByRole('group', { name: 'Prompt source' })).getByRole('button', { name: 'New prompt' })).toHaveAttribute('aria-pressed', 'true');
     await fireEvent.input(screen.getByLabelText('Name'), { target: { value: 'Release notes' } });
     await fireEvent.input(screen.getByLabelText('Prompt text'), { target: { value: '# Review the release' } });
     // The editor names the file as it will be saved.
@@ -234,7 +234,7 @@ describe('AddPrompt', () => {
     noSwitch();
     expect(whatItWaitsFor()).toHaveTextContent('Waits for nothing.');
 
-    await user.click(button('Drafts/Shares'));
+    await user.click(button('Drafts'));
     await user.click(await screen.findByRole('option', { name: /next\.md/ }));
     await waitFor(() => expect(button('Add to queue')).toBeEnabled());
     expect(whenItStarts()).toHaveTextContent(atTheOpening);
@@ -388,11 +388,42 @@ describe('AddPrompt', () => {
     expect(await screen.findByText('41 B · Device title')).toBeVisible();
     expect(text).toHaveBeenCalledOnce();
 
+    await waitFor(() => expect(button('Add to queue')).toBeEnabled());
+
     const picker = screen.getByRole('heading', { name: 'The prompt' }).closest('section');
     if (!picker) throw new Error('The file picker was not found.');
     await fireEvent.drop(picker, { dataTransfer: { files: [new File(['pixels'], 'picture.png', { type: 'image/png' })] } });
-    expect(await screen.findByRole('alert')).toHaveTextContent('picture.png is not a .md file. Choose a Markdown file.');
+    // The error is where the file was dropped, and it names the file.
+    expect(await within(picker).findByRole('alert')).toHaveTextContent('picture.png is not a .md file. Choose a Markdown file.');
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
     expect(screen.queryByText('picture.png')).not.toBeInTheDocument();
+    expect(within(picker).getByText('device.md')).toBeVisible();
+    // The earlier file is still the choice, so it can still be added.
+    expect(button('Add to queue')).toBeEnabled();
+  });
+
+  it('names a refused file that was dropped on the page inside the upload area', async () => {
+    render(AddPrompt, { props: props({ queue: empty, sources: [share, lab], initialFile: new File(['pixels'], 'picture.png', { type: 'image/png' }) }) });
+    const picker = screen.getByRole('heading', { name: 'The prompt' }).closest('section');
+    if (!picker) throw new Error('The file picker was not found.');
+    expect(await within(picker).findByRole('alert')).toHaveTextContent('picture.png is not a .md file. Choose a Markdown file.');
+    expect(within(picker).getByText('Drop a Markdown file here')).toBeInTheDocument();
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+  });
+
+  it('names a file that is not Markdown inside the drop zone', async () => {
+    const user = userEvent.setup();
+    render(AddPrompt, { props: props({ queue: empty, sources: [share, lab] }) });
+    await user.click(screen.getByRole('button', { name: 'Upload' }));
+    const zone = (await screen.findByText('Drop a Markdown file here')).parentElement;
+    if (!zone) throw new Error('The drop zone was not found.');
+    await fireEvent.drop(zone, { dataTransfer: { files: [new File(['MZ'], 'bad.exe')] } });
+    expect(await within(zone).findByRole('alert')).toHaveTextContent('bad.exe is not a .md file');
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+
+    await user.upload(screen.getByLabelText('Choose a Markdown file'), new File(['# Good\n'], 'good.md', { type: 'text/markdown' }));
+    expect(await screen.findByText('good.md')).toBeVisible();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('shows the answer destination as a note under the prompt, with no fourth step', async () => {
@@ -493,10 +524,10 @@ describe('AddPrompt', () => {
     const user = userEvent.setup();
     render(AddPrompt, { props: props({ queue: empty }) });
     await write('Release', '# Review the release');
-    for (const other of ['Upload', 'Drafts/Shares']) {
+    for (const other of ['Upload', 'Drafts']) {
       await user.click(button(other));
       expect(button('Add to queue')).toBeDisabled();
-      await user.click(button('Write'));
+      await user.click(button('New prompt'));
       expect(screen.getByLabelText('Name')).toHaveValue('Release');
       expect(screen.getByLabelText('Prompt text')).toHaveValue('# Review the release');
     }
@@ -504,7 +535,7 @@ describe('AddPrompt', () => {
     await fireEvent.drop(picker, { dataTransfer: { files: [new File(['# Dropped'], 'dropped.md')] } });
     expect(await screen.findByText('dropped.md')).toBeVisible();
     await waitFor(() => expect(sent('POST', '/api/queue').at(-1)).toMatchObject({ name: 'dropped.md', content: '# Dropped' }));
-    await user.click(button('Write'));
+    await user.click(button('New prompt'));
     expect(screen.getByLabelText('Prompt text')).toHaveValue('# Review the release');
     await waitFor(() => expect(button('Add to queue')).toBeEnabled());
     await user.click(button('Add to queue'));
@@ -574,7 +605,7 @@ describe('AddPrompt', () => {
     const question = within(screen.getByRole('alertdialog', { name: 'Discard unsaved prompt changes?' }));
     await user.click(question.getByRole('button', { name: 'Keep editing' }));
     expect(ondone).not.toHaveBeenCalled();
-    await user.click(button('Write'));
+    await user.click(button('New prompt'));
     expect(screen.getByLabelText('Prompt text')).toHaveValue('# Review the release');
 
     await fireEvent.drop(picker, { dataTransfer: { files: [new File(['# Dropped'], 'dropped.md')] } });

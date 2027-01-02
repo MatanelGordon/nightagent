@@ -12,7 +12,7 @@ const {
   checkCanvas,
 } = require('./e2e-screenshot-support.cjs');
 const {held, holdCommand, release} = require('./e2e-hold-support.cjs');
-const {flowCardsFit} = require('./e2e-flow-card.cjs');
+const {flowCardsFit, phoneCardsFit} = require('./e2e-flow-card.cjs');
 const {atRest} = require('./e2e-locator.cjs');
 const {moreAction} = require('./e2e-step-actions.cjs');
 const {endsWithin, limit, limitSetting} = require('./e2e-time.cjs');
@@ -717,7 +717,15 @@ async function main() {
         await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
         name + ' overflows at 390 px',
       );
+      if (name === 'runs') {
+        // The name of a run's row is a target of 44 px on a phone.
+        const link = await page
+          .getByRole('link', {name: '1a-budget.md +3', exact: true})
+          .boundingBox();
+        assert.ok(link.height >= 44, 'the link of a run is ' + link.height + ' px high at 390 px');
+      }
       if (name === 'run') {
+        await phoneCardsFit(page);
         // A phone keeps the list of steps alone: the switch between Flow and List is off the screen.
         assert.equal(
           await page.locator('[data-view-toggle]').first().isVisible(),

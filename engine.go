@@ -46,6 +46,8 @@ type step struct {
 	Options     overrides `json:"options"`
 	// Digest pins the archived prompt of a recurring run or of a rerun.
 	Digest string `json:"digest,omitempty"`
+	// Told is the output folder that the saved session was told.
+	Told *toldOutput `json:"told_output,omitempty"`
 	// Output says that the step log was cut at its limit or removed by age.
 	Output *outputState `json:"output,omitempty"`
 	// Source is the source ID the prompt came from; "" for folders.inbox,
@@ -128,6 +130,14 @@ type engine struct {
 	// folderSaves lets one save at a time check and change the folders. It is
 	// taken before mu, which is not held while a folder is looked at.
 	folderSaves sync.Mutex
+
+	// projectSaves lets one request at a time change projects.json. mu is not
+	// held while the file is written or a folder of a project is looked at.
+	projectSaves sync.Mutex
+	// projects is projects.json as it was read and saved, and projectsFault is
+	// why it cannot be used until a restart; both under mu.
+	projects      projectsDisk
+	projectsFault error
 
 	mu      sync.Mutex
 	s       *settings
@@ -225,6 +235,7 @@ func newEngine(s *settings) (*engine, error) {
 	}
 	e.bringHistory()
 	_ = e.loadQueue()
+	e.loadProjects()
 	e.queueImportOnce(e.opened)
 	e.dropHeldNight()
 	e.noteMissedHours(e.previous.At, e.opened)

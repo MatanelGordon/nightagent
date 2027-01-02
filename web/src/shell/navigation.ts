@@ -7,7 +7,7 @@ export const primaryNavigation = [
   { section: 'schedules', label: words.schedules, href: '#schedules', icon: 'schedules' }
 ] as const;
 
-// The pages of the desktop rail that the phone's bottom bar has no room for: its More opens them.
+// The pages at the foot of the desktop rail, which the phone's bottom bar has no room for: its More opens them.
 export const moreNavigation = [
   { section: 'settings', label: words.settings, href: '#settings', icon: 'settings' }
 ] as const;

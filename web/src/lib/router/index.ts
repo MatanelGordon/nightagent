@@ -55,7 +55,7 @@ const definitions: RouteDefinition[] = [
   { id: 'schedule', title: words.schedule, section: 'schedules', pattern: /^schedules\/([^/]+)$/, params: ['schedule'] },
   { id: 'settings', title: words.settings, section: 'settings', pattern: /^settings$/ },
   { id: 'settings', title: words.settings, section: 'settings', pattern: /^settings\/(models)(?:\/(canvas))?$/, params: ['section', 'view'] },
-  { id: 'settings', title: words.settings, section: 'settings', pattern: /^settings\/(schedule|appearance|budget|harness|logs|recurring|folders|server|sources|assistant|mcp)$/, params: ['section'] },
+  { id: 'settings', title: words.settings, section: 'settings', pattern: /^settings\/(schedule|appearance|budget|harness|logs|recurring|folders|server|sources|projects|assistant|mcp)$/, params: ['section'] },
   { id: 'logs', title: words.activity, section: 'logs', pattern: /^activity$/ },
   { id: 'logs-run', title: words.activity, section: 'logs', pattern: /^activity\/run\/([^/]+)$/, params: ['run'] },
   { id: 'logs-step', title: words.activity, section: 'logs', pattern: /^activity\/step\/([^/]+)\/([^/]+)$/, params: ['run', 'step'] }
@@ -95,9 +95,11 @@ export function runsHash(to: RunsAddress = {}): string {
 
 // History was a tab of Prompts and Reports a page of its own before both became views of Runs.
 // Activity was named Logs: its old addresses keep their path and filters.
+// Projects was a page of its own before it became a section of Settings.
 function moved(raw: string): string {
   if (raw === 'responses') return 'runs';
   if (raw === 'tonight') return 'prompts';
+  if (raw === 'projects') return 'settings/projects';
   if (/^logs(?=$|[/?])/.test(raw)) return `activity${raw.slice(4)}`;
   const history = /^prompts\/history(?:\/([^/]+)(?:\/([^/]+))?)?$/.exec(raw);
   if (!history) return raw;
@@ -145,7 +147,7 @@ export function parseHash(hash: string): Route {
 export type ModelsView = 'list' | 'canvas';
 
 // The sections of Settings, each with its own address. Working hours is also plain #settings.
-export const settingsSections = ['schedule', 'appearance', 'budget', 'harness', 'models', 'logs', 'recurring', 'folders', 'server', 'sources', 'assistant', 'mcp'] as const;
+export const settingsSections = ['schedule', 'appearance', 'budget', 'harness', 'models', 'logs', 'recurring', 'folders', 'server', 'sources', 'projects', 'assistant', 'mcp'] as const;
 
 export function settingsAddress(section: string, modelsView: ModelsView = 'list'): string {
   if (section === 'models') return modelsView === 'canvas' ? '#settings/models/canvas' : '#settings/models';

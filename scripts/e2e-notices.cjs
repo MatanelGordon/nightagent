@@ -154,6 +154,8 @@ async function main() {
         errors.push('outside request: ' + browserRequest.url());
     });
     page = await context.newPage();
+    // The Queue opens as a List with three steps or fewer; this script looks at the Flow.
+    await page.addInitScript(() => localStorage.setItem('nightagent.flow.view.queue', 'flow'));
     page.setDefaultTimeout(timeout);
     page.on('pageerror', (error) => errors.push('page error: ' + error));
     page.on('console', (message) => {

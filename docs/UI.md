@@ -2,8 +2,8 @@
 
 The Svelte UI uses the terms in `web/src/lib/words.ts`. Import `words` from
 `lib/words`, for example `words.queue`, `words.answer`, `words.report`,
-`words.outputLog`, `words.runSummary`, `words.activity`, `words.byPrompt`
-and `words.usageLimitWait`. Route identifiers and addresses are independent of labels.
+`words.outputLog`, `words.runSummary`, `words.activity`, `words.byPrompt`,
+`words.usageLimitWait`, `words.project` and `words.projects`. Route identifiers and addresses are independent of labels.
 
 NightAgent has a second interface, Moon mode, beside this one. It reuses these words, tokens and pages, and is chosen in Settings, Appearance, **Interface**, or with `?ui=moon` for one visit. See [Moon mode](MOON.md).
 
@@ -53,6 +53,7 @@ Import components from `web/src/lib/ui/<Name>.svelte`.
 - `TimeZone`: `mode="rule|display"`, `id`, `value`, `zones`, `onchange`.
 - Messages use `notify` from `lib/notices` with a `tone`: `success`, `info`, `warning` or `error`. The app's `NoticeHost`
   shows each as a Windows 98 message box (`MessageBox`) at the end of the body, over drawers and dialogs, and blocks nothing.
+  A bar that is fixed at the lower edge carries `data-notice-floor`: a new box opens above it, with room for three more.
   Success and info close after six seconds, but not under the pointer, during a drag or with the focus inside; warnings and
   errors stay until **OK** or Esc. A box moves by its title bar (pointer, or the arrow keys, 32 px with Shift) and never out
   of sight; the next one opens where it was left. Its look is `lib/notices/win98.css`, a small part of
@@ -106,3 +107,23 @@ One step can have several next steps. They start together when it ends, as far a
 ## The hidden page
 
 Pressing the NightAgent logo opens an overlay, not a route, with sheep that jump a fence; each press on a sheep makes it angrier and it calms down by one level every 8 seconds, and **Back to work**, Esc or the browser's Back closes it. It is loaded only on that press (`web/src/sheep/`), draws with three.js where WebGL 2 works and motion is allowed, and otherwise as a flat SVG picture in which the sheep stand still when motion is reduced.
+
+## Projects in Settings
+
+**Settings › Projects** (`#settings/projects`, `web/src/pages/projects/ProjectsSettings.svelte`) lists the projects of `GET /api/projects`. It only reads: a project is added and removed with the [API](API.md#projects), and the line under the list says so ("Add one with the API: POST /api/projects. A project does not yet change where a prompt runs.").
+
+- **Place.** Projects is a section of Settings, after **Sources**, and is read when the section opens. It has no settings, so the save bar does not react to it. The main menu has no entry for it, and the earlier address `#projects` leads to `#settings/projects`. On a phone it is a page of its own with **All settings** above it.
+- **Head.** The sentence under the heading links "prompts without one" to **Settings › Harness** (`#settings/harness`); the row of the Settings list on a phone has a short text of its own. While the section has no control, its panel takes keyboard focus (`tabindex="0"`).
+- **List.** The shared `Table` named **Projects** with the columns **Project** (the name, with the ID and the path under it in the mono font) and **State**. Below 640 px each row is a card and a long path wraps.
+- **State.** A dot and a word for `status.folder`, the folder as it is now: OK, Folder missing, Cannot be opened, Not checked. The word says it, not the colour alone.
+- **Empty, loading and errors.** "No projects yet" with the folder that prompts work in without a project (the harness folder of `harness.workdir`, named when it is a full path; a relative one such as the default `.` is left out); "Loading projects…"; an error from the API in a `Notice` with **Try again**, such as the 503 `projects_unavailable` message when NightAgent could not read the projects file (it stays until a restart, so trying again does not help then). The section does not ask again by itself.
+
+## The form of an SFTP source
+
+**Settings › Sources › Add source › SFTP** shows only what the chosen sign-in needs.
+
+- **Sign in with** chooses a private key or a password. A key shows **Private key file** and **Private key variable**; a password shows **Password**. A saved password shows as set only, with **Replace** and **Clear**, never its value.
+- **Fetch host key** asks the server for its key without signing in and saves nothing. The result, the key type and the SHA256 fingerprint, is announced to screen readers. **Use this host key** puts the key into the form; **Test connection** and **Save** are still needed. A new host or port drops a fetched key that was not used.
+- **Read only** is on and locked for this kind.
+- **More options** holds **Read connections** (1 to 8, default 3), **Write connections** (1 to 4, default 2) and **Refresh interval** (10s to 1h, default 1m). The form refuses other values before it asks the service: "Use a whole number from 1 to 8.", "Use a time from 10s to 1h."
+- The row of an SFTP source names its folder, such as "Folder sftp://sftp.example.com/prompts", and shows its connections, such as "Connections Read 1 of 3 in use, 1 idle, limited to 2 · Write 0 of 2 in use, none open · Health OK, 1 idle", then "It connects again at HH:MM" while it waits, and the last error of each kind. Other kinds show nothing there. See [the connections of an SFTP source](SOURCES.md#the-connections-of-an-sftp-source).

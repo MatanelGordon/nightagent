@@ -37,7 +37,8 @@ func (e *engine) complete(j job, s *settings, o outcome, end attemptEnd) {
 	case p.Status == "canceled":
 		e.queueReport(p)
 		if err := e.saveAnswer(s, r, p, o.answer); err != nil {
-			transition(r, p, change{event: stepFailed, state: "failed", note: "Write raw result: " + err.Error(), message: notSavedMessage(p, err), fields: notSavedFields(p, err, now), save: save}, now)
+			// Cancel means stop: a failed step would let a default step behind it run.
+			transition(r, p, change{event: stepAnswerNotSaved, state: "canceled", note: "Canceled by operator; its answer could not be saved: " + err.Error(), message: fmt.Sprintf("%s was canceled, and its answer could not be saved: %v", stepTitle(p), err), fields: fields{"file": outputName(p.Name, ".md"), "err": err}, save: save}, now)
 		}
 	case end.unsaved:
 		// NightAgent runs on, so this is no step.interrupted. persist wrote

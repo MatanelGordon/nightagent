@@ -227,7 +227,23 @@ func (e *engine) reopenSources(s *settings) error {
 			e.sourceStates[id] = state
 		}
 	}
+	// A source whose connection did not change keeps what the one before it
+	// has open, so that a save of something else ends no call that runs and
+	// forgets no waiting time after a refused sign-in.
+	for id, current := range next.byID {
+		old, existed := previous.byID[id]
+		if keeper, ok := baseSource(current).(sourceKeeper); ok && existed && !changedConnections[id] {
+			keeper.keepFrom(baseSource(old))
+		}
+	}
 	e.sources.Store(next)
+	// Not under e.mu and not in the way of the save: a server that hangs must
+	// hold neither. Every close has a time limit of its own.
+	if replaced := replacedSources(previous, next); len(replaced) > 0 {
+		// The save is over by then and no log event fits a source that did not
+		// close: its sockets are closed at the time limit either way.
+		go func() { _ = closeSources(replaced) }()
+	}
 	return nil
 }
 
@@ -410,7 +426,11 @@ func (e *engine) recordSourceUseLocked(src source, started, ended time.Time, err
 	state.LastReadFailed = err != nil
 	if err != nil {
 		state.LastErrorAt = ended
-		state.LastError = oneLine(events.scrubber().line(sourceProblem(err)))
+		problem := sourceProblem(err)
+		if _, clean := baseSource(src).(sourceCleanErrors); !clean {
+			problem = events.scrubber().line(problem)
+		}
+		state.LastError = oneLine(problem)
 	}
 	e.sourceStates[src.Config().ID] = state
 }
@@ -457,6 +477,11 @@ func (e *engine) sourceStatusLocked(config sourceConfig) map[string]any {
 	if waiting, listedAt, ok := sourceWaitingCacheStatus(e, config.ID); ok {
 		status["waiting"] = waiting
 		status["listed_at"] = listedAt
+	}
+	// The state of a pool is counts and short texts that the pool keeps: no
+	// request goes to the server for it.
+	if pooled, ok := baseSource(e.currentSources().byID[config.ID]).(sourcePooled); ok {
+		status["pool"] = pooled.PoolState()
 	}
 	return status
 }

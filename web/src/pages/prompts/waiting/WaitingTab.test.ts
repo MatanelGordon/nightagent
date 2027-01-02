@@ -35,14 +35,16 @@ describe('WaitingTab', () => {
     const waiting = list([item('plan.md'), item('1a-plan.md', { runs: true }), item('copied.md', { queued: true })], true);
     const view = render(WaitingTab, { props: { waiting, next: planned } });
     expect(screen.getAllByText(draftLine)).toHaveLength(1);
-    expect(row('plan.md').getByText('Draft')).toBeVisible();
+    // Every row of this tab is a draft: the row does not say so again.
+    expect(row('plan.md').queryByText('Draft')).toBeNull();
+    expect(row('plan.md').getByRole('button', { name: 'Edit plan.md' })).toBeVisible();
     expect(row('1a-plan.md').getByText('Starts Sat 26 Dec 10:00 UTC')).toBeVisible();
     expect(row('copied.md').getByText('copy in the queue')).toBeVisible();
     expect(row('copied.md').queryByText('Draft')).toBeNull();
 
     await view.rerender({ next: noDays });
     expect(row('1a-plan.md').getByText('Nothing starts it')).toBeVisible();
-    expect(row('plan.md').getByText('Draft')).toBeVisible();
+    expect(row('plan.md').queryByText('Draft')).toBeNull();
   });
 
   it('draws the rules under a row and under the editor header as wide as their text, not wider', async () => {
@@ -273,6 +275,8 @@ describe('WaitingTab', () => {
     render(WaitingTab, { props: { waiting: list([item('plan.md')], true), next: noDays } });
     // The heading and its sentence wrap above the button and its reason before they get narrower than 16rem.
     expect(screen.getByRole('heading', { name: 'Drafts' }).parentElement).toHaveClass('basis-64');
+    // As in Queue: the tab already shows the name, so the heading is for screen readers only.
+    expect(screen.getByRole('heading', { name: 'Drafts' })).toHaveClass('sr-only');
   });
 
   it('adds files by name when working hours come', () => {

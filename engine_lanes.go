@@ -30,8 +30,8 @@ func (e *engine) lanesHeld(r *run) int {
 
 // laneWaits are the steps of r, by name, that would start now but for a free
 // lane. A step that the next tick starts is not one of them, and neither is one
-// that waits for another step, for a time or for a person. The caller holds
-// e.mu.
+// that waits for another step, for a time or for a person, or that a step of
+// an earlier run does not let start. The caller holds e.mu.
 func (e *engine) laneWaits(r *run) map[string]bool {
 	now := time.Now()
 	if !r.Finished.IsZero() || r.Paused || e.fault != nil || !r.Stop.IsZero() && !now.Before(r.Stop) || e.slotOwner() != r {
@@ -39,7 +39,8 @@ func (e *engine) laneWaits(r *run) map[string]bool {
 	}
 	var waits map[string]bool
 	free := e.s.integer("chains", "max_parallel_chains") - e.lanesHeld(r)
-	for i, verdict := range runVerdicts(r) {
+	verdicts, _ := e.verdictsOf(r)
+	for i, verdict := range verdicts {
 		p := r.Steps[i]
 		if p.Status != "queued" || verdict != verdictRun || p.Next.After(now) || e.workers[job{r.ID, p.Name}] != nil {
 			continue

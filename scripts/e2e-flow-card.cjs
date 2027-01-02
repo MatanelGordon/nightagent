@@ -81,4 +81,51 @@ async function flowCardsFit(page, where) {
   }
 }
 
-module.exports = {flowCardsFit};
+// The step cards of a list at 390 px: the foot of a card with a usage-limit wait has its times whole, inside the
+// card, and the name of each step and each link of the foot is a target of 44 px. So is the name of each step
+// in the cards of the Steps tab under them.
+async function phoneCardsFit(page) {
+  await page.locator('[data-step-card]:visible').first().waitFor();
+  const cards = await page.locator('[data-step-card]:visible').evaluateAll((all) =>
+    all.map((card) => {
+      const edge = card.getBoundingClientRect().right;
+      const height = (element) => Math.round(element.getBoundingClientRect().height);
+      return {
+        step: card.querySelector('a').textContent,
+        name: height(card.querySelector('a')),
+        links: [...card.querySelectorAll('[data-step-links] a')].map(height),
+        inside: [...card.querySelectorAll('[data-step-links] *')].every(
+          (part) => part.getBoundingClientRect().right <= edge + 0.5,
+        ),
+        times: card.querySelector('[data-step-times]').textContent,
+      };
+    }),
+  );
+  console.log('step cards at 390 px: ' + JSON.stringify(cards));
+  assert.ok(
+    cards.some((card) => /usage-limit wait/.test(card.times)),
+    'no card with a usage-limit wait at 390 px',
+  );
+  for (const card of cards) {
+    assert.ok(card.name >= 44, card.step + ': the name is ' + card.name + ' px high');
+    // A step without an attempt, such as a queued one, has no link in its foot.
+    for (const link of card.links)
+      assert.ok(link >= 44, card.step + ': a link of the foot is ' + link + ' px high');
+    assert.ok(card.inside, card.step + ': the foot runs past the card at 390 px');
+  }
+  const names = await page.locator('ul[aria-label="Steps"] li a:first-of-type').evaluateAll((all) =>
+    all.map((link) => ({
+      step: link.textContent,
+      height: Math.round(link.getBoundingClientRect().height),
+    })),
+  );
+  console.log('step names of the Steps tab at 390 px: ' + JSON.stringify(names));
+  assert.ok(names.length > 0, 'no step in the Steps tab at 390 px');
+  for (const name of names)
+    assert.ok(
+      name.height >= 44,
+      name.step + ': the name in the Steps tab is ' + name.height + ' px high',
+    );
+}
+
+module.exports = {flowCardsFit, phoneCardsFit};

@@ -54,6 +54,8 @@ describe('Settings', () => {
     const codes = more.querySelector('[data-key="budget.exit_codes"]')!;
     await fireEvent.input(codes, { target: { value: '2\n75\n' } });
     expect(more.querySelector('summary')).toHaveTextContent('Advanced1 change');
+    // On a phone the summary is a target of 44 px: its line and the space above and under it.
+    expect(more.querySelector('summary')).toHaveClass('max-tab:py-3');
     await fireEvent.input(codes, { target: { value: '2\nfour' } });
     await waitFor(() => expect(more.open).toBe(true));
     expect(screen.getByRole('alert')).toHaveTextContent('line 2 is not a whole number: four');

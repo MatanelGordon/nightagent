@@ -197,6 +197,12 @@ describe('the list of By prompt', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Show 50 more' })).toBeEnabled());
   });
 
+  it('gives the link that shows every run a target a finger can hit', async () => {
+    render(ByPrompt, { params: { view: 'prompts', in: kept[0].run } });
+    const link = await screen.findByRole('link', { name: 'Show every run' });
+    expect(link).toHaveClass('size-control-compact', 'max-tab:size-11');
+  });
+
   it('takes an address that is set back by hand after typing', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const view = render(ByPrompt, { params: { view: 'prompts' } });

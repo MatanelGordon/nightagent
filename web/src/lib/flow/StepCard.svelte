@@ -38,17 +38,19 @@
   // The Flow node is 206 px wide inside: three links and a duration do not fit one line there. So the dense card
   // (data-dense) has two lines: the attempt, the chip and the duration, and under them the links, none of which
   // breaks. The classes are the same in all three cards; only the mark on the card differs.
+  // A list card on a phone has no room for the links, the duration and a usage-limit wait on one line: the foot
+  // wraps, so the times go under the links, whole.
 </script>
 
 <div data-step-card data-dense={dense ? '' : undefined} class="flex min-h-0 min-w-0 flex-1 flex-col">
   <div class="flex items-center justify-between gap-2">
-    <NodeLabel {node} {name} {onopen} class={`nodrag nopan min-w-0 truncate font-mono font-semibold ${dense ? 'text-xs' : 'after:absolute after:inset-0'}`} />
+    <NodeLabel {node} {name} {onopen} class={`nodrag nopan min-w-0 truncate font-mono font-semibold max-tab:min-h-11 max-tab:py-3 ${dense ? 'text-xs' : 'after:absolute after:inset-0'}`} />
     {#if !node.standing}<Status live="off" state={node.state} />{/if}
   </div>
-  {#if node.standing}<Status live="off" state={node.state} label={node.standing} help={node.standing === laneWait.text ? laneWait.help : ''} class="mt-1 max-w-full self-start" />{/if}
-  {#if !node.standing || (preview && !tight)}<p class={`truncate text-xs ${node.standing ? 'mt-0.5 leading-4' : 'mt-1'} ${node.state === 'waiting' ? 'font-mono text-warn' : 'text-faint'}`}>{preview || '—'}</p>{/if}
+  {#if node.standing}<Status live="off" state={node.state} label={node.standing} help={node.standing === laneWait.text ? laneWait.help : ''} whole={!dense} class="mt-1 max-w-full self-start" />{/if}
+  {#if !node.standing || (preview && !tight)}<p class={`text-xs ${dense ? 'truncate' : 'line-clamp-2 break-words'} ${node.standing ? 'mt-0.5 leading-4' : 'mt-1'} ${node.state === 'waiting' ? 'font-mono text-warn' : 'text-faint'}`}>{preview || '—'}</p>{/if}
   {#if node.reportState && !tight}<p class="truncate text-xs text-muted">{node.reportState}</p>{/if}
-  {#if !node.standing && waits && !tight}<p class="truncate text-xs text-faint" data-step-waits>{waits}</p>{/if}
+  {#if !node.standing && waits && !tight}<p class={`text-xs text-faint ${dense ? 'truncate' : 'break-words'}`} data-step-waits>{waits}</p>{/if}
   <!-- A list card has room for the setting; the Flow node has not, and there the arrow into it says the same. -->
   {#if !dense && node.canToggle}
     <div data-step-requires class="relative z-10 mt-1 flex items-center gap-2">
@@ -58,7 +60,7 @@
   {:else if !dense && node.requiresSuccess}<p class="text-xs text-faint" data-step-requires>{requiresWords.tooltip}</p>{/if}
   <div data-step-links class="mt-auto flex flex-wrap items-center justify-between gap-x-2 pt-1 font-mono text-xs text-faint">
     <span class="flex min-w-0 items-center gap-2 [[data-dense]_&]:flex-1">{#if node.attempts !== undefined && node.attempts > 1}<span class="[[data-dense]_&]:truncate">{`Attempt ${node.attempts}${node.maxAttempts === undefined ? '' : ` (max ${node.maxAttempts})`}`}</span>{/if}{#if node.chip}<span class="min-w-0 truncate rounded-full border border-line px-1.5 font-sans text-xs text-muted">{node.chip}</span>{/if}</span>
-    <span class="flex items-center gap-2 [[data-dense]_&]:contents">{#if links.length}<span class="flex items-center gap-2 [[data-dense]_&]:order-1 [[data-dense]_&]:w-full">{#each links as link (link.text)}<a href={link.href} class="link nodrag nopan relative z-10 whitespace-nowrap font-sans max-tab:inline-flex max-tab:min-h-11 max-tab:min-w-11 max-tab:items-center max-tab:justify-center">{link.text}</a>{/each}</span>{/if}<span class="text-right [[data-dense]_&]:shrink-0"><span class="whitespace-nowrap">{node.duration ?? ''}</span>{#if node.wait}{' '}<span class="whitespace-nowrap" title="Usage-limit wait">· <span class={dense ? 'sr-only' : ''}>usage-limit wait</span>{' '}{node.wait}</span>{/if}</span></span>
+    <span data-step-foot class="flex max-w-full flex-wrap items-center justify-end gap-x-2 [[data-dense]_&]:contents">{#if links.length}<span class="flex items-center gap-2 [[data-dense]_&]:order-1 [[data-dense]_&]:w-full">{#each links as link (link.text)}<a href={link.href} class="link nodrag nopan relative z-10 whitespace-nowrap font-sans max-tab:inline-flex max-tab:min-h-11 max-tab:min-w-11 max-tab:items-center max-tab:justify-center">{link.text}</a>{/each}</span>{/if}<span data-step-times class="text-right [[data-dense]_&]:shrink-0"><span class="whitespace-nowrap">{node.duration ?? ''}</span>{#if node.wait}{' '}<span class="whitespace-nowrap" title="Usage-limit wait">· <span class={dense ? 'sr-only' : ''}>usage-limit wait</span>{' '}{node.wait}</span>{/if}</span></span>
   </div>
   {#if picks}<PickButton {node} {chosen} {onpick} />{/if}
 </div>

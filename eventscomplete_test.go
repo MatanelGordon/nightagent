@@ -196,7 +196,9 @@ func markBlankUses(expr ast.Expr, marked map[*ast.Ident]bool) {
 // there, and the journal itself. Everything the service does is a record.
 var allowedOutput = map[string]string{
 	"main.go main":                          "errors of a command",
-	"main.go cli":                           "the usage text, version, validate, and the answer of the script child",
+	"main.go cli":                           "the usage text, version, and the answer of the script child",
+	"main.go validateCommand":               "validate",
+	"main.go warnOutputDir":                 "the warning about the output folder of doctor and validate",
 	"main.go doctor":                        "doctor",
 	"diagnostics.go diagnostics":            "diagnostics",
 	"claudesetup.go runClaudeSetup":         "claude-setup",
@@ -364,6 +366,7 @@ var eventSections = []struct{ title, areas string }{
 	{"Worktrees and Git", "worktree git"},
 	{"Prompts", "prompt"},
 	{"Queue", "queue"},
+	{"Projects", "project"},
 	{"History", "history"},
 	{"Reports, the model and the tests", "report model harness"},
 	{"The chat of the Activity page", "chat"},
