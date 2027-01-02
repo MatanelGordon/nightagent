@@ -26,6 +26,11 @@ func sftpPromptOf(file string) string {
 // sftpMarkRan gives a claimed file its mark. It may fail, such as for a name that
 // gets too long: without the mark the file is held like every claim, which is
 // safe, and the next Begin tries again.
+//
+// The rename is the atomic one where the server has it: OpenSSH does the plain
+// one as link and unlink, so a cut between them leaves both names. It may replace,
+// but there is nothing to replace: the folder is of this claim alone, and x.md.ran
+// only ever comes from x.md there.
 func sftpMarkRan(conn *sftpConn, folder, file string) {
 	if sftpPromptOf(file) != file {
 		return
@@ -38,5 +43,5 @@ func sftpMarkRan(conn *sftpConn, folder, file string) {
 	if err != nil {
 		return
 	}
-	_ = sftpMoveNew(conn, from, to)
+	_ = conn.renameClaim(from, to)
 }
