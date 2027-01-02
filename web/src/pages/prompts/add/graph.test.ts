@@ -87,6 +87,12 @@ describe('what a new prompt can wait for, as a graph', () => {
     ]);
   });
 
+  it('says which step a step of a run waits for in its project', () => {
+    const behind = { run: night, step: '2a-build.md', label: '2a', project: 'Web shop' };
+    const working: QueueState = { ...queued, steps: [step('3b-docs.md', 'b', 3, { waits_for: 'project' as const, behind })] };
+    expect(graphNodes(working, new Set(), false, '', open)[0].standing).toBe('Waits for 2a in Web shop');
+  });
+
   it('draws no arrow between two steps of a run because a prompt of the queue has the file name of one', () => {
     // a.md and tests.md of the run wait for nothing. Another tests.md, in the queue, waits for a.md.
     const other = { ...tail, id: '6666666666666666', name: 'tests.md', after_steps: [{ run: night, step: 'a.md' }] };

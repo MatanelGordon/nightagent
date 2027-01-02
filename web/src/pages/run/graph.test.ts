@@ -56,4 +56,12 @@ describe('the links of a step in the run graph', () => {
     expect(nodes.map(({ standing, state, order }) => [standing, state, order])).toEqual([[undefined, 'done', 0], [undefined, 'running', 1], ['Waiting for a free lane', 'queued', 1]]);
     expect(edges.map(({ state }) => state)).not.toContain('blocked');
   });
+
+  it('says which step a ready step waits for in its project', () => {
+    const behind = { run: 'night', step: '2a-build.md', label: '2a', project: 'Web shop' };
+    const shown = { id: 'night', steps: [
+      step('2a-build.md', 'running', { chain: 'a' }), step('2b-docs.md', 'queued', { chain: 'b', attempts: 0, waits_for: 'project', behind, requires_success: false })
+    ] } as unknown as Run;
+    expect(graphForRun(shown).nodes.map(({ standing }) => standing)).toEqual([undefined, 'Waits for 2a in Web shop']);
+  });
 });

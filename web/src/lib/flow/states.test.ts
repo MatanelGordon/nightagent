@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { folderWait, laneWait, laneWords, standingHelp } from './states';
+import type { StepBehind } from './types';
 
 describe('what a step waits for', () => {
   const lane = { label: 'Waiting for a free lane', help: 'It is ready. Prompts at once (Settings, Harness) are all in use.' };
@@ -19,5 +20,25 @@ describe('what a step waits for', () => {
     expect(standingHelp(laneWait.text)).toBe(lane.help);
     expect(standingHelp(folderWait.text)).toBe(folder.help);
     expect(standingHelp('Next')).toBe('');
+  });
+
+  const behind: StepBehind = { run: '2026-12-26_0000', step: '1a-plan.md', label: '1a', project: 'Web shop' };
+  const sentence = 'Another prompt works in the same folder. One prompt at a time works there (Settings, Projects).';
+  it('says which step a queued step waits for in its project, and where the folder is shared', () => {
+    const words = { label: 'Waits for 1a in Web shop', help: `Waits for 1a in Web shop. ${sentence}` };
+    expect(laneWords({ status: 'queued', waits_for: 'project', behind })).toEqual(words);
+    expect(standingHelp(words.label)).toBe(words.help);
+  });
+
+  it('has words for a project wait without the step behind, and none for a running step', () => {
+    const words = { label: 'Waits for another prompt in the project', help: `Waits for another prompt in the project. ${sentence}` };
+    expect(laneWords({ status: 'queued', waits_for: 'project' })).toEqual(words);
+    expect(standingHelp(words.label)).toBe(words.help);
+    expect(laneWords({ status: 'running', waits_for: 'project', behind })).toEqual({});
+  });
+
+  it('gives no project help for the usage-limit words', () => {
+    expect(standingHelp('Waits for the usage limit until 00:30 UTC')).toBe('');
+    expect(standingHelp('Waits for the usage limit')).toBe('');
   });
 });

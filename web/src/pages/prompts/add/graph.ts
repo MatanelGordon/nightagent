@@ -2,7 +2,7 @@
 // queue. Every one of them can be picked, also one that already has a next step. The words about where each one
 // stands come from lib/runs/hours.
 import { depths } from '../../../lib/flow/depth';
-import { laneWait } from '../../../lib/flow/states';
+import { laneWait, projectWait } from '../../../lib/flow/states';
 import type { ChainEdge, ChainLane, ChainNode } from '../../../lib/flow/types';
 import { stepKey, type QueueEntry, type QueueState, type QueueStep } from '../../../lib/queue';
 import { standing, stepStanding, type NextRun } from '../../../lib/runs/hours';
@@ -19,7 +19,7 @@ export const pickable = (state: QueueState) => new Set([...(state.steps ?? []).m
 const steps = (state: QueueState): QueueStep[] => state.steps ?? [];
 // stands says where a step of a run stands. What a step that has not started waits for is told on the chain.
 export const stands = (step: QueueStep, next: NextRun) => step.status !== 'queued' ? stepStanding(step, { after: [], paused: false }, next)
-  : step.waits_for === 'lane' ? laneWait.text : 'Waits in its run';
+  : step.waits_for === 'lane' ? laneWait.text : step.waits_for === 'project' ? projectWait(step.behind).text : 'Waits in its run';
 const stepLane = (step: QueueStep) => `step:${step.run}/${step.chain}`;
 const entryName = (entry: QueueEntry) => `${entry.label} ${entry.name}`;
 const nextEntries = (state: QueueState, id: string) => state.entries.filter((entry) => entry.after?.includes(id));

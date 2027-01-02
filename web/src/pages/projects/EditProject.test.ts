@@ -56,7 +56,8 @@ describe('the sheet that edits a project', () => {
     expect(screen.getByText('These defaults are kept and not used yet.')).toBeInTheDocument();
     expect(screen.getByRole('switch', { name: 'One prompt at a time in this folder' })).toBeChecked();
     // Under the context folder and under the switch.
-    expect(screen.getAllByText('Kept and not used yet.')).toHaveLength(2);
+    expect(screen.getAllByText('Kept and not used yet.')).toHaveLength(1);
+    expect(screen.getByText('A second prompt waits until the first one has ended, also in a folder inside or around this one.')).toBeInTheDocument();
     expect(save()).toBeDisabled();
   });
 

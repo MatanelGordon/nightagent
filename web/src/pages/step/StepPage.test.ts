@@ -219,6 +219,13 @@ describe('StepPage', () => {
     expect(header.queryByRole('button', { name: 'More actions' })).toBeNull();
   });
 
+  it('says which step a queued step waits for in its project, with the reason on hover', async () => {
+    const behind = { run: '2026-12-21_2239', step: '1a-work.md', label: '1a', project: 'Web shop' };
+    const header = await showStep({ name: step.name, status: 'queued', waits_for: 'project', behind, attempts: 0 });
+    const words = header.getByText('Waits for 1a in Web shop');
+    expect(words.closest('[role="status"]')).toHaveAttribute('title', expect.stringContaining('One prompt at a time works there (Settings, Projects).'));
+  });
+
   it.each([[1, '1 day'], [2, '2 days']])('counts %i in words that fit', async (count, days) => {
     const header = await showStep({ waits: count, output: { state: 'removed', at: '', keep_days: count } });
 
