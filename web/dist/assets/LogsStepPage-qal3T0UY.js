@@ -1,0 +1,1 @@
+import{Rn as e,lt as t,mt as n,xt as r,zn as i}from"./index-Cn7IRBRt.js";import{t as a}from"./LogsPage-B2iTg5fm.js";function o(o,s){i(s,!1);let c=n(s,`title`,24,()=>t.activity);r(),a(o,{get title(){return c()},route:`logs-step`,scope:`step`}),e()}export{o as default};
