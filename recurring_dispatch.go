@@ -30,6 +30,7 @@ type recurring struct {
 	ctx     context.Context
 	changed chan struct{}
 	lock    *os.File // the lock file, held open in root; never changed after the start
+	away    bool     // at the start root had none of the known schedules; never changed after it
 
 	files sync.Mutex // Serialises folder scans and managed saves.
 
@@ -87,7 +88,7 @@ func (e *engine) startRecurring() error {
 		return err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	r.ctx, r.lock = ctx, lock
+	r.ctx, r.lock, r.away = ctx, lock, r.knownAway()
 	r.scan(time.Now())
 	e.mu.Lock()
 	e.recurring = r
@@ -100,6 +101,23 @@ func (e *engine) startRecurring() error {
 		r.loop()
 	}()
 	return nil
+}
+
+// knownAway says that the folder has none of the schedules that were there when
+// NightAgent stopped, as when a share is not mounted yet. The next start does not
+// know them any more.
+func (r *recurring) knownAway() bool {
+	known := false
+	for id, item := range r.items {
+		if item.record.Revision == "" || item.record.Retired {
+			continue
+		}
+		if exists(filepath.Join(r.root, id)) {
+			return false
+		}
+		known = true
+	}
+	return known
 }
 
 func newRecurring(e *engine, root string) (*recurring, error) {

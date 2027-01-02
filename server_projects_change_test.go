@@ -202,7 +202,7 @@ func TestProjectsAPIChangeNotThereStaleNotReady(t *testing.T) {
 	changedProject(t, send(e, "PUT", "/api/projects/shop", changeBody("One", folder, nil), ifMatch(tag)))
 	stale := send(e, "PUT", "/api/projects/shop", changeBody("Two", folder, nil), ifMatch(tag))
 	wantProjectsCode(t, stale, 412, "revision_changed")
-	removal := send(e, "DELETE", "/api/projects/shop", "{}", ifMatch(tag))
+	removal := sendRemoval(t, e, "/api/projects/shop", "{}", ifMatch(tag))
 	if stale.Body.String() != removal.Body.String() {
 		t.Errorf("the 412 of PUT and DELETE differ:\n%s\n%s", stale.Body, removal.Body)
 	}

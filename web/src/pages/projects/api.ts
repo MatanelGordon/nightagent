@@ -5,7 +5,7 @@ export type FolderStatus = 'ok' | 'missing' | 'unreadable' | 'unchecked' | 'repl
 
 // What uses a project, as the service knows it. The four lists are always there; `unknown` says why there can be more.
 export type InUse = {
-  runs: Array<{ run: string; step: string }>; queue: Array<{ id: string; name: string }>;
+  runs: Array<{ run: string; step: string; stopping?: boolean }>; queue: Array<{ id: string; name: string }>;
   schedules: Array<{ id: string; name: string; enabled: boolean }>; unknown: string[];
 };
 

@@ -244,7 +244,7 @@ func TestProjectUseKinds(t *testing.T) {
 			}
 			before := projectsFile(t, e.s)
 			got := captureEvents(t)
-			response := send(e, "DELETE", "/api/projects/shop", "{}", ifMatch(tag))
+			response := sendRemoval(t, e, "/api/projects/shop", "{}", ifMatch(tag))
 			if test.want == "" {
 				if response.Code != 200 {
 					t.Errorf("the removal: %d %s", response.Code, response.Body)
@@ -330,22 +330,45 @@ func TestProjectUseUnknown(t *testing.T) {
 	}
 }
 
-// A service whose schedules could not start does not know them. A process
-// without schedules reads their folder, and one that is missing has none.
+// Schedules that could not start are not known.
 func TestProjectUseSchedulesNotStarted(t *testing.T) {
 	e, _, _ := choiceEngine(t)
-	writeSchedule(t, e.s.folder("scheduled"), "nightly", filesFor(settingsJSON("Nightly", true, farInterval), inShop))
-	if got := wantInUse(t, deleteProject(t, e, "shop", "{}")).InUse.words(); got != "schedule nightly Nightly true" {
-		t.Errorf("without a service: %q", got)
+	refused := wantInUse(t, send(e, "DELETE", "/api/projects/shop", "{}", ifMatch(projectTagOf(t, e, "shop"))))
+	if want := "schedules could not start"; refused.InUse.words() != "1 unknown" || !strings.Contains(refused.Error, want) || usedNow(t, e).words() != "1 unknown" {
+		t.Errorf("the refusal: %q", refused.Error)
 	}
-	must(t, os.RemoveAll(e.s.folder("scheduled")))
-	e.mode = "serve"
-	if refused := wantInUse(t, deleteProject(t, e, "shop", "{}")); !strings.Contains(refused.Error, "schedules could not start") {
-		t.Errorf("a service without its schedules: %q", refused.Error)
+}
+
+// A share that was away at the start: the schedules that were there at the stop are
+// not. Once the start has found them gone, the next one does not know them any more.
+func TestProjectUseSchedulesAwayAtStart(t *testing.T) {
+	e, _ := useEngine(t)
+	scheduleByHand(t, e, "nightly", settingsJSON("Nightly", true, farInterval), inShop)
+	s, root := e.s, e.recurring.root
+	e.close()
+	must(t, os.Rename(root, root+"-away"))
+	e = idleEngine(t, s)
+	must(t, e.startRecurring())
+	scanned(e)
+	if refused := wantInUse(t, deleteProject(t, e, "shop", "{}")); !strings.Contains(refused.Error, "none of the schedules that it knew") || usedNow(t, e).words() != "1 unknown" {
+		t.Errorf("the refusal: %q", refused.Error)
 	}
-	e.mode = "run-now"
+	e = restarted(t, e, s)
+	must(t, e.startRecurring())
 	if response := deleteProject(t, e, "shop", "{}"); response.Code != 200 {
-		t.Errorf("a missing folder: %d %s", response.Code, response.Body)
+		t.Errorf("after the next start: %d %s", response.Code, response.Body)
+	}
+}
+
+// A share that goes away while the schedules are read.
+func TestProjectUseSchedulesGoMeanwhile(t *testing.T) {
+	e, _ := useEngine(t)
+	hookOnce(t, &schedulesScanned, func() {
+		must(t, os.Rename(e.recurring.root, e.recurring.root+"-away"))
+		must(t, os.Mkdir(e.recurring.root, 0750))
+	})
+	if refused := wantInUse(t, deleteProject(t, e, "shop", "{}")); !strings.Contains(refused.Error, "not the one that NightAgent opened") {
+		t.Errorf("the refusal: %q", refused.Error)
 	}
 }
 
@@ -360,7 +383,7 @@ func TestProjectUseSchedulesNoAnswer(t *testing.T) {
 	shortProjectLook(t, 100*time.Millisecond)
 	tag := projectTagOf(t, e, "shop")
 	begun := time.Now()
-	if refused := wantInUse(t, send(e, "DELETE", "/api/projects/shop", "{}", ifMatch(tag))); !strings.Contains(refused.Error, "did not answer within") {
+	if refused := wantInUse(t, sendRemoval(t, e, "/api/projects/shop", "{}", ifMatch(tag))); !strings.Contains(refused.Error, "did not answer within") {
 		t.Errorf("the message: %q", refused.Error)
 	}
 	if took := time.Since(begun); took > 5*time.Second {
@@ -393,7 +416,7 @@ func TestProjectUseRemoval(t *testing.T) {
 	}
 	scheduleByHand(t, e, "nightly", settingsJSON("Nightly", false, farInterval), inShop)
 	r := waitingRun(t, e, inProject(e.s, "1a-one.md", "shop"), inProject(e.s, "1b-two.md", "shop"))
-	refused := wantInUse(t, send(e, "DELETE", "/api/projects/shop", "{}", ifMatch(tag)))
+	refused := wantInUse(t, sendRemoval(t, e, "/api/projects/shop", "{}", ifMatch(tag)))
 	if want := "run 1a-one.md, run 1b-two.md, queue cart0.md, queue cart1.md, queue cart2.md, queue cart3.md, queue cart4.md, schedule nightly Nightly false"; refused.InUse.words() != want {
 		t.Errorf("in_use is %q, want %q", refused.InUse.words(), want)
 	}
@@ -403,15 +426,15 @@ func TestProjectUseRemoval(t *testing.T) {
 	if refused.Error != want {
 		t.Errorf("the message is\n%q, want\n%q", refused.Error, want)
 	}
-	wantProjectsCode(t, send(e, "DELETE", "/api/projects/shop", "{}", ifMatch(`"old"`)), 412, "revision_changed")
-	wantProjectsCode(t, send(e, "DELETE", "/api/projects/shop", `{"files":"trash"}`, ifMatch(tag)), 409, "not_managed")
+	wantProjectsCode(t, sendRemoval(t, e, "/api/projects/shop", "{}", ifMatch(`"old"`)), 412, "revision_changed")
+	wantProjectsCode(t, sendRemoval(t, e, "/api/projects/shop", `{"files":"trash"}`, ifMatch(tag)), 409, "not_managed")
 
 	for _, id := range ids {
 		queueWant(t, queueCall(t, e, "DELETE", "/api/queue/"+id, "{}"), 200, "")
 	}
 	must(t, os.RemoveAll(filepath.Join(e.recurring.root, "nightly")))
 	stepsOf(e, r, func(*step) { r.Finished = time.Now() })
-	if response := send(e, "DELETE", "/api/projects/shop", "{}", ifMatch(tag)); response.Code != 200 {
+	if response := sendRemoval(t, e, "/api/projects/shop", "{}", ifMatch(tag)); response.Code != 200 {
 		t.Errorf("the removal without users: %d %s", response.Code, response.Body)
 	}
 	e.mu.Lock()
@@ -668,7 +691,7 @@ func TestProjectUseScheduleBeingSaved(t *testing.T) {
 			e, _ := useEngine(t)
 			scheduleByHand(t, e, "nightly", settingsJSON("Nightly", true, farInterval), inShop)
 			change(t, filepath.Join(e.recurring.root, "nightly", schedulePromptFile))
-			if got := wantInUse(t, deleteProject(t, e, "shop", "{}")).InUse.words(); got != "schedule nightly Nightly true" {
+			if got := wantInUse(t, deleteProject(t, e, "shop", "{}")).InUse.words(); got != "schedule nightly Nightly true, 1 unknown" {
 				t.Errorf("while it is saved: %q", got)
 			}
 			scanned(e)
@@ -676,6 +699,28 @@ func TestProjectUseScheduleBeingSaved(t *testing.T) {
 				t.Errorf("once the change stays: %d %s", response.Code, response.Body)
 			}
 		})
+	}
+}
+
+// A prompt.md that cannot be read can name another project than the last scan saw.
+func TestProjectUseScheduleNotReadable(t *testing.T) {
+	e, _ := useEngine(t)
+	scheduleByHand(t, e, "nightly", settingsJSON("Nightly", true, farInterval), promptWith("project: blog", "Work"))
+	path := filepath.Join(e.recurring.root, "nightly", schedulePromptFile)
+	must(t, os.Remove(path))
+	must(t, os.Symlink("elsewhere", path))
+	if got := wantInUse(t, deleteProject(t, e, "shop", "{}")).InUse.words(); got != "1 unknown" {
+		t.Errorf("the refusal has %q", got)
+	}
+}
+
+// A canceled step of a run that has ended has its own sentence.
+func TestProjectUseStoppingSentence(t *testing.T) {
+	use := &projectUse{Runs: []projectRunUse{{Run: "r1", Step: "1a.md", Stopping: true}, {Run: "r2", Step: "1a.md"}}}
+	want := "This project is in use, so it was not removed. An unfinished run uses it: r2. Wait until it ends, or cancel it. " +
+		"A canceled step still works in it: 1a.md of run r1. Wait until its harness has stopped. If it does not stop, restart NightAgent."
+	if got := projectInUse(use, false).Message; got != want {
+		t.Errorf("the message is %q, want %q", got, want)
 	}
 }
 

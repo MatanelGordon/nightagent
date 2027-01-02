@@ -41,7 +41,7 @@ func raceRemoval(t *testing.T, commit commitBesideRemoval, round int) bool {
 	})
 	go func() {
 		<-start
-		removal <- send(e, "DELETE", "/api/projects/shop", "{}", ifMatch(tag))
+		removal <- sendRemoval(t, e, "/api/projects/shop", "{}", ifMatch(tag))
 	}()
 	added, removed := commit.do(t, e, given), <-removal
 	committed := commit.committed(t, e)

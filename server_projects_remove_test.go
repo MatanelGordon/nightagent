@@ -55,8 +55,8 @@ func TestProjectsRemovedIDIsNeverFree(t *testing.T) {
 	again(e)
 	// The ID is refused before the folder is looked at.
 	wantProjectsCode(t, send(e, "POST", "/api/projects", projectBody("shop", "Shop", filepath.Join(shop, "nothing")), nil), 409, "id_exists")
-	wantProjectsCode(t, send(e, "DELETE", "/api/projects/shop", "{}", ifMatch(`"x"`)), 404, "not_found")
-	wantProjectsCode(t, send(e, "DELETE", "/api/projects/shop", "{}", ifMatch(`"x"`)), 404, "not_found")
+	wantProjectsCode(t, sendRemoval(t, e, "/api/projects/shop", "{}", ifMatch(`"x"`)), 404, "not_found")
+	wantProjectsCode(t, sendRemoval(t, e, "/api/projects/shop", "{}", ifMatch(`"x"`)), 404, "not_found")
 	e = restarted(t, e, s)
 	again(e)
 	// The folder of a removed project is free, under another ID and without a warning.
@@ -123,22 +123,22 @@ func TestProjectsTags(t *testing.T) {
 		t.Error("a folder that is gone changed the tag")
 	}
 	before := projectsFile(t, s)
-	wantProjectsCode(t, send(e, "DELETE", "/api/projects/one", "{}", nil), 428, "precondition_required")
-	wantProjectsCode(t, send(e, "DELETE", "/api/projects/one", "{}", ifMatch("no quotes")), 400, "invalid_request")
-	old := send(e, "DELETE", "/api/projects/one", "{}", ifMatch(tagTwo))
+	wantProjectsCode(t, sendRemoval(t, e, "/api/projects/one", "{}", nil), 428, "precondition_required")
+	wantProjectsCode(t, sendRemoval(t, e, "/api/projects/one", "{}", ifMatch("no quotes")), 400, "invalid_request")
+	old := sendRemoval(t, e, "/api/projects/one", "{}", ifMatch(tagTwo))
 	wantProjectsCode(t, old, 412, "revision_changed")
 	if !strings.Contains(old.Body.String(), "This project changed since it was opened. Read it again and repeat your change.") {
 		t.Errorf("the message of 412: %s", old.Body)
 	}
-	wantProjectsCode(t, send(e, "DELETE", "/api/projects/nothing", "{}", ifMatch(tagOne)), 404, "not_found")
+	wantProjectsCode(t, sendRemoval(t, e, "/api/projects/nothing", "{}", ifMatch(tagOne)), 404, "not_found")
 	if projectsFile(t, s) != before {
 		t.Fatal("a refusal wrote the file")
 	}
 	// A change of another project is no conflict, and the tag of the add works.
-	if response := send(e, "DELETE", "/api/projects/two", "{}", ifMatch(tagTwo)); response.Code != 200 {
+	if response := sendRemoval(t, e, "/api/projects/two", "{}", ifMatch(tagTwo)); response.Code != 200 {
 		t.Fatalf("remove two: %d %s", response.Code, response.Body)
 	}
-	if response := send(e, "DELETE", "/api/projects/one", "{}", ifMatch(created.Header().Get("ETag"))); response.Code != 200 {
+	if response := sendRemoval(t, e, "/api/projects/one", "{}", ifMatch(created.Header().Get("ETag"))); response.Code != 200 {
 		t.Errorf("remove one with the tag of its add: %d %s", response.Code, response.Body)
 	}
 }
@@ -172,7 +172,7 @@ func TestProjectsRemoveBody(t *testing.T) {
 		{"no body", "shop", ``, 400, "invalid_request", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			response := send(e, "DELETE", "/api/projects/"+c.id, c.body, ifMatch(projectTagOf(t, e, c.id)))
+			response := sendRemoval(t, e, "/api/projects/"+c.id, c.body, ifMatch(projectTagOf(t, e, c.id)))
 			wantProjectsCode(t, response, c.status, c.code)
 			var issue scheduleError
 			must(t, json.Unmarshal(response.Body.Bytes(), &issue))
@@ -188,7 +188,7 @@ func TestProjectsRemoveBody(t *testing.T) {
 		})
 	}
 	// The word is looked at before the tag: a body that is wrong answers 422 without one.
-	wantProjectsCode(t, send(e, "DELETE", "/api/projects/shop", `{"files":"x"}`, nil), 422, "invalid_project")
+	wantProjectsCode(t, sendRemoval(t, e, "/api/projects/shop", `{"files":"x"}`, nil), 422, "invalid_project")
 	for i, body := range []string{`{}`, `{"files":"keep"}`} {
 		id := fmt.Sprintf("again%d", i)
 		addTestProject(t, e, id, "Again", projectFolderIn(t, s, id))
@@ -270,7 +270,7 @@ func TestProjectsSaveFailure(t *testing.T) {
 			if action == "add" {
 				response = send(e, "POST", "/api/projects", projectBody("docs", "Docs", projectFolderIn(t, s, "docs")), nil)
 			} else {
-				response = send(e, "DELETE", "/api/projects/shop", "{}", ifMatch(tag))
+				response = sendRemoval(t, e, "/api/projects/shop", "{}", ifMatch(tag))
 			}
 			wantProjectsCode(t, response, 500, "internal_error")
 			e.mu.Lock()
@@ -283,7 +283,7 @@ func TestProjectsSaveFailure(t *testing.T) {
 				t.Errorf("project.save_failed: %+v", failed)
 			}
 			wantProjectsCode(t, send(e, "GET", "/api/projects", "", nil), 503, "projects_unavailable")
-			again := send(e, "DELETE", "/api/projects/shop", "{}", ifMatch(tag))
+			again := sendRemoval(t, e, "/api/projects/shop", "{}", ifMatch(tag))
 			wantProjectsCode(t, again, 503, "projects_unavailable")
 			if !strings.Contains(again.Body.String(), "NightAgent could not save the projects in "+projectsPath(s)+". Check the free space and permissions of the results folder, then restart NightAgent.") {
 				t.Errorf("the message of the save fault: %s", again.Body)
@@ -310,7 +310,7 @@ func TestProjectsSaveUnsynced(t *testing.T) {
 	t.Cleanup(func() { writeProjects = previous })
 	writeProjects = func(s *settings, disk projectsDisk) error { return errors.Join(previous(s, disk), errUnsynced) }
 	got := captureEvents(t)
-	wantProjectsCode(t, send(e, "DELETE", "/api/projects/shop", "{}", ifMatch(projectTagOf(t, e, "shop"))), 500, "internal_error")
+	wantProjectsCode(t, sendRemoval(t, e, "/api/projects/shop", "{}", ifMatch(projectTagOf(t, e, "shop"))), 500, "internal_error")
 	wantProjectsCode(t, send(e, "GET", "/api/projects/shop", "", nil), 503, "projects_unavailable")
 	failed := got.named("project.save_failed")
 	if len(failed) != 1 || !strings.Contains(fmt.Sprint(failed[0].Data["err"]), "the file was replaced") || len(got.named("project.removed")) != 0 {
@@ -346,7 +346,7 @@ func TestProjectsConcurrentChanges(t *testing.T) {
 		}()
 		go func() {
 			defer wait.Done()
-			if r := send(e, "DELETE", "/api/projects/"+oldID, "{}", ifMatch(oldTag)); r.Code != 200 {
+			if r := sendRemoval(t, e, "/api/projects/"+oldID, "{}", ifMatch(oldTag)); r.Code != 200 {
 				failures <- fmt.Sprintf("remove: %d %s", r.Code, r.Body)
 			}
 		}()

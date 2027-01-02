@@ -23,8 +23,10 @@
   type Group = { title: string; todo: string; names: Array<{ name: string; href?: string }> };
   let groups: Group[] = [];
   const most = 5;
+  const stepOf = ({ run, step }: InUse['runs'][number]) => ({ name: `${step} in ${run}`, href: stepHash(run, step) });
   const groupsOf = (use: InUse): Group[] => [
-    { title: 'Runs', todo: 'Wait until they end, or cancel them.', names: use.runs.map((item) => ({ name: `${item.step} in ${item.run}`, href: stepHash(item.run, item.step) })) },
+    { title: 'Runs', todo: 'Wait until they end, or cancel them.', names: use.runs.filter((item) => !item.stopping).map(stepOf) },
+    { title: 'Canceled steps that still work', todo: 'Wait until they have stopped. If one does not stop, restart NightAgent.', names: use.runs.filter((item) => item.stopping).map(stepOf) },
     { title: 'Prompts in the chain', todo: 'Remove them, or choose another project for them.', names: use.queue.map(({ name }) => ({ name })) },
     { title: 'Schedules', todo: 'Change their prompts.', names: use.schedules.map(({ name, enabled }) => ({ name: enabled ? name : `${name} (off)` })) }
   ].filter((group) => group.names.length);

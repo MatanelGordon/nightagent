@@ -171,6 +171,16 @@ describe('removing a project', () => {
       expect(screen.queryByText('Nightly (off)')).not.toBeInTheDocument();
     });
 
+    it('says of a canceled step that it has not stopped yet', async () => {
+      answers(tagged(shop), inUse(uses({ runs: [{ run: '2027-01-02_0100', step: '01a-shop.md', stopping: true }] })));
+      show();
+      await waitFor(() => expect(remove()).toBeEnabled());
+      await userEvent.setup().click(remove());
+      expect(await screen.findByText('Canceled steps that still work')).toBeInTheDocument();
+      expect(screen.getByText('Wait until they have stopped. If one does not stop, restart NightAgent.')).toBeInTheDocument();
+      expect(screen.queryByText('Runs')).not.toBeInTheDocument();
+    });
+
     it('shows at most five of each kind and counts the rest', async () => {
       const many = Array.from({ length: 8 }, (_, index) => ({ id: `q${index}`, name: `prompt-${index}.md` }));
       answers(tagged(shop), inUse(uses({ queue: many })));

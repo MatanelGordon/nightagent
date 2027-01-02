@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -225,19 +226,16 @@ type heldSchedules struct {
 // which comes after that lock.
 func (e *engine) holdSchedules() heldSchedules {
 	e.mu.Lock()
-	r, root := e.recurring, e.s.folder("scheduled")
+	r := e.recurring
 	e.mu.Unlock()
-	lock, unlock := func() {}, func() {}
-	if r != nil {
-		root, lock, unlock = r.root, r.files.Lock, r.files.Unlock
-	} else if e.mode == "serve" {
-		return heldSchedules{unknown: schedulesOff, release: unlock}
+	if r == nil {
+		return heldSchedules{unknown: schedulesOff, release: func() {}}
 	}
 	limit, answer := 2*folderCheckTime, make(chan heldSchedules, 1)
 	go func() {
-		lock()
-		held := schedulesOnDisk(root, r)
-		held.release = unlock
+		r.files.Lock()
+		held := r.onDisk()
+		held.release = r.files.Unlock
 		answer <- held
 	}()
 	timer := time.NewTimer(limit)
@@ -251,36 +249,42 @@ func (e *engine) holdSchedules() heldSchedules {
 	}
 }
 
-// schedulesOnDisk reads the folder of the schedules, after it finished the saves that
-// were cut short there. r holds its lock file open and is nil without a service.
-func schedulesOnDisk(root string, r *recurring) heldSchedules {
-	if r != nil {
-		if !r.opened() {
-			return heldSchedules{unknown: "The folder of the schedules is not the one that NightAgent opened at its start. If it is on a share, check that the share is mounted. Otherwise restart NightAgent."}
-		}
-		if recoverTransactions(root) != nil {
-			return heldSchedules{unknown: schedulesUnreadable}
-		}
+// onDisk reads the folder of the schedules, after it finished the saves that were
+// cut short there. The folder is compared before and after, because a share can go
+// away meanwhile. The caller holds r.files.
+func (r *recurring) onDisk() heldSchedules {
+	if !r.opened() {
+		return heldSchedules{unknown: schedulesElsewhere}
 	}
-	found, _, err := scanSchedules(root)
-	if r == nil && errors.Is(err, fs.ErrNotExist) {
-		return heldSchedules{}
+	if recoverTransactions(r.root) != nil {
+		return heldSchedules{unknown: schedulesUnreadable}
 	}
+	found, _, err := scanSchedules(r.root)
 	if err != nil {
 		return heldSchedules{unknown: schedulesUnreadable}
 	}
-	transactions := filepath.Join(root, transactionsFolder)
+	schedulesScanned()
+	held, transactions := heldSchedules{found: found}, filepath.Join(r.root, transactionsFolder)
 	saves, err := os.ReadDir(transactions)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return heldSchedules{found: found, unknown: schedulesUnreadable}
+		held.unknown = schedulesUnreadable
 	}
 	for _, save := range saves {
 		if id, old := strings.CutSuffix(save.Name(), replacedSuffix); old {
-			return heldSchedules{found: found, unknown: "An earlier save of the schedule " + id + " is unfinished. Keep what you need from its folders in " + transactions + ", then remove them."}
+			held.unknown = "An earlier save of the schedule " + id + " is unfinished. Keep what you need from its folders in " + transactions + ", then remove them."
 		}
 	}
-	return heldSchedules{found: found}
+	switch {
+	case !r.opened():
+		held.unknown = schedulesElsewhere
+	case r.away:
+		held.unknown = schedulesAway
+	}
+	return held
 }
+
+// schedulesScanned is a test hook: a look at the disk has read the schedules.
+var schedulesScanned = func() {}
 
 // opened says that root is still the folder whose lock file was opened at the start.
 // A share that is not mounted leaves another one, which can have a lock file of its
@@ -309,17 +313,21 @@ type projectGate struct {
 var projectTextsRead = func() {}
 
 // keepKnownPrompts puts the prompt of the last scan in place of one that is missing
-// or empty on the disk: an editor can be saving it just now. The next scans accept
-// the change when it stays. The caller holds e.mu.
-func (e *engine) keepKnownPrompts(found map[string]definition) {
+// or empty on the disk: an editor can be saving it just now, and the new text can
+// name another project. The next scans accept the change when it stays. The caller
+// holds e.mu.
+func (e *engine) keepKnownPrompts(uses *projectUses, found map[string]definition) {
 	if e.recurring == nil {
 		return
 	}
-	for id, d := range found {
-		if item := e.recurring.items[id]; item != nil && len(bytes.TrimSpace(d.Files.Prompt)) == 0 && len(bytes.TrimSpace(item.definition.Files.Prompt)) > 0 {
-			d.Files.Prompt = item.definition.Files.Prompt
-			found[id] = d
+	for _, id := range slices.Sorted(maps.Keys(found)) {
+		d, item := found[id], e.recurring.items[id]
+		if d.unsafe() || item == nil || len(bytes.TrimSpace(d.Files.Prompt)) > 0 || len(bytes.TrimSpace(item.definition.Files.Prompt)) == 0 {
+			continue
 		}
+		d.Files.Prompt = item.definition.Files.Prompt
+		found[id] = d
+		uses.doubt("The prompt of the schedule " + id + " is being changed. Try again in a moment.")
 	}
 }
 
@@ -340,7 +348,7 @@ func (e *engine) saveUnused(s *settings, gate projectGate, next projectsDisk) (r
 	e.addRuns(uses, found)
 	if !gate.path {
 		e.addQueue(uses, found)
-		e.keepKnownPrompts(held.found)
+		e.keepKnownPrompts(uses, held.found)
 		uses.addSchedules(held.found)
 		uses.doubt(held.unknown)
 	}
@@ -359,9 +367,12 @@ func projectInUse(use *projectUse, path bool) *scheduleError {
 	if path {
 		nothing, kept = "no unfinished run uses this project", "its folder was not changed"
 	}
-	var runs, prompts, schedules []string
+	var runs, stopping, prompts, schedules []string
 	for _, r := range use.Runs {
-		if !slices.Contains(runs, r.Run) {
+		switch {
+		case r.Stopping:
+			stopping = append(stopping, r.Step+" of run "+r.Run)
+		case !slices.Contains(runs, r.Run):
 			runs = append(runs, r.Run)
 		}
 	}
@@ -384,6 +395,7 @@ func projectInUse(use *projectUse, path bool) *scheduleError {
 		}
 	}
 	say(runs, "An unfinished run uses it: %s. Wait until it ends, or cancel it.", "Unfinished runs use it: %s. Wait until they end, or cancel them.")
+	say(stopping, "A canceled step still works in it: %s. Wait until its harness has stopped. If it does not stop, restart NightAgent.", "Canceled steps still work in it: %s. Wait until their harnesses have stopped. If they do not stop, restart NightAgent.")
 	say(prompts, "A prompt of the chain uses it: %s. Remove it or choose another project for it.", "Prompts of the chain use it: %s. Remove them or choose another project for them.")
 	say(schedules, "A schedule uses it: %s. Change its prompt.", "Schedules use it: %s. Change their prompts.")
 	message := "This project is in use, so " + kept + ". " + strings.Join(says, " ")

@@ -83,7 +83,7 @@ func TestProjectEventsCreatedAndRemoved(t *testing.T) {
 	send(e, "POST", "/api/projects", projectBody("Bad ID", "Bad", folder), nil)
 	send(e, "POST", "/api/projects", projectBodyWith("shop", "Shop", folder, map[string]any{"description": "SECRETWORD", "context": "SECRETDIR"}), nil)
 	send(e, "POST", "/api/projects", projectBody("shop", "Shop", folder), nil) // refused: the ID is taken
-	send(e, "DELETE", "/api/projects/shop", `{"files":"trash"}`, ifMatch(projectTagOf(t, e, "shop")))
+	sendRemoval(t, e, "/api/projects/shop", `{"files":"trash"}`, ifMatch(projectTagOf(t, e, "shop")))
 	if created := got.named("project.created"); len(created) != 1 || !is(created[0], "project", "shop") || !is(created[0], "name", "Shop") ||
 		!is(created[0], "kind", "folder") || !is(created[0], "managed", false) || created[0].Data["duration_ms"] == nil || created[0].Data["temporary_days"] != nil {
 		t.Errorf("project.created: %+v", created)

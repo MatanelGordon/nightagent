@@ -18,7 +18,7 @@ import (
 // projectUse is what uses a project. Unknown says why there can be more: then the
 // project counts as in use.
 type projectUse struct {
-	Runs      []projectRunUse      `json:"runs"` // every step in the project of an unfinished run
+	Runs      []projectRunUse      `json:"runs"` // every step in the project of an unfinished run, and a canceled one that still works
 	Queue     []projectQueueUse    `json:"queue"`
 	Schedules []projectScheduleUse `json:"schedules"` // also one that is off
 	Unknown   []string             `json:"unknown"`   // full sentences
@@ -27,6 +27,8 @@ type projectUse struct {
 type projectRunUse struct {
 	Run  string `json:"run"`
 	Step string `json:"step"`
+	// Stopping says that the run has ended, but the harness of this canceled step has not.
+	Stopping bool `json:"stopping,omitempty"`
 }
 
 type projectQueueUse struct {
@@ -120,7 +122,7 @@ func (e *engine) usersInRuns() []projectUser {
 			if !r.Finished.IsZero() && e.workers[job{r.ID, st.Name}] == nil {
 				continue
 			}
-			use := projectRunUse{r.ID, st.Name}
+			use := projectRunUse{r.ID, st.Name, !r.Finished.IsZero()}
 			user := projectUser{what: "the step " + st.Name + " of run " + r.ID, then: "Wait until the run ends, or cancel it.", add: func(u *projectUse) { u.Runs = append(u.Runs, use) }}
 			switch {
 			case st.Project != nil:
@@ -239,6 +241,11 @@ func (e *engine) addQueue(u *projectUses, found map[string]foundText) {
 	}
 }
 
+// unsafe says that the files of the definition could not be read.
+func (d definition) unsafe() bool {
+	return d.Files.Prompt == nil && (d.Issue == nil || d.Issue.Code == "unsafe_definition")
+}
+
 // addSchedules adds the schedules by their prompts. Options of a definition are
 // not enough: they are empty when its settings.json is broken.
 func (u *projectUses) addSchedules(found map[string]definition) {
@@ -249,7 +256,7 @@ func (u *projectUses) addSchedules(found map[string]definition) {
 			known = false
 		}
 		if d.Files.Prompt == nil { // a folder without prompt.md is fine, one that was not read is not
-			known = d.Issue != nil && d.Issue.Code != "unsafe_definition"
+			known = !d.unsafe()
 		}
 		switch {
 		case !known:
@@ -267,6 +274,8 @@ func (u *projectUses) addSchedules(found map[string]definition) {
 
 const (
 	schedulesOff        = "The schedules could not start, so NightAgent does not know them. See the service log, then restart NightAgent."
+	schedulesElsewhere  = "The folder of the schedules is not the one that NightAgent opened at its start. If it is on a share, check that the share is mounted. Otherwise restart NightAgent."
+	schedulesAway       = "At its start NightAgent found none of the schedules that it knew. If their folder is on a share, check that the share is mounted, then restart NightAgent."
 	schedulesUnreadable = "The folder of the schedules cannot be read. Check that it is there and that NightAgent may open it."
 )
 
@@ -280,14 +289,13 @@ func (e *engine) projectUsesNow() *projectUses {
 	e.addQueue(uses, found)
 	r := e.recurring
 	switch {
-	case r == nil && e.mode == "serve":
+	case r == nil:
 		uses.doubt(schedulesOff)
-		return uses
-	case r == nil || r.scanned.IsZero():
-		uses.doubt("The schedules have not been read yet.")
 		return uses
 	case !r.scanned.Equal(r.lastScan):
 		uses.doubt(schedulesUnreadable)
+	case r.away:
+		uses.doubt(schedulesAway)
 	}
 	schedules := map[string]definition{}
 	for id, item := range r.items {
