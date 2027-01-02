@@ -24,11 +24,25 @@ describe('the facts of the home', () => {
     expect(moonFacts(status()).pages.runs).toEqual({ hint: 'Nothing running', mark: null });
   });
 
-  it('says that failed steps of finished runs need you, in the words of the glossary', () => {
+  it('says that failed steps need you, in the words of the glossary', () => {
     const done = '2027-01-01T23:00:00Z';
     expect(moonFacts(status({ runs: [run('r1', done, 'done', 'failed'), run('r2', done, 'failed', 'failed')] })).pages.history).toEqual({ hint: '3 failed steps need you', mark: 'needs' });
     expect(moonFacts(status({ runs: [run('r1', done, 'failed')] })).pages.history).toEqual({ hint: '1 failed step needs you', mark: 'needs' });
-    expect(moonFacts(status({ runs: [run('r1', open, 'failed'), run('r2', done, 'done')] })).pages.history).toEqual({ hint: 'Nothing needs you', mark: null });
+    expect(moonFacts(status({ runs: [run('r1', done, 'done', 'skipped')] })).pages.history).toEqual({ hint: 'Nothing needs you', mark: null });
+  });
+
+  it('counts a failed step of the run that is still going', () => {
+    expect(moonFacts(status({ runs: [run('r1', open, 'failed', 'running'), run('r2', '2027-01-01T23:00:00Z', 'done')] })).pages.history).toEqual({ hint: '1 failed step needs you', mark: 'needs' });
+  });
+
+  it('never says that nothing needs you while the Queue lists a step under Needs attention', () => {
+    const done = '2027-01-01T23:00:00Z';
+    for (const state of ['waiting_for_budget', 'retrying', 'canceled', 'not_started']) {
+      expect(moonFacts(status({ runs: [run('r1', open, 'running', state)] })).pages.history).toEqual({ hint: '1 step needs attention', mark: 'needs' });
+    }
+    expect(moonFacts(status({ runs: [run('r1', done, 'canceled', 'not_started')] })).pages.history).toEqual({ hint: '2 steps need attention', mark: 'needs' });
+    // The Queue shows only the run that finished last, so an older one that was canceled asks for nothing.
+    expect(moonFacts(status({ runs: [run('r2', done, 'done'), run('r1', done, 'canceled')] })).pages.history).toEqual({ hint: 'Nothing needs you', mark: null });
   });
 
   it('reads the next schedule and the schedules that need you', () => {
