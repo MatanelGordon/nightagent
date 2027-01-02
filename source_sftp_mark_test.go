@@ -239,6 +239,32 @@ func TestSFTPIdentityMarkLostConnection(t *testing.T) {
 	}
 }
 
+// The mark is one atomic rename where the server has it: OpenSSH does the plain one
+// as link and unlink, and a cut between them leaves both names.
+func TestSFTPIdentityMarkIsOneRename(t *testing.T) {
+	for _, want := range []string{"PosixRename", "Rename"} {
+		t.Run(want, func(t *testing.T) {
+			if want == "Rename" {
+				sftpProbeNoRename(t)
+			}
+			server, src, lease, entries := sftpMarkStart(t, sftpYoungName, "1")
+			var sent []string
+			server.hook(func(method, _, to string) error {
+				if to == sftpMarkedFile {
+					sent = append(sent, method)
+				}
+				return nil
+			}, nil)
+			wantLeft(t, src.Finish(context.Background(), lease, true, entries))
+			server.hook(nil, nil)
+			if got := strings.Join(sent, " "); got != want {
+				t.Errorf("the mark was sent as %q, want %q", got, want)
+			}
+			server.wantFiles(t, sftpMarkedFile+"=1")
+		})
+	}
+}
+
 // Without its mark the file is held as every claim is: nothing is lost, nothing
 // runs twice, and no report speaks of it.
 func TestSFTPIdentityMarkRefused(t *testing.T) {

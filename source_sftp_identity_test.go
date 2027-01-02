@@ -248,7 +248,8 @@ func TestSFTPIdentityUploadRestedTable(t *testing.T) {
 		runAge  time.Duration
 		want    bool
 	}{
-		{"old", now.Add(-10 * time.Minute), 0, true},
+		{"old", now.Add(-10*time.Minute - time.Second), 0, true},
+		{"old by the whole seconds of SFTP only", now.Add(-10 * time.Minute), time.Hour, false},
 		{"young, and the run is old", now.Add(-10*time.Minute + time.Second), time.Hour, false},
 		{"a little ahead, and the run is old", now.Add(time.Minute), time.Hour, false},
 		{"in the future, and the run is old", now.Add(time.Minute + time.Second), 10 * time.Minute, true},

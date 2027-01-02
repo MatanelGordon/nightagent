@@ -391,8 +391,9 @@ step). A name, a size or a time never decides.
   rename fails, the file keeps its name and stays held, which is safe, and nothing
   is reported. The next start treats `<name>.ran` as the file of `<name>`: it
   decides as for any claimed file, and a give-back or a move to `replaced` uses
-  the name `<name>`. Only when the run is not known any more (its history is gone)
-  does the file go to `replaced` and not back, because the mark says that it ran.
+  the name `<name>`. Only when no run of it is known does the
+  file go to `replaced` and not back: its text ran and the history is gone, or it
+  is the original of a chain copy that stayed in the chain and runs from there.
   The 10 minutes are counted on the clock of the server: the
   time of the file against the time the server shows (at the end of a start, that
   of its claim; at the next start, the time the server gave when the start began,
