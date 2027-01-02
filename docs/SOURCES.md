@@ -323,10 +323,18 @@ source, it skips the source with an error that names the prompt. If nothing else
 runs in that start, the chain tries again after 5 minutes.
 
 The original of a prompt that you **added to the chain** does not wait: its copy
-runs, so the start always takes the original away. When the original is from just
+runs, so the start takes the original away at once. When the original is from just
 now, the start looks at it again after the same 10 seconds and removes it at its
 end when nothing changed. If it changed meanwhile, or the time is not enough, it
 stays claimed for a later start; another complete text goes back to the folder.
+
+The copy runs in any case, so its text can run once more from the folder when the
+start cannot take the original away. That happens when the original itself
+changes, or only its time, while the start reads the folder, when a prompt
+disappears from the folder in that moment, and when the connection is lost there.
+Do not touch a prompt that is in the chain. A claimed file that gets another text
+of the same length together with its old time before the run ends can be deleted
+without a run.
 
 A prompt that gets another text between the moment a start reads it and the claim
 is treated like one that is still being uploaded.
