@@ -107,6 +107,16 @@ describe('keys', () => {
     await press('ArrowDown', word('logs'));
     expect(document.activeElement).toBe(word('runs'));
   });
+  it('scrolls the plain view to the moon that gets the focus, which may be out of sight', async () => {
+    const { component, word } = mount();
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+    await press('ArrowDown');
+    expect(document.activeElement).toBe(word('runs'));
+    expect(focus).toHaveBeenLastCalledWith({ preventScroll: false });
+    component.focusMoon('logs');
+    expect(focus).toHaveBeenLastCalledWith({ preventScroll: false });
+    focus.mockRestore();
+  });
   it('lets Enter and Space be the button: a keyboard click opens the moon', async () => {
     const { word, hooks } = mount();
     word('logs').focus();
