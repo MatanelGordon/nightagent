@@ -341,11 +341,19 @@ async function checkPhone({check}, service, browser) {
 // The canvas version: with ?force software drawing is accepted. A press where a sheep is (they run, so the
 // canvas is tried over a grid until one answers) makes some sheep angrier; closing leaves no canvas.
 async function checkCanvas({check}, service, page) {
-  await check('software WebGL without ?force shows the SVG version', async () => {
+  // Some builds of Chromium report no performance caveat for SwiftShader, so the page is held to the browser's answer.
+  await check('software WebGL without ?force shows the SVG version where the browser calls it slow, else the canvas', async () => {
     await classic(page, service);
+    const given = await page.evaluate(() => {
+      const context = document.createElement('canvas').getContext('webgl2', {failIfMajorPerformanceCaveat: true});
+      context?.getExtension('WEBGL_lose_context')?.loseContext();
+      return Boolean(context);
+    });
+    if (given) console.log('  note: this browser reports no performance caveat for software WebGL');
     await open(page, logoOf(page));
-    await flat(page).waitFor();
-    assert.equal(await canvases(page), 0);
+    await (given ? page.locator('canvas') : flat(page)).waitFor();
+    assert.equal(await canvases(page), given ? 1 : 0);
+    assert.equal(await flat(page).count(), given ? 0 : 1);
     await back(page).click();
     await closed(page);
   });
