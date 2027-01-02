@@ -118,6 +118,8 @@
   let filterRequest = 0;
   // The newest filter this page asked for that has no answer yet. The database answers in order: an older answer is not drawn.
   let asked: LogFilter | null = null;
+  let reply: Promise<unknown> = Promise.resolve(); // Done when asked has its answer, or has failed.
+  let ranges = 0, askedIn = 0; // A filter that was asked before a new range took over is older than the filter of that range.
   // The filter of the rows on the screen: what the controls show again when a newer filter fails.
   let answered: LogFilter = filter;
   let scopeLoaded = false;
@@ -297,7 +299,7 @@
     error = '';
     note = ''; actionNote = '';
     selected = null;
-    answered = filter = nextFilter; filterRequest++;
+    answered = filter = nextFilter; filterRequest++; ranges++;
     sync();
     let loadFailed = false;
     let outcome: Awaited<ReturnType<typeof page.load>> | undefined;
@@ -318,7 +320,11 @@
           else error = message;
         }
       }
-      await ask(asked ?? filter); // A filter of SQL or Ask that is still out is the newer choice.
+      if (asked) { // A newer choice is still out: its answer, or its failure, decides which filter is set.
+        while (asked) await reply;
+        if (!isActive(origin) || request !== rangeRequest) return result;
+      }
+      await ask(filter);
       if (!isActive(origin) || request !== rangeRequest) return result;
       scopeLoaded = true;
       if (!await refreshCounts(origin) || request !== rangeRequest) return result;
@@ -337,6 +343,7 @@
         sync();
       }
     }
+    if (isActive(origin) && request === rangeRequest) checkScope(); // A filter drawn before the scope was loaded may have left the run.
     return outcome;
   }
 
@@ -394,9 +401,10 @@
   // Returns the engine's own promise: a wrapper would resume the callers later, and scopeLoaded would be set too late.
   function ask(next: LogFilter) {
     const mine = asked = { ...next };
+    askedIn = ranges;
     const answer = page.setFilter(mine);
     // A side branch: the callers get the engine's own promise. On a failure the controls go back to the rows on the screen.
-    answer.catch((error) => {
+    reply = answer.then(() => { if (asked === mine) asked = null; }, (error) => {
       if (asked !== mine) return;
       asked = null;
       if (disposed || error?.kind === 'replaced') return; // A new range turned it away and asks its own.
@@ -409,10 +417,14 @@
     // The end of a range applies the filter that is set once more: the note of Failed commands stays with it.
     if (JSON.stringify(next) !== JSON.stringify(filter)) actionNote = '';
     filter = next;
-    const { run, step } = logRoute.params;
-    if (scopeLoaded && run && (filter.run !== run || step && filter.step !== step)) leaveScope();
+    checkScope();
     listRevision++;
     sync();
+  }
+
+  function checkScope() {
+    const { run, step } = logRoute.params;
+    if (scopeLoaded && run && (filter.run !== run || step && filter.step !== step)) leaveScope();
   }
 
   // SQL and Ask count when they ask: a Failed commands that still waits is older.
@@ -534,9 +546,9 @@
       const result = await page.more(kind);
       if (!isActive(origin)) return;
       sync();
-      if (kind === 'from' && result.reason !== 'replaced') { // Loading from a moment empties the database and turns a waiting filter away.
-        await ask(asked ?? filter);
-        resolve('filter:logs');
+      // Loading from a moment empties the database and turns a waiting filter away: it is asked again.
+      if (kind === 'from' && result.reason !== 'replaced' && !asked && JSON.stringify(filter) !== JSON.stringify(answered)) {
+        await applyFilter(filter, true);
         if (!isActive(origin)) return;
       }
       if (result.reason) {
@@ -776,9 +788,11 @@
       }),
       page.on('filter', (event) => {
         const next = (event as { filter: LogFilter }).filter;
-        answered = next;
+        const older = asked && askedIn !== ranges;
+        if (!older) answered = next;
         if (asked && next !== asked) return;
         asked = null;
+        if (older) return;
         draw(next);
       })
     ];

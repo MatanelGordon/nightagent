@@ -344,4 +344,89 @@ describe('Activity page races', () => {
     expect(page.setFilter).toHaveBeenLastCalledWith({ events: ['step.started'] });
     expect(box(/^step\.started/).checked).toBe(true);
   });
+
+  // A page whose range is held: SQL can ask while it loads. The view of a filter of SQL is let through by the test.
+  async function loadingRange(address: string, scope: 'all' | 'run') {
+    window.history.replaceState(null, '', address);
+    let sql!: { pass: () => void; fail: () => void };
+    let finish!: () => void;
+    const range = new Promise<void>((resolve) => { finish = resolve; });
+    const db = database([row(2)], { query: vi.fn(query as never), view: vi.fn((filter: { sql?: string }) => filter.sql
+      ? new Promise((resolve, reject) => { sql = { pass: () => resolve({ count: 1 }), fail: () => reject(new Error('no such column: id')) }; }) : Promise.resolve({ count: 1 })) as never });
+    vi.mocked(db.load).mockImplementation(async (next) => { db.state.range = next; await range; return { rows: 1, damaged: 0, reason: null }; });
+    if (scope === 'run') Object.assign(db.state, { load: 0 });
+    const page = hooks(db);
+    const run = { id: 'r1', started: '2026-12-21T22:00:00Z', finished: '2026-12-21T23:00:00Z', steps: [] };
+    const fetcher = vi.fn(async () => Response.json({ rows: 0, bytes: 0, events: [], runs: [run] }));
+    render(LogsPage, { controlsOpen: true, scope, engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
+    if (scope === 'all') {
+      await waitFor(() => expect(frame()).toHaveAttribute('data-scope-loaded', 'true'));
+      await userEvent.setup().selectOptions(screen.getByRole('combobox', { name: 'Range' }), 'week');
+    }
+    await waitFor(() => expect(page.load).toHaveBeenCalledOnce());
+    await fireEvent.click(await sqlRows());
+    finish();
+    await settle();
+    return { page, sql: { pass: () => sql.pass(), fail: () => sql.fail() } }; // The newest request of SQL.
+  }
+
+  it('ends a range with its own filter when a filter of SQL fails at its end', async () => {
+    const { page, sql } = await loadingRange('#activity/run/r1', 'run');
+    sql.fail();
+    await waitFor(() => expect(frame()).toHaveAttribute('data-scope-loaded', 'true'));
+    await settle();
+    expect(page.setFilter).toHaveBeenLastCalledWith({ run: 'r1' });
+    expect(frame()).toHaveAttribute('aria-busy', 'false');
+    expect(window.location.hash).toBe('#activity/run/r1');
+  });
+
+  it('leaves the address of the run when a filter of SQL is answered at the end of its range', async () => {
+    const { page, sql } = await loadingRange('#activity/run/r1', 'run');
+    sql.pass();
+    await settle();
+    sql.pass(); // The end of the range asks it once more.
+    await waitFor(() => expect(window.location.hash).toMatch(/^#activity\?/));
+    expect(page.setFilter).toHaveBeenLastCalledWith(sqlFilter);
+  });
+
+  it('does not draw a filter of the old range over a new range', async () => {
+    const { db, page, gates } = await opened();
+    await fireEvent.click(screen.getByText(/^Events/));
+    await fireEvent.click(box(/^step\.started/));
+    expect(gates).toHaveLength(1);
+    let finish!: () => void;
+    vi.mocked(db.load).mockImplementation(async (next) => { db.state.range = next; await new Promise<void>((resolve) => { finish = resolve; }); return { rows: 1, damaged: 0, reason: null }; });
+    vi.mocked(page.load).mockClear();
+    await userEvent.setup().selectOptions(screen.getByRole('combobox', { name: 'Range' }), 'week');
+    await waitFor(() => expect(page.load).toHaveBeenCalledOnce());
+
+    // The old filter is answered before the new range has emptied the database.
+    gates[0].pass();
+    await settle();
+    expect(box(/^step\.started/).checked).toBe(false);
+    finish();
+    await waitFor(() => expect(gates).toHaveLength(2));
+    expect(page.setFilter).toHaveBeenLastCalledWith({});
+    gates[1].pass();
+    await waitFor(() => expect(frame()).toHaveAttribute('aria-busy', 'false'));
+  });
+
+  it('keeps the note and the button of Load from… when a filter of SQL fails at its end', async () => {
+    const { db, page, gates } = await opened();
+    vi.mocked(db.query).mockImplementation(query as never);
+    const limit = { rows: 1, damaged: 0, reason: 'limit', moreFrom: '2026-12-21T22:00:00Z' } as never;
+    vi.mocked(db.load).mockImplementation(async (next) => { db.state.range = next; Object.assign(db.state, { reason: 'limit', moreFrom: '2026-12-21T22:00:00Z' }); return limit; });
+    await userEvent.setup().selectOptions(screen.getByRole('combobox', { name: 'Range' }), 'week');
+    await waitFor(() => expect(gates).toHaveLength(1));
+    gates[0].pass();
+    const more = await screen.findByRole('button', { name: /^Load from/ });
+    const show = await sqlRows();
+    vi.mocked(page.more).mockImplementation(async () => { await fireEvent.click(show); return limit; });
+    await fireEvent.click(more);
+    await waitFor(() => expect(gates).toHaveLength(2));
+    gates[1].fail();
+    await settle();
+    expect(screen.getByText(/^Loaded up to/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Load from/ })).toBeInTheDocument();
+  });
 });
