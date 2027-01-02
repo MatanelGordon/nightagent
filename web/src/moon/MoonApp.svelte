@@ -11,6 +11,7 @@
   import { readStatus } from '../lib/page-reads';
   import { createHashRouter, parseHash, settingsAddress, type Route } from '../lib/router';
   import { createPageView } from '../lib/router/page-view';
+  import { browserTitle } from '../lib/router/title';
   import Button from '../lib/ui/Button.svelte';
   import Empty from '../lib/ui/Empty.svelte';
   import IconSprite from '../lib/ui/IconSprite.svelte';
@@ -318,8 +319,7 @@
   $: route = $view.route;
   $: label = moons.find((moon) => moon.id === seen?.page)?.label ?? (seen?.page === 'settings' ? words.settings : 'Page not found');
   $: current = arrived ? nameOf(route, label) : label;
-  $: title = !arrived ? label : listed ? 'Reports' : route.id === 'run' || route.id === 'night' ? `${route.params.run} · Runs` : route.title;
-  $: document.title = seen ? `${title} · NightAgent` : 'NightAgent';
+  $: document.title = !seen ? 'NightAgent' : arrived && !listed ? browserTitle(route) : `${listed && arrived ? 'Reports' : label} · NightAgent`;
   // At opening the home is there: a moon was pressed. With a direct address it comes with the first render.
   $: stoneMoon = moonOf(seen);
   $: stone = home && stoneMoon ? home.stoneOf(stoneMoon) : '';

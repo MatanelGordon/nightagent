@@ -337,6 +337,16 @@ describe('addresses', () => {
     expect(readRuns).not.toHaveBeenCalled();
   });
 
+  it('tells two steps apart in the title of the browser', async () => {
+    show('/?ui=moon#step/r1/review.md');
+    await onPage();
+    await waitFor(() => expect(document.title).toBe('review.md · r1 · Runs · NightAgent'));
+    window.location.hash = '#run/r1/review.md/report';
+    await waitFor(() => expect(document.title).toBe('review.md · Report · r1 · Runs · NightAgent'));
+    window.location.hash = '#page/r1/review.md';
+    await waitFor(() => expect(document.title).toBe('review.md · Page · r1 · Runs · NightAgent'));
+  });
+
   it('mounts another schedule anew', async () => {
     show('/?ui=moon#schedules/one');
     await onPage();
