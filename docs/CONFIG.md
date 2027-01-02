@@ -161,6 +161,8 @@ models:
     temperature: 0.2
     request_timeout: 2m
     chars_per_token: 3
+    extra_headers: {}
+    extra_body: {}
     uses: [report, logs, settings, mcp]
 ```
 
@@ -178,15 +180,64 @@ IDs follow the same rule as source IDs: a lowercase letter, then lowercase lette
 | `temperature` | `0.2` | Sampling temperature from 0 through 2. |
 | `request_timeout` | `2m` | Positive limit for one HTTP request. |
 | `chars_per_token` | `3` | Estimate used when `/tokenize` is unavailable. |
+| `extra_headers` | none | HTTP headers sent with every request to this model. Settings masks the values. See [Extra headers and extra body](#extra-headers-and-extra-body). |
+| `extra_body` | none | A JSON object merged into every chat request. |
 | `uses` | empty | Any of `report`, `logs`, `settings` and `mcp`. `settings` is the **Settings assistant**, `mcp` the [helper model of AI sessions](MCP.md#the-helper-model). |
 
 Override a field with `NIGHTAGENT_MODEL_<ID>_<FIELD>`, uppercasing the ID and changing its hyphens to underscores. For example, `NIGHTAGENT_MODEL_NIGHT_QWEN_TOKEN` sets the token above, and `NIGHTAGENT_MODEL_NIGHT_QWEN_USES='[report, logs]'` sets its uses. An override locks that field in Settings. It changes a model already in the file; it does not add one. `nightagent validate` refuses variables that match no configured model or field.
 
-The built-in model has the ID `default`. Its endpoint and limits remain under `report.url`, `report.model`, `report.token`, `report.context_window`, `report.reserved_output`, `report.reasoning_effort`, `report.temperature`, `report.request_timeout` and `report.chars_per_token`. `VLLM_URL`, `VLLM_MODEL`, `VLLM_TOKEN` and the corresponding `NIGHTAGENT_REPORT_*` variables still override them. It appears in **LLM models** only when `report.url` is set.
+The built-in model has the ID `default`. Its endpoint and limits remain under `report.url`, `report.model`, `report.token`, `report.context_window`, `report.reserved_output`, `report.reasoning_effort`, `report.temperature`, `report.request_timeout`, `report.chars_per_token`, `report.extra_headers` and `report.extra_body`. `VLLM_URL`, `VLLM_MODEL`, `VLLM_TOKEN` and the corresponding `NIGHTAGENT_REPORT_*` variables still override them. It appears in **LLM models** only when `report.url` is set.
 
 An optional entry for `default` may contain only `id`, `name` and `uses`. When it has no `uses`, the built-in model takes every use that no other model names. `uses: []` assigns it none. This is the compatibility rule: a settings file with the old `report.*` fields and no `models` list keeps using that endpoint for Report generation, Activity inquiry and the Settings assistant without edits. When Settings moves a use away from that implicit default, it saves the remaining uses so removing the new model does not silently assign the use back.
 
-Settings tests a new or changed URL, model ID or token before saving it. Limits and uses can change without another connection test. Changing to a non-empty URL requires the token again or an explicit empty token; clearing the URL keeps the saved token but sends nothing. A token from the environment can go only to an unchanged or environment-set URL. Settings refuses any user information inside a URL. An older configuration with it still starts and uses it, but API answers show the fixed form `https://…@host`; startup and `doctor` tell you to move the credential to the model's token field.
+Settings tests a new or changed URL, model ID, token, extra header or extra body before saving it. Limits and uses can change without another connection test. Changing to a non-empty URL requires the token again or an explicit empty token, and the values of the extra headers again; clearing the URL keeps the saved token but sends nothing. A token from the environment can go only to an unchanged or environment-set URL. Settings refuses any user information inside a URL. An older configuration with it still starts and uses it, but API answers show the fixed form `https://…@host`; startup and `doctor` tell you to move the credential to the model's token field.
+
+### Extra headers and extra body
+
+A gateway in front of a model server can ask for more than a bearer token: a key in a header of its own, a tenant, a route. A model server can need fields that NightAgent does not know. Both are set for each model, in **Settings › LLM models**, under **Advanced** in the model's editor, or in the file:
+
+```yaml
+models:
+  - id: night-qwen
+    kind: openai
+    url: http://llm-gateway.example:8080/v1
+    model: qwen/qwen3
+    extra_headers:
+      X-Gateway-Key: write-the-key-here
+      X-Tenant: 'night'
+    extra_body:
+      top_k: 20
+      repetition_penalty: 1.05
+      chat_template_kwargs:
+        enable_thinking: false
+    uses: [report, logs, settings, mcp]
+```
+
+This example is for a closed network: a gateway that lets a request through only with its key and tenant, and a vLLM server behind it that gets a sampling option and an option of its chat template. NightAgent calls only the address in `url`; nothing here needs the internet.
+
+The environment variables are `NIGHTAGENT_MODEL_<ID>_EXTRA_HEADERS` and `NIGHTAGENT_MODEL_<ID>_EXTRA_BODY`, for the built-in model also `NIGHTAGENT_REPORT_EXTRA_HEADERS` and `NIGHTAGENT_REPORT_EXTRA_BODY`. Each holds the whole mapping as JSON, such as `{"X-Tenant":"night"}`, and replaces what the file has. A `${NAME}` inside a value is not filled in.
+
+**Extra headers** go with every request to this model: chat calls, `/tokenize`, connection tests and `doctor`.
+
+- A name has letters, digits and the characters ``!#$%&'*+-.^_`|~``, at most 100. A value has 1 to 8,192 printable ASCII characters, without a space at its ends. Put a value that is a number in quotes. A model has at most 32 headers, 16 KiB together. Upper and lower case of a name make no difference, and a name may be there once.
+- `Authorization` replaces the header that NightAgent makes from `token`, for a gateway that wants another scheme.
+- Refused, because the HTTP connection depends on them: `Host`, `Content-Length`, `Content-Type`, `Content-Encoding`, `Transfer-Encoding`, `Connection`, `Keep-Alive`, `Accept-Encoding`, `Upgrade`, `HTTP2-Settings`, `TE`, `Trailer`, `Expect` and every `Proxy-*`.
+- Values are treated as the token is: masked in Settings and the API, hidden in logs, left out of diagnostics. The names are shown. A model server that answers with a redirect is not followed, so the headers never reach another host.
+
+**The extra body** is a JSON object, or the same as YAML. It is merged into every chat request (`/v1/chat/completions`), not into `/tokenize`.
+
+| Key | What happens |
+| --- | --- |
+| A key that NightAgent does not send, such as `top_k`, `top_p`, `stop`, `seed`, `user`, `metadata`, `guided_json` | It is added as it is. |
+| `temperature`, `max_tokens`, `reasoning`, `reasoning_effort` | Your value wins over the one NightAgent sends. Two objects are merged key by key, at every depth; a list or a plain value replaces. |
+| One of these four with the value `null` | The field is left out of the request, for a server that refuses it. `{"max_tokens": null, "max_completion_tokens": 4096}` sends only the second. |
+| `model`, `messages`, `stream`, `stream_options`, `response_format`, `n` | Refused, in any case of letters. NightAgent reads the answer by them, and the model has its own field. |
+
+Your `temperature` also counts for the calls that NightAgent makes with 0 to get a strict answer, and your `max_tokens` is not compared with `context_window`; change `reserved_output` instead when you can. A field such as `guided_json` applies to every use of the model, and Ask, the Settings assistant and the MCP assistant need an answer in a form of their own: give such a field a model that is used only for what it fits.
+
+The object has at most 16 KiB, not counting the spaces between its parts, at most 32 levels, and no key twice. Numbers are sent digit for digit as you wrote them. The extra body is **not** a secret: Settings shows it. Keep keys in the headers.
+
+A release before this one refuses a settings file that has these keys. NightAgent writes them only when they are set; remove them before you go back.
 
 ## Choose a harness
 

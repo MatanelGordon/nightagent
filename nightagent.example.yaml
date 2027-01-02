@@ -122,6 +122,14 @@ report:
   parallel: 1
   # Estimate used when /tokenize is unavailable. Lower values are more conservative.
   chars_per_token: 3
+  # Headers sent with every request to this model, for a gateway that asks for more
+  # than a token. Values are masked in Settings. Write a number in quotes.
+  # extra_headers:
+  #   X-Gateway-Key: write-the-key-here
+  # A JSON object merged into every chat request, for options of the model server.
+  # extra_body:
+  #   top_k: 20
+  #   chat_template_kwargs: {enable_thinking: false}
   # Delay before attempting a failed report job again.
   retry_interval: 5m
   # Prompt templates substitute {input}.
@@ -147,6 +155,8 @@ models: []
 #     temperature: 0.2
 #     request_timeout: 2m
 #     chars_per_token: 3
+#     extra_headers: {X-Tenant: night}
+#     extra_body: {top_k: 20}
 #     uses: [report, logs, settings, mcp]
 
 logs:

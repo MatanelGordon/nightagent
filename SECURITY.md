@@ -36,6 +36,16 @@ An SFTP source lets a remote folder start work on this machine. Know these point
 - **The check for symbolic links has a limit.** The source leaves links out of the listing and refuses to read one: it looks at the name before and after the read, and the opened file must have the size and time it saw before. SFTP (protocol version 3) has no way to open a file without following a link, so someone who can write in the remote folder at the same moment can swap a file for a link between the checks and make NightAgent read another file that the SFTP account may read. Give the source an account that can read only its folder (`ChrootDirectory` with `ForceCommand internal-sftp` on OpenSSH), and let no untrusted writer into that folder.
 - **Dependencies.** SFTP uses `golang.org/x/crypto` v0.62.0, `golang.org/x/sys` v0.51.0, `github.com/pkg/sftp` v1.13.13 and `github.com/kr/fs` v0.1.0, all vendored. Building needs Go 1.26.0 or newer. Older versions of `golang.org/x/crypto` that build with Go 1.25 have two advisories, GO-2026-6354 and GO-2026-6355, that let a server keep an SSH connection open past every time limit; v0.62.0 has both fixes.
 
+## Extra headers of a model
+
+A model can have [extra headers](docs/CONFIG.md#extra-headers-and-extra-body), for example the key of a gateway.
+
+- Their values are stored in the settings file in clear text, as the token is. Protect that file, or put them in the service environment.
+- Settings, the API, logs, events and diagnostics never show a value. The names are shown.
+- A new address for the model needs the values again, so nobody who can only open Settings can send a saved value to a server of their own. Values from the environment go only to an address from the environment.
+- NightAgent follows no redirect of a model server. It sends the headers to the address you set and nowhere else. It does not check that address: whoever may change the settings chooses which server NightAgent calls.
+- The extra body is not treated as a secret. Do not put a key in it.
+
 ## If you find a secret in the repository
 
 Treat it as leaked. Revoke it with its provider first, then report it as above.
