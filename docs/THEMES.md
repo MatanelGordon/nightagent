@@ -63,13 +63,16 @@ A theme sets variables in one `:root` block. It need not set all of them: what i
 | `--color-fg`          | Text                                                             | `#e9effc`                       |
 | `--color-muted`       | Quieter text                                                     | `#aab7d8`                       |
 | `--color-faint`       | The quietest text, and the border of a checkbox                  | `#8b99c2`                       |
-| `--color-accent`      | The main button, the chosen tab, links to act on, the focus ring | `#8fdcff`                       |
+| `--color-accent`      | The main button, the chosen tab and the chosen thing             | `#8fdcff`                       |
 | `--color-accent-hi`   | The main button under the pointer                                | `#c3ecff`                       |
 | `--color-accent-ink`  | Text on the accent                                               | `#04141f`                       |
 | `--color-info`        | Running, and links to read                                       | `#a5b4ff`                       |
 | `--color-ok`          | Done                                                             | `#5fdcae`                       |
 | `--color-bad`         | Failed, and an error                                             | `#ff8592`                       |
 | `--color-warn`        | Waiting, and a warning                                           | `#f2cf9a`                       |
+| `--color-focus`       | The ring around what the keyboard is on                          | `--color-fg`                    |
+| `--color-link`        | Links                                                            | `--color-info`                  |
+| `--color-running`     | A step that runs                                                 | a mix of `--color-info`         |
 | `--font-sans`         | The font of the pages                                            | Inter                           |
 | `--font-mono`         | The font of names, code and logs                                 | JetBrains Mono                  |
 | `--font-display`      | The font of the name NightAgent and of large headings            | Space Grotesk                   |
@@ -80,9 +83,9 @@ A theme sets variables in one `:root` block. It need not set all of them: what i
 
 `--radius-in` and `--radius-tight`, the corners of small things inside a control, follow `--radius-ctl` by themselves. Inter, JetBrains Mono and Space Grotesk come with NightAgent; any other font must be one that the computer of the reader has, because the pages load nothing from elsewhere.
 
-The built-in values live in `web/src/tokens.css`, the one file that the classic pages, Moon and the sheep all read; `web/src/lib/theme/contrast.test.ts` checks every pair of it.
+The built-in values live in `web/src/tokens.css`, the one file that the classic pages, Moon and the sheep all read; `web/src/lib/theme/contrast.test.ts` checks the pairs of it that the pages draw: the text colours on the grounds `--color-ink-950` to `--color-ink-700`, on the tinted grounds in use and on the selection of the SQL editor, and the distance between the states.
 
-Keep it readable. In the themes of the release, every text colour has a contrast of at least 4.5:1 on every ground from `--color-ink-950` to `--color-ink-700`, the text on the accent too, and the border of a field and the focus ring have 3:1. The four states stay clearly apart from each other and from the accent, so that nobody takes a button for an error. The pages always say a state in words as well.
+Keep it readable. In the themes of the release, every text colour has a contrast of at least 4.5:1 on every ground from `--color-ink-950` to `--color-ink-700`, the text on the accent too, and the border of a field and the focus ring have 3:1. The states and the accent stay clearly apart from each other (at least 0.10 in Oklab), so that nobody takes a button for an error. The pages always say a state in words as well.
 
 After the variables a file is ordinary CSS and can do more, as the flames of `hanukkah.css` and the band of `yellow-jacket.css` do. A rule of a theme wins over the styles of the pages without `!important`. A few styles are the exception: those of a checkbox, of the flow canvas, and what a page brings along when it is first opened. There the more specific selector decides, or `!important` as in `cyber.css`. The class names of the pages are not a promise and can change with a release; the variables stay. The pages allow pictures only from the file itself, as `url("data:image/svg+xml,…")`.
 
