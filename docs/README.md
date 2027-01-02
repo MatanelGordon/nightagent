@@ -36,6 +36,7 @@ The prebuilt NightAgent runs independently of Go, RPMs, Node, and Python package
 - [Logs](LOGS.md): the Activity page, SQL and the chat, where NightAgent's own log is and how to read it, and [every event](EVENTS.md) in it
 - [Migrate an installed 0.1.1](MIGRATION.md), written for an AI model
 - [HTTP API](API.md)
+- [Projects](PROJECTS.md): named folders, what works in this release and what does not yet
 - [Implementation decisions](DECISIONS.md)
 
 ## Change the code and rebuild

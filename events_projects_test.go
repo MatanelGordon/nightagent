@@ -9,13 +9,14 @@ import (
 
 var _ = registerEventLines(
 	"project.created info project name kind managed temporary_days? duration_ms",
+	"project.changed info project changes",
 	"project.removed info project name files_kept",
 	"project.save_failed error file action",
 	"project.state_failed error file",
 )
 
 func init() {
-	for _, name := range []string{"project.created", "project.removed", "project.save_failed", "project.state_failed"} {
+	for _, name := range []string{"project.created", "project.changed", "project.removed", "project.save_failed", "project.state_failed"} {
 		newerThanNight[name] = true
 	}
 }
@@ -25,6 +26,13 @@ var _ = addEventCases(
 		s := quietSettings(t, nil)
 		e := idleEngine(t, s)
 		addTestProject(t, e, "shop", "Shop", projectFolderIn(t, s, "shop"))
+	}},
+	eventCase{event: "project.changed", cause: func(t *testing.T, got *capturedEvents) {
+		s := quietSettings(t, nil)
+		e := idleEngine(t, s)
+		folder := projectFolderIn(t, s, "shop")
+		addTestProject(t, e, "shop", "Shop", folder)
+		putProject(t, e, "shop", changeBody("Shop 2", folder, nil))
 	}},
 	eventCase{event: "project.removed", cause: func(t *testing.T, got *capturedEvents) {
 		s := quietSettings(t, nil)
@@ -78,5 +86,35 @@ func TestProjectEventsCreatedAndRemoved(t *testing.T) {
 		if strings.Contains(text, "SECRET") || strings.Contains(text, folder) {
 			t.Errorf("the record has a description, a context or a path: %+v", r)
 		}
+	}
+}
+
+// changed names the properties in a fixed order, and has no value of them.
+func TestProjectEventsChanged(t *testing.T) {
+	s := quietSettings(t, nil)
+	e := idleEngine(t, s)
+	folder := projectFolderIn(t, s, "shop")
+	addTestProject(t, e, "shop", "Shop", folder)
+	got := captureEvents(t)
+	more := map[string]any{"description": "SECRETWORD", "context": "SECRETDIR", "decisions": "loose", "one_at_a_time": false,
+		"defaults": map[string]any{"model": "SECRETMODEL"}}
+	putProject(t, e, "shop", changeBody("Shop 2", folder, more))
+	putProject(t, e, "shop", changeBody("Shop 2", folder, more)) // no change: no event
+	changed := got.named("project.changed")
+	if len(changed) != 1 || !is(changed[0], "project", "shop") || !is(changed[0], "changes", []string{"name", "description", "context", "decisions", "defaults", "one_at_a_time"}) {
+		t.Fatalf("project.changed: %+v", changed)
+	}
+	text := changed[0].Message
+	for key, v := range changed[0].Data {
+		text += " " + key + "=" + fmt.Sprint(v)
+	}
+	if strings.Contains(text, "SECRET") || strings.Contains(text, folder) {
+		t.Errorf("the record has a value: %+v", changed[0])
+	}
+	other := projectFolderIn(t, s, "other")
+	got = captureEvents(t)
+	putProject(t, e, "shop", changeBody("Shop 2", other, more))
+	if c := got.named("project.changed"); len(c) != 1 || !is(c[0], "changes", []string{"path"}) {
+		t.Errorf("a path change: %+v", c)
 	}
 }
