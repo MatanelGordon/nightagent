@@ -18,7 +18,7 @@ const {dailySchedule, withService} = require('./e2e-schedule-support.cjs');
 const plain = require('./e2e-moon-plain.cjs');
 const loads = require('./e2e-moon-loads.cjs');
 const {checkOrbit} = require('./e2e-moon-orbit.cjs');
-const {checks, desktop, moon, seed, visit} = require('./e2e-moon-support.cjs');
+const {checks, desktop, moon, seed, visit, withModel} = require('./e2e-moon-support.cjs');
 
 const port = Number(process.env.NIGHTAGENT_E2E_MOON_PORT || 18433);
 
@@ -137,10 +137,13 @@ async function main() {
   let passed = false;
   try {
     const results = checks();
-    const options = {basePath: '', port, schedule: dailySchedule(), viewport: desktop};
-    await withService(browsers.off, options, (service) =>
-      exercise(browsers, service, results).then((ok) => (passed = ok)),
-    );
+    await withModel((report) => {
+      const schedule = dailySchedule();
+      const options = {basePath: '', port, schedule, viewport: desktop, more: {report}};
+      return withService(browsers.off, options, (service) =>
+        exercise(browsers, service, results).then((ok) => (passed = ok)),
+      );
+    });
   } finally {
     for (const browser of Object.values(browsers)) await browser.close();
   }
