@@ -3,12 +3,14 @@ package main
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -85,6 +87,67 @@ func TestPlanAddsAnUpload(t *testing.T) {
 	left, err := filepath.Glob(filepath.Join(os.TempDir(), "nightagent-mcp-files-*"))
 	if must(t, err); len(left) != 0 {
 		t.Errorf("files were left behind: %v", left)
+	}
+}
+
+// TestPlanRemoveNamesSteps: a prompt that waited for the prompt to remove then
+// waits for the steps of runs that it waited for, as the removal does, and the
+// plan names them.
+func TestPlanRemoveNamesSteps(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		previous bool // the removed prompt also waits for a prompt
+		want     string
+	}{
+		{"a step of a run", false, `"c.md" then waits for step a.md of run %s instead.`},
+		{"a prompt and a step", true, `"c.md" then waits for %s and step a.md of run %s instead.`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			e, _, write := mcpTestEngine(t, nil)
+			e.mu.Lock()
+			run := closedRun(t, e, []prompt{{Name: "a.md"}}, []string{"done"}).ID
+			e.mu.Unlock()
+			add := func(body map[string]any) string {
+				raw, err := json.Marshal(body)
+				must(t, err)
+				answer := queueWant(t, queueCall(t, e, http.MethodPost, "/api/queue", string(raw)), http.StatusCreated, "")
+				return answer["entry"].(map[string]any)["id"].(string)
+			}
+			steps := []stepRef{{run, "a.md"}}
+			var after []string
+			body := map[string]any{"name": "b.md", "content": "Second", "after_steps": steps}
+			if test.previous {
+				after = []string{add(map[string]any{"name": "first.md", "content": "First"})}
+				body = map[string]any{"name": "b.md", "content": "Second", "after": after}
+			}
+			removed := add(body)
+			if test.previous {
+				// The API takes either kind of link, a chain that grew can hold both.
+				e.mu.Lock()
+				at := slices.IndexFunc(e.queue.Entries, func(entry queueEntry) bool { return entry.ID == removed })
+				e.queue.Entries[at].AfterSteps = steps
+				e.mu.Unlock()
+			}
+			add(map[string]any{"name": "c.md", "content": "Third", "after": []string{removed}})
+			want := fmt.Sprintf(test.want, run)
+			if test.previous {
+				e.mu.Lock()
+				label := queueLabels(e.queue)[after[0]]
+				e.mu.Unlock()
+				want = fmt.Sprintf(test.want, label, run)
+			}
+			plan := planned(t, e, write, map[string]any{"action": "remove", "entry": removed})
+			if would := fmt.Sprint(plan["would"]); !strings.Contains(would, want) {
+				t.Errorf("would %s, want %s", would, want)
+			}
+			confirmed(t, e, write, plan)
+			e.mu.Lock()
+			defer e.mu.Unlock()
+			left := e.queue.Entries[len(e.queue.Entries)-1]
+			if left.Name != "c.md" || !slices.Equal(left.AfterSteps, steps) {
+				t.Errorf("after the removal: %+v", left)
+			}
+		})
 	}
 }
 
