@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/pkg/sftp"
 )
 
 // The copy of a prompt runs from the chain while its original has to stay in its
@@ -394,6 +396,103 @@ func TestSourceOriginalsLeftInABucket(t *testing.T) {
 	// An object that is uploaded again is a new prompt.
 	fake.putAt("team/inbox/1a-x.md", "the text", time.Now().Add(-time.Hour))
 	originalsStart(t, e, "the text")
+}
+
+// switchSource switches a source on or off, as a save of the settings does.
+func switchSource(t *testing.T, e *engine, id string, on bool) {
+	t.Helper()
+	config := e.currentSources().byID[id].Config()
+	config.Enabled = on
+	kind, ok := sourceKindNamed(config.Kind)
+	if !ok {
+		t.Fatalf("no kind %s", config.Kind)
+	}
+	src, err := kind.Open(config, sourceEnv{Settings: e.s, StateDir: filepath.Join(e.s.folder("results"), ".sources", id)})
+	must(t, err)
+	if remote, ok := src.(*sftpSource); ok {
+		sftpTestEnds(t, remote)
+	}
+	e.sources.Store(replaceTestSource(e.currentSources(), src))
+}
+
+// The copy runs while its source is switched off for a while.
+func TestSourceOriginalsLeftByASourceThatIsOff(t *testing.T) {
+	t.Run("SFTP", func(t *testing.T) {
+		server := startSFTPClaimServer(t)
+		server.put(t, "1a-x.md", "the text")
+		e, _ := sftpWritingEngine(t, server)
+		sftpQueueCopy(t, e, "1a-x.md")
+		switchSource(t, e, "drop", false)
+		originalsStart(t, e, "the text")
+		server.wantFiles(t, "/prompts/1a-x.md=the text")
+		switchSource(t, e, "drop", true)
+		originalsNothing(t, e)
+		server.wantFiles(t)
+	})
+	t.Run("the Inbox", func(t *testing.T) {
+		s := quietSettings(t, nil)
+		e := idleEngine(t, s)
+		inbox := s.folder("inbox")
+		write(t, filepath.Join(inbox, "1a-x.md"), "the text")
+		ageFile(t, filepath.Join(inbox, "1a-x.md"), time.Hour)
+		queueCopyOf(t, e, "", "1a-x.md")
+		switchSource(t, e, defaultSourceID, false)
+		originalsStart(t, e, "the text")
+		if text := fileText(t, filepath.Join(inbox, "1a-x.md")); text != "the text" {
+			t.Fatalf("the original has %q", text)
+		}
+		switchSource(t, e, defaultSourceID, true)
+		originalsNothing(t, e)
+		if names := inboxNames(t, inbox); len(names) != 0 {
+			t.Fatalf("the inbox has %q", names)
+		}
+	})
+}
+
+// The server refuses to read the only other prompt once it is claimed. No run is
+// made that could name it, so the start ends as the error that does, also when one
+// that is still written was found before it.
+func TestSourceOriginalsLeftBesideARefusedPrompt(t *testing.T) {
+	for what, writing := range map[string]bool{"alone": false, "and one is written": true} {
+		t.Run(what, func(t *testing.T) {
+			server := startSFTPClaimServer(t)
+			server.put(t, "1a-x.md", "the text")
+			e, start := sftpWritingEngine(t, server)
+			server.leaveOriginal(t, e, 0)
+			server.put(t, "1b-q.md", "q")
+			want := []string{"/prompts/1b-q.md=q"}
+			if writing {
+				server.put(t, "1c-big.md", "a part")
+				want = append(want, "/prompts/1c-big.md=a part")
+			}
+			second := 0
+			server.onLook(func(method, name string) error {
+				if method == "Open" && strings.Contains(name, "/claims/") && strings.HasSuffix(name, "/1b-q.md") {
+					return sftp.ErrSSHFxPermissionDenied
+				}
+				if method == "Read" && strings.HasSuffix(name, "/1c-big.md") {
+					second++
+					server.setTime(name, time.Now().Add(time.Duration(second)*time.Minute))
+				}
+				return nil
+			})
+			_, err := start()
+			server.onLook(nil)
+			wantRefused(t, err, "1b-q.md")
+			if state := e.sourceStates["drop"]; !state.LastReadFailed || !strings.Contains(state.LastError, "1b-q.md") {
+				t.Errorf("the source has the error %q, failed %t", state.LastError, state.LastReadFailed)
+			}
+			server.wantFiles(t, want...)
+			if marks := originalsMarks(t, e); marks != 0 {
+				t.Errorf("%d marks stay after the original is gone", marks)
+			}
+			if writing {
+				server.remove(t, "1c-big.md")
+			}
+			originalsStart(t, e, "q")
+			server.wantFiles(t)
+		})
+	}
 }
 
 // A step of the run can go back to the chain and hold its name there without
