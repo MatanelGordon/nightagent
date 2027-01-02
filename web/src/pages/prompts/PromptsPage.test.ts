@@ -660,10 +660,13 @@ describe('PromptsPage', () => {
     const { container } = render(PromptsPage, { props: { poll: false } });
     await screen.findByRole('heading', { name: 'Queue' });
     const page = container.querySelector<HTMLElement>('[data-route="prompts"]')!;
-    const dataTransfer = { types: ['Files'], files: [new File(['# Dropped'], 'dropped.md', { type: 'text/markdown' })] };
+    const file = new File(['# Dropped'], 'dropped.md', { type: 'text/markdown' });
+    const reads = vi.spyOn(file, 'text');
+    const dataTransfer = { types: ['Files'], files: [file] };
     await fireEvent.drop(page, { dataTransfer });
     const heading = await screen.findByRole('heading', { name: 'Add a prompt' });
     await waitFor(() => expect(within(heading.closest('section')!).getByRole('group', { name: 'Chosen prompt' })).toHaveTextContent('dropped.md'));
+    expect(reads).toHaveBeenCalledTimes(1);
 
     await user.click(screen.getByRole('tab', { name: /^Queue/ }));
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Discard and leave' }));
@@ -673,6 +676,8 @@ describe('PromptsPage', () => {
     await pressAddPrompt(user);
     const again = await screen.findByRole('heading', { name: 'Add a prompt' });
     expect(location.hash).toBe('#prompts/add');
+    // The form reads a file that it is given at once and draws it later, so the calls are counted.
+    expect(reads).toHaveBeenCalledTimes(1);
     expect(within(again.closest('section')!).queryByRole('group', { name: 'Chosen prompt' })).toBeNull();
     expect(screen.queryByText('dropped.md')).toBeNull();
   });
