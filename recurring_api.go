@@ -314,7 +314,25 @@ func (r *recurring) replaceable(id, previous string) (definition, error) {
 	return r.checkReplaceable(id, previous)
 }
 
+// refusedFor is 503 when the folder is not the opened one, or when the schedule is
+// missing and a write would overwrite what NightAgent knows of it. It looks at the
+// disk, so the caller does not hold e.mu.
+func (r *recurring) refusedFor(id string) error {
+	if !r.opened() {
+		return errSchedulesElsewhere()
+	}
+	r.e.mu.Lock()
+	defer r.e.mu.Unlock()
+	if item := r.items[id]; item != nil && item.missing {
+		return errSchedulesAway()
+	}
+	return nil
+}
+
 func (r *recurring) checkReplaceable(id, previous string) (definition, error) {
+	if err := r.refusedFor(id); err != nil {
+		return definition{}, err
+	}
 	if previous == "" {
 		_, err := os.Lstat(filepath.Join(r.root, id))
 		if errors.Is(err, fs.ErrNotExist) {
@@ -355,8 +373,16 @@ func errScriptsDisabled() *scheduleError {
 
 func (r *recurring) handleRead(w http.ResponseWriter, _ *http.Request, id string) (any, error) {
 	r.files.Lock()
-	d, err := readDefinition(r.root, id)
+	refused := r.refusedFor(id)
+	var d definition
+	var err error
+	if refused == nil {
+		d, err = readDefinition(r.root, id)
+	}
 	r.files.Unlock()
+	if refused != nil {
+		return nil, refused
+	}
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, notFound()
 	}
@@ -404,12 +430,20 @@ func (r *recurring) handleRecalculate(w http.ResponseWriter, req *http.Request, 
 	if err = readScheduleBody(w, req, &struct{}{}); err != nil {
 		return nil, err
 	}
+	r.files.Lock()
+	opened := r.opened()
+	r.files.Unlock()
+	if !opened {
+		return nil, errSchedulesElsewhere()
+	}
 	r.e.mu.Lock()
 	defer r.e.mu.Unlock()
 	item := r.visible(id)
 	switch {
 	case item == nil:
 		return nil, notFound()
+	case item.missing:
+		return nil, errSchedulesAway()
 	case item.held || item.definition.Revision != revision:
 		return nil, errRevisionChanged()
 	case item.record.Issue == nil || !r.armed(item.definition):

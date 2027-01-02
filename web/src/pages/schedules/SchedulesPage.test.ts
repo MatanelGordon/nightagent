@@ -107,6 +107,43 @@ describe('schedule pages', () => {
     expect(screen.queryByText('No schedules yet')).toBeNull();
   });
 
+  describe('when no schedule can start now', () => {
+    const issue = { code: 'folder_moved', error: 'The folder of the schedules is not the one that NightAgent opened at its start. Restart NightAgent.' };
+
+    it('shows the reason above the list', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(json({ capabilities: { ...capabilities, issue }, items: [schedule], next_cursor: '' }));
+      render(SchedulesPage);
+      expect(await screen.findAllByRole('link', { name: /Build check/ })).toHaveLength(2);
+      const notice = screen.getByRole('alert');
+      expect(notice).toHaveTextContent(issue.error);
+      expect(notice.compareDocumentPosition(screen.getByRole('list', { name: 'Schedules' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it('shows the reason instead of "No schedules yet" and still offers New schedule', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(json({ capabilities: { ...capabilities, issue }, items: [], next_cursor: '' }));
+      render(SchedulesPage);
+      expect(await screen.findByRole('alert')).toHaveTextContent(issue.error);
+      expect(screen.queryByText('No schedules yet')).toBeNull();
+      expect(screen.getByRole('link', { name: 'New schedule' })).toHaveAttribute('href', '#schedules/new');
+    });
+
+    it('keeps the reason when a filter matches nothing', async () => {
+      render(SchedulesPage);
+      const search = await screen.findByRole('searchbox', { name: 'Search by name or ID' });
+      vi.mocked(fetch).mockResolvedValue(json({ capabilities: { ...capabilities, issue }, items: [], next_cursor: '' }));
+      await userEvent.setup().type(search, 'zzz');
+      fireEvent.change(search);
+      expect(await screen.findByText('No schedule matches')).toBeVisible();
+      expect(screen.getByRole('alert')).toHaveTextContent(issue.error);
+    });
+
+    it('shows no notice without a reason', async () => {
+      render(SchedulesPage);
+      await screen.findAllByRole('link', { name: /Build check/ });
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+  });
+
   it('renders an empty state and an error state', async () => {
     vi.mocked(fetch).mockResolvedValueOnce(json({ capabilities, items: [], next_cursor: '' }));
     const view = render(SchedulesPage);
