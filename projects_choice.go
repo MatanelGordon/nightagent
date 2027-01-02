@@ -28,6 +28,9 @@ type projectChoice struct {
 
 var errProjectChoice = errors.New(`project must be {"use":"prompt"}, {"use":"none"} or {"use":"project","id":"web-shop"} with the ID of a project`)
 
+// errStoredChoice is for a file that somebody changed by hand.
+var errStoredChoice = errors.New(`the stored choice of a project must be {"use":"none"} or {"use":"project","id":"web-shop"}: leave it out when the front matter decides`)
+
 // check refuses what cannot be stored.
 func (c *projectChoice) check() error {
 	switch {
@@ -36,7 +39,7 @@ func (c *projectChoice) check() error {
 	case c.Use == projectUseID && sourceIDPattern.MatchString(c.ID) && !reservedProjectID(c.ID):
 		return nil
 	}
-	return errProjectChoice
+	return errStoredChoice
 }
 
 // asked is the choice that a request with c makes, or nil for the front matter.
@@ -44,8 +47,8 @@ func (c *projectChoice) asked() (*projectChoice, error) {
 	if c != nil && *c == (projectChoice{Use: projectUsePrompt}) {
 		return nil, nil
 	}
-	if err := c.check(); err != nil {
-		issue := invalidRequest(err.Error())
+	if c.check() != nil {
+		issue := invalidRequest(errProjectChoice.Error())
 		issue.Fields = map[string]string{"project": issue.Message}
 		return nil, issue
 	}
@@ -64,8 +67,9 @@ func (c *projectChoice) in(o overrides) overrides {
 	return o
 }
 
-// after is the choice of a step that runs again with the text sent in place of
-// kept. A text that names another project decides itself.
+// after is the choice of a prompt that gets the text sent in place of kept. A
+// text that names another project decides itself: whoever wrote it may not know
+// of the choice.
 func (c *projectChoice) after(kept, sent []byte) *projectChoice {
 	if c == nil {
 		return nil
@@ -100,6 +104,17 @@ func noteProjectChange(before, now *projectChoice, data fields) {
 	now.note(data)
 }
 
+// words say what was chosen, for a person, or "" without a choice.
+func (c *projectChoice) words() string {
+	switch {
+	case c == nil:
+		return ""
+	case c.Use == projectUseID:
+		return "the project " + c.ID
+	}
+	return "no project"
+}
+
 // withProject is the prompt with the choice applied. A workdir that is fine by
 // itself can be wrong beside the chosen project. Nothing else checks the choice
 // of a run.json, and one that cannot be read must not mean another folder.
@@ -109,7 +124,7 @@ func (p prompt) withProject(c *projectChoice) prompt {
 		return p
 	}
 	if p.Issue = projectIssue(p.Options); c.check() != nil {
-		p.Issue = errProjectChoice.Error()
+		p.Issue = errStoredChoice.Error()
 	}
 	return p
 }

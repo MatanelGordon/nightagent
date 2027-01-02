@@ -529,8 +529,15 @@ func (e *engine) queuePut(w http.ResponseWriter, r *http.Request, id string) (an
 			name = *input.Name
 		}
 		candidate := queueCandidate{name: name, raw: raw, field: "content", project: entry.Project}
-		if input.Project != nil {
+		switch {
+		case input.Project != nil:
 			candidate.project = chosen
+		case input.Content != nil && entry.Project != nil:
+			before, _, readErr := readQueueAPIPrompt(s, entry)
+			if readErr != nil {
+				return nil, 0, readErr
+			}
+			candidate.project = entry.Project.after(before, raw)
 		}
 		err = validateQueuePrompt(candidate)
 		if err == nil && (input.Project != nil || digest(raw) != entry.Digest) { // a prompt whose project is gone can get a new name; the page sends its text too

@@ -341,6 +341,26 @@ func TestProjectChoicePut(t *testing.T) {
 			queueWant(t, queueCall(t, e, "PUT", "/api/queue/"+id, body), 400, "invalid_request")
 		}
 	})
+	t.Run("a text that names another project decides", func(t *testing.T) {
+		for content, kept := range map[string]bool{
+			promptWith("project: shop", "Other work"): true,
+			promptWith("project: other", "Work"):      false,
+			"Work":                                    false,
+			promptWith("project: shop\nmodel: small", "And a model"): true,
+		} {
+			e, _, folder := choiceEngine(t)
+			listedAs(e, shopAt(folder), newProject("other", "Other", folder, time.Now()))
+			got := captureEvents(t)
+			entry := queuedOne(t, e, "cart.md", text, choose(`{"use":"none"}`))
+			queueWant(t, queueCall(t, e, "PUT", "/api/queue/"+entry.ID, fmt.Sprintf(`{"content":%q}`, content)), 200, "")
+			if now := entryNow(t, e, entry.ID); (now.Project != nil) != kept || now.Digest != digest([]byte(content)) {
+				t.Errorf("%q: the choice is %+v, want kept %t", content, now.Project, kept)
+			}
+			if changed := oneAbout(t, got, "queue.changed", "cart.md"); kept != lacks(changed, "project_use") || !kept && !is(changed, "project_use", "prompt") {
+				t.Errorf("%q: %+v", content, changed)
+			}
+		}
+	})
 	t.Run("a project that is gone", func(t *testing.T) {
 		e, _, _ := choiceEngine(t)
 		chosen, named := queuedOne(t, e, "chosen.md", "Work", choose(`{"use":"project","id":"shop"}`)), queuedOne(t, e, "named.md", text, `"new_chain":true`)

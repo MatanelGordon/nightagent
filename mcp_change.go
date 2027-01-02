@@ -81,6 +81,9 @@ func (e *engine) planAdd(ctx context.Context, args planArgs) (*plannedChange, er
 		}
 		text += ", after " + strings.Join(after, " and ") + "." + besideText(preview.queue, planned) + afterFailureText(planned)
 	}
+	if chosen := planned.Project.words(); chosen != "" {
+		text += " It works in " + chosen + ", as chosen beside its text."
+	}
 	change := &plannedChange{bytes: size, steps: []string{text}}
 	view, _ := e.queueEntryViewOf(preview.s, preview.queue, planned.ID)
 	starts, alone := e.startsWhen(view.When)
@@ -89,6 +92,7 @@ func (e *engine) planAdd(ctx context.Context, args planArgs) (*plannedChange, er
 	} else {
 		change.warnings = append(change.warnings, starts)
 	}
+	change.warnings = append(change.warnings, e.projectWarnings(ctx, preview.s, preview.options...)...)
 	change.do = func(ctx context.Context) (map[string]any, error) {
 		done, err := add(ctx, false, preview.base, func(entries []queueEntry) error {
 			if len(entries) != 1 || entries[0].Digest != planned.Digest || !sameFilesManifest(entries[0].Files, planned.Files) {
