@@ -184,6 +184,37 @@ func TestProjectBriefOtherFolder(t *testing.T) {
 		wantNoContext(t, brief, body, "moved")
 		wantOut(t, body, "never-this-text")
 	})
+	t.Run("a full path, and a link before the request", func(t *testing.T) {
+		b := fullBrief(t, func(_ *settings, p *project) { p.Context = filepath.Join(p.Path, "docs") })
+		brief, _ := b.read(t)
+		wantContext(t, brief, 0, "rules.md")
+		target := resolvedFolder(t.TempDir())
+		write(t, filepath.Join(filled(t, filepath.Join(target, "docs")), "rules.md"), "never-this-text")
+		swappedFor(t, b.folder, target)
+		brief, body := b.read(t)
+		wantNoContext(t, brief, body, "moved")
+		wantOut(t, body, "never-this-text")
+	})
+	for name, alias := range map[string]bool{"a full path that leads out": false, "a full path through a link above that leads out": true} {
+		t.Run(name, func(t *testing.T) {
+			b := fullBrief(t, func(_ *settings, p *project) {
+				above := p.Path
+				if alias {
+					above = filepath.Join(t.TempDir(), "alias")
+					linkOrSkip(t, p.Path, above)
+				}
+				p.Context = filepath.Join(above, "docs")
+			})
+			brief, _ := b.read(t)
+			wantContext(t, brief, 0, "rules.md")
+			target := elsewhereFilled(t)
+			write(t, filepath.Join(target, "rules.md"), "never-this-text")
+			swappedFor(t, b.context, target)
+			brief, body := b.read(t)
+			wantNoContext(t, brief, body, "moved")
+			wantOut(t, body, "never-this-text")
+		})
+	}
 	t.Run("a box that NightAgent did not make", func(t *testing.T) {
 		b := fullBrief(t, func(s *settings, p *project) {
 			p.Context = managedContext
@@ -206,6 +237,13 @@ func TestProjectBriefOtherFolder(t *testing.T) {
 		b.e.mu.Unlock()
 		brief, _ := b.read(t)
 		wantContext(t, brief, 0, "rules.md")
+		context := filepath.Join(filepath.Dir(p.Path), "context")
+		must(t, os.Rename(context, context+"-away"))
+		brief, body := b.read(t)
+		wantNoContext(t, brief, body, "missing")
+		linkOrSkip(t, elsewhereFilled(t), context)
+		brief, body = b.read(t)
+		wantNoContext(t, brief, body, "outside")
 	})
 }
 

@@ -1,22 +1,16 @@
 package main
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"errors"
-	"io"
-	"io/fs"
 	"net/http"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
-	"unicode/utf8"
 )
 
 // The brief of a project is what the grill step reads before it asks its
@@ -213,21 +207,19 @@ func briefFolders(ctx context.Context, s *settings, p project, hide hideSecrets)
 		scope = briefScopeOf(ctx, place, problem, hide)
 	})
 	both.Go(func() {
-		if p.Context == "" || filepath.IsAbs(p.Context) {
-			given = briefContextOf(ctx, s, p, "", hide)
+		home, why := briefContextHome(ctx, p)
+		if why == "" && home != "" {
+			// Agents work in this folder, and it can be another one by now.
+			// projectContext does not look at that.
+			if <-checked; problem != nil {
+				why = problem.why
+			}
+		}
+		if why != "" {
+			given = noBriefContext(why)
 			return
 		}
-		// This context has its place by the folder of the project, which can be
-		// another one by now. projectContext does not look at that.
-		<-checked
-		switch {
-		case problem != nil:
-			given = noBriefContext(problem.why)
-		case p.Context == managedContext:
-			given = briefContextOf(ctx, s, p, filepath.Dir(place.folder), hide)
-		default:
-			given = briefContextOf(ctx, s, p, place.folder, hide)
-		}
+		given = briefContextOf(ctx, s, p, home, hide)
 	})
 	both.Wait()
 	return scope, given
@@ -259,7 +251,7 @@ func briefContextOf(ctx context.Context, s *settings, p project, home string, hi
 		return noBriefContext("")
 	case home != "" && !contains(home, folder):
 		return noBriefContext("moved")
-	case leadsToPrivate(projectContextPath(p), folder):
+	case leadsToPrivate(p.Context, home, folder):
 		return noBriefContext("private")
 	}
 	given, why := inBriefFolder(ctx, "context", folder, func(root *os.Root) (briefContext, error) { return readBriefContext(ctx, root, hide) })
@@ -269,10 +261,49 @@ func briefContextOf(ctx context.Context, s *settings, p project, home string, hi
 	return given
 }
 
-// leadsToPrivate says that links lead from the written path to a folder that a
-// brief passes over, or into one. An agent can make such a link. A name that the
-// user wrote is a choice, but nothing reads .git.
-func leadsToPrivate(written, real string) bool {
+// briefContextHome is the folder that the context folder must stay in: that of
+// the project, or the box around it, however the context is written. It is ""
+// for a context apart from the project, and why says that nobody answered.
+func briefContextHome(ctx context.Context, p project) (home, why string) {
+	found := "" // the look below can go on after this function, and then nobody reads it
+	homes := []string{p.Path}
+	if p.Managed {
+		homes = append(homes, filepath.Dir(p.Path))
+	}
+	in := func(path string) bool {
+		i := slices.IndexFunc(homes, func(folder string) bool { return contains(folder, path) })
+		if i >= 0 {
+			found = homes[i]
+		}
+		return i >= 0
+	}
+	if p.Context == "" || in(projectContextPath(p)) || !filepath.IsAbs(p.Context) {
+		return found, ""
+	}
+	// A link above the context can lead into the project, and only then does the
+	// context itself lead out of it again.
+	err := projectBriefLooks.answer(ctx, "home "+p.Context, func() error {
+		for path := p.Context; path != "/"; path = filepath.Dir(path) {
+			if real, err := filepath.EvalSymlinks(path); err == nil && in(real) {
+				return nil
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return "", "no_answer"
+	}
+	return found, ""
+}
+
+// leadsToPrivate says that links lead from the written context to a folder that
+// a brief passes over, or into one. An agent can make such a link. A name that
+// the user wrote is a choice, but nothing reads .git. Only what is below home
+// counts, because the names above it are those of the project.
+func leadsToPrivate(written, home, real string) bool {
+	if home != "" {
+		written, real = strings.TrimPrefix(written, home+"/"), strings.TrimPrefix(real, home)
+	}
 	chosen := strings.Split(written, "/")
 	return slices.ContainsFunc(strings.Split(real, "/"), func(name string) bool {
 		return name == ".git" || (strings.HasPrefix(name, ".") || keptSecretName(name)) && !slices.Contains(chosen, name)
@@ -303,288 +334,4 @@ func inBriefFolder[T any](ctx context.Context, kind, path string, read func(*os.
 		return none, "no_answer"
 	}
 	return none, "denied"
-}
-
-// openBriefFolder opens the checked folder at path. A link that took its place
-// since then is refused.
-func openBriefFolder(path string) (*os.Root, error) {
-	seen, err := os.Lstat(path)
-	if err != nil || !seen.IsDir() {
-		return nil, errBriefMoved
-	}
-	root, err := os.OpenRoot(path + "/") // the slash refuses what is no folder before it is opened
-	if err != nil {
-		return nil, errBriefMoved
-	}
-	real, err := filepath.EvalSymlinks(path)
-	if opened, statErr := root.Stat("."); err != nil || statErr != nil || real != path || !os.SameFile(seen, opened) {
-		_ = root.Close()
-		return nil, errBriefMoved
-	}
-	return root, nil
-}
-
-// readBriefScope reads the names of the top folder and its README. A link is
-// only a name.
-func readBriefScope(ctx context.Context, root *os.Root, hide hideSecrets) (briefScope, error) {
-	names, err := briefNames(root, browseRead)
-	if err != nil {
-		return briefScope{}, err
-	}
-	scope := briefScope{Entries: []string{}, Readme: briefReadme(root, names, hide), Readable: true}
-	for _, name := range names {
-		switch {
-		case ctx.Err() != nil:
-			return briefScope{}, ctx.Err()
-		case !shownFolder(name) || keptSecretName(name):
-		case len(scope.Entries) == briefEntries:
-			scope.More++
-		default:
-			entry := hide(name)
-			if info, err := root.Lstat(name); err == nil && info.IsDir() {
-				entry += "/"
-			}
-			scope.Entries = append(scope.Entries, entry)
-		}
-	}
-	return scope, nil
-}
-
-// briefNames are the names in the folder, sorted, but no more than most.
-func briefNames(root *os.Root, most int) ([]string, error) {
-	dir, err := root.Open(".")
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = dir.Close() }()
-	names, err := dir.Readdirnames(most)
-	if err != nil && !errors.Is(err, io.EOF) {
-		return nil, err
-	}
-	slices.Sort(names)
-	return names, nil
-}
-
-// briefReadme is the start of the README, or "" when there is none to read.
-func briefReadme(root *os.Root, names []string, hide hideSecrets) string {
-	for _, readme := range []string{"readme.md", "readme.markdown", "readme.txt", "readme.rst", "readme"} {
-		for _, name := range names {
-			if strings.ToLower(name) != readme {
-				continue
-			}
-			info, err := root.Lstat(name)
-			if err != nil || !info.Mode().IsRegular() {
-				continue
-			}
-			head, err := readBriefFile(root, briefPath{name, info}, briefReadBytes)
-			if err != nil {
-				return ""
-			}
-			return readmeStart(head, info.Size() > int64(len(head)), hide)
-		}
-	}
-	return ""
-}
-
-// readmeStart hides the secrets before it cuts, because half a secret is not
-// recognized. cut says that head is only the start of the file.
-func readmeStart(head []byte, cut bool, hide hideSecrets) string {
-	head = briefLines(head, cut)
-	if !plainText(head) {
-		return ""
-	}
-	text := hide(string(head))
-	if cut {
-		text += "…"
-	}
-	if len(text) <= briefReadmeBytes {
-		return text
-	}
-	return string(historyWholeRunes([]byte(text[:briefReadmeBytes-len("…")]))) + "…"
-}
-
-// briefLines drops the last line of head when a read cut it off, because it can
-// end in half a secret. A text of one line stays.
-func briefLines(head []byte, cut bool) []byte {
-	if !cut {
-		return head
-	}
-	if end := bytes.LastIndexByte(head, '\n'); end >= 0 {
-		return head[:end+1]
-	}
-	return historyWholeRunes(head)
-}
-
-func plainText(b []byte) bool { return utf8.Valid(b) && bytes.IndexByte(b, 0) < 0 }
-
-// briefPath is a file or a folder below a root as it was when it was looked at.
-type briefPath struct {
-	path string
-	info fs.FileInfo
-}
-
-// readBriefFile reads at most most bytes of a regular file. os.Root follows a
-// link that stays inside, so the file that is open must be the one that was
-// looked at.
-func readBriefFile(root *os.Root, file briefPath, most int64) ([]byte, error) {
-	f, err := root.OpenFile(file.path, os.O_RDONLY|syscall.O_NONBLOCK, 0) // a pipe must not wait
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = f.Close() }()
-	info, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() || !os.SameFile(file.info, info) {
-		return nil, errBriefMoved
-	}
-	return io.ReadAll(io.LimitReader(f, most))
-}
-
-// briefWalk finds the files of a context folder. Names that begin with a dot
-// are passed over. Everything else that cannot be given is counted.
-type briefWalk struct {
-	root    *os.Root
-	names   int // how many names it may still look at
-	files   []briefPath
-	leftOut int
-}
-
-func readBriefContext(ctx context.Context, root *os.Root, hide hideSecrets) (briefContext, error) {
-	top, err := root.Stat(".")
-	if err != nil {
-		return briefContext{}, err
-	}
-	walk := briefWalk{root: root, names: browseRead}
-	// The folders nearest to the top come first, so that a big one below them
-	// does not use up the names.
-	for folders := []briefPath{{".", top}}; len(folders) > 0; folders = folders[1:] {
-		if ctx.Err() != nil {
-			return briefContext{}, ctx.Err()
-		}
-		below, err := walk.folder(ctx, folders[0])
-		switch {
-		case err != nil && folders[0].path == ".":
-			return briefContext{}, err
-		case err != nil:
-			walk.leftOut++
-		}
-		folders = append(folders, below...)
-	}
-	return walk.read(ctx, hide)
-}
-
-// folder looks at the names in one folder and returns the folders in it. One
-// with more names than it may still look at counts as left out.
-func (w *briefWalk) folder(ctx context.Context, at briefPath) ([]briefPath, error) {
-	infos, err := w.list(ctx, at)
-	if err != nil {
-		return nil, err
-	}
-	if len(infos) > w.names {
-		infos = infos[:w.names]
-		w.leftOut++
-	}
-	w.names -= len(infos)
-	var below []briefPath
-	for _, info := range infos {
-		name := info.Name()
-		switch {
-		case strings.HasPrefix(name, "."):
-		case !shownFolder(name) || keptSecretName(name):
-			w.leftOut++
-		case info.IsDir():
-			below = append(below, briefPath{path.Join(at.path, name), info})
-		case info.Mode().IsRegular():
-			w.files = append(w.files, briefPath{path.Join(at.path, name), info})
-		default:
-			w.leftOut++
-		}
-	}
-	return below, nil
-}
-
-// list is what is in one folder, by name, and at most a few more than it may
-// still look at. The folder is opened as a folder or not at all, because the
-// opening of a pipe that took its place would wait.
-func (w *briefWalk) list(ctx context.Context, at briefPath) ([]fs.FileInfo, error) {
-	dir, err := w.root.OpenFile(at.path, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = dir.Close() }()
-	if opened, err := dir.Stat(); err != nil || !os.SameFile(at.info, opened) {
-		return nil, errBriefMoved
-	}
-	var infos []fs.FileInfo
-	for len(infos) <= w.names {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		some, err := dir.Readdir(briefListStep)
-		infos = append(infos, some...)
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return nil, err
-		}
-	}
-	slices.SortFunc(infos, func(a, b fs.FileInfo) int { return strings.Compare(a.Name(), b.Name()) })
-	return infos, nil
-}
-
-// read gives the files that fit, those nearest to the top first. A file is
-// given whole or not at all.
-func (w *briefWalk) read(ctx context.Context, hide hideSecrets) (briefContext, error) {
-	slices.SortFunc(w.files, func(a, b briefPath) int {
-		return cmp.Or(cmp.Compare(strings.Count(a.path, "/"), strings.Count(b.path, "/")), strings.Compare(a.path, b.path))
-	})
-	given, room := briefContext{Files: []briefFile{}, LeftOut: w.leftOut}, briefContextBytes
-	for _, seen := range w.files {
-		if ctx.Err() != nil {
-			return briefContext{}, ctx.Err()
-		}
-		if len(given.Files) < briefContextFiles {
-			if file, ok := briefFileOf(w.root, seen, room, hide); ok {
-				given.Files, room = append(given.Files, file), room-len(file.Text)
-				continue
-			}
-		}
-		given.LeftOut++
-	}
-	return given, nil
-}
-
-// briefFileOf is the whole file, or false when it is no text, cannot be read or
-// has more than room bytes, before or after its secrets are hidden.
-func briefFileOf(root *os.Root, seen briefPath, room int, hide hideSecrets) (briefFile, bool) {
-	if seen.info.Size() > int64(room) {
-		return briefFile{}, false
-	}
-	b, err := readBriefFile(root, seen, int64(room)+1)
-	if err != nil || len(b) > room || !plainText(b) {
-		return briefFile{}, false
-	}
-	file := briefFile{Path: hide(seen.path), Bytes: len(b), Text: hide(string(b))}
-	return file, len(file.Text) <= room
-}
-
-var (
-	secretNameStarts = []string{".env", "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "client_secret", "service-account", "service_account"}
-	// secretNameWords are the whole name, or its part before the first dot.
-	secretNameWords = []string{"credential", "credentials", "secret", "secrets", "password", "passwords", "passwd", "token", "tokens", "htpasswd", "_netrc"}
-	// secretNameEndings count in the middle of a name too, as in terraform.tfstate.backup.
-	secretNameEndings = []string{"pem", "key", "p8", "p12", "pfx", "jks", "keystore", "kdbx", "ppk", "asc", "gpg", "tfvars", "tfstate", "env"}
-)
-
-// keptSecretName says that a file or folder with this name often holds secrets,
-// so that a brief never reads it or names it.
-func keptSecretName(name string) bool {
-	name = strings.TrimRight(strings.ToLower(name), "~") // the copy that an editor keeps
-	parts := strings.Split(name, ".")
-	return slices.ContainsFunc(secretNameStarts, func(start string) bool { return strings.HasPrefix(name, start) }) ||
-		slices.Contains(secretNameWords, parts[0]) ||
-		slices.ContainsFunc(parts[1:], func(ending string) bool { return slices.Contains(secretNameEndings, ending) })
 }

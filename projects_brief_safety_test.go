@@ -201,6 +201,93 @@ func TestProjectBriefContextLink(t *testing.T) {
 	}
 }
 
+// The name of the project is no choice of the same name in it.
+func TestProjectBriefContextLinkSameName(t *testing.T) {
+	s := quietSettings(t, nil)
+	b := briefShop{s: s, folder: projectFolderIn(t, s, "secrets")}
+	b.context = filepath.Join(b.folder, "docs")
+	p := shopAt(b.folder)
+	p.Context = "docs"
+	storedProjects(t, s, p)
+	b.e = idleEngine(t, s)
+	b.put(t, "docs/rules.md", "fine")
+	brief, _ := b.read(t)
+	wantContext(t, brief, 0, "rules.md")
+	b.put(t, "secrets/db.yaml", "never-this-text")
+	must(t, os.RemoveAll(b.context))
+	linkOrSkip(t, "secrets", b.context)
+	brief, body := b.read(t)
+	wantNoContext(t, brief, body, "private")
+	wantOut(t, body, "never-this-text")
+}
+
+// rootOf opens the context folder, and gives it as it is now.
+func (b briefShop) rootOf(t *testing.T) (*os.Root, briefPath) {
+	t.Helper()
+	root, err := os.OpenRoot(b.context)
+	must(t, err)
+	t.Cleanup(func() { _ = root.Close() })
+	top, err := root.Stat(".")
+	must(t, err)
+	return root, briefPath{".", top}
+}
+
+func TestProjectBriefNamesLimit(t *testing.T) {
+	b := newBriefShop(t, nil)
+	for _, name := range []string{"a.md", "b.md", "c.md"} {
+		b.put(t, "docs/"+name, "x")
+	}
+	root, top := b.rootOf(t)
+	for _, c := range []struct{ may, files, leftOut, rest int }{{4, 3, 0, 1}, {3, 3, 0, 0}, {2, 2, 1, 0}, {1, 1, 1, 0}} {
+		walk := briefWalk{root: root, names: c.may}
+		if _, err := walk.folder(t.Context(), top); err != nil || len(walk.files) != c.files || walk.leftOut != c.leftOut || walk.names != c.rest {
+			t.Errorf("with %d names: %d files, %d left out, %d names left, %v", c.may, len(walk.files), walk.leftOut, walk.names, err)
+		}
+	}
+	walk := briefWalk{root: root} // no name left: a folder that is not there is not opened
+	if _, err := walk.folder(t.Context(), briefPath{"gone", nil}); err != nil || walk.leftOut != 1 {
+		t.Errorf("without names: %d left out, %v", walk.leftOut, err)
+	}
+}
+
+// Names that cannot be looked at are left out one by one. A folder that can be
+// read but not entered has only such names.
+func TestProjectBriefClosedNames(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root looks at every name")
+	}
+	b := newBriefShop(t, nil)
+	b.put(t, "docs/rules.md", "fine")
+	b.put(t, "docs/closed/a.md", "x")
+	b.put(t, "docs/closed/b.md", "x")
+	closed := filepath.Join(b.context, "closed")
+	must(t, os.Chmod(closed, 0400))
+	t.Cleanup(func() { _ = os.Chmod(closed, 0700) })
+	brief, _ := b.read(t)
+	wantContext(t, brief, 2, "rules.md")
+}
+
+// When the time is nearly over, the files that were read are given.
+func TestProjectBriefTimeNearlyOver(t *testing.T) {
+	b := newBriefShop(t, nil)
+	b.put(t, "docs/a.md", "x")
+	b.put(t, "docs/b.md", "x")
+	root, top := b.rootOf(t)
+	hide := func(text string) string { return text }
+	walk := briefWalk{root: root, names: browseRead}
+	if _, err := walk.folder(t.Context(), top); err != nil {
+		t.Fatal(err)
+	}
+	soon, cancel := context.WithTimeout(t.Context(), folderCheckTime/3)
+	defer cancel()
+	if given, err := walk.read(soon, hide); err != nil || len(given.Files) != 0 || given.LeftOut != 2 {
+		t.Errorf("nearly over: %+v, %v", given, err)
+	}
+	if given, err := walk.read(t.Context(), hide); err != nil || len(given.Files) != 2 || given.LeftOut != 0 {
+		t.Errorf("with time: %+v, %v", given, err)
+	}
+}
+
 // A folder that became a pipe after the look at it is not opened, which would
 // wait for a writer.
 func TestProjectBriefFolderBecamePipe(t *testing.T) {
@@ -324,12 +411,15 @@ func TestProjectBriefLinks(t *testing.T) {
 func TestProjectBriefRefusedContext(t *testing.T) {
 	for name, test := range refusedContexts {
 		t.Run(name, func(t *testing.T) {
+			want := test.why
 			b := newBriefShop(t, func(s *settings, p *project) {
 				must(t, os.Remove(filepath.Join(p.Path, "docs"))) // the case makes what it needs
 				test.set(t, s, p)
+				if p.Managed && !filepath.IsAbs(p.Context) { // these boxes have no token, and the project is asked first
+					want = "replaced"
+				}
 			})
 			brief, body := b.read(t)
-			want := test.why
 			if want == "empty" {
 				want = ""
 			}
