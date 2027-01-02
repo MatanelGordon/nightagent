@@ -85,15 +85,16 @@ func sftpRead(conn *sftpConn, base, name string, limit int64) ([]byte, sourceEnt
 		return unreadable(err)
 	}
 	opened, err := file.Stat()
-	if err == nil && (!opened.Mode().IsRegular() || sftpVersion(opened) != sftpVersion(before)) {
-		err = errors.New("it changed while it was opened")
-	}
+	swapped := err == nil && (!opened.Mode().IsRegular() || sftpVersion(opened) != sftpVersion(before))
 	var body []byte
-	if err == nil {
+	if err == nil && !swapped {
 		body, err = io.ReadAll(io.LimitReader(file, limit+1))
 	}
 	if closeErr := file.Close(); err == nil {
 		err = closeErr
+	}
+	if swapped {
+		return nil, sourceEntry{}, fmt.Errorf("%s cannot be read: it changed while it was opened", name)
 	}
 	if err != nil {
 		return unreadable(err)

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 
 	"golang.org/x/crypto/ssh"
 )
@@ -14,6 +13,16 @@ import (
 type sourcePooled interface {
 	PoolState() sftpPoolState
 }
+
+// sourceCleanErrors is a source that takes its secrets out of its errors
+// itself, where the text of a server comes in. The scrubber of the log is not
+// run over them for the row of the source: it would also mask NightAgent's own
+// words that are the same as a secret, and so show what the secret is.
+type sourceCleanErrors interface {
+	errorsAreClean()
+}
+
+func (s *sftpSource) errorsAreClean() {}
 
 // errSFTPPoolConn is a fault of the program: the pool of an SFTP source holds
 // only the connections that its own dial opened.
@@ -193,12 +202,10 @@ func (s *sftpSource) poolProblem(err error) error {
 	return &sftpShortError{text: fmt.Sprintf("sources.%s: %s", s.config.ID, sentence), err: err}
 }
 
-// sftpPoolScrub is the text of an error in the state of the pool: one line,
-// without what the log scrubs, and 300 bytes at most.
-func sftpPoolScrub(err error) string {
-	text := oneLine(events.scrubber().line(err.Error()))
-	if len(text) > sftpDetailLimit {
-		text = strings.ToValidUTF8(text[:sftpDetailLimit-len("…")], "") + "…"
-	}
-	return text
-}
+// sftpPoolScrub is the text of an error in the state of the pool: one line and
+// 300 bytes at most. The text of the server passed sftpHide by now. The scrubber
+// of the log is left out here: it would also mask the words of NightAgent that
+// are the same as a secret, such as the ID of the source, and so show what the
+// secret is. So a password that was replaced during this run is not searched
+// for any more. The log itself scrubs every record.
+func sftpPoolScrub(err error) string { return sftpDetail(err) }

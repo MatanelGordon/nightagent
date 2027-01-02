@@ -95,6 +95,23 @@ describe('source helpers', () => {
     expect(answerPlace('lab', all, true)).toBe('Source removed: answer stays in NightAgent');
   });
 
+  it.each([
+    ['the default port', { host: 'sftp.example.com', port: 22, path: '/prompts' }, 'sftp://sftp.example.com/prompts'],
+    ['another port', { host: 'sftp.example.com', port: 2222, path: '/prompts' }, 'sftp://sftp.example.com:2222/prompts'],
+    ['a port as text', { host: 'sftp.example.com', port: '2222', path: '/prompts' }, 'sftp://sftp.example.com:2222/prompts'],
+    ['the default port as text', { host: 'sftp.example.com', port: '22', path: '/prompts' }, 'sftp://sftp.example.com/prompts'],
+    ['no port', { host: 'sftp.example.com', path: '/prompts' }, 'sftp://sftp.example.com/prompts'],
+    ['an IPv6 address', { host: '2001:db8::1', port: 22, path: '/prompts' }, 'sftp://[2001:db8::1]/prompts'],
+    ['an IPv6 address and a port', { host: '2001:db8::1', port: 2222, path: '/prompts' }, 'sftp://[2001:db8::1]:2222/prompts'],
+    ['no user name', { host: 'h', user: 'night', path: '/p' }, 'sftp://h/p'],
+    ['no host', { host: '', path: '/prompts' }, ''],
+    ['no path', { host: 'h', path: '' }, '']
+  ])('shows the place of an SFTP source: %s', (_name, fields, place) => {
+    const sftp = source('depot', { kind: 'sftp', fields });
+    expect(sourcePlace(sftp, 'inbox')).toBe(place);
+    expect(sourcePlace(sftp, 'outputs')).toBe('');
+  });
+
   it('uses the API of the prompt\'s own source, and today\'s routes for the share', async () => {
     const fetcher = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response('{}', { status: 200 }));
     await readPrompt('', 'a b.md', fetcher);

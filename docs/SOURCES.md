@@ -109,9 +109,10 @@ typed in Settings is stored in the settings file, as the secret key of an S3
 source is; the API and Settings show it only as saved. The environment variable
 `NIGHTAGENT_SOURCE_<ID>_PASSWORD` keeps it out of the file. A saved password is
 never sent to another host, port or host key: change one of them and you type
-the password again. A server gets the password when NightAgent signs in; if
-it sends the password back in the text of a failure, NightAgent shows
-`[hidden]` in its place. The host key of the server is
+the password again. A server gets the password when NightAgent signs in. If
+the text of a failure from the server holds the password, also in other letter
+case or in a usual encoding, NightAgent leaves that whole text out and says so.
+The host key of the server is
 saved with the source, and NightAgent connects only to a server that shows it.
 The test of the connection reports four checks: connect, host key, sign in and
 folder. See the fields in [CONFIG.md](CONFIG.md) and the risks in
@@ -126,7 +127,8 @@ for a plain host key only (Ed25519, ECDSA, or RSA with SHA-2), which is what
 `ssh-keygen -lf` prints a fingerprint for. A server that shows only a host
 certificate, or only an RSA key with SHA-1, gets the answer that it showed no
 host key: ask its administrator for the public host key line and paste it
-into **Host key**.
+into **Host key**. That field takes the same types and refuses a certificate
+and an older type such as `ssh-dss`.
 
 ### What is read
 
@@ -175,8 +177,16 @@ Each SFTP source keeps its own small set of connections and reuses them:
   host key is checked on every connect, also on a reconnect.
 - After a failed connect NightAgent waits 1 second, then twice as long each
   time, up to 1 minute. After a refused sign-in or a changed host key it waits
-  30 seconds, up to 10 minutes: at most 6 sign-ins per hour. Until the wait
+  30 seconds, then twice as long each time, up to 10 minutes. Until the wait
   ends, calls fail at once. One success ends the waiting.
+- So a wrong password or key gives the most sign-ins in the first hour: up to
+  12 with 3 read connections and up to 17 with 8, about half of them in the
+  first ten minutes. After that it is at most 6 per hour. When connections
+  are still open while the password changes on the server, a refused sign-in
+  looks like a limit of the server, and Read and Health each wait on their own:
+  about 20 (25 with 8 read connections) in the first hour, then 12 per hour,
+  and up to 4 more in the hour in which the last old connection ends.
+  A server that locks an account after a few failures can lock this one.
 - A server that allows fewer connections than the source asks for is used
   with what it allows. The source then says **limited to n**, and tries one
   more connection after 1 minute, then less often, up to every 10 minutes.
@@ -557,7 +567,7 @@ Read the state on the row of the source in **Settings › Sources**, or
 | What you see                                                             | Cause and what to do                                                                                                                                                                                                                                                                                                                                                                         |
 | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | The **host key** check fails, the source is down                         | The server shows another key than the saved one. NightAgent does not sign in. Do not just accept the new key: ask the server's administrator for the new fingerprint by another way (`ssh-keygen -lf` on the server's own key file prints it). Then open the source, press **Fetch host key**, compare, **Use this host key**, type the password again if the source has one, test and save. |
-| The **sign in** check fails                                              | The server refused the key or the password, or the connection dropped during the sign-in. NightAgent waits 30 seconds, then longer, up to 10 minutes, so it signs in at most 6 times per hour and does not lock the account. Correct the key or password and save: saving starts afresh.                                                                                                     |
+| The **sign in** check fails                                              | The server refused the key or the password, or the connection dropped during the sign-in. NightAgent waits 30 seconds, then longer, up to 10 minutes. That is up to 12 sign-ins in the first hour with 3 read connections, which can lock the account on a strict server. Switch the source off until you have the right key or password, then save it: saving starts afresh.                |
 | "limited to n"                                                           | The server or its limits refuse more connections. On OpenSSH, look at `MaxSessions` and `MaxStartups` in `sshd_config` and at per-user limits. Raise them, or lower `read_connections` to what the server allows.                                                                                                                                                                            |
 | `the server did not answer in time: no connection became free`           | Every read connection was busy for the whole `timeout`. The link is slow or the prompts are large: raise `timeout`, or raise `read_connections` if the server allows more.                                                                                                                                                                                                                   |
 | `too many calls are waiting for a connection`                            | More than 64 calls waited. The server is very slow or does not answer; look at the last error on the row.                                                                                                                                                                                                                                                                                    |

@@ -44,6 +44,10 @@ type sftpPoolLease struct {
 	probe   bool // the one dial after the gate opened
 	trial   bool // a dial past the session limit
 	once    sync.Once
+
+	// Set and read only by the goroutine of the call: the health connection gave way after this
+	// dial failed, and this is the one dial after that.
+	gaveWay, afterYield bool
 }
 
 // shut closes the connection of the call once, whoever asks first: the deadline, Close or the release.
@@ -324,7 +328,12 @@ func (p *sftpPool) dialled(ctx context.Context, lease *sftpPoolLease, conn sftpP
 	stale := err == nil && p.staleLocked(lease)
 	if stale {
 		shut = append(shut, conn)
-		err = fmt.Errorf("%w: %w", errSFTPPoolDown, p.gate.cause)
+		// The gate may be open again or shut for another reason by now.
+		cause := p.gate.cause
+		if !errors.Is(cause, errSFTPHostKey) {
+			cause = errSFTPHostKey
+		}
+		err = fmt.Errorf("%w: %w", errSFTPPoolDown, cause)
 	}
 	if err != nil {
 		c.busy--
@@ -360,7 +369,9 @@ func (p *sftpPool) dialled(ctx context.Context, lease *sftpPoolLease, conn sftpP
 // dialFailedLocked turns a failed dial into the gate (nothing open, or the server showed another
 // host key) or into a session limit of the class. A refused sign in while another connection of the
 // pool is open counts as a session limit: a server that enforces its limit at the sign in looks the
-// same, and the growth wait of the class bounds the sign-ins.
+// same, and the growth wait of the class bounds the sign-ins. With nothing open it counts as refused
+// whatever else is dialling, or one stalled dial would make the tries of a wrong password cheap. If
+// it was about places after all, the dial that took the place succeeds and opens the gate (dialled).
 func (p *sftpPool) dialFailedLocked(c *sftpPoolClass, lease *sftpPoolLease, err error, text string, now time.Time, shut []sftpPoolConn) (bool, []sftpPoolConn) {
 	c.lastError, c.lastErrorAt, c.cause = text, now, err
 	hostKey := errors.Is(err, errSFTPHostKey)
@@ -370,12 +381,10 @@ func (p *sftpPool) dialFailedLocked(c *sftpPoolClass, lease *sftpPoolLease, err 
 			shut = other.dropIdleLocked(shut)
 		}
 	}
-	open, dialling := p.openLocked(), 0
-	for _, other := range p.classes {
-		dialling += other.dialling
-	}
-	// While another dial is on its way nobody knows yet whether the server only counts its places.
-	refused := hostKey || (open == 0 && dialling == 0 && errors.Is(err, errSFTPSignIn))
+	open := p.openLocked()
+	// The server may not have freed the place of the health connection yet, so the one dial after it
+	// gave way waits like an ordinary failure. A wrong password is refused again at the next dial.
+	refused := hostKey || (open == 0 && !lease.afterYield && errors.Is(err, errSFTPSignIn))
 	if refused || open == 0 {
 		p.gate.shut(refused, err, now, lease.gateSeq)
 	}
@@ -386,6 +395,7 @@ func (p *sftpPool) dialFailedLocked(c *sftpPoolClass, lease *sftpPoolLease, err 
 		// The health connection may hold the only place the server gives: it is closed, and the
 		// call dials once more. The class keeps its state, and a limited one may try at once.
 		shut = p.healthYieldLocked(c, now, shut)
+		lease.gaveWay = true
 		if c.limited {
 			c.growAt = now
 		}

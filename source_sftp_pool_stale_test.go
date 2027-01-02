@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -90,5 +91,36 @@ func TestSFTPPoolDropsADialThatEndsAfterTheHostKeyChanged(t *testing.T) {
 	}
 	if err = s.pool.Do(context.Background(), sftpClassRead, sftpPoolFakeNothing); err != nil || s.pool.State().State != "ok" {
 		t.Fatalf("the dial after the wait: %v, %+v", err, s.pool.State())
+	}
+}
+
+// The old dial ends after another one already showed the saved key and opened the gate: nothing is
+// left of the mismatch but the error, which still says what happened.
+func TestSFTPPoolNamesTheHostKeyForADialThatEndsAfterTheGateOpened(t *testing.T) {
+	s := newSFTPPoolFake(t, sftpPoolOptions{})
+	release := s.dial.holdDial(1)
+	s.dial.failWith(func(n int, _ sftpConnClass) error {
+		if n == 2 {
+			return fmt.Errorf("sources.drop.host_key: %w", errSFTPHostKey)
+		}
+		return nil
+	})
+	first := make(chan error, 1)
+	go func() { first <- s.pool.Do(context.Background(), sftpClassRead, sftpPoolFakeNothing) }()
+	sftpPoolFakeWait(t, "the first dial is on its way", func() bool { return s.pool.State().Read.Reconnecting == 1 })
+	if err := s.pool.Do(context.Background(), sftpClassWrite, sftpPoolFakeNothing); !errors.Is(err, errSFTPHostKey) {
+		t.Fatalf("the dial that met another host key: %v", err)
+	}
+	s.tick(t) // the timed health run is the dial after the wait, and it works
+	if _, err := s.pool.LastHealth(); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	err := <-first
+	if !errors.Is(err, errSFTPPoolDown) || !errors.Is(err, errSFTPHostKey) || strings.Contains(err.Error(), "%!") {
+		t.Fatalf("the call whose dial began before the host key changed: %v", err)
+	}
+	if state := s.pool.State(); state.State != "ok" || state.Read.Idle != 0 || state.Health.Idle != 1 {
+		t.Fatalf("state after the old dial: %+v", state)
 	}
 }

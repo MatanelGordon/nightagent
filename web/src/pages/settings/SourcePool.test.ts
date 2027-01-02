@@ -53,12 +53,35 @@ describe('the pool of an SFTP source', () => {
   });
 
   it('says that the health connection gave way at a server that allows too few', () => {
-    const limitedTo1: Pool = { state: 'limited', read: { ...part(3, 1), limited_to: 1 }, write: part(2), health: part(1) };
+    const limitedTo1: Pool = { state: 'limited', read: { ...part(3, 1), limited_to: 1 }, write: part(2), health: { ...part(1), limited_to: 0 } };
     render(SourcePool, { pool: limitedTo1 });
     expect(box()).toHaveTextContent('Read 0 of 3 in use, 1 idle, limited to 1 · Write 0 of 2 in use, none open · Health limited to 0');
     cleanup();
     render(SourcePool, { pool: { ...limitedTo1, state: 'down', read: part(3) } });
     expect(box()).toHaveTextContent('Health down');
+  });
+
+  it('says that the health connection itself is limited, and that only read limited leaves health none open', () => {
+    render(SourcePool, { pool: { state: 'limited', read: part(3, 1), write: part(2), health: { ...part(1), limited_to: 0 } } });
+    expect(box()).toHaveTextContent('Health limited to 0');
+    cleanup();
+    render(SourcePool, { pool: { state: 'limited', read: { ...part(3, 1), limited_to: 1 }, write: part(2), health: part(1) } });
+    expect(box()).toHaveTextContent('Read 0 of 3 in use, 1 idle, limited to 1 ·');
+    expect(box()).toHaveTextContent('Health none open');
+  });
+
+  it('shows limited to 0 when the server allows none at this moment', () => {
+    render(SourcePool, { pool: { state: 'limited', read: { ...part(3), limited_to: 0 }, write: part(2), health: part(1, 1) } });
+    expect(box()).toHaveTextContent('Read 0 of 3 in use, none open, limited to 0 · Write 0 of 2 in use, none open · Health OK, 1 idle');
+  });
+
+  it('lets down win over limited, and says none open while ok before the first health run', () => {
+    render(SourcePool, { pool: { state: 'down', read: part(3), write: part(2), health: { ...part(1), limited_to: 0 } } });
+    expect(box()).toHaveTextContent('Health down');
+    cleanup();
+    render(SourcePool, { pool: { state: 'ok', read: part(3, 1), write: part(2), health: part(1) } });
+    expect(box()).toHaveTextContent('Health none open');
+    expect(box()).not.toHaveTextContent('Health down');
   });
 
   it('says when it connects again while it is down, and names one error once', () => {

@@ -85,7 +85,7 @@ type sftpPoolClassState struct {
 	Idle         int       `json:"idle"`
 	Reconnecting int       `json:"reconnecting"`
 	Waiting      int       `json:"waiting"`
-	LimitedTo    int       `json:"limited_to,omitempty"` // below Size while the server refuses more
+	LimitedTo    *int      `json:"limited_to,omitempty"` // below Size while the server refuses more, also 0; nil: not limited
 	LastError    string    `json:"last_error,omitempty"`
 	LastErrorAt  time.Time `json:"last_error_at,omitzero"`
 	RetryAt      time.Time `json:"retry_at,omitzero"`

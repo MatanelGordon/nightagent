@@ -426,7 +426,11 @@ func (e *engine) recordSourceUseLocked(src source, started, ended time.Time, err
 	state.LastReadFailed = err != nil
 	if err != nil {
 		state.LastErrorAt = ended
-		state.LastError = oneLine(events.scrubber().line(sourceProblem(err)))
+		problem := sourceProblem(err)
+		if _, clean := baseSource(src).(sourceCleanErrors); !clean {
+			problem = events.scrubber().line(problem)
+		}
+		state.LastError = oneLine(problem)
 	}
 	e.sourceStates[src.Config().ID] = state
 }
