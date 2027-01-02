@@ -685,7 +685,27 @@ async function main() {
       (await fetchKey.boundingBox()).height >= 44,
       'Fetch host key is lower than 44 px on a phone',
     );
+    // A new SFTP source starts read only. Switched off, its write settings are there and fit a phone too.
+    const readOnly = adding.getByRole('switch', {name: 'Read only'});
+    assert.equal(
+      await readOnly.getAttribute('aria-checked'),
+      'true',
+      'A new SFTP source does not start read only',
+    );
+    await readOnly.click();
+    assert.equal(
+      await readOnly.getAttribute('aria-checked'),
+      'false',
+      'Read only cannot be switched off for an SFTP source',
+    );
+    for (const name of ['Answers folder', 'Claiming prompts', 'Write connections']) {
+      await adding.getByLabel(name).waitFor();
+    }
+    await adding.getByLabel('Answers folder').fill('/answers');
+    assert.equal(await overflows(page), false, 'Writable SFTP source sheet overflows at 390 px');
+    // What was typed is not saved, so closing the sheet asks first.
     await page.keyboard.press('Escape');
+    await page.getByRole('button', {name: 'Discard', exact: true}).click();
     await adding.waitFor({state: 'detached'});
   };
 

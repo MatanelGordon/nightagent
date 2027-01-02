@@ -184,7 +184,26 @@ Run `doctor` as the same user and with the same environment as the service to te
 
 ### An SFTP source that is down or slow
 
-The row of the source in **Settings › Sources** shows the state of its connections and the last error. A changed host key, a refused sign-in, a server that allows fewer connections (`MaxSessions`, `MaxStartups` on OpenSSH) and a slow link each have their own sign there. See [SFTP troubleshooting](SOURCES.md#sftp-troubleshooting).
+The row of the source in **Settings › Sources** shows the state of its connections and the last error. A changed host key, a refused sign-in, a server that allows fewer connections (`MaxSessions`, `MaxStartups` on OpenSSH) and a slow link each have their own sign there. See [SFTP troubleshooting](SOURCES.md#sftp-troubleshooting). The row also shows the write connections of a source that may write (it says **Write not used (read only)** for one that may not).
+
+### SFTP claims and leftovers
+
+An SFTP source that may write keeps its working files in a folder named `.nightagent` in the prompts folder and in the answers folder (see [What is written](SOURCES.md#what-is-written)). NightAgent never deletes anything there except what this page says, and it never touches the claims of another machine.
+
+| What you see | Cause and what to do |
+| --- | --- |
+| A prompt is listed as held by `NightAgent <instance>, claim <path>`, and that NightAgent is gone | A NightAgent on another machine took the prompt and stopped before it gave it back or removed it. Nothing ends such a claim by itself, because a clock cannot tell a slow night from a lost machine. **First make sure that NightAgent is really gone**, and look at its runs: did the prompt run? If it did, delete the claimed file. If it did not, move it back to the prompts folder under its own name, and do not overwrite a file that is there: `mv -n /prompts/.nightagent/claims/<instance>/<token>.<source>/1a-plan.md /prompts/1a-plan.md`, or **rename** in your SFTP client. The next list shows the prompt free. Then delete the empty `<token>.<source>` and `<instance>` folders. |
+| A prompt of your own instance is in `.nightagent/claims/<your instance>/` | Leave it. The next start gives it back, or deletes it if it ran. A claim of another source ID of the same instance stays as it is: it belongs to that source. |
+| A file is in `.nightagent/replaced/<token>/` | A claim was given back after a new prompt with the same name had appeared. The new prompt stayed, and the older one was kept here. It never runs by itself and NightAgent never deletes it. Read it, use it again (move it to the prompts folder under another name) or delete it. |
+| Files with a 32-digit hexadecimal name in `.nightagent/tmp` | Leftovers of a write whose connection was lost. They are never visible under a prompt or answer name. NightAgent removes those older than 24 hours at a start and after a copy of answers, at most 100 at a time. It removes none on a server without `posix-rename@openssh.com`, because there a temporary file can be the only copy of an answer that did not finish: open the newest one, and if it is complete, rename it to the name it lacked. Otherwise delete files older than a day. |
+| `the connection was lost before the server confirmed the write, so it is not known whether the file is there` | The connection dropped in the moment between sending the final rename and the answer, and the look afterwards did not tell. Look at the file on the server. Repeat the write when it is not there. Answers and copies of answers may be repeated as they are; a prompt that must not replace a file can say "already exists" for its own file. |
+| **Test connection** warns: `This server has no atomic rename (posix-rename@openssh.com), so use this folder with one NightAgent only.` | The server offers only the plain SFTP rename. One NightAgent is safe. Two NightAgents on one folder may each take a prompt if the server renames by copy and delete. Use one NightAgent, or a server with OpenSSH. |
+| `claim_mode is atomic, and the server does not offer posix-rename@openssh.com` | **Claiming prompts** is `atomic` and the server has no atomic rename. Move the source to an OpenSSH server, or set `claim_mode: auto` and accept the limits in [Claims on an SFTP server](SOURCES.md#claims-on-an-sftp-server). |
+| `too many calls are waiting for a connection` on writes | More than 64 writes or claims waited for a write connection. The server is slow or stuck; look at the last error of the Write connections on the row. Raise `write_connections` (up to 4) only if the server allows it. |
+| A start is slow, or runs out of time while it claims | Each claim reads the prompt again, about 8 round trips. Raise **Time limit** of the source, or keep fewer prompts waiting in one folder. |
+| Prompts removed at the end of a start are still in `.nightagent/claims` | The end of a start has 5 seconds to delete them. The next start deletes them. They cannot run twice meanwhile, because they are out of the prompts folder. |
+
+After a change of the ID of a source, or when a source is removed, its claims stay where they are. They belong to the old ID: settle them as in the first row.
 
 ## Run artifacts and offline smoke test
 

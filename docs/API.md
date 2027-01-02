@@ -148,7 +148,11 @@ The answer proves nothing about who answered. Compare `fingerprint` with the one
 
 ### Connections of an SFTP source
 
-The fields of kind `sftp` are `host`, `port`, `user`, `path`, `host_key`, `auth`, `key_file`, `key_env`, `password` (secret, masked), `outputs`, `read_connections`, `write_connections` and `refresh_interval`, see [CONFIG.md](CONFIG.md).
+The fields of kind `sftp` are `host`, `port`, `user`, `path`, `host_key`, `auth`, `key_file`, `key_env`, `password` (secret, masked), `outputs`, `claim_mode` (a choice of `auto` and `atomic`), `read_connections`, `write_connections` and `refresh_interval`, see [CONFIG.md](CONFIG.md). The kind may write: send `read_only: false` to let it, and `outputs` with a full path on the server for the answers. A `read_only: true` source must have an empty `outputs`, and `outputs` must be apart from `path`; a POST, PUT or test with either mistake answers 400 `invalid_request` with the text `sources.<id>.outputs must be empty while read_only is true: …` or `sources.<id>.outputs must be separate from sources.<id>.path`. An unknown `claim_mode` answers 400 with `sources.<id>.claim_mode must be auto or atomic`. Nothing here adds a route or changes a shape.
+
+The test of a source that may write adds the check `write` and, with an answers folder, `outputs`. They create a temporary file below `.nightagent/tmp` of the folder, rename it and delete it, and never use the health connection. With `claim_mode: auto` and a server without `posix-rename@openssh.com`, the test passes with the warning `This server has no atomic rename (posix-rename@openssh.com), so use this folder with one NightAgent only.` With `claim_mode: atomic` the same server fails the check `write`. See [Claims on an SFTP server](SOURCES.md#claims-on-an-sftp-server).
+
+An SFTP source keeps no files beside its prompts (`has_files` stays false). A request to add, change or remove the files of one of its prompts, or to add a prompt with files, answers 400 `invalid_request` with `an SFTP source keeps no files beside its prompts`. A prompt of an SFTP source is `held` while another start or another NightAgent has claimed it.
 
 An item of kind `sftp` in `GET /api/sources` has `status.pool`, the state of its connections. Other kinds do not have it. Reading it asks the server nothing.
 
@@ -161,7 +165,7 @@ An item of kind `sftp` in `GET /api/sources` has `status.pool`, the state of its
 }
 ```
 
-`state` is `idle` (nothing open yet), `ok`, `limited` (the server allows fewer connections than `size`) or `down` (the last connect failed; `retry_at` is when the next one is tried). `last_error` is at most 300 bytes and holds no secret. `limited_to` is there only for a kind of connection that the server limits, and says how many of them it allows now; `0` means none. `limited_to`, `last_error`, `last_error_at` and `retry_at` are left out when they do not apply.
+`write.size` is `write_connections`, and a read-only source opens no write connection: the numbers of `write` stay 0 and Settings shows "Write not used (read only)". `state` is `idle` (nothing open yet), `ok`, `limited` (the server allows fewer connections than `size`) or `down` (the last connect failed; `retry_at` is when the next one is tried). `last_error` is at most 300 bytes and holds no secret. `limited_to` is there only for a kind of connection that the server limits, and says how many of them it allows now; `0` means none. `limited_to`, `last_error`, `last_error_at` and `retry_at` are left out when they do not apply.
 
 ### Order the sources
 
