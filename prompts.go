@@ -5,12 +5,14 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"reflect"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
 
 	"go.yaml.in/yaml/v4"
 )
@@ -30,6 +32,9 @@ type overrides struct {
 	// OutputDir is where new files go. Like Repo, it is not in run.json, so that
 	// an empty value stays different from a missing key: the archived prompt has it.
 	OutputDir yaml.Node `yaml:"output_dir" json:"-"`
+	// Project is the ID of the project that the prompt works in. Like OutputDir,
+	// it is not in run.json: the archived prompt has it (projects_resolve.go).
+	Project yaml.Node `yaml:"project" json:"-"`
 }
 type prompt struct {
 	Name        string         `json:"name"`
@@ -56,6 +61,7 @@ type prompt struct {
 	FilesDir    string         `json:"-"`
 	FilesPath   string         `json:"-"`
 	ContextPath string         `json:"-"`
+	WorkFolder  string         `json:"-"` // where the harness starts, set when the step runs
 	HasFiles    bool           `json:"has_files,omitempty"`
 	// RequiresSuccess is what its front matter says, or its entry of the chain.
 	RequiresSuccess bool `json:"requires_success,omitempty"`
@@ -103,6 +109,7 @@ func frontMatter(text string) (front, body string, closed bool) {
 // validates both. The issue is empty when the prompt can run.
 func parseMarkdown(raw []byte) (body string, options overrides, issue string) {
 	body = strings.ReplaceAll(string(raw), "\r\n", "\n")
+	unread := body
 	if strings.HasPrefix(body, "---\n") {
 		front, rest, closed := frontMatter(body)
 		if !closed {
@@ -111,7 +118,10 @@ func parseMarkdown(raw []byte) (body string, options overrides, issue string) {
 		if err := decodeYAML([]byte(front), &options); err != nil {
 			return "", options, err.Error()
 		}
-		body = rest
+		body, unread = rest, unreadAfter(front, rest)
+	}
+	if !options.hasProject() && hiddenProject(unread) {
+		issue = "project is not read: the front matter must be one block at the very start of the text that begins with --- alone on its line, without a byte order mark or a space"
 	}
 	if options.Timeout != "" && !positiveDuration(options.Timeout) {
 		issue = "timeout must be a positive duration"
@@ -122,10 +132,70 @@ func parseMarkdown(raw []byte) (body string, options overrides, issue string) {
 	if problem := outputDirIssue(options); problem != "" {
 		issue = problem
 	}
+	if problem := projectIssue(options); problem != "" {
+		issue = problem
+	}
 	if strings.TrimSpace(body) == "" {
 		issue = "Prompt is empty"
 	}
 	return body, options, issue
+}
+
+var (
+	// keyLine is a line with a key of the front matter, and projectLine one with project.
+	keyLine     = regexp.MustCompile(`^[{"' \t]*(` + strings.Join(frontMatterKeys(), "|") + `)["']?[ \t]*:`)
+	projectLine = regexp.MustCompile(`^[{"' \t]*project["']?[ \t]*:`)
+	// documentLine ends a YAML document inside the front matter.
+	documentLine = regexp.MustCompile(`^(---|\.\.\.)([ \t]|$)`)
+)
+
+func frontMatterKeys() []string {
+	var keys []string
+	options := reflect.TypeOf(overrides{})
+	for i := range options.NumField() {
+		keys = append(keys, options.Field(i).Tag.Get("yaml"))
+	}
+	return keys
+}
+
+// unreadAfter is the text that no option was read from: what is behind the front
+// matter, and the part of it behind a line that ends its first YAML document.
+func unreadAfter(front, rest string) string {
+	lines := strings.Split(front, "\n")
+	for i, line := range lines {
+		if documentLine.MatchString(line) {
+			return "---\n" + strings.Join(lines[i+1:], "\n") + "\n---\n" + rest
+		}
+	}
+	return rest
+}
+
+// hiddenProject says that a text which was not read as front matter begins with
+// front matter that names a project: a byte order mark, a space, an empty line or
+// another block kept it from being read. Such a prompt would run in another
+// folder, so it is refused. What follows the --- counts as front matter when it
+// begins with one of its keys. Any other text stays a prompt as it is, because a
+// text can begin with a rule.
+func hiddenProject(text string) bool {
+	marked, begun := false, false
+	for _, line := range strings.Split(text, "\n") {
+		content := strings.TrimFunc(line, func(r rune) bool { return r == '\ufeff' || unicode.IsSpace(r) })
+		switch {
+		case content == "---" || content == "...":
+			if begun {
+				return false
+			}
+			marked = true
+		case content == "" || marked && strings.HasPrefix(content, "#"):
+		case !marked || !begun && !keyLine.MatchString(content):
+			return false
+		case projectLine.MatchString(content):
+			return true
+		default:
+			begun = true
+		}
+	}
+	return false
 }
 
 func positiveDuration(text string) bool {

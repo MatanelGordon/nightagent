@@ -122,6 +122,12 @@ func (e *engine) attempt(ctx context.Context, j job, s *settings, in attemptInpu
 	if err != nil {
 		return outcome{err: err}, end
 	}
+	if input.Issue != "" { // it may name a project that cannot be read
+		return outcome{err: errors.New("the prompt was not started, because its archived text cannot be used: " + input.Issue), final: true}, end
+	}
+	if input.WorkFolder, err = e.attemptWorkdir(ctx, s, where{Run: j.run, Step: j.step}, input.Options); err != nil {
+		return outcome{err: err, final: ctx.Err() == nil}, end
+	}
 	if input.FilesPath, err = availablePromptFiles(s, j, in.files); err != nil {
 		return outcome{err: err}, end
 	}
@@ -161,7 +167,7 @@ func (e *engine) attempt(ctx context.Context, j job, s *settings, in attemptInpu
 		return strings.HasPrefix(v, "NIGHTAGENT_FILES_DIR=") || strings.HasPrefix(v, "NIGHTAGENT_CONTEXT_DIR=")
 	})
 	env = append(env, stepEnv(s, j, input.FilesPath, input.ContextPath)...)
-	o = e.runHarness(ctx, s, j, input, in, env, stepWorkdir(s, in.options), steps.write)
+	o = e.runHarness(ctx, s, j, input, in, env, steps.write)
 	if o.err != nil {
 		steps.write("[NightAgent] " + o.err.Error())
 	}
@@ -227,8 +233,9 @@ func joinPreamble(s *settings, j job, in attemptInput) (string, error) {
 	return makeJoinNote(s, in.parents, in.lanes)
 }
 
-// stepWorkdir is the folder the harness works in: the workdir of the prompt, or
-// harness.workdir. A relative path starts at the folder of the configuration file.
+// stepWorkdir is the folder the harness works in without a project: the workdir
+// of the prompt, or harness.workdir. A relative path starts at the folder of the
+// configuration file.
 func stepWorkdir(s *settings, o overrides) string {
 	if o.Workdir != "" {
 		return s.path(o.Workdir)
@@ -247,16 +254,16 @@ func archivedPrompt(s *settings, j job, in attemptInput) (prompt, error) {
 	}
 	input := parsePrompt(snapshotPattern, "0"+j.step, raw)
 	input.Name = j.step
-	archived := input.Options.OutputDir // run.json does not hold it
+	archived := input.Options // run.json does not hold its output_dir and project
 	input.Options = in.options
-	input.Options.OutputDir = archived
+	input.Options.OutputDir, input.Options.Project = archived.OutputDir, archived.Project
 	input.Branch, input.InRun = in.branch, true
 	return input, nil
 }
 
 // runHarness runs the harness, and once more with a new session when the saved
 // one is gone.
-func (e *engine) runHarness(ctx context.Context, s *settings, j job, input prompt, in attemptInput, env []string, workdir string, write func(string)) outcome {
+func (e *engine) runHarness(ctx context.Context, s *settings, j job, input prompt, in attemptInput, env []string, write func(string)) outcome {
 	save := func(id string) {
 		e.mu.Lock()
 		defer e.mu.Unlock()
@@ -271,18 +278,22 @@ func (e *engine) runHarness(ctx context.Context, s *settings, j job, input promp
 		if err != nil {
 			return outcome{err: err}
 		}
-		return execute(ctx, args, workdir, env, write, save)
+		return execute(ctx, args, input.WorkFolder, env, write, save)
 	}
 	o := run(in.session)
 	if in.session != "" && isLostSession(s, o) {
 		write("[NightAgent] Previous session is unavailable. Starting fresh.")
 		events.emit(stepSessionLost, where{Run: j.run, Step: j.step}, outputName(j.step, "")+" lost its saved session and starts over", withSource(fields{"harness": harnessName(s), "err": attemptError(o)}, in.source))
 		save("")
-		// The fresh session of a join must be given its parents' answers too.
-		if err := checkedOutputDir(ctx, s, attemptOutputPlace(s, input, "", nil)); err != nil {
+		// The lost session can have taken hours, so the project is looked up again.
+		var err error
+		if input.WorkFolder, err = e.attemptWorkdir(ctx, s, where{Run: j.run, Step: j.step}, input.Options); err != nil {
 			return outcome{err: err, final: ctx.Err() == nil}
 		}
-		var err error
+		if err = checkedOutputDir(ctx, s, attemptOutputPlace(s, input, "", nil)); err != nil {
+			return outcome{err: err, final: ctx.Err() == nil}
+		}
+		// The fresh session of a join must be given its parents' answers too.
 		if input.Preamble, err = newSessionPreamble(s, j, input, in); err != nil {
 			return outcome{err: err}
 		}

@@ -11,12 +11,13 @@ var _ = registerEventLines(
 	"project.created info project name kind managed temporary_days? duration_ms",
 	"project.changed info project changes",
 	"project.removed info project name files_kept",
+	"project.unavailable warn project why path?",
 	"project.save_failed error file action",
 	"project.state_failed error file",
 )
 
 func init() {
-	for _, name := range []string{"project.created", "project.changed", "project.removed", "project.save_failed", "project.state_failed"} {
+	for _, name := range []string{"project.created", "project.changed", "project.removed", "project.unavailable", "project.save_failed", "project.state_failed"} {
 		newerThanNight[name] = true
 	}
 }
@@ -39,6 +40,15 @@ var _ = addEventCases(
 		e := idleEngine(t, s)
 		addTestProject(t, e, "shop", "Shop", projectFolderIn(t, s, "shop"))
 		deleteProject(t, e, "shop", "{}")
+	}},
+	eventCase{event: "project.unavailable", cause: func(t *testing.T, got *capturedEvents) {
+		s := quietSettings(t, nil)
+		e, id := startNight(t, s, map[string]string{"1a-work.md": "---\nproject: shop\n---\nWork"})
+		finish(t, e, id, ended)
+		found := got.named("project.unavailable")
+		if len(found) != 1 || found[0].Run != id || found[0].Step != "1a-work.md" || !is(found[0], "project", "shop") || !is(found[0], "why", "unknown") || !lacks(found[0], "path") {
+			t.Fatalf("records: %+v", found)
+		}
 	}},
 	eventCase{event: "project.save_failed", cause: func(t *testing.T, got *capturedEvents) {
 		s := quietSettings(t, nil)

@@ -102,7 +102,7 @@ func removedAdvice(k removedKey) string {
 	case removedInEnvironmentSource:
 		return "remove the environment variable " + k.Name
 	case removedInPromptSource:
-		return "remove it from the front matter of " + k.Name
+		return "remove it from the front matter of " + k.Name + ", and use project to choose a folder"
 	}
 	return "the next save from Settings drops it from the configuration file"
 }

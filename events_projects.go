@@ -19,6 +19,14 @@ var (
 	projectRemoved = define(eventDef{Name: "project.removed", Level: "info",
 		Meaning: "A project was removed from the list. Its ID is not used again",
 		Fields:  []fieldDef{field("project", "The ID of the project"), field("name", "The name of the project"), field("files_kept", "Whether its folder was left as it is")}})
+	projectUnavailable = define(eventDef{Name: "project.unavailable", Level: "warn",
+		Meaning: "A prompt names a project that cannot be used, so its attempt ended before the harness started and is not tried again. It never works in another folder",
+		Hint:    "Bring the folder back or change the project, then press Retry.",
+		Fields: []fieldDef{
+			field("project", "The ID of the project"),
+			field("why", "list_unreadable, unknown, removed, trashed, not_ready, machine (its folder is on another machine), ssh (the harness runs on another machine through nightagent-ssh), no_answer, missing, not_folder, denied, moved (the path leads to another folder now), own_folder (NightAgent uses the folder itself) or outside (the workdir leads out of the project)"),
+			field("path?", "The folder of the project, or the workdir in it"),
+		}})
 	projectSaveFailed = define(eventDef{Name: "project.save_failed", Level: "error",
 		Meaning: "A change of the projects could not be saved, so no project changes until NightAgent is restarted",
 		Hint:    "Check the free space and permissions of the results folder, then restart NightAgent.",

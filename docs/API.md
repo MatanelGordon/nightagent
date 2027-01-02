@@ -286,7 +286,7 @@ Deleting a model with locked environment fields answers 409 `locked_by_environme
 
 ## Projects
 
-A project is a named folder of the machine that NightAgent runs on. The list is kept in `.projects/projects.json` in the results folder, not in `nightagent.yaml`. In this release a project is only listed: it does not yet change where a prompt runs.
+A project is a named folder of the machine that NightAgent runs on. The list is kept in `.projects/projects.json` in the results folder, not in `nightagent.yaml`. A prompt works in a project when its front matter names the ID, see [Choosing a project](PROJECTS.md#choosing-a-project). Nothing else uses a project yet: the queue API has no choice of a project.
 
 `GET /api/projects` returns `items`, `machines` (`[]`), `managed_root` (`""`), `disk` (`null`) and `issue` (`null`): nothing fills the last four in this release. `items` is `[]` when there is no project. The `ETag` header is the tag of the list. `GET /api/projects/{id}` returns one item, also a removed one, and the project's own tag in its `ETag` header. An item has this shape:
 
@@ -361,7 +361,7 @@ NightAgent reads `projects.json` once, at the start. If the file cannot be read 
 | 503 `no_answer` | The folder did not answer in time, for example on a network share that is down. |
 | 503 `projects_unavailable` | The file could not be read, or an earlier save failed. Correct the file or the folder, then restart NightAgent. |
 
-There is no `project_in_use` yet, because no prompt can name a project. The [log](EVENTS.md#projects) has `project.created`, `project.changed` (the names of the properties that changed, without their values), `project.removed`, `project.save_failed` and `project.state_failed`.
+There is no `project_in_use` yet, because this release does not check whether a waiting prompt names the project: its step then fails with `project.unavailable`. The [log](EVENTS.md#projects) has `project.created`, `project.changed` (the names of the properties that changed, without their values), `project.removed`, `project.unavailable` (a step that names a project could not start in it), `project.save_failed` and `project.state_failed`.
 
 ## Connect an AI
 

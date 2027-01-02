@@ -41,7 +41,8 @@ describe('the Projects section of Settings', () => {
     expect(screen.queryByText(/Saved in/)).not.toBeInTheDocument();
     expect(screen.queryByText(savedIn)).not.toBeInTheDocument();
     expect(screen.queryByRole('heading')).not.toBeInTheDocument();
-    expect(screen.getByText('A project does not yet change where a prompt runs.')).toBeInTheDocument();
+    expect(screen.getByText('project: shop')).toHaveClass('font-mono');
+    expect(screen.getByText(/A prompt works in a project when its front matter names the ID/)).toBeInTheDocument();
     expect(screen.queryByText(/POST \/api\/projects/)).not.toBeInTheDocument();
     expect(String(fetcher.mock.calls[0][0])).toMatch(/\/api\/projects$/);
     expect(fetcher).toHaveBeenCalledTimes(1);
@@ -60,7 +61,8 @@ describe('the Projects section of Settings', () => {
     expect(await screen.findByRole('heading', { name: 'No projects yet' })).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('Prompts work in the harness folder, /home/night/work, or in the folder they name. That goes on as before. Make a project to pick a folder by name and to give it a description and defaults.');
     expect(screen.getByText('/home/night/work')).toHaveClass('font-mono', 'break-all');
-    expect(screen.getByText('A project does not yet change where a prompt runs.')).toBeInTheDocument();
+    expect(screen.getByText('project: shop')).toHaveClass('font-mono');
+    expect(screen.getByText(/A prompt works in a project when its front matter names the ID/)).toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 

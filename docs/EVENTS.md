@@ -11,7 +11,7 @@ Every record in NightAgent's log files names one of the events below. [LOGS.md](
 - Names of fields end in their unit: `_ms`, `_s`, `_at` (a time in UTC), `_bytes`. Others are counts, names or words.
 - `debug` events are written only when `logs.level` is `debug`. `service.*` events are written at every level.
 
-116 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [Projects](#projects) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Activity page](#the-chat-of-the-activity-page) · [Schedules](#schedules) · [MCP and hooks](#mcp-and-hooks) · [The log itself](#the-log-itself) · [source](#source) · [ui](#ui) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
+117 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [Projects](#projects) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Activity page](#the-chat-of-the-activity-page) · [Schedules](#schedules) · [MCP and hooks](#mcp-and-hooks) · [The log itself](#the-log-itself) · [source](#source) · [ui](#ui) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
 
 ## Service and web server
 
@@ -827,6 +827,19 @@ What to do: Fix or remove the file and restart NightAgent; until then nothing st
 | `project` | The ID of the project. |
 | `name` | The name of the project. |
 | `files_kept` | Whether its folder was left as it is. |
+
+### `project.unavailable`
+
+**warn**. A prompt names a project that cannot be used, so its attempt ended before the harness started and is not tried again. It never works in another folder.
+
+What to do: Bring the folder back or change the project, then press Retry.
+
+| Field | Meaning |
+|---|---|
+| `project` | The ID of the project. |
+| `why` | list_unreadable, unknown, removed, trashed, not_ready, machine (its folder is on another machine), ssh (the harness runs on another machine through nightagent-ssh), no_answer, missing, not_folder, denied, moved (the path leads to another folder now), own_folder (NightAgent uses the folder itself) or outside (the workdir leads out of the project). |
+| `path` (optional) | The folder of the project, or the workdir in it. |
+| `err` | The full error text, at most 2,000 characters. |
 
 ### `project.save_failed`
 
