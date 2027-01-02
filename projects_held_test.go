@@ -347,6 +347,34 @@ func onceAt(at string, do func()) func(string) error {
 	}
 }
 
+// A source on a share that does not answer stops only the check of the mark: the box
+// is looked at, and a measurement still works.
+func TestProjectHeldMarkHangs(t *testing.T) {
+	c := newClockTest(t, 7, nil)
+	limit, open, release := projectMeasureTime, openMarkedRoot, make(chan struct{})
+	t.Cleanup(func() {
+		close(release)
+		eventually(t, "the end of a late look", func() bool {
+			projectMeasures.mu.Lock()
+			defer projectMeasures.mu.Unlock()
+			return len(projectMeasures.ops) == 0
+		})
+		projectMeasureTime, openMarkedRoot = limit, open
+	})
+	projectMeasureTime = time.Second
+	openMarkedRoot = func(*settings, projectsDisk) (*os.Root, error) { <-release; return nil, errors.New("late") }
+	c.folder("shop", "work", ".git")
+	for range 2 {
+		check := c.e.projectHeld(c.listed(), false, time.Now)
+		if got := strings.Join(check.words(), " "); got != "mark git" || check.err != nil || !strings.Contains(check.holds[0].cause.Error(), "such as that of a source") {
+			t.Errorf("it is held by %q, the walk gave %v: %+v", got, check.err, check.holds)
+		}
+	}
+	if size, err := c.e.measureProject(c.listed(), time.Now); err != nil || size.files == 0 {
+		t.Errorf("a measurement gave %+v, %v", size, err)
+	}
+}
+
 // A project that nothing works on any more leaves nothing behind.
 func TestProjectHeldBusyEnds(t *testing.T) {
 	c := newClockTest(t, 7, nil)
@@ -395,6 +423,22 @@ func TestProjectHeldPrint(t *testing.T) {
 		do   func()
 	}{
 		{"a write", func() { c.write("same.txt", "more than one"); datedBox(t, c.box(), clockStart) }},
+		{"a write in place that keeps the size and the time", func() {
+			changed := func() string {
+				info, err := os.Lstat(work("old.txt"))
+				must(t, err)
+				return changedAt(info)
+			}
+			before := changed()
+			eventually(t, "the next tick of the clock of the file system", func() bool {
+				file, err := os.OpenFile(work("old.txt"), os.O_WRONLY, 0)
+				must(t, err)
+				_, err = file.WriteString("new")
+				must(t, errors.Join(err, file.Close()))
+				datedBox(t, c.box(), clockStart)
+				return changed() != before
+			})
+		}},
 		{"a new time", func() { c.date("same.txt", time.Nanosecond) }},
 		{"a rename", func() { must(t, os.Rename(work("same.txt"), work("other.txt"))); datedBox(t, c.box(), clockStart) }},
 		{"a new empty folder", func() { c.folder("shop", "work", "empty"); datedBox(t, c.box(), clockStart) }},

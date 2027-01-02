@@ -875,7 +875,7 @@ What to do: Read why. time: check that the disk answers, or move files out of th
 
 ### `project.held`
 
-**info**. The time of a temporary project is over, a whole warning has passed, and something keeps the project. The service looks once an hour. It writes one event for each reason when it finds it, and another one only when the reason went away and came back. This release moves and deletes nothing, also without a reason.
+**info**. The time of a temporary project is over, a whole warning has passed, and something keeps the project. The service looks once an hour. It writes one event for each reason when it finds it, and another one when the reason went away and came back, or when the time of the project is over anew. This release moves and deletes nothing, also without a reason.
 
 | Field | Meaning |
 |---|---|

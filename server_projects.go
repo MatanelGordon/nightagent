@@ -123,7 +123,7 @@ func (p project) heldSentence(word string) string {
 	case heldReplaced:
 		what, then = "the folder "+box+" was gone, was not the one that NightAgent made for this project, or was not in the projects folder of the settings", "Bring the right folder back. If you cannot, move the files that you need elsewhere and remove the project."
 	case heldUnreadable:
-		what, then = "it could not read all that it must know about the folder "+box, "Activity has the error. Check that NightAgent may read everything in the folder."
+		what, then = "it could not read all that it must know about the folder "+box, "Activity has the error that was found first. Check that NightAgent may read everything in the folder."
 	case heldSlow:
 		what, then = "the look at the folder "+box+" took too long", "Check that its disk answers, or move files that the project does not need out of it."
 	case heldMounted:
@@ -133,7 +133,7 @@ func (p project) heldSentence(word string) string {
 	case heldInUse:
 		what, then = "an unfinished run, a prompt in the Queue or a schedule used this project", "A schedule that is off counts too. Wait until the run ends, and choose another project for the prompts and schedules that name this one."
 	case heldUnknown:
-		what, then = "it could not tell whether something uses this project", "Activity has the cause. Correct it, and restart NightAgent if the cause says so."
+		what, then = "it could not tell whether something uses this project", "Activity has the cause that was found first. Check that NightAgent can read the runs, the Queue and every schedule."
 	case heldBusy:
 		what, then = "a download, a push or a clone worked in the folder of this project", "Wait until it has ended."
 	default:

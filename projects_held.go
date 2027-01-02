@@ -3,9 +3,11 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"sync"
@@ -133,29 +135,42 @@ func (e *engine) heldByDisk(p project, clock func() time.Time) ([]projectHold, b
 	e.mu.Lock()
 	s := e.s
 	e.mu.Unlock()
-	mounted := heldByMounts(filepath.Dir(p.Path)) // also when the walk hangs, as in a share that is gone
-	var place []projectHold
-	var walk boxWalk
-	if err = e.inMeasureTime(p, func(ctx context.Context) { place, walk = walkManaged(ctx, s, disk, p, clock) }); err != nil {
-		failed := boxWalk{err: err} // place and walk belong to the look, which can still run
-		return append(mounted, failed.holds()...), failed
+	holds := heldByMounts(filepath.Dir(p.Path)) // also when the walk hangs, as in a share that is gone
+	walkAll := func(ctx context.Context) boxWalk { return walkPlaced(ctx, p, clock) }
+	switch root, err := e.markedRoot(s, disk); {
+	case errors.Is(err, context.Canceled):
+		holds = append(holds, projectHold{heldUnknown, err})
+	case err != nil: // the box is walked where projects.json says it is, as a measurement does
+		holds = append(holds, projectHold{heldMark, err})
+	case p.Path != filepath.Join(root.Name(), p.ID, boxWork):
+		_ = root.Close()
+		holds = append(holds, projectHold{heldReplaced, errBoxElsewhere})
+	default:
+		walkAll = func(ctx context.Context) boxWalk {
+			defer func() { _ = root.Close() }() // it was only read
+			return walkIn(ctx, root, p, clock)
+		}
 	}
-	return slices.Concat(mounted, place, walk.holds()), walk
+	walk := e.walkInTime(p, walkAll)
+	return append(holds, walk.holds()...), walk
 }
 
-// walkManaged walks the box in the projects folder of the settings, when that has the
-// mark of the list. Else that is a reason, and the box is walked where projects.json
-// says it is, as a measurement does.
-func walkManaged(ctx context.Context, s *settings, disk projectsDisk, p project, clock func() time.Time) ([]projectHold, boxWalk) {
-	root, err := openManagedRoot(s, disk)
+// openMarkedRoot opens the projects folder. Tests replace it.
+var openMarkedRoot = openManagedRoot
+
+// markedRoot is the projects folder of the settings, when it has the mark of the list.
+// The look has a key of its own: it waits for the folders of the sources too, and one of
+// them that does not answer must not stop a measurement of a project.
+func (e *engine) markedRoot(s *settings, disk projectsDisk) (*os.Root, error) {
+	var root *os.Root
+	err := e.inMeasureTime("the mark of the projects folder", func(context.Context) (err error) { root, err = openMarkedRoot(s, disk); return err })
+	if errors.Is(err, context.DeadlineExceeded) {
+		return nil, fmt.Errorf("the projects folder, or a folder that it must be separate from, such as that of a source, did not answer: %w", err)
+	}
 	if err != nil {
-		return []projectHold{{heldMark, err}}, walkPlaced(ctx, p, clock)
+		return nil, err // root belongs to the look, which can still run
 	}
-	defer func() { _ = root.Close() }() // it was only read
-	if p.Path != filepath.Join(root.Name(), p.ID, boxWork) {
-		return []projectHold{{heldReplaced, errBoxElsewhere}}, walkPlaced(ctx, p, clock)
-	}
-	return nil, walkIn(ctx, root, p, clock)
+	return root, nil
 }
 
 // heldByMounts looks for a mount at the box or below it. The walk does not see each
@@ -248,6 +263,22 @@ var walkDevice = func(_ string, info fs.FileInfo) uint64 {
 		return uint64(stat.Dev)
 	}
 	return 0
+}
+
+// changedAt is the time of the last change of anything about a name, as the system
+// writes it, or "". No program can set it, and a rename of a folder above leaves it. The
+// field has another name on macOS.
+func changedAt(info fs.FileInfo) string {
+	stat := reflect.Indirect(reflect.ValueOf(info.Sys()))
+	if stat.Kind() != reflect.Struct {
+		return ""
+	}
+	for _, name := range []string{"Ctim", "Ctimespec"} {
+		if at := stat.FieldByName(name); at.IsValid() {
+			return fmt.Sprint(at.Interface())
+		}
+	}
+	return ""
 }
 
 // checkBox is nil when the folder name in root is the box that NightAgent made: it

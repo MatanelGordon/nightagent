@@ -39,8 +39,9 @@ const (
 // have loaded.
 //
 // It is necessary and not enough, because it knows only the last scan. A scan closes
-// it when the folder of the schedules was swapped for another one, but between two
-// scans that can still happen, and a scan can hang. So whoever moves must also check
+// it when the folder of the schedules was swapped for one that is empty or lacks a
+// schedule that NightAgent knows. But one that has them all is taken, a swap between
+// two scans is not seen, and a scan can hang. So whoever moves must also check
 // what uses the project with the files of the schedules held, in one hold of e.mu
 // with the save, as saveUnused does (heldNow). The caller holds e.mu.
 func (e *engine) projectsMayMove() bool {
@@ -78,7 +79,7 @@ type projectSize struct {
 // print, but what it noted before that counts.
 type boxWalk struct {
 	size projectSize
-	// print changes with the name, the mode, the size, the time or the inode of
+	// print changes with the name, the mode, the size, the times or the inode of
 	// anything below the box. The box itself is not in it, because a rename changes
 	// its time, and neither is its token.
 	print      string
@@ -101,10 +102,10 @@ type projectWalk struct {
 	names uint64
 }
 
-// inMeasureTime runs do with the box of a project, but not longer than
+// inMeasureTime runs do, one at a time for each key, but not longer than
 // projectMeasureTime and not after a stop of the service. What do sets may be read
 // only when it returns nil, because do can go on after an error.
-func (e *engine) inMeasureTime(p project, do func(context.Context)) error {
+func (e *engine) inMeasureTime(key string, do func(context.Context) error) error {
 	ctx, cancel := context.WithTimeout(context.Background(), projectMeasureTime)
 	defer cancel()
 	stop := e.stop
@@ -115,25 +116,32 @@ func (e *engine) inMeasureTime(p project, do func(context.Context)) error {
 		case <-ctx.Done():
 		}
 	}()
-	return projectMeasures.answer(ctx, p.Path, func() error { do(ctx); return nil })
+	return projectMeasures.answer(ctx, key, func() error { return do(ctx) })
+}
+
+// walkInTime is a walk of the box of a project in the time of a measurement.
+func (e *engine) walkInTime(p project, do func(context.Context) boxWalk) boxWalk {
+	var walk boxWalk
+	if err := e.inMeasureTime(p.Path, func(ctx context.Context) error { walk = do(ctx); return nil }); err != nil {
+		return boxWalk{err: err} // walk belongs to the one that can still run
+	}
+	return walk
 }
 
 // measureProject measures the box of a project. An error gives no part of a size.
 func (e *engine) measureProject(p project, clock func() time.Time) (projectSize, error) {
-	var walk boxWalk
-	if err := e.inMeasureTime(p, func(ctx context.Context) { walk = walkPlaced(ctx, p, clock) }); err != nil {
-		return projectSize{}, err
-	}
+	walk := e.walkInTime(p, func(ctx context.Context) boxWalk { return walkPlaced(ctx, p, clock) })
 	return walk.size, walk.err
 }
 
 // walkPlaced walks the box of a project where projects.json says it is, without a
 // look at the mark of the projects folder.
 func walkPlaced(ctx context.Context, p project, clock func() time.Time) boxWalk {
-	if err := checkMadeFolder(p); err != nil {
-		return boxWalk{err: err}
+	projects := filepath.Dir(filepath.Dir(p.Path))
+	if p.Path != filepath.Join(projects, p.ID, boxWork) {
+		return boxWalk{err: errBoxOther}
 	}
-	root, err := os.OpenRoot(filepath.Dir(filepath.Dir(p.Path)))
+	root, err := os.OpenRoot(projects)
 	if err != nil {
 		return boxWalk{err: err}
 	}
@@ -197,7 +205,7 @@ func (w *projectWalk) note(name string, info fs.FileInfo) {
 		size = info.Size()
 	}
 	at := info.ModTime()
-	one := sha256.Sum256(fmt.Appendf(nil, "%s\x00%d %d %d %d %d", name, info.Mode(), size, at.Unix(), at.Nanosecond(), inodeOf(info)))
+	one := sha256.Sum256(fmt.Appendf(nil, "%s\x00%d %d %d %d %d %s", name, info.Mode(), size, at.Unix(), at.Nanosecond(), inodeOf(info), changedAt(info)))
 	for i := range one {
 		w.sum[i] ^= one[i]
 	}
