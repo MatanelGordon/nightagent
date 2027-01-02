@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -80,6 +81,52 @@ func TestSourceOriginalsNewLimitForTheSameFiles(t *testing.T) {
 	}
 	if !exists(filepath.Join(src.inbox, "1a-old.files", "a.txt")) || !exists(filepath.Join(src.inbox, "1a-old.md")) {
 		t.Fatal("the files or their prompt are gone")
+	}
+}
+
+// The copy has files, and the limit is lowered below them, after the run left the
+// original or while the copy is still in the chain. The limit refuses the files of
+// the original now, but they are not other ones, so the text runs once.
+func TestSourceOriginalsNewLimitInABucket(t *testing.T) {
+	lowers := map[string]func(*filesLimits){
+		"the count": func(l *filesLimits) { l.MaxCount = 1 },
+		"the bytes": func(l *filesLimits) { l.MaxBytes = 15 },
+	}
+	for what, lower := range lowers {
+		for _, marked := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s, marked %t", what, marked), func(t *testing.T) {
+				fake := newFakeS3(t)
+				old := time.Now().Add(-time.Hour)
+				fake.putAt("team/inbox/1a-x.md", "the text", old)
+				fake.putAt("team/inbox/1a-x.files/a.txt", "0123456789", old)
+				fake.putAt("team/inbox/1a-x.files/b.txt", "9876543210", old)
+				if marked {
+					fake.putAt("team/inbox/1b-q.md", "", old) // The source is skipped, so the original stays.
+				}
+				s := quietSettings(t, func(c config) { c["folders"]["schedule_by_name"] = false })
+				src := nightS3(t, s, fake, "bucket")
+				e := withSources(t, s, src)
+				queueCopyOf(t, e, "bucket", "1a-x.md")
+				before := src.limits
+				if marked {
+					originalsStart(t, e, "the text")
+					if marks := originalsMarks(t, e); marks != 1 {
+						t.Fatalf("the run has %d marks, want 1", marks)
+					}
+					fake.drop("team/inbox/1b-q.md")
+					lower(&src.limits)
+					originalsNothing(t, e)
+				} else {
+					lower(&src.limits)
+					originalsStart(t, e, "the text")
+				}
+				if left := fake.keys("team/inbox/"); len(left) != 0 {
+					t.Fatalf("the bucket has %q", left)
+				}
+				src.limits = before
+				originalsNothing(t, e)
+			})
+		}
 	}
 }
 
