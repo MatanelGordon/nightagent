@@ -38,6 +38,13 @@ describe('shared selected states', () => {
   ])('styles .%s[%s="%s"]', (className, attribute, value) => {
     expect(css).toContain(`.${className}[${attribute}="${value}"]`);
   });
+
+  // The current page must not be told by hue alone (the accent and the faint text are both pale blue): a bar shows it too.
+  it.each([['rail-link', 'inset_2px_0_0'], ['tabbar-link', 'inset_0_2px_0']])('marks .%s[aria-current="page"] with the text colour and an accent bar', (className, inset) => {
+    const rule = new RegExp(`\\.${className}\\[aria-current="page"\\]\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? '';
+    expect(rule).toContain('text-fg');
+    expect(rule).toContain(`shadow-[${inset}_var(--color-accent)]`);
+  });
 });
 
 describe('application feedback host', () => {
