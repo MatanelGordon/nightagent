@@ -17,7 +17,7 @@ cleanup() {
 trap cleanup EXIT HUP INT TERM
 
 if ! docker image inspect "${image}" >/dev/null 2>&1; then
-  docker build --build-arg "MINIO_COMMIT=${minio_commit}" --tag "${image}" --file testdata/s3/Dockerfile testdata/s3
+  docker build ${NIGHTAGENT_JOBS:+--build-arg "GOMAXPROCS=$NIGHTAGENT_JOBS"} --build-arg "MINIO_COMMIT=${minio_commit}" --tag "${image}" --file testdata/s3/Dockerfile testdata/s3
 fi
 docker volume create "${volume}" >/dev/null
 docker run --detach --name "${container}" \

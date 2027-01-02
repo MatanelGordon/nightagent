@@ -9,7 +9,7 @@ if ! git rev-parse --verify --quiet origin/main >/dev/null; then
   export LINT_BASE=HEAD
 fi
 
-if ! scripts/lint/run.sh; then
+if ! make --no-print-directory lint; then
   echo >&2
   echo "pre-commit: lint found problems. Fix them with 'make fmt' (formatters) or by hand," >&2
   echo "or skip the check once with 'git commit --no-verify'." >&2

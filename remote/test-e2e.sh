@@ -107,7 +107,8 @@ step_is() { # step_is NAME STATUS
 }
 
 echo "Building the image"
-build image.log -t "$image" .
+# The daemon knows no nice, so the build gets the limit of scripts/heavy-lock.sh as an argument.
+build image.log ${NIGHTAGENT_JOBS:+--build-arg "GOMAXPROCS=$NIGHTAGENT_JOBS"} -t "$image" .
 size=$(docker image inspect -f '{{.Size}}' "$image")
 [ "$((size / 1000000))" -lt "$MAX_IMAGE_MB" ] || die "the image is $((size / 1000000)) MB"
 pass "the image is $((size / 1000000)) MB"
