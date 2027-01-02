@@ -44,6 +44,16 @@ describe('the sheep page with its scene', () => {
     expect(stage.press.mock.calls).toEqual([[2], [2]]);
   });
 
+  it('starts the count only when the scene exists', async () => {
+    const begun = vi.spyOn(window, 'setInterval');
+    const counters = () => begun.mock.calls.filter(([, wait]) => wait === 250).length;
+    let before = -1;
+    create.mockImplementation(() => { before = counters(); return stage; });
+    await withScene();
+    expect(before).toBe(0);
+    expect(counters()).toBe(1);
+  });
+
   it('pauses the scene in a hidden tab, and goes on after it', async () => {
     await withScene();
     hide(true);

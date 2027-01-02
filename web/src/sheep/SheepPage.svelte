@@ -76,7 +76,8 @@
       last = performance.now();
       // The flat view is drawn from the clock; the three.js scene has its own loop and only needs the count.
       if (view === 'flat') frame = requestAnimationFrame(loop);
-      else counter = window.setInterval(() => advance(performance.now()), 250);
+      // The count of the scene starts with the scene: before three.js has loaded there are no jumps to count.
+      else if (stage) counter = window.setInterval(() => advance(performance.now()), 250);
     };
     const visibility = () => { stage?.pause(document.hidden); start(); };
 
@@ -92,6 +93,7 @@
         stage = createSheepStage({ canvas, still: false, onpress: (index) => poke(index) });
         levels.forEach((level, index) => stage?.mood(index, level));
         stage.pause(document.hidden);
+        start();
       }).catch(() => { if (!gone) { view = 'flat'; start(); } });
     }
 
