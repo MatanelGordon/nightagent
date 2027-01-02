@@ -11,7 +11,7 @@ Every record in NightAgent's log files names one of the events below. [LOGS.md](
 - Names of fields end in their unit: `_ms`, `_s`, `_at` (a time in UTC), `_bytes`. Others are counts, names or words.
 - `debug` events are written only when `logs.level` is `debug`. `service.*` events are written at every level.
 
-118 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [Projects](#projects) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Activity page](#the-chat-of-the-activity-page) · [Schedules](#schedules) · [MCP and hooks](#mcp-and-hooks) · [The log itself](#the-log-itself) · [source](#source) · [ui](#ui) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
+120 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [Projects](#projects) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Activity page](#the-chat-of-the-activity-page) · [Schedules](#schedules) · [MCP and hooks](#mcp-and-hooks) · [The log itself](#the-log-itself) · [source](#source) · [ui](#ui) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
 
 ## Service and web server
 
@@ -814,7 +814,7 @@ What to do: Fix or remove the file and restart NightAgent; until then nothing st
 | `name` | The name of the project. |
 | `kind` | Where its folder came from: folder, empty or clone. |
 | `managed` | Whether NightAgent made the folder. |
-| `temporary_days` (optional) | After how many days a temporary project is deleted. |
+| `temporary_days` (optional) | How many days without activity a temporary project has. |
 | `duration_ms` | How long the add took. |
 
 ### `project.create_failed`
@@ -849,6 +849,30 @@ What to do: Read err and correct the projects folder. Then press Try again, or r
 | `name` | The name of the project. |
 | `files_kept` | Whether its folder was left as it is. |
 
+### `project.expiring`
+
+**info**. A warning of a temporary project began, because nobody worked in it for a while. It is written once for each warning. This release only warns: it moves and deletes nothing.
+
+| Field | Meaning |
+|---|---|
+| `project` | The ID of the project. |
+| `expires_at` | When its days without activity end. |
+| `trash_at` | The earliest time at which a later release could move it to the trash. |
+| `bytes` | The size of the files in its folders. |
+| `files` | How many files they have. |
+
+### `project.measure_failed`
+
+**warn**. The files of a temporary project could not be measured, so no new warning begins and the last size stays. It is written once for each try, which comes once a day.
+
+What to do: Read why. time: check that the disk answers, or move files out of the project. replaced: bring back the folder that NightAgent made. unreadable: read err and correct the permissions or the disk.
+
+| Field | Meaning |
+|---|---|
+| `project` | The ID of the project. |
+| `why` | time (it took more than 60 seconds, or an earlier look at the folder still hangs), replaced (the folder is gone, or is not the one that NightAgent made for the project) or unreadable (anything else, see err). |
+| `err` | The full error text, at most 2,000 characters. |
+
 ### `project.unavailable`
 
 **warn**. A prompt names a project that cannot be used, so its attempt ended before the harness started and is not tried again. It never works in another folder.
@@ -871,7 +895,7 @@ What to do: Check the free space and permissions of the results folder, then res
 | Field | Meaning |
 |---|---|
 | `file` | The projects.json file. |
-| `action` | add, change, remove, retry, start when a start finished what the last stop cut short, or run when the time of the last run of a project was to be saved. |
+| `action` | add, change, remove, retry, start when a start finished what the last stop cut short, sweep when the hourly look at the temporary projects was to be saved, or run when the time of the last run of a project was to be saved. |
 | `err` | The full error text, at most 2,000 characters. |
 
 ### `project.state_failed`

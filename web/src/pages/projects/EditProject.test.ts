@@ -160,7 +160,8 @@ describe('the sheet that edits a project', () => {
   });
 
   it('keeps the temporary setting of a managed project and does not let the folder change', async () => {
-    const fetcher = answers(saved());
+    // The first answer is the settings, read for the help of the days.
+    const fetcher = answers(json({}), saved());
     const given = { ...stored(), managed: true, context: 'managed', temporary: { days: 7 }, origin: { kind: 'empty' } };
     const { user } = await open(given);
     expect(screen.queryByRole('textbox', { name: 'Folder' })).not.toBeInTheDocument();
@@ -169,7 +170,7 @@ describe('the sheet that edits a project', () => {
     await retype(user, 'Name', 'Shop');
     await user.click(save());
     await waitFor(() => expect(fetcher).toHaveBeenCalled());
-    expect(sent(fetcher)).toMatchObject({ context: 'managed', temporary: { days: 7 }, path: '/srv/work/shop' });
+    expect(sent(fetcher, 1)).toMatchObject({ context: 'managed', temporary: { days: 7 }, path: '/srv/work/shop' });
   });
 
   it.each([
@@ -252,7 +253,7 @@ describe('the sheet that edits a project', () => {
   });
 
   it('shows a refusal without a field of the sheet as an alert at the top', async () => {
-    answers(refused(422, 'invalid_project', 'A temporary project is deleted after 1 to 365 days', { temporary: 'x' }));
+    answers(refused(422, 'invalid_project', 'A temporary project is deleted after 1 to 365 days', { other: 'x' }));
     const { user } = await open();
     await retype(user, 'Name', 'Shop');
     await user.click(save());

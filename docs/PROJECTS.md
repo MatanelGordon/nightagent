@@ -164,7 +164,7 @@ The Runs pages and the API show the project that a step recorded, by the name it
 
 ## Managed folders
 
-A managed project is one whose folder NightAgent made. Choose **A new empty folder** in **New project**, or send `{"kind": "empty"}` as `from` to `POST /api/projects` (see [the API](API.md#projects)). The ID is also the name of the folder. Cloning from git, and temporary projects, are not in this release.
+A managed project is one whose folder NightAgent made. Choose **A new empty folder** in **New project**, or send `{"kind": "empty"}` as `from` to `POST /api/projects` (see [the API](API.md#projects)). The ID is also the name of the folder. It can be a [temporary project](#temporary-projects). Cloning from git is not in this release.
 
 NightAgent makes a box for the project in the projects folder (`folders.projects`, see [The projects folder](CONFIG.md#the-projects-folder)):
 
@@ -202,12 +202,38 @@ If it cannot be put back: move the files you need elsewhere, remove the project,
 ### What managed folders do not have yet
 
 - NightAgent cannot make projects where prompts run on another machine through `nightagent-ssh`, as in the Docker image. **A new empty folder** is then not offered, and the API answers 422.
-- A managed project is not cloned, is not temporary and has no trash.
+- A managed project is not cloned and has no trash.
 - The projects folder is not checked for free space yet: `projects.min_free_gb` will refuse only clones.
 
 ## Temporary projects
 
-Not in this release.
+A temporary project has a number of days, from 1 to 365. Only a project whose folder NightAgent made can be temporary. Choose it in **New project** or **Edit**, or send `temporary` with [the API](API.md#projects).
+
+**This release only warns.** It moves and deletes nothing, also when the days are over.
+
+**How the days count.** They begin again with each activity: the project was made or changed, a step in it started or ended, or a file, folder or link in `work/` or `context/` changed. A rename and a deletion count too, because they change the time of the folder. NightAgent takes the latest of these times and adds the days: that is the end of the project.
+
+**Once an hour** the service looks at its temporary projects, and for the first time as soon as the queue and the schedules have loaded. `nightagent run-now` does not look at them. The files are measured once a day, so a change of a file can take a day to show. A measurement follows no link and changes nothing. It may take 60 seconds for each project. Before a warning begins the files are measured once more, so that a change since the last measurement counts.
+
+**The warning** begins `projects.warn_days` (2) before the end, and Activity shows `project.expiring` once for it. An activity ends it. With as many days as `projects.warn_days`, or fewer, the project is in its warning from the start, and each activity begins a new one. So give a project that is used often more days than that.
+
+**A whole warning always comes first.** A project that NightAgent can move to the trash in a later release will go at the end of its days, but never before `projects.warn_days` have passed since the warning began. Only time in which you could see the warning counts: when NightAgent did not look for more than two hours, for example because it was off, the earliest end moves by that time. After a longer stop, and in some other cases, the warning begins again, with a new event:
+
+- there was an activity since it began, and the project is still close to its end;
+- `projects.warn_days` was made shorter;
+- NightAgent did not look for more than a day, because it was off or because the queue or the schedules could not be read;
+- the clock of the machine jumped ahead by more than a day, or went back by more than an hour.
+
+**What holds a project.** The project then says why, and what to do:
+
+- **A time more than a day ahead**, of a file or of the project itself. It proves nothing, so the days are not counted and there is no warning. Correct the clock of the machine, or the time of the file. When the clock was wrong during a change or a run, then also save a change of the project, or run a prompt in it, so that it gets the right time. A time up to a day ahead counts as now.
+- **A measurement that failed.** The last size that is known stays, and no new warning begins. A warning that stands goes on. NightAgent tries again a day later. Each try that failed has the event `project.measure_failed` with the reason:
+  - `time`: it took more than 60 seconds, or an earlier look at the folder still hangs. Check that the disk answers, or move files that the project does not need out of it.
+  - `replaced`: the folder is gone, or it is not the one that NightAgent made. Bring the right folder back, as for [a step that says `replaced`](#when-a-step-says-replaced).
+  - `unreadable`: anything else, such as a folder that NightAgent may not open. The event has the error.
+- **No look for more than two days.** The service does not look at its projects while the queue or the schedules could not be loaded. No new warning begins. Look in the [service log](OPERATIONS.md) for the error, correct it, and restart NightAgent.
+
+When you choose that the project stays, its warning and its size are forgotten.
 
 ## Trash
 

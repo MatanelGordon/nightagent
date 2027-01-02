@@ -213,8 +213,12 @@ type engine struct {
 	// The last removal of old step logs, and the settings it used.
 	removedAt  time.Time
 	removedFor *settings
-	mcp        *mcpServer
-	hooks      *hookRunner
+	// When the last sweep of the temporary projects began, and whether it still
+	// runs (projects_clock.go); under mu.
+	sweptAt  time.Time
+	sweeping bool
+	mcp      *mcpServer
+	hooks    *hookRunner
 }
 
 // openEngine is newEngine with its loop started at once, as the tests use it.
@@ -437,7 +441,14 @@ func (e *engine) loop() {
 		if removing {
 			e.removedFor, e.removedAt = e.s, now
 		}
+		sweeping := e.sweepDue(now)
 		e.mu.Unlock()
+		if sweeping { // beside the loop, which a slow folder must not stop
+			e.tasks.Go(func() {
+				defer e.sweepEnded()
+				e.sweepProjects(now)
+			})
+		}
 		if removing {
 			e.removeStepLogs(now)
 			e.removeOldPrompts(now)

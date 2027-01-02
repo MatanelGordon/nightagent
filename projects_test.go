@@ -200,6 +200,7 @@ func TestProjectTag(t *testing.T) {
 	tag := projectTag(base)
 	same := base
 	same.State, same.Created, same.Edited, same.Managed = projectStateRemoved, time.Now(), time.Now(), true
+	same.Clock = &projectClock{TriedAt: time.Now(), Bytes: 7}
 	if projectTag(same) != tag {
 		t.Error("the state, the times or managed changed the tag")
 	}

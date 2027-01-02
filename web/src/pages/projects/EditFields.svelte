@@ -3,6 +3,7 @@
   import type { Project } from './api';
   import { TIERS, decisionsNote, type Draft, type Key, type Problems } from './edit-form';
   import ProjectField from './ProjectField.svelte';
+  import TemporaryFields from './TemporaryFields.svelte';
 
   // The fields of the sheet that edits a project, in the order they are read. The sheet keeps the state.
   export let project: Project;
@@ -10,6 +11,9 @@
   export let problems: Problems;
   export let onchange: (patch: Partial<Draft>, key: Key) => void;
   export let onpick: () => void;
+  // The number of days before the end that the warning starts, from the settings.
+  export let warn: number;
+  export let ontemporary: (on: boolean) => void;
 
   // Each line is an argument, so an argument that is empty or has a line break does not survive a change here.
   $: splits = project.defaults.extra_args.some((flag) => flag === '' || /[\r\n]/.test(flag));
@@ -50,3 +54,4 @@
 </fieldset>
 
 <div class="flex items-center justify-between gap-3"><div><p>One prompt at a time in this folder</p><p class="help">A second prompt waits until the first one has ended, also in a folder inside or around this one.</p></div><Switch label="One prompt at a time in this folder" checked={draft.one} onchange={(on) => onchange({ one: on }, 'one')} /></div>
+{#if project.managed}<TemporaryFields id="edit-project-temporary" on={draft.temporary} days={draft.days} {warn} error={problems.temporary ?? ''} ontoggle={ontemporary} ondays={text('days', 'temporary')} />{/if}
