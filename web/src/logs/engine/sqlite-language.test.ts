@@ -51,7 +51,7 @@ describe('SQLite language', () => {
     expect(suggestions.find(item => item.label === 'source')?.documentation).toContain('source');
     expect(api.editor.defineTheme).toHaveBeenCalledWith('nightagent', expect.objectContaining({
       rules: expect.arrayContaining([expect.objectContaining({ token: 'identifier.quoted' }), expect.objectContaining({ token: 'variable' })]),
-      colors: expect.objectContaining({ 'editorLineNumber.foreground': '#5A6090', 'editor.selectionBackground': '#3A416C' })
+      colors: expect.objectContaining({ 'editorLineNumber.foreground': '#6E7A9D', 'editor.selectionBackground': '#5D74B4' })
     }));
   });
 

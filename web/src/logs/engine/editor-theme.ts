@@ -1,20 +1,21 @@
-// The colours of the SQL editor. Monaco takes only colours such as #A3A7C7 and cannot read a variable, so each
+// The colours of the SQL editor. Monaco takes only colours such as #AAB7D8 and cannot read a variable, so each
 // one is worked out from the variables of the page when an editor opens, and a theme reaches the editor too.
+// The built-in values are the night palette of tokens.css (a mix is worked out in sRGB, as the browser does).
 
 const plain = (name: string) => `var(--color-${name})`;
 const mix = (first: string, share: number, second: string) => `color-mix(in srgb, ${plain(first)} ${share}%, ${plain(second)})`;
 
 // Each colour as CSS says it, and as it is without a theme, which is used where it cannot be worked out.
 const tokens: Record<string, [css: string, builtIn: string]> = {
-  keyword: [plain('accent'), 'F2B84B'], type: [plain('bad'), 'FFA1A9'], predefined: [plain('info'), '9B9FFF'],
-  string: [mix('ok', 77, 'fg'), '73E3A8'], 'string.binary': [plain('warn'), 'FFD37D'], number: [plain('warn'), 'FFD37D'],
-  comment: [mix('muted', 50, 'faint'), '8A8FB8'], 'identifier.quoted': [mix('fg', 56, 'info'), 'C8CCEF'],
-  variable: [plain('bad'), 'FFA1A9'], operator: [plain('muted'), 'A3A7C7'], delimiter: [plain('muted'), 'A3A7C7']
+  keyword: [plain('accent'), '8FDCFF'], type: [plain('bad'), 'FF8592'], predefined: [plain('info'), 'A5B4FF'],
+  string: [mix('ok', 77, 'fg'), '7FE0C0'], 'string.binary': [plain('warn'), 'F2CF9A'], number: [plain('warn'), 'F2CF9A'],
+  comment: [mix('muted', 50, 'faint'), '9BA8CD'], 'identifier.quoted': [mix('fg', 56, 'info'), 'CBD5FD'],
+  variable: [plain('bad'), 'FF8592'], operator: [plain('muted'), 'AAB7D8'], delimiter: [plain('muted'), 'AAB7D8']
 };
 const colors: Record<string, [css: string, builtIn: string]> = {
-  'editor.background': [mix('ink-900', 50, 'ink-850'), '0F1229'], 'editor.lineHighlightBackground': [plain('ink-800'), '161936'],
-  'editorLineNumber.foreground': [mix('faint', 78, 'ink-900'), '5A6090'], 'editorLineNumber.activeForeground': [plain('muted'), 'A3A7C7'],
-  'editorCursor.foreground': [plain('accent'), 'F2B84B'], 'editor.selectionBackground': [plain('line-strong'), '3A416C']
+  'editor.background': [mix('ink-900', 50, 'ink-850'), '0A0F1C'], 'editor.lineHighlightBackground': [plain('ink-800'), '101830'],
+  'editorLineNumber.foreground': [mix('faint', 78, 'ink-900'), '6E7A9D'], 'editorLineNumber.activeForeground': [plain('muted'), 'AAB7D8'],
+  'editorCursor.foreground': [plain('accent'), '8FDCFF'], 'editor.selectionBackground': [plain('line-strong'), '5D74B4']
 };
 
 /** hexOf is a colour that getComputedStyle answered, rgb(1, 2, 3) or color(srgb 0.1 0.2 0.3), as 010203. */
