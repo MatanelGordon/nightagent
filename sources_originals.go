@@ -126,8 +126,15 @@ func (e *engine) markOriginals(items []prompt, collected *collectedStart) {
 	}
 }
 
+// leavesOriginal says whether the original of this entry stays in its source. One
+// that is switched off counts too (so not sourceNamed): it can be switched on again,
+// and then the original would run.
 func (e *engine) leavesOriginal(entry queueEntry, collected *collectedStart) bool {
-	src, ok := e.sourceNamed(entry.Source)
+	id := entry.Source
+	if id == "" {
+		id = defaultSourceID
+	}
+	src, ok := e.currentSources().byID[id]
 	if !ok || !src.Config().ScheduleByName || !sourceClaims(src.Config(), e.s) {
 		return false
 	}
@@ -232,8 +239,10 @@ func (item *sourceCollection) takesOnlyLeft() bool {
 // finishEmpty ends the lease of a start that runs nothing of this source. The
 // originals that earlier runs left go away now: a saved run has their text, and no
 // run may be made that they could end with. A claim that Begin had to keep, or a
-// prompt that is still written, may be the reason that nothing runs: then the start
-// found something, so it is an error that names it, and the chain tries again soon.
+// prompt that is still written or that the server refused to read, may be the reason
+// that nothing runs: then the start found something, so it is an error that names it,
+// and the chain tries again soon. A refusal is named first, because only it is a
+// failure of the source (sourceUseCounts).
 func (item *sourceCollection) finishEmpty(stop <-chan struct{}) {
 	waiting, taken := item.left, item.taken
 	left := finishSource(item, len(taken) > 0, false, stop)
@@ -242,6 +251,7 @@ func (item *sourceCollection) finishEmpty(stop <-chan struct{}) {
 		delete(item.listed, name)
 	}
 	item.taken, item.chains = nil, nil
+	var refused []sourceLeft
 	for _, kept := range left {
 		own := slices.ContainsFunc(taken, func(entry sourceEntry) bool {
 			return kept.Name == entry.Name || kept.Name == item.reportName(entry.Name)
@@ -254,7 +264,11 @@ func (item *sourceCollection) finishEmpty(stop <-chan struct{}) {
 		if kept.Why == "being_written" && len(taken) > 0 {
 			waiting = append(waiting, kept)
 		}
+		if kept.Why == "read_refused" && len(taken) > 0 {
+			refused = append(refused, kept)
+		}
 	}
+	waiting = append(refused, waiting...)
 	if len(waiting) > 0 {
 		item.left = waiting
 		item.skip("unavailable", "", item.leftProblem())
