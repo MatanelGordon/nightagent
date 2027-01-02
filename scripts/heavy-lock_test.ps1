@@ -262,7 +262,7 @@ Test-Case 'file format, job environment and folder cleanliness' {
     foreach ($want in 'JOBS=2', 'NJOBS=2', 'RAYON=2', 'VITEST=2', 'LABEL=') {
         Assert-That ($envLines -contains $want) "job environment lacks $want"
     }
-    Assert-That ((Get-DirFiles).Count -eq 0) 'files left in the lock folder'
+    Assert-That (@(Get-DirFiles).Count -eq 0) 'files left in the lock folder'
 }
 
 Test-Case 'branch from git, and the short id when detached' {
@@ -286,10 +286,10 @@ Test-Case 'branch from git, and the short id when detached' {
 Test-Case 'the lock is gone after success and after exit code 7' {
     $r = Invoke-Wrapper (Get-ChildCommand 'quick.ps1')
     Assert-That ($r.Code -eq 0) ("exit " + $r.Code + ": " + $r.Err)
-    Assert-That ((Get-DirFiles).Count -eq 0) 'files left after success'
+    Assert-That (@(Get-DirFiles).Count -eq 0) 'files left after success'
     $r = Invoke-Wrapper (Get-ChildCommand 'exit7.ps1')
     Assert-That ($r.Code -eq 7) ("exit " + $r.Code + ", want 7")
-    Assert-That ((Get-DirFiles).Count -eq 0) 'files left after exit code 7'
+    Assert-That (@(Get-DirFiles).Count -eq 0) 'files left after exit code 7'
 }
 
 Test-Case 'five at once never overlap' {
@@ -302,7 +302,7 @@ Test-Case 'five at once never overlap' {
     }
     Assert-That (@(Get-ChildItem -LiteralPath $script:TWork -Filter 'overlap-*').Count -eq 0) 'two jobs ran at the same time'
     Assert-That (@(Get-ChildItem -LiteralPath $script:TWork -Filter 'done-*').Count -eq 5) 'not all five jobs ran'
-    Assert-That ((Get-DirFiles).Count -eq 0) 'files left in the lock folder'
+    Assert-That (@(Get-DirFiles).Count -eq 0) 'files left in the lock folder'
 }
 
 Test-Case 'killed wrapper: the child dies, the file stays, the next caller resets it' {
@@ -417,7 +417,7 @@ Test-Case 'two reapers: exactly one resets' {
     $count = ([regex]::Matches($r1.Err + $r2.Err, 'reset the lock of')).Count
     Assert-That ($count -eq 1) "reset reported $count times"
     Assert-That (-not [IO.File]::Exists($lock)) 'lock still there'
-    Assert-That ((Get-DirFiles).Count -eq 0) 'claim files left'
+    Assert-That (@(Get-DirFiles).Count -eq 0) 'claim files left'
 }
 
 Test-Case 'MAX_WAIT: 75 when it runs out, 64 for a bad value' {
@@ -448,7 +448,7 @@ Test-Case 'a nested call runs directly' {
     Assert-That ($r.Code -eq 0) ("exit " + $r.Code + ": " + $r.Err)
     $held = [IO.File]::ReadAllText((Join-Path $script:TWork 'marker.txt'))
     Assert-That ($held -cmatch '^[0-9a-f]{32}$') "the inner job saw HELD=[$held]"
-    Assert-That ((Get-DirFiles).Count -eq 0) 'files left in the lock folder'
+    Assert-That (@(Get-DirFiles).Count -eq 0) 'files left in the lock folder'
 }
 
 Test-Case 'arguments with spaces, quotes and trailing backslashes arrive unchanged' {
