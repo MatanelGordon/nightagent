@@ -35,7 +35,7 @@ describe('ProjectChip', () => {
     expect(screen.getByText('Project')).toHaveClass('sr-only');
     const chip = screen.getByText('Web shop').closest('[data-project-chip]')!;
     expect(chip).toHaveTextContent('Project Web shop');
-    expect(chip).toHaveAttribute('title', '/work/shop');
+    expect(chip).toHaveAttribute('title', 'Web shop · /work/shop');
     expect(chip.querySelector('a, button')).toBeNull();
   });
 
@@ -65,6 +65,9 @@ describe('Runs with projects', () => {
     expect(chip(rows[0])).toHaveAttribute('title', 'Web shop, Blog');
     expect(chip(rows[1])).toHaveTextContent('Project Web shop');
     expect(chip(rows[2])).toBeNull();
+    // The link covers the row, so its title is the one that a pointer shows.
+    const hover = (row: HTMLElement) => within(row).getAllByRole('link')[0].getAttribute('title');
+    expect(rows.map(hover)).toEqual(['a.md, b.md, c.md · Web shop, Blog', 'a.md · Web shop · /work/shop', 'a.md']);
     expect(fetcher.mock.calls.some(([url]) => String(url).includes('/api/projects'))).toBe(false);
   });
 });
@@ -86,6 +89,7 @@ describe('Run page with projects', () => {
     const rows = within(table).getAllByRole('row').slice(1);
     expect(rows[0].querySelector('[data-project-chip]')).toHaveTextContent('Project Web shop');
     expect(rows[1].querySelector('[data-project-chip]')).toHaveTextContent('Project Blog');
+    expect(within(rows[1]).getByRole('link', { name: 'b.md' })).toHaveAttribute('title', 'Blog · /work/blog');
     expect(fetcher.mock.calls.some(([url]) => String(url).includes('/api/projects'))).toBe(false);
   });
 
@@ -94,5 +98,6 @@ describe('Run page with projects', () => {
     const list = await screen.findByRole('list', { name: 'Steps' });
     const cards = within(list).getAllByRole('listitem');
     expect(cards[1].querySelector('[data-project-chip]')).toHaveTextContent('Project Blog');
+    expect(within(cards[1]).getByRole('link', { name: 'b.md' })).toHaveAttribute('title', 'Blog · /work/blog');
   });
 });
