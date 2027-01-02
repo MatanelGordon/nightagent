@@ -247,6 +247,19 @@ describe('the sheet that edits a project', () => {
     expect(box('Name')).toHaveValue('Shop');
   });
 
+  it('does not say "Not saved" when no answer came, and has the page read again on closing', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch'); }));
+    const { user, onclose } = await open();
+    await user.type(box('Name'), '!');
+    await user.click(save());
+    expect(await screen.findByText(/^NightAgent did not answer, so the change may or may not be saved: /)).toBeInTheDocument();
+    expect(screen.queryByText(/Not saved/)).not.toBeInTheDocument();
+    expect(box('Name')).toHaveValue('Web shop!');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await user.click(await screen.findByRole('button', { name: 'Discard' }));
+    expect(onclose).toHaveBeenCalledWith(true);
+  });
+
   it('sends one request only while it saves, and lets nothing close the sheet', async () => {
     let release: (response: Response) => void = () => undefined;
     const fetcher = answers(new Promise<Response>((resolve) => { release = resolve; }));
@@ -410,6 +423,22 @@ describe('the sheet that edits a project', () => {
       await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(5));
       expect(tagOf(fetcher, 4)).toBe('"t3"');
       expect(sent(fetcher, 4)).toMatchObject({ name: 'Mine', description: 'New text.', decisions: 'strict' });
+    });
+
+    it('names a field once when both sides change it again', async () => {
+      const theirs = (name: string, tag: string) => json({ ...stored(), name }, 200, { ETag: tag });
+      answers(refused(412, 'revision_changed', 'Changed.'), theirs('Theirs', '"t2"'), refused(412, 'revision_changed', 'Changed.'), theirs('Theirs 2', '"t3"'), refused(404, 'not_found', 'Gone.'));
+      const { user } = await open();
+      await retype(user, 'Name', 'Mine');
+      for (const round of [1, 2]) {
+        await user.click(save());
+        await user.click(await screen.findByRole('button', { name: 'Read again' }));
+        await waitFor(() => expect(save(), `round ${round}`).toBeEnabled());
+      }
+      expect(screen.getByRole('status')).toHaveTextContent('You both changed Name: Save replaces that with yours.');
+      await user.click(save());
+      await screen.findByText(/^This project was removed somewhere else/);
+      expect(screen.queryByText(/You both changed/)).not.toBeInTheDocument();
     });
 
     it('leaves the focus in the field that the person went on to while it was read', async () => {

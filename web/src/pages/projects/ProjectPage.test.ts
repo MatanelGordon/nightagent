@@ -120,8 +120,10 @@ describe('the page of one project', () => {
     await user.type(screen.getByRole('textbox', { name: 'Name' }), '!');
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await screen.findByRole('heading', { level: 1, name: 'New name' });
+    expect(screen.getByRole('button', { name: 'Looking…' })).toHaveAttribute('aria-disabled', 'true');
     late(read(gone));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Look again' })).toBeEnabled());
+    // The button has its words back only when the answer was handled.
+    await screen.findByRole('button', { name: 'Look again' });
     expect(screen.getByRole('heading', { level: 1, name: 'New name' })).toBeInTheDocument();
     expect(fetcher).toHaveBeenCalledTimes(3);
   });
@@ -180,6 +182,20 @@ describe('the page of one project', () => {
     expect(screen.getByRole('button', { name: 'Look again' })).toHaveFocus();
     await user.keyboard('{Enter}');
     await waitFor(() => expect(screen.getByRole('button', { name: 'Edit' })).toHaveFocus());
+  });
+
+  it('keeps the focus on Read again while the read keeps failing, and gives it to the way back when the project is gone', async () => {
+    const gone: Project = { ...full(), status: { folder: 'missing' } };
+    const down = () => refused(503, 'projects_unavailable', 'Not now.');
+    const fetcher = answers(read(gone), down(), down(), read({ ...full(), state: 'removed' }));
+    const user = userEvent.setup();
+    render(ProjectPage);
+    await user.click(await screen.findByRole('button', { name: 'Look again' }));
+    await user.click(await screen.findByRole('button', { name: 'Read again' }));
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Read again' })).toHaveFocus());
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Back to projects' })).toHaveFocus());
   });
 
   it('shows the newest project when the sheet was closed before its own Read again was answered', async () => {

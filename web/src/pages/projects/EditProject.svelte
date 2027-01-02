@@ -8,7 +8,7 @@
   import { ProjectError, readProject, updateProject, type Project, type SavedProject } from './api';
   import DiscardDialog from './DiscardDialog.svelte';
   import EditFields from './EditFields.svelte';
-  import { changedKeys, draftOf, fieldsOf, listOf, merge, problems as checks, putBody, type Draft, type Key, type Problems } from './edit-form';
+  import { changedKeys, draftOf, fieldsOf, keys, listOf, merge, problems as checks, putBody, type Draft, type Key, type Problems } from './edit-form';
   import { leaveSheet } from './leave-sheet';
   import { sentence } from './project-form';
 
@@ -45,7 +45,7 @@
 
   $: changed = changedKeys(base, draft);
   // Said until the field is put back or saved: nothing else tells that Save replaces what somebody else wrote.
-  $: replaced = both.filter((key) => changed.includes(key));
+  $: replaced = gone ? [] : both.filter((key) => changed.includes(key));
   $: dirty = !saved && changed.length > 0;
   $: canSave = changed.length > 0 && !saving && !reading && !conflict && !gone;
 
@@ -77,7 +77,13 @@
       if (reason.code === 'folder_taken') found.path = 'Another project already has this folder.';
       if (Object.keys(found).length) { await show(found); return; }
     }
-    alert = `Not saved: ${sentence(reason instanceof Error ? reason.message : String(reason))}`;
+    const message = sentence(reason instanceof Error ? reason.message : String(reason));
+    if (reason instanceof ProjectError && reason.code) alert = `Not saved: ${message}`;
+    else {
+      // No answer of NightAgent itself: the change can be stored all the same, so the page is to read it again.
+      elsewhere = true;
+      alert = `NightAgent did not answer, so the change may or may not be saved: ${message}`;
+    }
     toTop();
   }
   async function conflictNow() {
@@ -106,7 +112,7 @@
   function gotAnswer(latest: Project, latestTag: string) {
     const now = draftOf(latest);
     const { draft: next, theirs, both: clashes } = merge(base, draft, now);
-    both = [...both, ...clashes];
+    both = keys.filter((key) => both.includes(key) || clashes.includes(key));
     stored = latest; etag = latestTag; base = now; draft = next;
     conflict = false; readFailed = ''; problems = {};
     note = `Read again. ${theirs.length ? `Changed somewhere else: ${listOf(theirs)}.` : 'Nothing else was changed.'} What you typed is kept.`;
