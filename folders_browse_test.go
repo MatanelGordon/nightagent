@@ -36,10 +36,20 @@ func makeFolder(e *engine, path string) (int, string) {
 	return response.Code, response.Body.String()
 }
 
+// outsideFolder is a folder that the picker does not open. t.TempDir is none when TMPDIR is below the home folder, as
+// in the development archive.
+func outsideFolder(t *testing.T) string {
+	t.Helper()
+	folder, err := os.MkdirTemp("/tmp", "nightagent-outside-")
+	must(t, err)
+	t.Cleanup(func() { _ = os.RemoveAll(folder) })
+	return folder
+}
+
 func TestBrowseFolders(t *testing.T) {
 	s := testSettings(t, nil)
 	e := idleEngine(t, s)
-	share, outside := s.path("share"), t.TempDir()
+	share, outside := s.path("share"), outsideFolder(t)
 	root := filepath.Join(share, "tree")
 	for _, name := range []string{"b", "a", ".hidden"} {
 		must(t, os.MkdirAll(filepath.Join(root, name), 0700))
@@ -69,7 +79,7 @@ func TestBrowseFolders(t *testing.T) {
 		"a hidden folder":       filepath.Join(root, ".hidden"),
 		"a system folder":       "/etc",
 		"the root":              "/",
-		"out with dots":         share + "/../../../../../../../../etc",
+		"out with dots":         share + strings.Repeat("/..", 40) + "/etc",
 		"a relative path":       "tree",
 		"a zero byte":           share + "\x00",
 	} {
@@ -98,7 +108,7 @@ func TestBrowseManyFolders(t *testing.T) {
 func TestCreateFolder(t *testing.T) {
 	s := testSettings(t, nil)
 	e := idleEngine(t, s)
-	share, outside := s.path("share"), t.TempDir()
+	share, outside := s.path("share"), outsideFolder(t)
 	must(t, os.Symlink(outside, filepath.Join(share, "out")))
 	write(t, filepath.Join(share, "file"), "x")
 	path := filepath.Join(share, "new", "deeper")
@@ -118,7 +128,7 @@ func TestCreateFolder(t *testing.T) {
 		"through a link out":    {filepath.Join(share, "out", "x"), 403},
 		"a hidden name":         {filepath.Join(share, ".x"), 403},
 		"a system folder":       {"/usr/nightagent-test", 403},
-		"outside with dots":     {share + "/../../../../../../../../etc/nightagent-test", 403},
+		"outside with dots":     {share + strings.Repeat("/..", 40) + "/etc/nightagent-test", 403},
 		"a relative path":       {"x", 400},
 		"a control character":   {share + "/a\nb", 403},
 		"no path":               {"", 400},

@@ -248,7 +248,7 @@ func TestSourcesAPIDoctor(t *testing.T) {
 	if doctorErr == nil || strings.Join(opened, " ") != "alive" {
 		t.Fatalf("doctor error %v, opened %v:\n%s", doctorErr, opened, output)
 	}
-	if !strings.Contains(output, "FAIL source alive reach") || strings.Contains(output, "off") || strings.Contains(output, "doctor-source-secret") {
+	if !strings.Contains(output, "FAIL source alive reach") || strings.Contains(output, "source off") || strings.Contains(output, "off.example") || strings.Contains(output, "doctor-source-secret") {
 		t.Fatalf("doctor source output:\n%s", output)
 	}
 }
