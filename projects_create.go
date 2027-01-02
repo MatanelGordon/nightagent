@@ -136,6 +136,19 @@ func projectOf(in projectInput) (project, error) {
 	return p, nil
 }
 
+// projectIDTaken refuses the ID of another project. That of a removed one
+// stays taken, because old runs name it.
+func projectIDTaken(have []project, id string) error {
+	i := slices.IndexFunc(have, func(p project) bool { return p.ID == id })
+	switch {
+	case i < 0:
+		return nil
+	case have[i].State == projectStateRemoved:
+		return newScheduleError(http.StatusConflict, "id_exists", "A removed project had this ID, and an ID is never used again. Send another id.").at("id")
+	}
+	return newScheduleError(http.StatusConflict, "id_exists", "A project with this ID already exists.").at("id")
+}
+
 // checkProject gives p its folder and says what the user should know about
 // it, or why it cannot be a project. It looks at folders, so it runs inside
 // inFolderTime. The folder must be there: NightAgent does not make it.
@@ -144,20 +157,12 @@ func checkProject(ctx context.Context, s, pending *settings, have []project, p p
 	if err != nil {
 		return projectAdded{}, err
 	}
-	// A removed project has given up its folder, and its ID stays taken. The ID
-	// comes first, so that no folder answer hides it.
-	for _, other := range have {
-		if other.ID != p.ID {
-			continue
-		}
-		if other.State == projectStateRemoved {
-			return projectAdded{}, newScheduleError(http.StatusConflict, "id_exists", "A removed project had this ID, and an ID is never used again. Send another id.").at("id")
-		}
-		return projectAdded{}, newScheduleError(http.StatusConflict, "id_exists", "A project with this ID already exists.").at("id")
-	}
-	// The folder of another project can be on a share that does not answer. Each
-	// is looked at for no longer than folderCheckTime, and one that does not
-	// answer is compared by its stored path.
+	// A removed project has given up its folder. The folder of another one can be
+	// on a share that does not answer. All looks together take no longer than
+	// folderCheckTime, so that they end within the time of the add, and a folder
+	// without an answer is compared by its stored path.
+	ctx, cancel := context.WithTimeout(ctx, folderCheckTime)
+	defer cancel()
 	folders := []string{}
 	for _, other := range have {
 		if other.State != projectStateRemoved {

@@ -200,6 +200,10 @@ func (e *engine) addProject(w http.ResponseWriter, r *http.Request, s, pending *
 	}
 	var added projectAdded
 	_, err = e.changeProjects("add", func(disk projectsDisk) (projectsDisk, error) {
+		// The ID comes first, so that no answer about the folder hides that it is taken.
+		if err := projectIDTaken(disk.Projects, wanted.ID); err != nil {
+			return disk, err
+		}
 		// The folder can be on a share that does not answer, so the look at it
 		// has a time limit, and with it the time that the lock is held.
 		checked, err := inFolderTime(r.Context(), "project "+from, func(ctx context.Context) (projectAdded, error) {

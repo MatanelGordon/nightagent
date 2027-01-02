@@ -53,6 +53,8 @@ func TestProjectsRemovedIDIsNeverFree(t *testing.T) {
 		}
 	}
 	again(e)
+	// The ID is refused before the folder is looked at.
+	wantProjectsCode(t, send(e, "POST", "/api/projects", projectBody("shop", "Shop", filepath.Join(shop, "nothing")), nil), 409, "id_exists")
 	wantProjectsCode(t, send(e, "DELETE", "/api/projects/shop", "{}", ifMatch(`"x"`)), 404, "not_found")
 	wantProjectsCode(t, send(e, "DELETE", "/api/projects/shop", "{}", ifMatch(`"x"`)), 404, "not_found")
 	e = restarted(t, e, s)

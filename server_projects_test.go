@@ -395,10 +395,14 @@ func TestProjectsAPIManyDeadFolders(t *testing.T) {
 	e := idleEngine(t, s)
 	limit := folderCheckTime
 	t.Cleanup(func() { folderCheckTime = limit })
+	// An add that is the first to meet the dead folders ends in time: one look
+	// after the other at 32 each would take longer than browseTime.
+	folderCheckTime = browseTime / 2
+	addTestProject(t, e, "first", "First", projectFolderIn(t, s, "first"))
 	folderCheckTime = 50 * time.Millisecond
 	for range 2 { // the second list meets the looks that the first left behind
 		items := projectsList(t, e).Items
-		if len(items) != dead+1 || items[0].Status.Folder != "unchecked" || items[dead].Status.Folder != "ok" {
+		if len(items) != dead+2 || items[0].Status.Folder != "unchecked" || items[dead].Status.Folder != "ok" {
 			t.Fatalf("%d items, the first %+v, the last %+v", len(items), items[0].Status, items[len(items)-1].Status)
 		}
 	}
