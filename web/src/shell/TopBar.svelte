@@ -7,6 +7,7 @@
   import { isTerminal, type Run } from '../lib/timeline/run-data';
   import Icon from '../lib/ui/Icon.svelte';
   import IconButton from '../lib/ui/IconButton.svelte';
+  import { pageAction } from './navigation';
 
   export let route: Route;
   export let run: Run | null = null;
@@ -20,6 +21,8 @@
   $: current = ['step', 'report', 'page'].includes(route.id) && route.params.step ? route.params.step
     : route.id === 'run' && route.params.run ? route.params.run : route.title;
 
+  $: action = pageAction(route);
+
   $: done = run?.steps.filter((step) => isTerminal(step.status)).length ?? 0;
 </script>
 
@@ -32,6 +35,8 @@
       <i class="dot animate-pulse bg-running"></i><span class="font-mono">{run.id}</span><span class="text-faint">{done}/{run.steps.length}</span><Icon name={run.paused ? 'play' : 'pause'} size="size-3.5" />
     </a>
   {/if}
+  <!-- Last before Settings, so that the pill is left of it and the action never moves. -->
+  {#if action}<a href={action.href} class="btn-primary flex-none max-tab:min-h-11" data-page-action><Icon name="plus" />{action.label}</a>{/if}
   <!-- On a phone Settings is behind the More entry of the bottom bar, and from the desktop width the rail names it. -->
   <div class="hidden tab:flex desk:hidden" data-top-settings>
     <IconButton label={words.settings} icon="settings" onclick={() => navigateHash('#settings')} />

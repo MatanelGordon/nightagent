@@ -169,8 +169,12 @@ async function main() {
       'true',
     );
     await page.getByRole('tab', {name: /Queue/}).click();
-    // The page header's button; an empty chain offers a second one.
-    await page.getByRole('button', {name: 'Add a prompt', exact: true}).first().click();
+    // The link of the top bar; an empty chain offers a second one, a button on the page.
+    await page
+      .locator('header')
+      .first()
+      .getByRole('link', {name: 'Add a prompt', exact: true})
+      .click();
     await heading('Add a prompt').waitFor();
     await page.getByRole('button', {name: 'Cancel'}).click();
     await page.getByRole('tab', {name: /Drafts/}).click();

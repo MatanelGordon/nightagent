@@ -99,7 +99,12 @@ function helpers({context, app, api}, page) {
       return (await request('/status?limit=20')).runs.find((run) => run.id === id);
     },
     upload: async (name, content) => {
-      await button(page, 'Add a prompt').first().click();
+      // The link of the top bar; an empty chain offers a second one, a button on the page.
+      await page
+        .locator('header')
+        .first()
+        .getByRole('link', {name: 'Add a prompt', exact: true})
+        .click();
       await heading(page, 'Add a prompt').waitFor();
       await button(page, 'Upload').click();
       await page

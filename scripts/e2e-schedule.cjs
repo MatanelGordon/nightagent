@@ -45,7 +45,11 @@ async function runCase(browser, basePath, port) {
     assert.equal(await chain.getAttribute('aria-selected'), 'true');
 
     async function openUpload(name, content) {
-      await page.getByRole('button', {name: 'Add a prompt'}).click();
+      await page
+        .locator('header')
+        .first()
+        .getByRole('link', {name: 'Add a prompt', exact: true})
+        .click();
       await page.getByRole('heading', {name: 'Add a prompt'}).waitFor();
       await page.getByRole('button', {name: 'Upload', exact: true}).click();
       await page.getByText('Drop a Markdown file here').waitFor();

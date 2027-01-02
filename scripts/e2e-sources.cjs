@@ -292,9 +292,13 @@ async function main() {
   // Device files are used directly. Added sources are searched together and keep their identity.
   const addPromptSources = async () => {
     const inbox = path.join(temp, 'share', 'inbox');
-    // The button of the page's header; an empty chain offers a second one.
+    // The link of the top bar; an empty chain offers a second one, a button on the page.
     const openAdd = () =>
-      page.getByRole('button', {name: 'Add a prompt', exact: true}).first().click();
+      page
+        .locator('header')
+        .first()
+        .getByRole('link', {name: 'Add a prompt', exact: true})
+        .click();
     const chooseDevice = async (name, text) => {
       await page.getByRole('button', {name: 'Upload', exact: true}).click();
       await page

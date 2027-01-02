@@ -381,7 +381,15 @@
       blocks: (hash) => hash !== navigatingTo && !!(tab === 'waiting' ? waitingTab?.isDirty() : tab === 'add' ? addTab?.isDirty() : tab === 'chain' && chainTab?.isDirty()),
       ask: requestCurrentLeave
     });
-    const hash = () => { navigatingTo = ''; if (!explicitParams) readRoute(); reload(); };
+    const hash = () => {
+      navigatingTo = '';
+      if (!explicitParams) readRoute();
+      // A link of the top bar changes the address without openAdd: a file or an edited text kept for Add a prompt
+      // must not wait for the next visit. Into Add they stay, as openAdd sets the file before the address changes.
+      const address = parseHash(window.location.hash);
+      if (address.id === 'prompts' && address.params.tab !== 'add') { pendingFile = null; initialHistoryContent = null; }
+      reload();
+    };
     window.addEventListener('hashchange', hash, { capture: true });
     if (poll) timer = setInterval(() => { if (!document.hidden) void load(true, true, true); }, 6000);
     // While a run is at work or a prompt is about to start, the chain is read as often as a person watches it.
@@ -397,13 +405,12 @@
   <!-- It takes no pointer events, so the file is never "over" it and it cannot flicker. Its sentence stays in view on a scrolled page. -->
   {#if dragging}<div class="pointer-events-none absolute inset-0 z-20 flex min-h-40 items-start justify-center rounded-panel border border-dashed border-accent bg-ink-950/80 px-4 pt-16 text-center" data-drop-overlay><p class="sticky top-16 text-sm font-medium text-fg" role="status">Drop the Markdown file to add it as a prompt</p></div>{/if}
   <h1 class="sr-only">{title}</h1>
-  <div class="flex flex-wrap items-end justify-between gap-3">
+  <div class="flex flex-wrap items-end justify-between gap-3 max-tab:min-h-11">
     <Tabs label="Prompt views" value={shownTab} tabs={[{ value: 'chain', label: 'Queue', count: queueCount }, { value: 'waiting', label: words.drafts, count: waitingCount }]} onchange={selectTab} />
-    <!-- On a phone the two stand on one line under the tabs, each as high as a finger needs. -->
-    {#if tab !== 'add'}
-      <div class="flex flex-wrap items-center justify-end gap-x-2 gap-y-1 max-tab:w-full max-tab:[&>button]:min-h-11 max-tab:[&>button]:flex-1 max-tab:[&>button]:justify-center max-tab:[&>p]:basis-full" data-page-actions>
-        {#if offersRunNow}<RunNow state={start} variant="secondary" onstarted={showRun} />{/if}
-        <button type="button" class="btn-primary" on:click={() => openAdd()}>Add a prompt</button>
+    <!-- Add a prompt is in the top bar. On a phone Run now stands on the line of the tabs, 44 px high, and its sentence wraps under them. -->
+    {#if offersRunNow}
+      <div class="flex flex-wrap items-center justify-end gap-x-2 gap-y-1 max-tab:[&>button]:min-h-11 max-tab:[&>p]:basis-full" data-page-actions>
+        <RunNow state={start} variant="secondary" onstarted={showRun} />
       </div>
     {/if}
   </div>

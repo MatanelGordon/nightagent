@@ -21,7 +21,8 @@ async function desktopSchedules({page, goto, heading, shot, scheduled}) {
 
   await goto('schedules');
   await page.getByText('No schedules yet').waitFor();
-  await page.getByRole('link', {name:'New schedule'}).first().click();
+  // The link of the top bar; the invitation of the empty page has a second one.
+  await page.locator('header').first().getByRole('link', {name:'New schedule', exact:true}).click();
   await page.getByLabel('Name', {exact:true}).waitFor();
   assert.equal(await page.getByRole('button', {name:'Create schedule'}).isDisabled(), true);
   await page.getByRole('status').getByText('Enter a name.', {exact:true}).waitFor();
