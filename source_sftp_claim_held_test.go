@@ -72,9 +72,12 @@ func TestSFTPClaimReadHidesThePassword(t *testing.T) {
 		must(t, conn.MkdirAll(path.Dir(claim)))
 		sftpTestPut(t, conn, claim, "1")
 	})
-	src := server.source(t, func(config *sourceConfig) {
-		config.Fields["auth"], config.Fields["password"], config.Fields["key_file"] = "password", password, ""
-	})
+	open := func() *sftpSource {
+		return server.source(t, func(config *sourceConfig) {
+			config.Fields["auth"], config.Fields["password"], config.Fields["key_file"] = "password", password, ""
+		})
+	}
+	src := open()
 	for _, test := range []struct {
 		what, method, name string
 		answer, want       error
@@ -97,6 +100,22 @@ func TestSFTPClaimReadHidesThePassword(t *testing.T) {
 	server.onLook(nil)
 	if raw, _, err := src.Read(context.Background(), sourceEntry{Name: name}); err != nil || string(raw) != "1" {
 		t.Errorf("Read = %q, %v", raw, err)
+	}
+
+	// A password that is only a word of NightAgent's own text hides nothing.
+	password = "read"
+	server.SetPassword(password)
+	claim = sftpClaimPath("two", "night", "drop", "1a-one.md")
+	server.do(t, func(conn *sftpConn) { sftpTestPut(t, conn, claim, "1") })
+	server.onLook(func(method, name string) error {
+		if method == "Open" && name == claim {
+			return sftp.ErrSSHFxPermissionDenied
+		}
+		return nil
+	})
+	_, _, err := open().Read(context.Background(), sourceEntry{Name: "1a-one.md"})
+	if !errors.Is(err, os.ErrPermission) || !strings.HasPrefix(err.Error(), "1a-one.md cannot be read: ") {
+		t.Errorf("the password is a word of the text: %v", err)
 	}
 }
 
