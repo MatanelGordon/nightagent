@@ -184,6 +184,14 @@ func TestProjectUseKinds(t *testing.T) {
 		"a finished run": {func(t *testing.T, e *engine) {
 			finishedHistoryRun(t, e, time.Now(), "manual", inProject(e.s, "1a-work.md", "shop"))
 		}, ""},
+		"a canceled step whose harness still works": {func(t *testing.T, e *engine) {
+			r := finishedHistoryRun(t, e, time.Now(), "manual", inProject(e.s, "1a-work.md", "shop"), inProject(e.s, "1b-done.md", "shop"))
+			at := job{r, "1a-work.md"}
+			e.mu.Lock()
+			defer e.mu.Unlock()
+			e.workers[at] = func() {}
+			t.Cleanup(func() { e.mu.Lock(); defer e.mu.Unlock(); delete(e.workers, at) })
+		}, "run 1a-work.md"},
 		"steps of an earlier release": {func(t *testing.T, e *engine) {
 			r := waitingRun(t, e, inProject(e.s, "1a-done.md", "shop"), inProject(e.s, "1b-wait.md", "shop"), historyInboxPrompt(e.s, "1c-plain.md", "Work"))
 			stepsOf(e, r, func(st *step) {
@@ -206,6 +214,13 @@ func TestProjectUseKinds(t *testing.T) {
 		}, "schedule nightly Nightly true"},
 		"a schedule with broken front matter": {func(t *testing.T, e *engine) {
 			scheduleByHand(t, e, "nightly", far(true), "---\nproject: shop\nWork")
+		}, "1 unknown"},
+		"a schedule in UTF-16": {func(t *testing.T, e *engine) {
+			text := "\xff\xfe"
+			for _, letter := range inShop {
+				text += string(letter) + "\x00"
+			}
+			scheduleByHand(t, e, "nightly", far(true), text)
 		}, "1 unknown"},
 		"a schedule without prompt.md": {func(t *testing.T, e *engine) {
 			scheduleByHand(t, e, "nightly", far(true), inShop)
@@ -287,9 +302,16 @@ func TestProjectUseUnknown(t *testing.T) {
 			must(t, os.RemoveAll(e.recurring.root))
 			must(t, os.Mkdir(e.recurring.root, 0750))
 		}, "folder of the schedules", false},
-		"an unfinished save": {func(t *testing.T, e *engine) {
-			must(t, os.MkdirAll(filepath.Join(e.recurring.root, transactionsFolder, "nightly"+replacedSuffix), 0750))
-		}, "nightly", false},
+		"another folder with a lock file of its own": {func(t *testing.T, e *engine) {
+			must(t, os.Rename(e.recurring.root, e.recurring.root+"-away"))
+			must(t, os.Mkdir(e.recurring.root, 0750))
+			write(t, filepath.Join(e.recurring.root, ".nightagent.lock"), "")
+		}, "folder of the schedules", false},
+		"two versions of an unfinished save": {func(t *testing.T, e *engine) {
+			for _, folder := range []string{"nightly", transactionsFolder + "/nightly" + stagedSuffix, transactionsFolder + "/nightly" + replacedSuffix} {
+				must(t, os.MkdirAll(filepath.Join(e.recurring.root, folder), 0750))
+			}
+		}, transactionsFolder, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e, _ := useEngine(t)
@@ -375,7 +397,7 @@ func TestProjectUseRemoval(t *testing.T) {
 	if want := "run 1a-one.md, run 1b-two.md, queue cart0.md, queue cart1.md, queue cart2.md, queue cart3.md, queue cart4.md, schedule nightly Nightly false"; refused.InUse.words() != want {
 		t.Errorf("in_use is %q, want %q", refused.InUse.words(), want)
 	}
-	want := "This project is in use, so it was not removed. An unfinished run uses it: " + r.ID + ". Wait until it ends. " +
+	want := "This project is in use, so it was not removed. An unfinished run uses it: " + r.ID + ". Wait until it ends, or cancel it. " +
 		"Prompts of the chain use it: cart0.md, cart1.md, cart2.md and 2 more. Remove them or choose another project for them. " +
 		"A schedule uses it: Nightly (off). Change its prompt."
 	if refused.Error != want {
@@ -409,7 +431,7 @@ func TestProjectUsePath(t *testing.T) {
 
 	before := projectsFile(t, e.s)
 	refused := wantInUse(t, putProject(t, e, "shop", changeBody("Shop", other, nil)))
-	want := "This project is in use, so its folder was not changed. An unfinished run uses it: " + r.ID + ". Wait until it ends."
+	want := "This project is in use, so its folder was not changed. An unfinished run uses it: " + r.ID + ". Wait until it ends, or cancel it."
 	if refused.Error != want || refused.Fields["path"] != want || refused.InUse.words() != "run 1a-work.md" {
 		t.Errorf("the refusal is %+v with %q, want %q", refused, refused.InUse.words(), want)
 	}
@@ -632,5 +654,48 @@ func TestProjectUseSentence(t *testing.T) {
 		"NightAgent also cannot be sure that nothing else uses it: One. Two. Three. There are 2 more reasons."
 	if got := projectInUse(use, false).Message; got != want {
 		t.Errorf("the message is\n%q, want\n%q", got, want)
+	}
+}
+
+// An editor empties a prompt.md, or takes it away, before it writes it again. The
+// prompt of the last scan counts until the scans accept the change.
+func TestProjectUseScheduleBeingSaved(t *testing.T) {
+	for name, change := range map[string]func(*testing.T, string){
+		"emptied":    func(t *testing.T, path string) { write(t, path, "") },
+		"taken away": func(t *testing.T, path string) { must(t, os.Remove(path)) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, _ := useEngine(t)
+			scheduleByHand(t, e, "nightly", settingsJSON("Nightly", true, farInterval), inShop)
+			change(t, filepath.Join(e.recurring.root, "nightly", schedulePromptFile))
+			if got := wantInUse(t, deleteProject(t, e, "shop", "{}")).InUse.words(); got != "schedule nightly Nightly true" {
+				t.Errorf("while it is saved: %q", got)
+			}
+			scanned(e)
+			if response := deleteProject(t, e, "shop", "{}"); response.Code != 200 {
+				t.Errorf("once the change stays: %d %s", response.Code, response.Body)
+			}
+		})
+	}
+}
+
+// A save that was cut short after the old folder went aside: that folder is the
+// schedule.
+func TestProjectUseFinishesSave(t *testing.T) {
+	e, _ := useEngine(t)
+	aside := filepath.Join(e.recurring.root, transactionsFolder)
+	must(t, os.MkdirAll(aside, 0750))
+	writeSchedule(t, aside, "nightly"+replacedSuffix, filesFor(settingsJSON("Nightly", true, farInterval), inShop))
+	if got := wantInUse(t, deleteProject(t, e, "shop", "{}")).InUse.words(); got != "schedule nightly Nightly true" {
+		t.Errorf("the refusal has %q", got)
+	}
+}
+
+// A prompt that comes to the chain after the texts were read is read under the lock.
+func TestProjectUseComesLate(t *testing.T) {
+	e, _ := useEngine(t)
+	hookOnce(t, &projectTextsRead, func() { queuedOne(t, e, "cart.md", inShop, `"new_chain":true`) })
+	if got := wantInUse(t, deleteProject(t, e, "shop", "{}")).InUse.words(); got != "queue cart.md" {
+		t.Errorf("the refusal has %q", got)
 	}
 }

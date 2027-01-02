@@ -84,7 +84,7 @@ The inode is the number that the disk gives a folder, and it does not tell every
 
 A project cannot be removed while something uses it. Three things do:
 
-- a step of a run that is not finished, also a step of it that ended;
+- a step of a run that is not finished, also a step of it that ended, and a canceled step until its harness has stopped;
 - a prompt in the chain that names it, by its own choice or by its front matter;
 - a schedule that names it, also one that is off.
 

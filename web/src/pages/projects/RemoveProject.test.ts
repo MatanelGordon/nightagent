@@ -157,7 +157,10 @@ describe('removing a project', () => {
       await waitFor(() => expect(remove()).toBeEnabled());
       const user = userEvent.setup();
       await user.click(remove());
-      expect(await screen.findByText('Not removed: Shop site is used, so it was not removed.')).toBeInTheDocument();
+      const error = await screen.findByText('Not removed: something still uses this project.');
+      const list = screen.getByText('Prompts in the chain');
+      expect(error.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(screen.getByText('Remove them, or choose another project for them.')).toBeInTheDocument();
       expect(screen.getByRole('link', { name: '01a-shop.md in 2027-01-02_0100' })).toHaveAttribute('href', '#step/2027-01-02_0100/01a-shop.md');
       expect(screen.getByText('shop.md')).toBeInTheDocument();
       expect(screen.getByText('Nightly (off)')).toBeInTheDocument();
@@ -191,7 +194,20 @@ describe('removing a project', () => {
       await waitFor(() => expect(remove()).toBeEnabled());
       await userEvent.setup().click(remove());
       expect(await screen.findByText('Not removed: The schedules cannot be read.')).toBeInTheDocument();
-      expect(screen.queryByTestId('in-use')).not.toBeInTheDocument();
+      expect(screen.queryByText('Schedules')).not.toBeInTheDocument();
+    });
+
+    it('says what else is not known beside the list, and the whole sentence without one', async () => {
+      const unknown = ['The folder of the schedules cannot be read.'];
+      answers(tagged(shop), inUse(uses({ unknown })), inUse({ runs: [], queue: [], schedules: [], unknown }));
+      show();
+      await waitFor(() => expect(remove()).toBeEnabled());
+      const user = userEvent.setup();
+      await user.click(remove());
+      expect(await screen.findByText('Not removed: something still uses this project. The folder of the schedules cannot be read.')).toBeInTheDocument();
+      await user.click(remove());
+      expect(await screen.findByText('Not removed: Shop site is used, so it was not removed.')).toBeInTheDocument();
+      expect(screen.queryByText('Schedules')).not.toBeInTheDocument();
     });
   });
 });

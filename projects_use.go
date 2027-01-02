@@ -1,12 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"io"
 	"maps"
 	"net/http"
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 // What uses a project: the steps of runs that have not ended, the prompts of the
@@ -76,6 +78,7 @@ func (u *projectUses) doubt(sentence string) {
 // set, or what read finds in its text, which can be slow.
 type projectUser struct {
 	what  string // for a person
+	then  string // what a person does when its project is not known
 	id    string
 	known bool
 	key   string // of the text in engine.projectTexts
@@ -106,17 +109,19 @@ func textProject(raw []byte) (id string, known bool) {
 	return id, true
 }
 
-// usersInRuns are the steps of the unfinished runs. The caller holds e.mu.
+// usersInRuns are the steps of the unfinished runs, and a step of a finished one
+// whose harness still works, because a cancel does not wait for it. The caller holds
+// e.mu.
 func (e *engine) usersInRuns() []projectUser {
 	var users []projectUser
 	s := e.s
 	for _, r := range e.runs {
-		if !r.Finished.IsZero() {
-			continue
-		}
 		for _, st := range r.Steps {
+			if !r.Finished.IsZero() && e.workers[job{r.ID, st.Name}] == nil {
+				continue
+			}
 			use := projectRunUse{r.ID, st.Name}
-			user := projectUser{what: "the step " + st.Name + " of run " + r.ID, add: func(u *projectUse) { u.Runs = append(u.Runs, use) }}
+			user := projectUser{what: "the step " + st.Name + " of run " + r.ID, then: "Wait until the run ends, or cancel it.", add: func(u *projectUse) { u.Runs = append(u.Runs, use) }}
 			switch {
 			case st.Project != nil:
 				user.id, user.known = st.Project.ID, true
@@ -144,7 +149,7 @@ func (e *engine) usersInQueue() []projectUser {
 	var users []projectUser
 	s := e.s
 	for _, entry := range e.queue.Entries {
-		user := projectUser{what: "the prompt " + entry.Name + " in the chain", add: func(u *projectUse) { u.Queue = append(u.Queue, projectQueueUse{entry.ID, entry.Name}) }}
+		user := projectUser{what: "the prompt " + entry.Name + " in the chain", then: "Remove it from the chain, or save it again.", add: func(u *projectUse) { u.Queue = append(u.Queue, projectQueueUse{entry.ID, entry.Name}) }}
 		if entry.Project != nil {
 			user.id, user.known = entry.Project.ID, entry.Project.check() == nil
 		} else {
@@ -211,7 +216,7 @@ func (u *projectUses) addUsers(users []projectUser, found map[string]foundText) 
 		}
 		switch {
 		case !known:
-			u.doubt("NightAgent cannot tell the project of " + user.what + ".")
+			u.doubt("NightAgent cannot tell the project of " + user.what + ". " + user.then)
 		case id != "":
 			user.add(u.entry(id))
 		}
@@ -222,7 +227,7 @@ func (u *projectUses) addUsers(users []projectUser, found map[string]foundText) 
 func (e *engine) addRuns(u *projectUses, found map[string]foundText) {
 	u.addUsers(e.usersInRuns(), found)
 	if e.fault != nil {
-		u.doubt("The state of a run could not be saved, so NightAgent does not know its steps until it is restarted.")
+		u.doubt("The state of a run could not be saved, so NightAgent does not know its steps. Check the free space of the results folder, then restart NightAgent.")
 	}
 }
 
@@ -230,7 +235,7 @@ func (e *engine) addRuns(u *projectUses, found map[string]foundText) {
 func (e *engine) addQueue(u *projectUses, found map[string]foundText) {
 	u.addUsers(e.usersInQueue(), found)
 	if e.queueFault != nil {
-		u.doubt("The chain is unavailable, so NightAgent does not know its prompts.")
+		u.doubt("The chain is unavailable, so NightAgent does not know its prompts. See the service log, then restart NightAgent.")
 	}
 }
 
@@ -240,6 +245,9 @@ func (u *projectUses) addSchedules(found map[string]definition) {
 	for _, id := range slices.Sorted(maps.Keys(found)) {
 		d := found[id]
 		project, known := textProject(d.Files.Prompt)
+		if !utf8.Valid(d.Files.Prompt) || bytes.IndexByte(d.Files.Prompt, 0) >= 0 { // in UTF-16 nobody sees the front matter
+			known = false
+		}
 		if d.Files.Prompt == nil { // a folder without prompt.md is fine, one that was not read is not
 			known = d.Issue != nil && d.Issue.Code != "unsafe_definition"
 		}
@@ -258,8 +266,8 @@ func (u *projectUses) addSchedules(found map[string]definition) {
 }
 
 const (
-	schedulesOff        = "The schedules could not start, so NightAgent does not know them."
-	schedulesUnreadable = "The folder of the schedules cannot be read."
+	schedulesOff        = "The schedules could not start, so NightAgent does not know them. See the service log, then restart NightAgent."
+	schedulesUnreadable = "The folder of the schedules cannot be read. Check that it is there and that NightAgent may open it."
 )
 
 // projectUsesNow is what uses each project, for an answer. The list is polled, so

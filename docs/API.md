@@ -381,7 +381,7 @@ Each item of `GET /api/projects`, `GET /api/projects/{id}` and the answer of PUT
 {"runs":[{"run":"2027-01-02_0100","step":"01a-shop.md"}],"queue":[{"id":"…","name":"shop.md"}],"schedules":[{"id":"nightly","name":"Nightly","enabled":false}],"unknown":["…"]}
 ```
 
-- `runs` are the steps of runs that are not finished, also the steps of them that ended.
+- `runs` are the steps of runs that are not finished, also the steps of them that ended, and a canceled step whose harness has not stopped yet.
 - `queue` are the prompts in the chain that name the project, by their own choice or by their front matter.
 - `schedules` are the schedules that name it, also those that are off.
 - `unknown` are sentences that say why there can be more than the lists show. The project then counts as in use.

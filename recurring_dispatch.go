@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -28,6 +29,7 @@ type recurring struct {
 	scripts *scriptRunner
 	ctx     context.Context
 	changed chan struct{}
+	lock    *os.File // the lock file, held open in root; never changed after the start
 
 	files sync.Mutex // Serialises folder scans and managed saves.
 
@@ -85,7 +87,7 @@ func (e *engine) startRecurring() error {
 		return err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	r.ctx = ctx
+	r.ctx, r.lock = ctx, lock
 	r.scan(time.Now())
 	e.mu.Lock()
 	e.recurring = r

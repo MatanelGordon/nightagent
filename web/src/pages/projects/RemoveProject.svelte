@@ -19,8 +19,15 @@
   let busy = false;
   let readError = '';
   let error = '';
-  let inUse: InUse | null = null;
+  // What uses the project, after a refusal. Each kind says what to do about it, so the error above it is short.
+  type Group = { title: string; todo: string; names: Array<{ name: string; href?: string }> };
+  let groups: Group[] = [];
   const most = 5;
+  const groupsOf = (use: InUse): Group[] => [
+    { title: 'Runs', todo: 'Wait until they end, or cancel them.', names: use.runs.map((item) => ({ name: `${item.step} in ${item.run}`, href: stepHash(item.run, item.step) })) },
+    { title: 'Prompts in the chain', todo: 'Remove them, or choose another project for them.', names: use.queue.map(({ name }) => ({ name })) },
+    { title: 'Schedules', todo: 'Change their prompts.', names: use.schedules.map(({ name, enabled }) => ({ name: enabled ? name : `${name} (off)` })) }
+  ].filter((group) => group.names.length);
   // The dialog can be closed while it reads. A late answer then must not touch what was opened after it.
   let closed = false;
 
@@ -48,7 +55,7 @@
 
   async function remove() {
     if (!current || busy) return;
-    busy = true; error = ''; inUse = null;
+    busy = true; error = ''; groups = [];
     const { id, name } = current;
     const made = !nothing(current);
     try {
@@ -57,8 +64,9 @@
       if (isMissing(reason)) onstale(`${name} was already removed.`, 'info');
       else if (reason instanceof ProjectError && reason.status === 412) onstale(`${name} was changed somewhere else, so it was not removed.`, 'warning');
       else {
-        if (reason instanceof ProjectError) inUse = reason.inUse;
-        error = `Not removed: ${sentence(text(reason))}`;
+        const use = reason instanceof ProjectError ? reason.inUse : null;
+        groups = use ? groupsOf(use) : [];
+        error = `Not removed: ${use && groups.length ? ['something still uses this project.', ...use.unknown].join(' ') : sentence(text(reason))}`;
       }
     } finally { busy = false; }
   }
@@ -74,14 +82,11 @@
 
 <Dialog title={`Remove ${shown.name} from NightAgent?`} {error} onclose={close}>
   <p class="mt-2 text-muted">NightAgent forgets the name, description and defaults. {#if keeps === 'none'}Nothing was made, so there is no folder to keep.{:else}<span class="break-all font-mono">{shown.path}</span> stays {keeps === 'managed' ? 'in the projects folder, ' : ''}exactly as it is.{/if} Old runs keep the name.</p>
-  {#if inUse}
-    <div class="mt-3 text-sm" data-testid="in-use">
-      {#if inUse.runs.length}<p class="font-medium">Runs</p><ul class="list-disc pl-5">{#each inUse.runs.slice(0, most) as use}<li class="break-words"><a class="link" href={stepHash(use.run, use.step)}>{use.step} in {use.run}</a></li>{/each}{#if inUse.runs.length > most}<li>and {inUse.runs.length - most} more</li>{/if}</ul>{/if}
-      {#if inUse.queue.length}<p class="mt-2 font-medium">Prompts in the chain</p><ul class="list-disc pl-5">{#each inUse.queue.slice(0, most) as use}<li class="break-words">{use.name}</li>{/each}{#if inUse.queue.length > most}<li>and {inUse.queue.length - most} more</li>{/if}</ul>{/if}
-      {#if inUse.schedules.length}<p class="mt-2 font-medium">Schedules</p><ul class="list-disc pl-5">{#each inUse.schedules.slice(0, most) as use}<li class="break-words">{use.name}{use.enabled ? '' : ' (off)'}</li>{/each}{#if inUse.schedules.length > most}<li>and {inUse.schedules.length - most} more</li>{/if}</ul>{/if}
-    </div>
-  {/if}
   {#if reading}<Empty title="Reading the project…" state="loading" />
   {:else if readError}<div class="mt-3 rounded-panel border border-bad/40 bg-bad/10 p-3" role="alert"><p class="break-words text-bad">{readError}</p><button type="button" class="btn mt-3" on:click={read}>Try again</button></div>{/if}
+  <svelte:fragment slot="details">{#each groups as group}
+    <p class="mt-3 text-sm font-medium">{group.title}</p><p class="text-sm text-muted">{group.todo}</p>
+    <ul class="list-disc pl-5 text-sm">{#each group.names.slice(0, most) as use}<li class="break-words">{#if use.href}<a class="link" href={use.href}>{use.name}</a>{:else}{use.name}{/if}</li>{/each}{#if group.names.length > most}<li>and {group.names.length - most} more</li>{/if}</ul>
+  {/each}</svelte:fragment>
   <svelte:fragment slot="actions"><button type="button" class="btn" data-autofocus disabled={busy} on:click={close}>Keep the project</button><button type="button" class="btn-danger" disabled={busy || reading || !current} on:click={remove}>{busy ? 'Removing…' : 'Remove'}</button></svelte:fragment>
 </Dialog>
