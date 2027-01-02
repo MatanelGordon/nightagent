@@ -215,7 +215,7 @@ A temporary project has a number of days, from 1 to 365. Only a project whose fo
 
 **Once an hour** the service looks at its temporary projects, and for the first time as soon as the queue and the schedules have loaded. `nightagent run-now` does not look at them. The files are measured once a day, so a change of a file can take a day to show. A measurement follows no link and changes nothing. It may take 60 seconds for each project. Before a warning begins the files are measured once more, so that a change since the last measurement counts.
 
-**The warning** begins `projects.warn_days` (2) before the end, and Activity shows `project.expiring` once for it. An activity ends it. With fewer days than `projects.warn_days` the project is in its warning from the start.
+**The warning** begins `projects.warn_days` (2) before the end, and Activity shows `project.expiring` once for it. An activity ends it. With as many days as `projects.warn_days`, or fewer, the project is in its warning from the start, and each activity begins a new one. So give a project that is used often more days than that.
 
 **A whole warning always comes first.** A project that NightAgent can move to the trash in a later release will go at the end of its days, but never before `projects.warn_days` have passed since the warning began. Only time in which you could see the warning counts: when NightAgent did not look for more than two hours, for example because it was off, the earliest end moves by that time. After a longer stop, and in some other cases, the warning begins again, with a new event:
 
