@@ -318,7 +318,7 @@ When a step ends, NightAgent counts the files in its own folder, if the folder i
 | Own folder with files | `New files: 3 in /tmp/k7m2x4q5w3hn6tbd` |
 | More than were counted | `New files: 1,000 or more in ...` (also a smaller number when the time ran out) |
 | Own folder, missing or empty | no line |
-| Own folder that could not be counted in time, also because the count of another step was still running | `New files, if any, are in ...` |
+| Own folder that could not be counted: it cannot be read, or the count was not done in time, also because the count of another step was still running | `New files, if any, are in ...` |
 | Shared folder, or a folder from the front matter | `New files, if any, are in /srv/reports/disk`. NightAgent cannot tell whose files they are |
 | The harness works on another machine | the same words with the machine, such as `... in /srv/reports/disk on night@build-host` |
 
