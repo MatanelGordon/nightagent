@@ -329,9 +329,13 @@ and no other prompt waits for it. It is removed by the rule of **After a start**
 below, like every claimed file: only when it has the text that ran, and nobody
 wrote to it for 10 minutes. When it
 changes while the start reads the folder, or only its time does, the start reads
-it once more. If it still changes, it is claimed unread, and the next start
-compares it with the run: the text that ran is removed, another complete text
-goes back to the folder and runs.
+it once more. If it still changes, it is claimed unread, like any prompt that is
+being written its name chain waits for the next start, and `prompt.kept` names it
+(`why` `claim_kept`, with an error that says its text was not known). The next
+start compares it with the run: the text that ran is removed, another complete
+text goes back to the folder and runs. If it is gone when the start reads it, the
+claim loses it without a word, and its chain does not wait for it; if it is back,
+it is taken.
 
 The copy runs in any case, so the text of its original can run once more from the
 folder when the start cannot take the original away: when a prompt beside it is
@@ -378,13 +382,23 @@ step). A name, a size or a time never decides.
 - The file has the text that ran, and nobody wrote to it for 10 minutes: it is
   removed.
 - The file has the text that ran, and somebody wrote to it less than 10
-  minutes ago: it stays claimed, without a report and without an error, and a
-  later start removes it. It is out of the prompts folder, so it cannot run
-  twice, and neither it nor a new prompt of its name holds a chain back. The 10
-  minutes are counted on the clock of the server: the time of the file against the
-  time of the claim. When the time of the file is missing, or more than a minute
-  ahead of the clock, the time since the run started, on the clock of NightAgent,
-  counts instead. A start that runs long does not change this: its clock goes on.
+  minutes ago: it is renamed inside its claim folder (`1a-plan.md` becomes
+  `1a-plan.md.ran`), without a
+  report and without an error, and a later start removes it. It is out of the
+  prompts folder, so it cannot run twice, and it is no claim for anybody: another
+  NightAgent, another source ID, the list of held prompts and an import do not
+  see it, so neither it nor a new prompt of its name holds a chain back. If the
+  rename fails, the file keeps its name and stays held, which is safe, and nothing
+  is reported. The next start treats `<name>.ran` as the file of `<name>`: it
+  decides as for any claimed file, and a give-back or a move to `replaced` uses
+  the name `<name>`. The 10 minutes are counted on the clock of the server: the
+  time of the file against the time the server shows (at the end of a start, that
+  of its claim; at the next start, the time the server gave when the start began,
+  counted on from there, so a start that runs long does not change it). When the
+  time of the file is missing, or more than a minute ahead of that time, the time
+  since the run started, on the clock of NightAgent, counts instead, and a file
+  is not removed at the end of the start that took it. If the server's time
+  cannot be read at the start, the file stays claimed.
 - The file has another text, such as the rest of an upload that was still open:
   it goes back under its own name and can run. It never replaces a file that has
   appeared there since, but only on a server whose plain rename refuses a taken
@@ -405,7 +419,7 @@ those in `claims/<its instance>/`:
 - a prompt whose name is in the run of that start is read again, and its text is
   compared with the text that the run has, as after a start. The same text ran,
   and the file is deleted when nobody wrote to it for 10 minutes; a younger one
-  stays claimed and a later start deletes it. Another text never ran, such as the
+  is marked `<name>.ran` as above and a later start deletes it. Another text never ran, such as the
   rest of a late upload or a newer version of a prompt that the run has from the
   chain: it is given back and can run;
 - when that cannot be compared, the file is moved to
@@ -433,6 +447,10 @@ It stays claimed, `prompt.kept` names it (`why` `claim_kept`), and the next star
 compares it again. A file that only waits for its 10 minutes is not named: it is
 no fault.
 
+A source that is switched off, read only or removed leaves its `.ran` files in
+their claim folders. They hold nothing back and nothing reads them, so a person
+may delete them once no upload is open.
+
 Settling has half of the **Time limit**, and compares small files first. When that
 is not enough, such as for a large file on a slow link, the start goes on with the
 prompts of the folder. What is not settled stays claimed, so it is held and cannot
@@ -454,13 +472,21 @@ remain:
 - **A stall of more than 10 minutes.** An upload that writes nothing for more than
   10 minutes is taken as it is, and what arrives later goes into a file that has no
   name any more, so it is lost. An upload that stalls for less arrives in the
-  claimed file, which stays claimed until nobody wrote to it for 10 minutes; its
+  claimed file, which is kept until nobody wrote to it for 10 minutes; its
   text then differs from the run's and the whole text goes back to the folder. Our
   clock jumping forward by 10 minutes, together with a stalled upload, does the
   same.
+- **A marked file whose upload goes on.** The rest of an upload can arrive in a
+  file that is marked `.ran`. The next start gives the whole text back under its
+  name, and the later steps of its chain, which nothing held back, may have run
+  before it.
 - **A part that runs once.** An upload that stalls for more than 10 seconds just
   when a start looks is taken with the part of the text that is there, and that
   part runs. The whole text runs later: an extra run, not a lost prompt.
+- **A server without usable times.** A file time that is missing or more than a
+  minute ahead of the server decides nothing: the age of the run counts, so the
+  file is removed by the first later start that comes 10 minutes after the run,
+  never at the end of the start that took it.
 - **A source skipped while copies run.** A prompt beside the original of a chain
   copy that is invalid, refused or unreadable, or a connection lost in the list
   or the claim, skips the source while the queued copies run, so their originals
@@ -469,10 +495,15 @@ remain:
   each prompt is enough at 50 ms; on a slower link fewer fit into the end of a
   start, and the next start settles the rest. A later step of the same chain
   waits for it.
-- **The same name and the same text uploaded again** counts as a new prompt and
-  runs again.
+- **The same name and the same text uploaded again**, also put back after a start
+  took the file, counts as a new prompt and runs again.
+- **The first start after an update from a release without digests**, after a
+  crash: the run has no text to compare. An SFTP source moves the file to
+  `.nightagent/replaced`; a folder and an S3 source decide as before, by the
+  digest or ETag of their own claim.
 
-One rule avoids the first three: **upload under another name that does not end
+One rule avoids the cases of an upload that is not finished (the first four above):
+**upload under another name that does not end
 in `.md`, or into another folder on the same file system, and rename the file to
 its final name when the upload is complete.**
 
