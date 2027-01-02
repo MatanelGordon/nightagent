@@ -67,8 +67,12 @@ func (e *engine) pollByName(ctx context.Context) bool {
 	return e.scheduledByName(ctx, s)
 }
 
-// A remote source counts without contacting it. The queue is empty.
+// A remote source counts without contacting it. The queue is empty. The caller
+// does not hold e.mu.
 func (e *engine) scheduledByName(ctx context.Context, s *settings) bool {
+	e.mu.Lock()
+	holds := e.sourceHolds()
+	e.mu.Unlock()
 	for _, src := range e.currentSources().list {
 		config := src.Config()
 		if !config.Enabled || !config.ScheduleByName {
@@ -77,7 +81,7 @@ func (e *engine) scheduledByName(ctx context.Context, s *settings) bool {
 		if kind, _ := sourceKindNamed(config.Kind); kind.Remote {
 			return true
 		}
-		if _, runs := byNameCounts(ctx, s, nil, src); runs > 0 {
+		if _, runs := byNameCounts(ctx, s, nil, holds, src); runs > 0 {
 			return true
 		}
 	}
