@@ -58,7 +58,7 @@ async function chooseMerge(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole('button', { name: 'Add a prompt' }));
   const add = screen.getByRole('heading', { name: 'Add a prompt' }).closest('section');
   if (!add) throw new Error('The Add a prompt section was not found.');
-  await user.click(within(add).getByRole('button', { name: 'Drafts/Shares' }));
+  await user.click(within(add).getByRole('button', { name: 'Drafts' }));
   await user.click(await within(add).findByRole('option', { name: /merge\.md/ }));
   await waitFor(() => expect(screen.getByRole('status', { name: 'What it waits for' })).toHaveTextContent('Waits for nothing.'));
 }

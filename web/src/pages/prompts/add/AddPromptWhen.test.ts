@@ -37,7 +37,7 @@ describe('Add a prompt before a file is chosen', () => {
   it('asks for the file in words that fit both lists', async () => {
     const user = userEvent.setup();
     render(AddPrompt, { props: props({ sources: [share, lab] }) });
-    await user.click(button('Drafts/Shares'));
+    await user.click(button('Drafts'));
 
     expect(screen.getAllByText('Choose a prompt first.').length).toBeGreaterThan(0);
     expect(screen.queryByText(/drop a Markdown file first/)).toBeNull();
@@ -187,7 +187,7 @@ describe('Add a prompt while nothing would start it', () => {
     await waitFor(() => expect(button('Add to queue')).toBeEnabled());
     await user.click(button('Add to queue'));
     expect(button('Working…')).toBeDisabled();
-    const other = button('Drafts/Shares');
+    const other = button('Drafts');
     await user.click(other);
     expect.soft(other).toBeDisabled();
     release();

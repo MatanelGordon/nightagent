@@ -9,6 +9,7 @@
   import PromptEditor from '../../../lib/ui/PromptEditor.svelte';
   import SearchField from '../../../lib/ui/SearchField.svelte';
   import Segmented from '../../../lib/ui/Segmented.svelte';
+  import { words } from '../../../lib/words';
   import type { DeviceChoice, PromptSourceGroup } from './form';
   import PromptSourceList from './PromptSourceList.svelte';
 
@@ -134,7 +135,7 @@
   <header class="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
     <span class="grid size-5 place-items-center rounded-full bg-ink-700 font-mono text-xs">1</span>
     <h3 id="add-file" class="subheading">The prompt</h3>
-    <div class="ml-auto"><Segmented label="Prompt source" value={mode} options={[{ value: 'write', label: 'Write' }, { value: 'device', label: 'Upload' }, { value: 'shared', label: 'Drafts/Shares' }]} onchange={chooseMode} /></div>
+    <div class="ml-auto"><Segmented label="Prompt source" value={mode} options={[{ value: 'write', label: 'New prompt' }, { value: 'device', label: 'Upload' }, { value: 'shared', label: words.drafts }]} onchange={chooseMode} /></div>
   </header>
 
   {#if chosen}
