@@ -62,6 +62,8 @@ describe('the links of a step in the run graph', () => {
     const shown = { id: 'night', steps: [
       step('2a-build.md', 'running', { chain: 'a' }), step('2b-docs.md', 'queued', { chain: 'b', attempts: 0, waits_for: 'project', behind, requires_success: false })
     ] } as unknown as Run;
-    expect(graphForRun(shown).nodes.map(({ standing }) => standing)).toEqual([undefined, 'Waits for 2a in Web shop']);
+    expect(graphForRun(shown).nodes.map(({ standing, help }) => [standing, help])).toEqual([
+      [undefined, undefined], ['Waits for 2a in Web shop', 'Waits for 2a in Web shop. Another prompt works in the same folder. One prompt at a time works there (Settings, Projects).']
+    ]);
   });
 });

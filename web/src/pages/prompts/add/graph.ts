@@ -2,7 +2,7 @@
 // queue. Every one of them can be picked, also one that already has a next step. The words about where each one
 // stands come from lib/runs/hours.
 import { depths } from '../../../lib/flow/depth';
-import { laneWait, projectWait } from '../../../lib/flow/states';
+import { laneWait, laneWords, projectWait } from '../../../lib/flow/states';
 import type { ChainEdge, ChainLane, ChainNode } from '../../../lib/flow/types';
 import { stepKey, type QueueEntry, type QueueState, type QueueStep } from '../../../lib/queue';
 import { standing, stepStanding, type NextRun } from '../../../lib/runs/hours';
@@ -125,7 +125,7 @@ export function graphNodes(state: QueueState, selected: Set<string>, ownChain: b
   const columns = columnsOf(state);
   const running = steps(state).map((step): ChainNode => ({
     id: stepKey(step), lane: stepLane(step), order: columns.get(stepKey(step)) ?? 0, label: step.step, state: stepState(step.status),
-    standing: stands(step, next),
+    standing: stands(step, next), help: laneWords(step).help,
     selectable: true, selected: selected.has(stepKey(step)), pickLabel: `Run after ${step.step}`
   }));
   const ahead = state.chains.flatMap((chain) => chain.entries.map((id): ChainNode | null => {

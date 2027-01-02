@@ -30,14 +30,6 @@ export const laneWords = (step: { status: string; waits_for?: WaitsFor; behind?:
   return step.status === 'queued' && step.waits_for === 'lane' ? { label: laneWait.text, help: laneWait.help, ...wrap }
     : step.status === 'running' && step.waits_for === 'folder' ? { label: folderWait.text, help: folderWait.help, ...wrap } : {};
 };
-// The step behind may be a file name with spaces, and a project name has no limit on its words, so any words after
-// "Waits for" are taken, except the usage limit ones.
-const waitsForProject = /^Waits for (?!the usage limit).+ in ./;
-// standingHelp is the hover text of a standing that is one of those words, and '' for any other.
-export const standingHelp = (standing: string): string => {
-  if (waitsForProject.test(standing) || standing === projectWait().text) return `${standing}. ${projectHelp}`;
-  return [laneWait, folderWait].find((wait) => wait.text === standing)?.help ?? '';
-};
 
 export const flowStates: Record<FlowState, { word: string; dot: string; icon: string; pill: string }> = {
   running: { word: words.running, icon: 'play', pill: 'text-running bg-running/10', dot: 'bg-running animate-pulse' },
