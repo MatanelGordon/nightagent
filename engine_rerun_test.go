@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // answerFiles are the answer, the patch and the page of a step, as the run
@@ -38,10 +39,58 @@ func answersOf(e *engine, id, name string) (present int) {
 	return present
 }
 
+// stamp is what a finished step shows besides its files: its report and the
+// note of its last event, which is the error of a failed step.
+type stamp struct{ report, note string }
+
+// stampRun gives every step a report, and each failed one an error as the note
+// of its last event, saves the run, and says what it gave.
+func stampRun(t *testing.T, e *engine, r *run) map[string]stamp {
+	t.Helper()
+	stamps := map[string]stamp{}
+	for _, p := range r.Steps {
+		p.Report = "report of " + p.Name
+		if p.Status == "failed" {
+			p.Events = append(p.Events, event{At: time.Now(), Status: "failed", Note: "error of " + p.Name})
+		}
+		stamps[p.Name] = stampOf(p)
+	}
+	must(t, e.persist(r))
+	return stamps
+}
+
+func stampOf(p *step) stamp {
+	note := ""
+	if len(p.Events) > 0 {
+		note = p.Events[len(p.Events)-1].Note
+	}
+	return stamp{p.Report, note}
+}
+
+// checkKept checks that every step that is not queued again has its files, its
+// report and its error as before, and that no step.requeued record names it.
+func checkKept(t *testing.T, e *engine, got *capturedEvents, r *run, before map[string]stamp) {
+	t.Helper()
+	for _, p := range r.Steps {
+		if p.Status == "queued" {
+			continue
+		}
+		if present := answersOf(e, r.ID, p.Name); present != 3 {
+			t.Errorf("%s has %d of its 3 files, and it is %s", p.Name, present, p.Status)
+		}
+		if now := stampOf(p); now != before[p.Name] {
+			t.Errorf("%s shows %+v, was %+v", p.Name, now, before[p.Name])
+		}
+		if noted := about(got, "step.requeued", p.Name); len(noted) != 0 {
+			t.Errorf("step.requeued of the kept %s: %+v", p.Name, noted)
+		}
+	}
+}
+
 // TestRerunKeepsHeldStep: a step that an earlier run holds cannot run again, so
-// a Rerun of a step before it leaves it done, with its answer, its patch and
-// its report. A step that is not done, or that nobody holds, is queued again as
-// before. x is the step that is rerun, c waited for x and for b of the earlier
+// a Rerun of a step before it leaves it done or failed, with its answer, its
+// patch, its report and its error. A skipped step, or one that nobody holds, is
+// queued again as before. x is the step that is rerun, c waited for x and for b of the earlier
 // run, d is behind c and s behind x alone.
 func TestRerunKeepsHeldStep(t *testing.T) {
 	d, s := prompt{Name: "d.md", After: []string{"c.md"}}, prompt{Name: "s.md", After: []string{"x.md"}}
@@ -62,7 +111,7 @@ func TestRerunKeepsHeldStep(t *testing.T) {
 		{"d skipped behind it", canceled, false, []prompt{d}, []string{"done", "done", "skipped"}, "[queued done queued]", "[running done skipped]", "[done done skipped]"},
 		{"d not started behind it", canceled, false, []prompt{d}, []string{"done", "done", "not_started"}, "[queued done queued]", "[running done skipped]", "[done done skipped]"},
 		{"a sibling that waited for nothing", canceled, false, []prompt{s}, []string{"done", "done", "done"}, "[queued done queued]", "[running done queued]", "[done done running]"},
-		{"it failed", canceled, false, nil, []string{"done", "failed"}, "[queued queued]", "[running skipped]", "[done skipped]"},
+		{"it failed and stays failed", canceled, false, nil, []string{"done", "failed"}, "[queued failed]", "[running failed]", "[done failed]"},
 		{"it was skipped", canceled, false, nil, []string{"done", "skipped"}, "[queued queued]", "[running skipped]", "[done skipped]"},
 		{"nobody holds it", done, false, nil, []string{"done", "done"}, "[queued queued]", "[running queued]", "[done running]"},
 		{"the earlier run is gone", nil, false, nil, []string{"done", "done"}, "[queued queued]", "[running queued]", "[done running]"},
@@ -81,6 +130,7 @@ func TestRerunKeepsHeldStep(t *testing.T) {
 				for _, p := range later.Steps {
 					writeAnswers(t, e, later.ID, p.Name)
 				}
+				before := stampRun(t, e, later)
 				e.mu.Unlock()
 				restart := func() {
 					e.close()
@@ -108,10 +158,11 @@ func TestRerunKeepsHeldStep(t *testing.T) {
 					if again {
 						requeued = append(requeued, p.Name)
 					}
-					if present := answersOf(e, r.ID, p.Name); again && present != 0 || !again && present != 3 {
-						t.Errorf("%s has %d of its 3 files, and it is %s", p.Name, present, p.Status)
+					if present := answersOf(e, r.ID, p.Name); again && present != 0 {
+						t.Errorf("%s has %d files, and it is queued again", p.Name, present)
 					}
 				}
+				checkKept(t, e, got, r, before)
 				if noted := about(got, "step.requeued", "c.md"); len(noted) != 0 != slices.Contains(requeued, "c.md") {
 					t.Errorf("step.requeued of c.md: %+v, queued again: %v", noted, requeued)
 				}
@@ -153,9 +204,11 @@ func TestRerunKeptStepTakesNoPart(t *testing.T) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	earlier := earlierRun(t, e, []string{"canceled", "done"})
-	r := closedRun(t, e, []prompt{{Name: "x.md"}, {Name: "c.md", After: []string{"x.md"}, AfterSteps: []stepRef{{earlier, "b.md"}}}}, []string{"done", "done"})
+	r := closedRun(t, e, []prompt{{Name: "x.md"}, {Name: "c.md", After: []string{"x.md"}, AfterSteps: []stepRef{{earlier, "b.md"}}}, {Name: "d.md", After: []string{"c.md"}}}, []string{"done", "done", "failed"})
 	must(t, os.Remove(filepath.Join(e.s.folder("archive"), r.ID, "c.md")))
+	must(t, os.Remove(filepath.Join(e.s.folder("archive"), r.ID, "d.md")))
 	e.reports[job{r.ID, "c.md"}] = true
+	e.workers[job{r.ID, "d.md"}] = func() {}
 	affected, err := e.requeues(r, r.getStep("x.md"), "rerun")
 	if err != nil || len(affected) != 1 || affected[0].Name != "x.md" {
 		t.Fatalf("Rerun of x: %v, %v, want x alone", affected, err)
@@ -167,18 +220,93 @@ func TestRerunKeptStepTakesNoPart(t *testing.T) {
 	}
 }
 
-// TestRerunInsideOneRun: nothing changes inside one run. A join behind a step
-// of its own run that was canceled is queued again with the Rerun, and skipped.
+// TestRerunInsideOneRun: a step that cannot run again after a Rerun keeps its
+// result when it is done or failed, also inside one run. x is rerun and j
+// waits for x and for y. A step that waits for a parent that is queued again
+// is queued again too, since nobody knows yet how that one ends.
 func TestRerunInsideOneRun(t *testing.T) {
-	e := fanEngine(t, 2)
-	r := closedRun(t, e, []prompt{{Name: "x.md", Chain: "a"}, {Name: "y.md", Chain: "b"}, {Name: "j.md", Chain: "a", After: []string{"x.md", "y.md"}}}, []string{"done", "canceled", "done"})
-	must(t, e.control(r, r.getStep("x.md"), "rerun"))
-	if states := fmt.Sprint(runStatuses(r)); states != "[queued canceled queued]" {
-		t.Fatalf("after the Rerun: %s", states)
+	x, y, w := prompt{Name: "x.md", Chain: "a"}, prompt{Name: "y.md", Chain: "b"}, prompt{Name: "w.md", Chain: "b"}
+	join := func(requires bool) prompt {
+		return prompt{Name: "j.md", Chain: "a", After: []string{"x.md", "y.md"}, RequiresSuccess: requires}
 	}
-	fanTick(e, r)
-	fanTick(e, r)
-	if states := fmt.Sprint(runStatuses(r)); states != "[running canceled skipped]" {
-		t.Fatalf("after the ticks: %s", states)
+	k := prompt{Name: "k.md", Chain: "a", After: []string{"j.md"}}
+	late := prompt{Name: "y.md", Chain: "b", After: []string{"w.md"}}
+	b, c := prompt{Name: "b.md", Chain: "a", After: []string{"x.md"}}, prompt{Name: "c.md", Chain: "a", After: []string{"b.md"}}
+	for _, test := range []struct {
+		name     string
+		items    []prompt
+		statuses []string
+		control  string // the run after the Rerun
+		ticks    string // after two ticks
+		ends     string // after x ended done and two more ticks
+	}{
+		{"y canceled and j done", []prompt{x, y, join(false)}, []string{"done", "canceled", "done"}, "[queued canceled done]", "[running canceled done]", "[done canceled done]"},
+		{"y canceled and j failed", []prompt{x, y, join(false)}, []string{"done", "canceled", "failed"}, "[queued canceled failed]", "[running canceled failed]", "[done canceled failed]"},
+		{"y skipped and j done", []prompt{x, y, join(false)}, []string{"done", "skipped", "done"}, "[queued skipped done]", "[running skipped done]", "[done skipped done]"},
+		{"y failed and j requires success", []prompt{x, y, join(true)}, []string{"done", "failed", "done"}, "[queued failed done]", "[running failed done]", "[done failed done]"},
+		{"y failed and j does not require it", []prompt{x, y, join(false)}, []string{"done", "failed", "done"}, "[queued failed queued]", "[running failed queued]", "[done failed running]"},
+		{"y done", []prompt{x, y, join(false)}, []string{"done", "done", "done"}, "[queued done queued]", "[running done queued]", "[done done running]"},
+		{"j skipped", []prompt{x, y, join(false)}, []string{"done", "canceled", "skipped"}, "[queued canceled queued]", "[running canceled skipped]", "[done canceled skipped]"},
+		{"k done behind a kept j", []prompt{x, y, join(false), k}, []string{"done", "canceled", "done", "done"}, "[queued canceled done done]", "[running canceled done done]", "[done canceled done done]"},
+		{"k failed behind a kept j", []prompt{x, y, join(false), k}, []string{"done", "canceled", "done", "failed"}, "[queued canceled done failed]", "[running canceled done failed]", "[done canceled done failed]"},
+		{"k skipped behind a kept j", []prompt{x, y, join(false), k}, []string{"done", "canceled", "done", "skipped"}, "[queued canceled done queued]", "[running canceled done skipped]", "[done canceled done skipped]"},
+		{"y done that should not have run", []prompt{x, w, late, join(false)}, []string{"done", "canceled", "done", "done"}, "[queued canceled done done]", "[running canceled done done]", "[done canceled done done]"},
+		{"b canceled behind x", []prompt{x, b, c}, []string{"done", "canceled", "done"}, "[queued queued queued]", "[running queued queued]", "[done running queued]"},
+	} {
+		for _, variant := range []string{"", ", after a restart before the Rerun", ", after a restart after the Rerun"} {
+			t.Run(test.name+variant, func(t *testing.T) {
+				got := captureEvents(t)
+				settings := quietSettings(t, func(c config) { c["chains"]["max_parallel_chains"] = 2 })
+				e := idleEngine(t, settings)
+				e.mu.Lock()
+				r := closedRun(t, e, slices.Clone(test.items), test.statuses)
+				for _, p := range r.Steps {
+					writeAnswers(t, e, r.ID, p.Name)
+				}
+				before := stampRun(t, e, r)
+				e.mu.Unlock()
+				restart := func() {
+					e.close()
+					e = idleEngine(t, settings)
+				}
+				if strings.Contains(variant, "before") {
+					restart()
+				}
+				e.mu.Lock()
+				r = e.getRun(r.ID)
+				must(t, e.control(r, r.getStep("x.md"), "rerun"))
+				e.mu.Unlock()
+				if strings.Contains(variant, "after the") {
+					restart()
+				}
+				e.mu.Lock()
+				t.Cleanup(e.mu.Unlock)
+				r = e.getRun(r.ID)
+				if states := fmt.Sprint(runStatuses(r)); states != test.control {
+					t.Fatalf("after the Rerun: %s, want %s", states, test.control)
+				}
+				for _, p := range r.Steps {
+					if present := answersOf(e, r.ID, p.Name); p.Status == "queued" && present != 0 {
+						t.Errorf("%s has %d files, and it is queued again", p.Name, present)
+					}
+				}
+				checkKept(t, e, got, r, before)
+				fanTick(e, r)
+				fanTick(e, r)
+				if states := fmt.Sprint(runStatuses(r)); states != test.ticks {
+					t.Fatalf("after the ticks: %s, want %s", states, test.ticks)
+				}
+				fanEnd(e, r, "x", "done")
+				fanTick(e, r)
+				fanTick(e, r)
+				if states := fmt.Sprint(runStatuses(r)); states != test.ends {
+					t.Fatalf("after x ended: %s, want %s", states, test.ends)
+				}
+				open := strings.Contains(test.ends, "running") || strings.Contains(test.ends, "queued")
+				if finished := !r.Finished.IsZero(); finished == open {
+					t.Errorf("finished %v after %s", finished, test.ends)
+				}
+			})
+		}
 	}
 }
