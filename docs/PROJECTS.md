@@ -48,9 +48,18 @@ A retry takes only seconds, and a disk that was unmounted is rarely back that fa
 
 A prompt in a project has no output note, and its `output_dir` has no effect. `{output_dir}` in the text of a prompt becomes the folder the step works in: the folder of the project, or the `workdir` inside it. See [the front matter](CONFIG.md#front-matter).
 
+### What a step records
+
+A step of a prompt that names a project records it as `project` in `run.json`, and the API shows it on the step: `id`, `name`, `machine`, `path`, `inode` and `problem`. `path` and `inode` are those of the folder of the project, not of the `workdir` inside it. NightAgent records it when the run starts, so the name stays readable after the project is removed. A project that is unknown or cannot be used does not stop the start: the record has the ID and `problem`, and only that step fails when its turn comes. A prompt without a project, or with a `project` that is no ID, has no record.
+
+The folder is looked at again at each attempt, and the record is updated. When the project cannot be used, the record gets the reason as `problem`, and its `path` and `inode` stay, because they say where the saved session worked. `problem` is gone once an attempt can use the project again.
+
+A harness keeps its sessions per folder. So when the project now has another path or machine, or its path leads to another folder than before (another inode), a saved session would mix two projects. NightAgent drops it and starts a new session, with a note on the step: "The folder of the project changed, so a new session starts". A step of a run from an earlier release has no record yet. It keeps its session and gets a record.
+
+`last_run_at` of a project, in the API, is the time when an attempt last started or ended in it. It is left out until a step has run there. NightAgent saves it before the harness starts and again when the attempt ends. You cannot set it. If NightAgent cannot save it, the list of projects is marked as not saved: the steps that name a project fail until NightAgent is restarted, and other steps run.
+
 ### What does not work yet
 
-- A step does not record its project yet. It looks the project up again at each attempt. When the path of a project was changed meanwhile, the new path counts from the next attempt on. A saved session then goes on in the new folder or starts over.
 - A step that goes on with a saved session waits for an [output folder](CONFIG.md#the-output-folder-check) that does not answer, but not yet for the folder of a project: it fails after 4 seconds, and Retry starts the prompt over.
 - Front matter that is typed on a phone is not read yet when the keyboard turns `---` into a long dash. NightAgent does not notice it, so the prompt runs without its project, like any other text. Check the first line, or switch smart punctuation off.
 - When a line `---` with a space behind it ends the front matter, NightAgent does not end it there yet, and a part of the text can be lost.

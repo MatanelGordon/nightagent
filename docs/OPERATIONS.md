@@ -61,6 +61,13 @@ Releases before the output folder refuse `harness.output_dir` and `harness.outpu
 2. Remove both settings and their overrides `NIGHTAGENT_HARNESS_OUTPUT_DIR` and `NIGHTAGENT_HARNESS_OUTPUT_NOTE`. In Docker they are in `/config/nightagent.yaml`.
 3. Take `output_dir:` and `project:` out of the front matter of every prompt that waits in the inbox or another source, in the Queue, and in `prompt.md` of a schedule. Change the Queue in the app, because `queue.json` has a digest of each copy.
 
+Releases before the record of a project in a step ignore `project` in `run.json`. Before you go back, in this order:
+
+1. Wait until no run whose step records its project (`project` in `run.json`) is unfinished, or cancel it. The older release would go on in the wrong folder, `harness.workdir`, and with the saved session of the project.
+2. Then do what the paragraphs below say for projects: the front matter, the settings and the folders.
+
+Finished runs can stay: the older release ignores the field. `results/.projects` can stay too: a release does not look at it. Only a build from between two releases that already had projects reads `projects.json`, and it refuses the file once a step ran in a project: take the `last_run_at` lines out of it first, or its projects stay unavailable.
+
 Releases before the projects folder refuse the section `projects` and the key `folders.projects`, and saving from Settings writes both. Before you go back, remove the section `projects` and `folders.projects` from the settings file (in Docker, `/config/nightagent.yaml`), and the variables `NIGHTAGENT_FOLDERS_PROJECTS` and `NIGHTAGENT_PROJECTS_*` from `nightagent.env`. The folder itself and its hidden file `.nightagent-projects` can stay. See [The projects folder](CONFIG.md#the-projects-folder).
 
 Releases before prompt files refuse the `files` section and the settings `folders.context`, `harness.dir_args` and `harness.files_note`; remove them and their `NIGHTAGENT_*` overrides before going back. Earlier releases ignore `files` in `run.json` and the archived `.files/` folders. A version with the queue but without prompt files rejects unknown fields in `queue.json`. Finish queued runs with files before downgrading to it. Keep the archived folders in place for a later upgrade. An older release does not carry `<stem>.files` with an inbox prompt and may remove the prompt alone in `snapshot: move`, so move prompts with files out of the inbox before starting the older release.

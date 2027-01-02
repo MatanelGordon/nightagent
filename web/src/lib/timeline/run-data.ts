@@ -12,6 +12,17 @@ export type Fetcher = (input: RequestInfo | URL, init?: RequestInit) => Promise<
 
 export type RunEvent = { at: string; status: string; note?: string };
 export type OutputState = { state: 'cut' | 'removed'; at: string; limit_mb?: number; keep_days?: number };
+// The project as the step recorded it, so the name stays readable after the project is gone. name and path are ""
+// when the project was not known. problem says why it could not be used when it was last looked up. inode is only
+// for the service: a big one is not exact in JavaScript.
+export type StepProject = {
+  id: string;
+  name: string;
+  machine: string;
+  path: string;
+  inode?: number;
+  problem?: string;
+};
 export type RunStep = {
   name: string;
   chain: string;
@@ -43,6 +54,7 @@ export type RunStep = {
   // waits_for: lane, the step is ready and waits only for a free lane, on a queued step; folder, its output folder
   // does not answer, on a running one.
   waits_for?: 'lane' | 'folder';
+  project?: StepProject;
 };
 
 export type RunOrigin = {
