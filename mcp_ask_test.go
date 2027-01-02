@@ -309,6 +309,12 @@ func TestAskRequiresSuccess(t *testing.T) {
 			}
 		})
 	}
+	// The model sees its own reply again, as the string it gave.
+	for value, want := range map[string]any{"true": "true", "false": "false", "": nil} {
+		if got := (askStep{Action: "plan", Change: "add", RequiresSuccess: value}).brief()["requires_success"]; got != want {
+			t.Errorf("the brief of %q has requires_success %v, want %v", value, got, want)
+		}
+	}
 	schema := askSchema(true)["json_schema"].(map[string]any)["schema"].(map[string]any)["properties"].(map[string]any)
 	if got := fmt.Sprint(schema["requires_success"]); got != "map[enum:[ true false] type:string]" {
 		t.Errorf("schema of requires_success: %s", got)

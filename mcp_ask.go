@@ -391,7 +391,7 @@ func (n askStep) label() string {
 // brief is the reply without its empty fields, for the rest of the talk.
 func (n askStep) brief() map[string]any {
 	brief := map[string]any{"action": n.Action}
-	for name, value := range map[string]string{"what": n.What, "change": n.Change, "run": n.Run, "step": n.Step, "entry": n.Entry, "source": n.Source, "file": n.File, "query": n.Query, "status": n.Status, "name": n.Name} {
+	for name, value := range map[string]string{"what": n.What, "change": n.Change, "run": n.Run, "step": n.Step, "entry": n.Entry, "source": n.Source, "file": n.File, "query": n.Query, "status": n.Status, "name": n.Name, "requires_success": n.RequiresSuccess} {
 		if value != "" {
 			brief[name] = cutText(value, 400)
 		}
@@ -412,6 +412,7 @@ func (n askStep) given(fits []string) map[string]any {
 		}
 	}
 	// The model says requires_success as a string; the plan takes a boolean.
+	delete(given, "requires_success")
 	if slices.Contains(fits, "requires_success") && (n.RequiresSuccess == "true" || n.RequiresSuccess == "false") {
 		given["requires_success"] = n.RequiresSuccess == "true"
 	}

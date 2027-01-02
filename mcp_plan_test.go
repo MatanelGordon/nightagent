@@ -505,6 +505,39 @@ var _ = addEventCases(eventCase{event: "mcp.confirmed", cause: func(t *testing.T
 	confirmed(t, e, write, planned(t, e, write, map[string]any{"action": "add", "name": "a.md", "content": "one"}))
 }})
 
+// The plan says whether the prompt runs after a failure, also when the call or
+// the helper model of night_ask left that to the prompt: who confirms a plan
+// agrees to it.
+func TestPlanSaysRequiresSuccess(t *testing.T) {
+	e, _, write := mcpTestEngine(t, nil)
+	first := confirmed(t, e, write, planned(t, e, write, map[string]any{"action": "add", "name": "a.md", "content": "one"}))["label"]
+	second := confirmed(t, e, write, planned(t, e, write, map[string]any{"action": "add", "name": "b.md", "content": "two"}))["label"]
+	const only, also = "It runs only if ", "It also runs if "
+	for _, test := range []struct {
+		name string
+		args map[string]any
+		want string // "" when the plan says nothing about it
+	}{
+		{"true", map[string]any{"after": []any{first}, "requires_success": true}, only + "the prompt it waits for succeeds."},
+		{"false", map[string]any{"after": []any{first}, "requires_success": false}, also + "the prompt it waits for fails."},
+		{"left out", map[string]any{"after": []any{first}}, also + "the prompt it waits for fails."},
+		{"two, true", map[string]any{"after": []any{first, second}, "requires_success": true}, only + "all the prompts it waits for succeed."},
+		{"two, left out", map[string]any{"after": []any{first, second}}, also + "a prompt it waits for fails."},
+		{"waits for none", map[string]any{"after": []any{}, "requires_success": true}, ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			args := map[string]any{"action": "add", "name": "c.md", "content": "three"}
+			for name, value := range test.args {
+				args[name] = value
+			}
+			text := fmt.Sprint(planned(t, e, write, args)["would"])
+			if test.want == "" && (strings.Contains(text, only) || strings.Contains(text, also)) || !strings.Contains(text, test.want) {
+				t.Errorf("the plan says %s, want %q", text, test.want)
+			}
+		})
+	}
+}
+
 func TestPlanAddsRequiresSuccess(t *testing.T) {
 	e, _, write := mcpTestEngine(t, nil)
 	first := confirmed(t, e, write, planned(t, e, write, map[string]any{"action": "add", "name": "a.md", "content": "one"}))
