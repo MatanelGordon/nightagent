@@ -47,6 +47,19 @@ describe('StepPage', () => {
     expect(screen.getByRole('link', { name: 'my-agent' })).toHaveAttribute('href', '#settings/harness');
   });
 
+  it('gives the links of the step details a touch area of 44 px below the tab width, without changing their look', async () => {
+    await showStep({ harness: 'claude' });
+    const details = within(screen.getByRole('complementary', { name: 'Step details' }));
+    const links = [details.getByRole('link', { name: '2026-12-21_2239' }), details.getByRole('link', { name: 'Claude Code' })];
+    for (const link of links) {
+      const classes = link.className.split(/\s+/);
+      for (const name of ['max-tab:relative', 'max-tab:after:absolute', 'max-tab:after:-inset-y-[15px]', 'max-tab:after:min-w-11', 'max-tab:after:w-full']) expect(classes).toContain(name);
+      // Only below the tab width: the look and the height of the row stay.
+      expect(classes.filter((name) => /^(relative|after:|p[xytbl]?-|min-h-)/.test(name))).toEqual([]);
+    }
+    expect(links[0].className.split(/\s+/).filter((name) => name.startsWith('max-tab:'))).toEqual(links[1].className.split(/\s+/).filter((name) => name.startsWith('max-tab:')));
+  });
+
   it('shows a dash for a step without a harness', async () => {
     await showStep();
     const details = within(screen.getByRole('complementary', { name: 'Step details' }));

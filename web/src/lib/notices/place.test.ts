@@ -52,9 +52,10 @@ describe('the place of a message box', () => {
     expect(home(box, wide)).toEqual({ x: 248, y: 620 });
   });
 
-  const bar = (top: number, size = { width: 390, height: 64 }, attribute = true) => {
+  const bar = (top: number, size = { width: 390, height: 64 }, attribute = true, position = 'fixed') => {
     const element = document.createElement('div');
     if (attribute) element.setAttribute('data-notice-floor', '');
+    element.style.position = position;
     element.getBoundingClientRect = () => ({ top, bottom: top + size.height, ...size }) as DOMRect;
     document.body.append(element);
   };
@@ -88,6 +89,11 @@ describe('the place of a message box', () => {
     expect(home(box, { ...low, y: 40 }).y).toBe(40 + EDGE);
   });
 
+  it('takes no notice of a marked row that scrolls with its sheet', () => {
+    bar(700, { width: 390, height: 64 }, true, 'static');
+    expect(floor(phone)).toBe(844 - 64);
+  });
+
   it('takes the highest of two bars', () => {
     bar(780);
     bar(710);
@@ -118,5 +124,44 @@ describe('the place of a message box', () => {
   it('still answers when no place is free', () => {
     const tiny = { x: 0, y: 0, width: 120, height: 80 };
     expect(freeStep({ x: 0, y: 0 }, box, tiny, [{ x: EDGE, y: EDGE }])).toBe(0);
+  });
+
+  describe('with boxes that started at another place', () => {
+    const small = { x: 0, y: 0, width: 390, height: 844 };
+    const wideBox = { width: 326, height: 150 };
+    const usual = { x: 16, y: 464 };
+
+    it('leaves the title bar of the older box in sight on a phone, where the older one stands lower', () => {
+      const older = { x: 16, y: 534 };
+      // Step 3 would stand 26 px below the older box and cut into its title bar; three steps up clears the box.
+      expect(freeStep(usual, wideBox, small, [older], [0])).toBe(-3);
+      const at = clamp(stepped(usual, -3), wideBox, small);
+      expect(at.y + wideBox.height).toBeLessThanOrEqual(older.y);
+      // With 32 px of room the step below is the first that fits.
+      expect(freeStep(usual, wideBox, small, [{ x: 16, y: 528 }], [0])).toBe(3);
+    });
+
+    it('never takes a step that an open box holds at the same starting place', () => {
+      expect(freeStep(usual, wideBox, small, [], [0])).toBe(1);
+      expect(freeStep(usual, wideBox, small, [], [0, 1, 2])).toBe(3);
+    });
+
+    it('takes a step above a box when none below leaves its title bar in sight', () => {
+      const older = { x: 16, y: 534 };
+      expect(freeStep(usual, wideBox, small, [older], [0, 3])).toBe(-3);
+    });
+
+    it('falls back to the old rule: free steps that keep STEP.y away from every box', () => {
+      // Each free step covers a title bar, so the first free step that is STEP.y away from every box wins.
+      const others = [{ x: 16, y: 480 }, { x: 16, y: 530 }];
+      expect(freeStep(usual, wideBox, small, others, [3, -3])).toBe(-1);
+    });
+
+    it('falls back to the first step that is not held, then to 0', () => {
+      const tiny = { x: 0, y: 0, width: 120, height: 80 };
+      const at = { x: EDGE, y: EDGE };
+      expect(freeStep({ x: 0, y: 0 }, box, tiny, [at], [0])).toBe(1);
+      expect(freeStep({ x: 0, y: 0 }, box, tiny, [at], [0, 1, 2, 3, -1, -2, -3])).toBe(0);
+    });
   });
 });

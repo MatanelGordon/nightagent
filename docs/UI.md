@@ -51,7 +51,7 @@ Import components from `web/src/lib/ui/<Name>.svelte`.
 - `TimeZone`: `mode="rule|display"`, `id`, `value`, `zones`, `onchange`.
 - Messages use `notify` from `lib/notices` with a `tone`: `success`, `info`, `warning` or `error`. The app's `NoticeHost`
   shows each as a Windows 98 message box (`MessageBox`) at the end of the body, over drawers and dialogs, and blocks nothing.
-  A bar that is fixed at the lower edge carries `data-notice-floor`: a new box opens above it, with room for three more.
+  A bar that is fixed at the lower edge carries `data-notice-floor`: a new box opens above it, with room for three more. A marked row that is a bar only on a phone does not count where it scrolls with its page.
   Success and info close after six seconds, but not under the pointer, during a drag or with the focus inside; warnings and
   errors stay until **OK** or Esc. A box moves by its title bar (pointer, or the arrow keys, 32 px with Shift) and never out
   of sight; the next one opens where it was left. Its look is `lib/notices/win98.css`, a small part of

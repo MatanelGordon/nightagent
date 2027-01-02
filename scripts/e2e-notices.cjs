@@ -6,7 +6,7 @@ const {mkdir, mkdtemp, rm, writeFile} = require('node:fs/promises');
 const {tmpdir} = require('node:os');
 const path = require('node:path');
 const {launch} = require('./e2e-browser.cjs');
-const {expectCount, until} = require('./e2e-locator.cjs');
+const {atRest, expectCount, until} = require('./e2e-locator.cjs');
 const {dragTo, liesOverDrawer, movesToEveryCorner} = require('./e2e-message-box-support.cjs');
 const {printPageState} = require('./e2e-page-diagnostics.cjs');
 const {capture} = require('./e2e-screenshot-support.cjs');
@@ -85,6 +85,64 @@ function waitForResponses(page, predicate, count) {
     };
     page.on('response', watch);
   });
+}
+
+// On a phone the buttons of a prompt sheet stay at its lower edge, and a message box opens above them,
+// with room for the three that may follow it.
+async function standsAboveSave(page, name) {
+  await request('/queue', 'POST', {name, content: '# Check the phone\n', new_chain: true});
+  await page.setViewportSize({width: 390, height: 844});
+  await page.goto(app + '#prompts');
+  // A real reload: a box that was moved is remembered until the page is loaded again.
+  await page.reload();
+  await page.getByRole('heading', {name: 'Prompts', exact: true}).first().waitFor();
+  await page
+    .getByRole('button', {name: new RegExp('^Details \\S+ ' + name.replace('.', '\\.') + '$')})
+    .click();
+  const sheet = page.getByRole('dialog', {
+    name: new RegExp('^\\S+ ' + name.replace('.', '\\.') + '$'),
+  });
+  await sheet.waitFor();
+  const failedPoll = page.waitForResponse(
+    (response) => response.url().includes('/api/status') && response.status() === 503,
+  );
+  await page.route(/\/api\/status/, (route) =>
+    route.fulfill({
+      status: 503,
+      contentType: 'application/json',
+      body: JSON.stringify({error: 'Status is unavailable for this browser check.'}),
+    }),
+  );
+  await failedPoll;
+  const notice = page.getByRole('alert').filter({
+    hasText: 'Prompt timing could not be updated. Try again or check the Activity page.',
+  });
+  await notice.waitFor();
+  const save = sheet.getByRole('button', {name: 'Save changes', exact: true});
+  const seen = await atRest('the message box and the Save button', async () => {
+    const box = await notice.boundingBox();
+    const button = await save.boundingBox();
+    const bar = await sheet.locator('[data-notice-floor]').boundingBox();
+    return box && button && bar && {box, button, bar};
+  });
+  await page.unroute(/\/api\/status/);
+  const {box, button, bar} = seen;
+  const window = await page.evaluate(() => ({width: innerWidth, height: innerHeight}));
+  assert.ok(
+    button.x >= 0 &&
+      button.y >= 0 &&
+      button.x + button.width <= window.width &&
+      button.y + button.height <= window.height,
+    'Save changes is not wholly in the window: ' + JSON.stringify({button, window}),
+  );
+  assert.equal(bar.y + bar.height, window.height, 'the bar does not reach the lower edge');
+  for (const following of [0, 1, 2, 3]) {
+    const end = box.y + box.height + following * 32;
+    assert.ok(
+      end <= button.y,
+      `the message box ${following} steps down ends at ${end}, below the top of Save changes at ${button.y}`,
+    );
+  }
 }
 
 async function main() {
@@ -307,6 +365,8 @@ async function main() {
     await page.getByRole('button', {name: 'Edit Night model', exact: true}).click();
     await page.getByRole('dialog', {name: 'Edit Night model', exact: true}).waitFor();
     await shotPair('model-edit');
+
+    await standsAboveSave(page, 'phone-check.md');
 
     assert.deepEqual(errors, []);
     await context.close();
