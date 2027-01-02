@@ -277,6 +277,9 @@ func checkFolders(ctx context.Context, s, before, running *settings) foldersView
 				report.Issues = append(pathIssues(key, found, report, view), overlapIssues(s, key, facts)...)
 				if key == "projects" { // A save does not make it. The first project in it does.
 					report.CanCreate = false
+					if found.entries > 0 && !found.marked {
+						report.Issues = append(report.Issues, folderIssue{"error", fmt.Sprintf("%s is not empty, and NightAgent did not make it. Choose an empty folder or a new name.", found.path)})
+					}
 				}
 				if used := folderPath(running, "archive"); key == "archive" && path != used && facts[used].real != found.real && contains(facts[used].real, found.real) {
 					report.Issues = append(report.Issues, folderIssue{"error", fmt.Sprintf("It is inside the History folder in use, %s, and NightAgent copies that one here. Choose a folder outside it.", used)})

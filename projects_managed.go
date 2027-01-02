@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -44,57 +46,69 @@ type projectsRule struct {
 	path   string
 	inside bool   // it may be inside path
 	text   string // what the setting must do
+	real   bool   // path has its links resolved already
 }
 
-func projectsRules(s *settings) []projectsRule {
+func projectsRules(s *settings, resolve func(string) string) []projectsRule {
 	rules := []projectsRule{
-		{folderPath(s, "share"), true, "must be a folder of its own, not folders.share or a folder around it"},
-		{configFolder(s), true, "must not be the folder of the configuration file or a folder around it"},
+		{path: folderPath(s, "share"), inside: true, text: "must be a folder of its own, not folders.share or a folder around it"},
+		{path: configFolder(s), inside: true, text: "must not be the folder of the configuration file or a folder around it"},
 	}
 	for _, key := range checkedFolders {
 		if path := folderPath(s, key); path != "" && key != "share" && key != "projects" {
-			rules = append(rules, projectsRule{path, false, "must be separate from folders." + key})
+			rules = append(rules, projectsRule{path: path, text: "must be separate from folders." + key})
 		}
 	}
-	for _, path := range secretFolders(s) {
-		rules = append(rules, projectsRule{path, false, "must be separate from the folder that holds keys for NightAgent"})
+	for _, path := range secretFoldersBy(s, resolve) {
+		rules = append(rules, projectsRule{path: path, text: "must be separate from the folder that holds keys for NightAgent"})
 	}
 	return rules
 }
 
 // checkedProjectsFolder is the full path of the projects folder when it is
-// apart from the other folders, compared as written and with links resolved.
+// apart from the other folders, compared as written and with links resolved. A
+// folder that does not answer counts as written, so that the settings still
+// load. managedFolder checks it again without that.
 func checkedProjectsFolder(s *settings) (string, error) {
-	return projectsFolderApart(s, projectsRules(s))
+	path, _, err := projectsFolderApart(s, projectsRules(s, resolvedInTime), resolvedInTime)
+	return path, err
 }
 
-func projectsFolderApart(s *settings, rules []projectsRule) (string, error) {
+// projectsFolderApart returns the full path of the projects folder, as written
+// and with its links resolved.
+func projectsFolderApart(s *settings, rules []projectsRule, resolve func(string) string) (path, real string, err error) {
 	if s.str("folders", "projects") == "" {
-		return "", errors.New("folders.projects must name a folder")
+		return "", "", errors.New("folders.projects must name a folder")
 	}
 	own := folderPath(s, "projects")
 	paths := []string{own}
 	for _, rule := range rules {
-		paths = append(paths, rule.path)
-	}
-	real := resolvedAll(paths)
-	for _, rule := range rules {
-		around := containsFold(own, rule.path) || containsFold(real[own], real[rule.path])
-		inside := containsFold(rule.path, own) || containsFold(real[rule.path], real[own])
-		if around || inside && !rule.inside {
-			return "", errors.New("folders.projects " + rule.text)
+		if !rule.real {
+			paths = append(paths, rule.path)
 		}
 	}
-	return own, nil
+	reals := resolvedAll(paths, resolve)
+	for _, rule := range rules {
+		other := rule.path
+		if !rule.real {
+			other = reals[rule.path]
+		}
+		around := containsFold(own, rule.path) || containsFold(reals[own], other)
+		inside := containsFold(rule.path, own) || containsFold(other, reals[own])
+		if around || inside && !rule.inside {
+			return "", "", errors.New("folders.projects " + rule.text)
+		}
+	}
+	return own, reals[own], nil
 }
 
-// resolvedAll is resolvedInTime for all paths at once, so that many folders on
-// a share that does not answer take no longer than one.
-func resolvedAll(paths []string) map[string]string {
+// resolvedAll resolves all paths at once, so that many folders on a share that
+// does not answer take no longer than one.
+func resolvedAll(paths []string, resolve func(string) string) map[string]string {
 	real := make([]string, len(paths))
 	var wait sync.WaitGroup
 	for i, path := range paths {
-		wait.Go(func() { real[i] = resolvedInTime(path) })
+		wait.Go(func() { real[i] = resolve(path) })
 	}
 	wait.Wait()
 	result := make(map[string]string, len(paths))
@@ -104,20 +118,44 @@ func resolvedAll(paths []string) map[string]string {
 	return result
 }
 
-// managedFolder is the path of the projects folder for a use of it. Then the
-// rules hold for the default folder too, and also for the folders of sources.
-func managedFolder(s *settings) (string, error) {
-	rules := projectsRules(s)
+// projectsFolderMarked says whether the folder has the mark, so that it is in
+// use also when nobody chose it. A folder that does not answer has none.
+func projectsFolderMarked(s *settings) bool {
+	path := filepath.Join(folderPath(s, "projects"), projectsMark)
+	ctx, cancel := context.WithTimeout(context.Background(), folderCheckTime)
+	defer cancel()
+	marked := false
+	err := folderWork.answer(ctx, "mark "+path, func() error {
+		info, err := os.Lstat(path)
+		marked = err == nil && info.Mode().IsRegular()
+		return nil
+	})
+	return err == nil && marked // marked belongs to the look, which can still run after an error
+}
+
+// managedFolder is the path of the projects folder for a use of it, as written
+// and with its links resolved. Then the rules hold for the default folder too,
+// and also for the folders of sources and of the projects that NightAgent did
+// not make. It waits for every folder that it compares: one that does not
+// answer must not count as apart. Only the folders of projects are not looked
+// at, because their links were resolved when they were saved.
+func managedFolder(s *settings, projects []project) (path, real string, err error) {
+	rules := projectsRules(s, resolvedFolder)
 	for _, config := range s.sourceList() {
 		for _, item := range sourcePaths(config, s) {
-			rules = append(rules, projectsRule{absolutePath(item.path), false, "must be separate from sources." + item.id + "." + item.key})
+			rules = append(rules, projectsRule{path: absolutePath(item.path), text: "must be separate from sources." + item.id + "." + item.key})
 		}
 	}
-	path, err := projectsFolderApart(s, rules)
-	if err != nil {
-		return "", rootUnavailable(fmt.Sprintf("The projects folder %s cannot be used: %v. Choose another folder for it in the settings.", folderPath(s, "projects"), err), err)
+	for _, p := range projects {
+		if !p.Managed && p.State != projectStateRemoved {
+			rules = append(rules, projectsRule{path: p.Path, text: "must be separate from the folder of the project " + p.Name, real: true})
+		}
 	}
-	return path, nil
+	path, real, err = projectsFolderApart(s, rules, resolvedFolder)
+	if err != nil {
+		return "", "", rootUnavailable(fmt.Sprintf("The projects folder %s cannot be used: %v. Choose another folder for it in the settings.", folderPath(s, "projects"), err), err)
+	}
+	return path, real, nil
 }
 
 var (
@@ -126,26 +164,30 @@ var (
 	errMarkOther    = errors.New("the projects folder has the mark of another list")
 	errRootNotEmpty = errors.New("the projects folder has files and no mark")
 	errRootTaken    = errors.New("the projects folder has files and a mark that no list knows")
+	errRootLink     = errors.New("the path of the projects folder has a link to nothing")
+	errRootMoved    = errors.New("the path of the projects folder changed during the check")
 )
 
 // openManagedRoot opens the projects folder for a change, when its mark has the
 // id of projects.json. It writes nothing. The caller works only through the
-// root, so that it stays in the folder that was checked, and closes it.
+// root, so that it stays in the folder that was checked, and closes it. The
+// caller also logs the error, because the answer leaves out the cause.
 //
 // The disk of the folder may not answer, so callers run this and managedRoot
 // inside inFolderTime. A call that is late can still end after that. When it
-// made the mark, the next managedRoot takes that mark.
-func openManagedRoot(s *settings, id string) (*os.Root, error) {
-	path, err := managedFolder(s)
+// made the mark, the next managedRoot takes that mark, and it never replaces
+// one that another call made meanwhile.
+func openManagedRoot(s *settings, disk projectsDisk) (*os.Root, error) {
+	path, real, err := managedFolder(s, disk.Projects)
 	if err != nil {
 		return nil, err
 	}
-	root, err := openRootFolder(path)
+	root, err := openRootFolder(path, real)
 	if err != nil {
 		return nil, knownRootRefused(path, err)
 	}
 	found, err := readProjectsMark(root)
-	if err == nil && found != id {
+	if err == nil && found != disk.RootID {
 		err = errMarkOther
 	}
 	if err != nil {
@@ -161,17 +203,17 @@ func openManagedRoot(s *settings, id string) (*os.Root, error) {
 // never replaced.
 func managedRoot(s *settings, disk projectsDisk) (*os.Root, projectsDisk, error) {
 	if disk.RootID != "" {
-		root, err := openManagedRoot(s, disk.RootID)
+		root, err := openManagedRoot(s, disk)
 		return root, disk, err
 	}
-	path, err := managedFolder(s)
+	path, real, err := managedFolder(s, disk.Projects)
 	if err != nil {
 		return nil, disk, err
 	}
-	if err = os.MkdirAll(path, 0750); err != nil {
+	if err = makeRootFolder(path, real); err != nil {
 		return nil, disk, newRootRefused(path, err)
 	}
-	root, err := openRootFolder(path)
+	root, err := openRootFolder(path, real)
 	if err != nil {
 		return nil, disk, newRootRefused(path, err)
 	}
@@ -184,17 +226,51 @@ func managedRoot(s *settings, disk projectsDisk) (*os.Root, projectsDisk, error)
 	return root, disk, nil
 }
 
-// openRootFolder looks before it opens, because the open of a pipe in the place
-// of the folder would wait for a writer.
-func openRootFolder(path string) (*os.Root, error) {
-	info, err := os.Stat(path)
+// makeRootFolder makes the folder when it is missing. The names of the folders
+// that it made are on the disk when it ends. Otherwise a power loss could leave
+// a list with the id of a folder that is gone.
+func makeRootFolder(path, real string) error {
+	if danglingLink(path) != "" {
+		return errRootLink
+	}
+	var made []string
+	for dir := real; ; dir = filepath.Dir(dir) {
+		if _, err := os.Lstat(dir); !errors.Is(err, fs.ErrNotExist) {
+			break
+		}
+		made = append(made, dir)
+	}
+	if err := os.MkdirAll(real, 0750); err != nil {
+		return err
+	}
+	for _, dir := range made {
+		if err := sharedSync(syncFolder(filepath.Dir(dir))); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// openRootFolder opens real, the folder that the rules were checked for, and
+// not what path leads to by then. It looks before it opens, because the open
+// of a pipe in the place of the folder would wait for a writer.
+func openRootFolder(path, real string) (*os.Root, error) {
+	info, err := os.Stat(real)
 	if err != nil {
 		return nil, err
 	}
 	if !info.IsDir() {
-		return nil, &fs.PathError{Op: "open", Path: path, Err: syscall.ENOTDIR}
+		return nil, &fs.PathError{Op: "open", Path: real, Err: syscall.ENOTDIR}
 	}
-	return os.OpenRoot(path)
+	root, err := os.OpenRoot(real)
+	if err != nil {
+		return nil, err
+	}
+	if resolvedFolder(path) != real || resolvedFolder(real) != real {
+		_ = root.Close()
+		return nil, errRootMoved
+	}
+	return root, nil
 }
 
 // readProjectsMark returns the id in the mark. Only a regular file is a mark,
@@ -233,10 +309,17 @@ func readProjectsMark(root *os.Root) (string, error) {
 	return id, nil
 }
 
+// firstMarks lets one first mark at a time be made, because all use the name
+// projectsMarkNew.
+var firstMarks sync.Mutex
+
 // firstProjectsMark returns the id of a folder that no list knows yet. It makes
-// the mark in an empty folder. A good mark that is alone was made by a call
-// that ended before the list was saved, so it is taken.
+// the mark in an empty folder. A good mark that is alone is taken, because a
+// call that ended before the list was saved leaves one. It can also be that of
+// another NightAgent with no project there; see docs/DECISIONS.md.
 func firstProjectsMark(root *os.Root) (string, error) {
+	firstMarks.Lock()
+	defer firstMarks.Unlock()
 	files, err := hasOtherFiles(root)
 	if err != nil {
 		return "", err
@@ -255,7 +338,7 @@ func firstProjectsMark(root *os.Root) (string, error) {
 		return "", err
 	}
 	// A mark that is taken may not be on the disk yet either.
-	if err = syncRoot(root); err != nil {
+	if err = sharedSync(syncRoot(root)); err != nil {
 		return "", err
 	}
 	return readProjectsMark(root)
@@ -276,8 +359,13 @@ func hasOtherFiles(root *os.Root) (bool, error) {
 	return slices.ContainsFunc(names, func(name string) bool { return name != projectsMark && name != projectsMarkNew }), nil
 }
 
+// linkMark gives the finished file the name of the mark. Tests replace it.
+var linkMark = func(root *os.Root) error { return root.Link(projectsMarkNew, projectsMark) }
+
 // writeProjectsMark makes a mark with a new id. The name of the mark appears
-// only when the whole file is on the disk.
+// only when the whole file is on the disk. A mark that appeared meanwhile stays
+// as it is, because a list can have its id, so the caller reads which one is
+// there.
 func writeProjectsMark(root *os.Root) error {
 	id := make([]byte, 16)
 	if _, err := rand.Read(id); err != nil {
@@ -297,7 +385,21 @@ func writeProjectsMark(root *os.Root) error {
 	if err = errors.Join(err, file.Close()); err != nil {
 		return err
 	}
-	return root.Rename(projectsMarkNew, projectsMark)
+	err = linkMark(root)
+	switch {
+	case errors.Is(err, fs.ErrExist):
+		err = nil
+	case errors.Is(err, syscall.EPERM), errors.Is(err, syscall.ENOTSUP), errors.Is(err, syscall.ENOSYS):
+		// This file system has no second names. Between this look and the rename
+		// only another NightAgent could make a mark.
+		if _, err = root.Lstat(projectsMark); errors.Is(err, fs.ErrNotExist) {
+			return root.Rename(projectsMarkNew, projectsMark)
+		}
+	}
+	if err != nil {
+		return err
+	}
+	return root.Remove(projectsMarkNew)
 }
 
 func syncRoot(root *os.Root) error {
@@ -337,6 +439,14 @@ func rootProblem(path string, err error) string {
 		return "The projects folder " + path + " is not empty, and NightAgent did not make it."
 	case errors.Is(err, errRootTaken):
 		return "The projects folder " + path + " belongs to another NightAgent, or to a list of projects that was lost."
+	case errors.Is(err, errRootLink):
+		return "The path of the projects folder " + path + " has a link to nothing in it."
+	case errors.Is(err, errRootMoved):
+		return "The path of the projects folder " + path + " changed while NightAgent looked at it."
+	case errors.Is(err, syscall.EROFS):
+		return "The disk of the projects folder " + path + " can only be read."
+	case errors.Is(err, syscall.ENOSPC), errors.Is(err, syscall.EDQUOT):
+		return "There is no space left for the projects folder " + path + "."
 	case errors.Is(err, fs.ErrNotExist):
 		return "The projects folder " + path + " does not exist."
 	case errors.Is(err, syscall.ENOTDIR):

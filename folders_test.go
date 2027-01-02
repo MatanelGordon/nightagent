@@ -322,6 +322,19 @@ func TestFoldersProjectsChosen(t *testing.T) {
 			}
 		})
 	}
+	// What the gate refuses later is refused here already.
+	full := t.TempDir()
+	write(t, filepath.Join(full, "mine.txt"), "mine")
+	if got := issueTexts(folderNamed(t, checkDraft(t, e, map[string]string{"projects": full}), "projects"), "error"); !strings.Contains(got, "is not empty") {
+		t.Errorf("a folder with files: %q", got)
+	}
+	if code, body := saveFolders(t, e, map[string]any{"projects": full}); code != 400 {
+		t.Errorf("a folder with files was saved: %d %s", code, body)
+	}
+	write(t, filepath.Join(full, projectsMark), strings.Repeat("a", 32)+"\n")
+	if got := folderNamed(t, checkDraft(t, e, map[string]string{"projects": full}), "projects"); len(got.Issues) != 0 {
+		t.Errorf("a folder with files and a mark: %+v", got.Issues)
+	}
 	view := checkDraft(t, e, map[string]string{"projects": outside})
 	if report := folderNamed(t, view, "projects"); len(report.Issues) != 0 || report.State != folderReady || view.Problem != "" {
 		t.Errorf("a folder elsewhere: %+v, %q", report, view.Problem)

@@ -452,16 +452,19 @@ The copy needs two things. The results folder stays the same, because its file `
 
 In a container, a folder outside the volumes is refused, because it is lost with the container. See [Docker](DOCKER.md#change-where-the-files-are). NightAgent knows from the image, or from the marks of Docker, Podman and Kubernetes, that it is in a container. `NIGHTAGENT_CONTAINER=no` turns this off, for a system container that is run like a machine.
 
+`folders.snapshot` says what happens to a prompt when a run takes it by its name. `move`, the default, takes it out of the inbox, so it runs once and only History keeps it. `keep` leaves it there too, so the next night runs it again; `copy` is another name for `keep`.
+
 ### The projects folder
 
-`folders.projects` is where NightAgent will make the folders of new projects and clone into. In this release nothing makes, moves or deletes a project folder yet, so the setting and the five below have no effect yet. They are there so that the rules of the folder are fixed before the first project is made.
+`folders.projects` is where NightAgent will make the folders of new projects and clone into. In this release nothing makes, moves or deletes a project folder yet, so the setting and the five below have no effect yet. They are there so that the rules of the folder are fixed before the first project is made. Only one rule counts already: an existing folder in the projects folder, or around it, cannot be added as a project. Another value for `folders.projects` frees the old place.
 
 - It is a name inside the Data folder, or a full path. A change needs a restart.
-- It must be apart from every other folder of NightAgent, in both directions and with links resolved. It may be inside the Data folder, as the default is, but it cannot be the Data folder or hold it. It cannot be or hold the configuration folder, or overlap a folder that holds keys of NightAgent. It is compared only when you set it (a value other than `projects`, or `NIGHTAGENT_FOLDERS_PROJECTS`) or when it is in use, so a settings file from an earlier release that has an inbox or another folder at `<share>/projects` still loads.
+- It must be apart from every other folder of NightAgent, in both directions and with links resolved. It may be inside the Data folder, as the default is, but it cannot be the Data folder or hold it. It cannot be or hold the configuration folder, or overlap a folder that holds keys of NightAgent. The folder of a project that NightAgent did not make must be apart from it too; that is checked when NightAgent uses the folder. It is compared only when you set it (a value other than `projects`, or `NIGHTAGENT_FOLDERS_PROJECTS`) or when it is in use, so a settings file from an earlier release that has an inbox or another folder at `<share>/projects` still loads.
 - NightAgent does not make it at the start or on a save. The first project that NightAgent makes will make it and write the hidden file `.nightagent-projects` in it, with a random id that `.projects/projects.json` also keeps as `managed_root_id`.
-- A folder that exists, has something in it and has no mark is refused. A folder that holds only a mark is taken over, because NightAgent may have stopped between writing the mark and saving the list. A folder with a mark and other files that the list does not know is refused.
+- A folder that exists, has something in it and has no mark is refused, also by a save in Settings that chooses it. A folder that holds only a mark is taken over, because NightAgent may have stopped between writing the mark and saving the list. A folder with a mark and other files that the list does not know is refused.
 - When the mark is missing or is another one, for example because a disk is not mounted, NightAgent makes and deletes nothing there.
 - To move the folder, stop NightAgent, move it together with the hidden file `.nightagent-projects`, change the setting and start again.
+- If the folder is lost for good, NightAgent does not start a new one by itself. Stop it, make an empty folder, and write the `managed_root_id` of `.projects/projects.json` and a line end into `.nightagent-projects` in it. Files that were lost stay lost; their projects stay in the list with a missing folder until you remove them.
 - The default is in the Data folder, so everyone who can read the share can read the code of the projects in it. Point it at a full path elsewhere if that matters.
 
 | Setting | Default | Allowed | Effect |
@@ -473,8 +476,6 @@ In a container, a folder outside the volumes is refused, because it is lost with
 | `projects.clone_timeout` | `10m` | `1m` to `2h` | The longest a clone may take. No effect until NightAgent can clone. |
 
 These apply without a restart. The variables are `NIGHTAGENT_FOLDERS_PROJECTS`, `NIGHTAGENT_PROJECTS_TEMPORARY_DAYS`, `NIGHTAGENT_PROJECTS_WARN_DAYS`, `NIGHTAGENT_PROJECTS_TRASH_DAYS`, `NIGHTAGENT_PROJECTS_MIN_FREE_GB` and `NIGHTAGENT_PROJECTS_CLONE_TIMEOUT`. Releases before this one refuse the section `projects` and the key `folders.projects`; see [Operations](OPERATIONS.md#go-back-to-an-earlier-release).
-
-`folders.snapshot` says what happens to a prompt when a run takes it by its name. `move`, the default, takes it out of the inbox, so it runs once and only History keeps it. `keep` leaves it there too, so the next night runs it again; `copy` is another name for `keep`.
 
 ### Prompt files
 

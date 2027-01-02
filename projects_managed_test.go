@@ -102,7 +102,7 @@ func TestManagedRoot(t *testing.T) {
 		if len(folderTexts(t, s.folder("projects"))) != 2 {
 			t.Errorf("more than the mark is in the folder: %v", folderTexts(t, s.folder("projects")))
 		}
-		again, err := openManagedRoot(s, disk.RootID)
+		again, err := openManagedRoot(s, disk)
 		must(t, err)
 		must(t, again.Close())
 		again, same, err := managedRoot(s, disk)
@@ -182,7 +182,7 @@ func TestManagedRoot(t *testing.T) {
 		"a link to nothing": {func(t *testing.T, folder string) {
 			must(t, os.Remove(folder))
 			must(t, os.Symlink(folder+"-gone", folder))
-		}, "cannot use"},
+		}, "link to nothing"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := quietSettings(t, nil)
@@ -214,6 +214,158 @@ func TestManagedRoot(t *testing.T) {
 			root, _, err := managedRoot(s, empty)
 			wantRootRefused(t, s, root, err, "NightAgent runs as "+serviceAccount())
 		})
+	}
+}
+
+// A mark that appears between the look and the write can be in a list already,
+// so it stays, on a file system with second names and on one without.
+func TestManagedRootFirstMark(t *testing.T) {
+	empty := projectsDisk{Version: projectsVersion}
+	link := linkMark
+	t.Cleanup(func() { linkMark = link })
+	for name, c := range map[string]struct {
+		fail    error // of the link
+		appears bool
+	}{
+		"another mark appears":               {nil, true},
+		"another mark appears without links": {syscall.EPERM, true},
+		"a file system without links":        {syscall.EPERM, false},
+		"a file system that knows no links":  {syscall.ENOTSUP, false},
+		"a file system with links":           {nil, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := quietSettings(t, nil)
+			linkMark = func(root *os.Root) error {
+				if c.appears {
+					write(t, filepath.Join(s.folder("projects"), projectsMark), testRootID+"\n")
+				}
+				if c.fail != nil {
+					return &os.LinkError{Op: "link", Err: c.fail}
+				}
+				return link(root)
+			}
+			root, disk, err := managedRoot(s, empty)
+			must(t, err)
+			must(t, root.Close())
+			if (disk.RootID == testRootID) != c.appears {
+				t.Errorf("the id is %s", disk.RootID)
+			}
+			if got := folderTexts(t, s.folder("projects"))[projectsMark]; got != disk.RootID+"\n" {
+				t.Errorf("the mark holds %q, the list %s", got, disk.RootID)
+			}
+		})
+	}
+	t.Run("a full disk", func(t *testing.T) {
+		s := quietSettings(t, nil)
+		linkMark = func(*os.Root) error { return &os.LinkError{Op: "link", Err: syscall.ENOSPC} }
+		root, _, err := managedRoot(s, empty)
+		wantRootRefused(t, s, root, err, "no space left")
+	})
+	t.Run("many first calls", func(t *testing.T) {
+		linkMark = link
+		s := quietSettings(t, nil)
+		ids := make(chan string, 8)
+		for range cap(ids) {
+			go func() {
+				root, disk, err := managedRoot(s, empty)
+				if err == nil {
+					err = root.Close()
+				}
+				if err != nil {
+					t.Error(err)
+				}
+				ids <- disk.RootID
+			}()
+		}
+		first := <-ids
+		for range cap(ids) - 1 {
+			if id := <-ids; id != first || id == "" {
+				t.Errorf("two first calls gave the ids %q and %q", first, id)
+			}
+		}
+	})
+}
+
+// The folder is compared with the folders of projects that NightAgent did not
+// make, and every link counts, also one that answers late.
+func TestManagedRootApart(t *testing.T) {
+	mine := func(path, state string, managed bool) projectsDisk {
+		p := newProject("shop", "Shop", path, time.Now())
+		p.State, p.Managed = state, managed
+		return projectsDisk{Version: projectsVersion, Projects: []project{p}}
+	}
+	for name, c := range map[string]struct {
+		place, state string // of the project, from the projects folder
+		managed      bool
+		refused      bool
+	}{
+		"the folder of a project":         {".", projectActive, false, true},
+		"inside the folder of a project":  {"..", projectActive, false, true},
+		"around the folder of a project":  {"in", projectActive, false, true},
+		"beside the folder of a project":  {"../shop", projectActive, false, false},
+		"the folder of a removed project": {".", projectStateRemoved, false, false},
+		"a project that NightAgent made":  {"shop/work", projectActive, true, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := quietSettings(t, func(c config) {
+				c["folders"]["projects"] = filepath.Join(resolvedFolder(t.TempDir()), "code", "managed")
+			})
+			folder := s.folder("projects")
+			must(t, os.MkdirAll(folder, 0750))
+			disk := mine(filepath.Join(folder, c.place), c.state, c.managed)
+			root, _, err := managedRoot(s, disk)
+			if !c.refused {
+				must(t, err)
+				must(t, root.Close())
+				return
+			}
+			wantRootRefused(t, s, root, err, "the folder of the project Shop")
+			write(t, filepath.Join(folder, projectsMark), testRootID+"\n")
+			disk.RootID = testRootID
+			root, err = openManagedRoot(s, disk)
+			wantRootRefused(t, s, root, err, "the folder of the project Shop")
+		})
+	}
+	t.Run("a link that the settings could not follow", func(t *testing.T) {
+		base := resolvedFolder(t.TempDir())
+		inbox, alias := filepath.Join(base, "drop"), filepath.Join(base, "code")
+		must(t, os.MkdirAll(filepath.Join(inbox, "code"), 0750))
+		must(t, os.Symlink(filepath.Join(inbox, "code"), alias))
+		release := make(chan struct{})
+		defer close(release)
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+		defer cancel()
+		_ = folderWork.answer(ctx, "resolve "+alias, func() error { <-release; return nil })
+		s := quietSettings(t, func(c config) { c["folders"]["projects"], c["folders"]["inbox"] = alias, inbox })
+		root, _, err := managedRoot(s, projectsDisk{Version: projectsVersion})
+		wantRootRefused(t, s, root, err, "must be separate from folders.inbox")
+		if files, err := os.ReadDir(filepath.Join(inbox, "code")); err != nil || len(files) != 0 {
+			t.Errorf("the inbox got %v, %v", files, err)
+		}
+	})
+	t.Run("a path that changed after the check", func(t *testing.T) {
+		base := resolvedFolder(t.TempDir())
+		must(t, os.Mkdir(filepath.Join(base, "one"), 0750))
+		must(t, os.Mkdir(filepath.Join(base, "two"), 0750))
+		must(t, os.Symlink(filepath.Join(base, "two"), filepath.Join(base, "code")))
+		if root, err := openRootFolder(filepath.Join(base, "code"), filepath.Join(base, "one")); root != nil || !errors.Is(err, errRootMoved) {
+			t.Errorf("root %v, error %v", root, err)
+		}
+	})
+}
+
+// A source cannot be put in the default folder once NightAgent uses it.
+func TestProjectsFolderMarkedSource(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "nightagent.yaml")
+	write(t, file, "sources:\n  - id: team\n    kind: folder\n    path: share\n    inbox: projects/web-shop/work\n")
+	if _, err := loadSettings(file); err != nil {
+		t.Fatalf("a default folder that is not in use refuses a source: %v", err)
+	}
+	folder := filepath.Join(filepath.Dir(file), "share", "projects")
+	must(t, os.MkdirAll(folder, 0750))
+	write(t, filepath.Join(folder, projectsMark), testRootID+"\n")
+	if _, err := loadSettings(file); err == nil || !strings.HasPrefix(err.Error(), "sources.team.inbox must be separate from folders.projects") {
+		t.Errorf("error = %v", err)
 	}
 }
 
@@ -268,7 +420,7 @@ func TestManagedRootMark(t *testing.T) {
 			var root *os.Root
 			var disk projectsDisk
 			var err error
-			soon(t, func() { root, err = openManagedRoot(s, testRootID) })
+			soon(t, func() { root, err = openManagedRoot(s, projectsDisk{Version: projectsVersion, RootID: testRootID}) })
 			wantRootRefused(t, s, root, err, c.part)
 			wantRootRefused(t, s, root, err, "Check that the disk is mounted")
 			soon(t, func() {
@@ -284,10 +436,11 @@ func TestManagedRootMark(t *testing.T) {
 		})
 	}
 	t.Run("no id in the list", func(t *testing.T) {
+		empty := projectsDisk{Version: projectsVersion}
 		s := quietSettings(t, nil)
 		must(t, os.Mkdir(s.folder("projects"), 0750))
 		write(t, filepath.Join(s.folder("projects"), projectsMark), testRootID+"\n")
-		root, err := openManagedRoot(s, "")
+		root, err := openManagedRoot(s, empty)
 		wantRootRefused(t, s, root, err, "another ID")
 	})
 }
