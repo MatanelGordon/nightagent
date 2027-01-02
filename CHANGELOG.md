@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- The panel of the Queue is at least 280 px high on a desktop, so one step no longer stands in a narrow strip; it grows with its content, and on a phone the cards stand one under the other as before. In a list, a card shows the whole sentence about what its step waits for and up to two lines of the prompt or the answer, in place of one line cut short; the cards of the Flow view keep their size.
+- The panel of the Queue is at least 280 px high on a desktop, so one step no longer stands in a narrow strip; it grows with its content, and on a phone the cards stand one under the other as before. In a list, a card shows whole where its step stands or what it waits for, and up to two lines of the prompt or the answer, in place of one line cut short; the cards of the Flow view keep their size.
 - **Add a prompt** names its three sources **New prompt**, **Upload** and **Drafts**; before, "Write" stood above the editor's own tab **Write**, and "Drafts/Shares" named one list with two words.
 - The count of **Drafts** follows at once when a run takes prompts from there; for some seconds the same prompts were counted in **Queue** and in **Drafts**.
 - A message box opens above the Save bar of Settings with room for the three boxes that can follow it; on a phone the third and the fourth covered **Discard** and **Save**.

@@ -45,7 +45,8 @@ export function floor(seen: View): number {
 // The usual place: low, at the left edge of the page beside the navigation.
 export function home(box: Size, seen: View): Point {
   const page = document.getElementById('main')?.getBoundingClientRect().left ?? 0;
-  return { x: page + 2 * EDGE, y: floor(seen) - FOLLOWING * STEP.y - box.height };
+  // In a low view it begins at the top edge: the boxes that follow step down from there, each at a place of its own.
+  return { x: page + 2 * EDGE, y: Math.max(seen.y + EDGE, floor(seen) - FOLLOWING * STEP.y - box.height) };
 }
 
 export function stepped(from: Point, step: number): Point {

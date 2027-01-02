@@ -75,6 +75,19 @@ describe('the place of a message box', () => {
     expect(home(box, phone).y).toBe(844 - 64 - 3 * STEP.y - box.height);
   });
 
+  it('begins inside a low view with a bar, so that the boxes that follow keep a place of their own', () => {
+    const low = { x: 0, y: 0, width: 512, height: 288 };
+    bar(154);
+    const start = home(box, low);
+    expect(start.y).toBe(EDGE);
+    const taken: Array<{ x: number; y: number }> = [];
+    for (const step of [0, 1, 2, 3]) {
+      expect(freeStep(start, box, low, taken)).toBe(step);
+      taken.push(clamp(stepped(start, step), box, low));
+    }
+    expect(home(box, { ...low, y: 40 }).y).toBe(40 + EDGE);
+  });
+
   it('takes the highest of two bars', () => {
     bar(780);
     bar(710);
