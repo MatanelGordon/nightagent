@@ -11,7 +11,7 @@ Every record in NightAgent's log files names one of the events below. [LOGS.md](
 - Names of fields end in their unit: `_ms`, `_s`, `_at` (a time in UTC), `_bytes`. Others are counts, names or words.
 - `debug` events are written only when `logs.level` is `debug`. `service.*` events are written at every level.
 
-123 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [Projects](#projects) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Activity page](#the-chat-of-the-activity-page) · [Schedules](#schedules) · [MCP and hooks](#mcp-and-hooks) · [The log itself](#the-log-itself) · [source](#source) · [ui](#ui) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
+127 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [Projects](#projects) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Activity page](#the-chat-of-the-activity-page) · [Schedules](#schedules) · [MCP and hooks](#mcp-and-hooks) · [The log itself](#the-log-itself) · [source](#source) · [ui](#ui) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
 
 ## Service and web server
 
@@ -851,13 +851,13 @@ What to do: Read err and correct the projects folder. Then press Try again, or r
 
 ### `project.expiring`
 
-**info**. A warning of a temporary project began, because nobody worked in it for a while. It is written once for each warning. This release only warns: it moves and deletes nothing.
+**info**. A warning of a temporary project began, because nobody worked in it for a while. It is written once for each warning. After the end and a whole warning the folder goes to the trash, from where it can be restored.
 
 | Field | Meaning |
 |---|---|
 | `project` | The ID of the project. |
 | `expires_at` | When its days without activity end. |
-| `trash_at` | The earliest time at which a later release could move it to the trash. |
+| `trash_at` | The earliest time at which its folder goes to the trash. |
 | `bytes` | The size of the files in its folders. |
 | `files` | How many files they have. |
 
@@ -875,13 +875,55 @@ What to do: Read why. time: check that the disk answers, or move files out of th
 
 ### `project.held`
 
-**info**. The time of a temporary project is over, a whole warning has passed, and something keeps the project. The service looks once an hour. It writes one event for each reason when it finds it, and another one when the reason went away and came back, or when the time of the project is over anew. This release moves and deletes nothing, also without a reason.
+**info**. The time of a temporary project is over, a whole warning has passed, and something keeps the project. The service looks once an hour. It writes one event for each reason when it finds it, and another one when the reason went away and came back, or when the time of the project is over anew. Without a reason the folder goes to the trash, from where it can be restored. It is also written when the service ends a move that the user began and the folder could not go.
 
 | Field | Meaning |
 |---|---|
 | `project` | The ID of the project. |
-| `why` | mark (the projects folder cannot be used, or its mark is not the one of the list), replaced (the folder is gone, is not the one that NightAgent made for the project, or is not in the projects folder of the settings), unreadable (something in the folder, or the list of mounted disks, could not be read), time (the look at the folder took more than 60 seconds, or an earlier one still hangs), mounted (another disk or folder is mounted in the folder), git (there is a git repository in it, which NightAgent does not check yet), in_use (an unfinished run, a prompt of the chain or a schedule uses it, also a schedule that is off), unknown (NightAgent cannot know whether something uses it) or busy (a download, a push or a clone works in it). |
-| `problem` (optional) | What could not be read or was not as it must be: for mark, replaced, unreadable, time and unknown. |
+| `why` | mark (the projects folder cannot be used, or its mark is not the one of the list), replaced (the folder is gone, is not the one that NightAgent made for the project, or is not in the projects folder of the settings), unreadable (something in the folder, or the list of mounted disks, could not be read), time (the look at the folder took more than 60 seconds, or an earlier one still hangs), mounted (another disk or folder is mounted in the folder), git (there is a git repository in it, which NightAgent does not check yet), in_use (an unfinished run, a prompt of the chain or a schedule uses it, also a schedule that is off), unknown (NightAgent cannot know whether something uses it), busy (a download, a push or a clone works in it), changed (the folder was not the same after its move to the trash, so it went back), not_moved (the folder could not be moved) or name_taken (the folder was not the same after its move, and it stays in the trash because something else has its old name). |
+| `problem` (optional) | What could not be read or was not as it must be: for mark, replaced, unreadable, time, unknown, changed, not_moved and name_taken. |
+
+### `project.trashed`
+
+**info**. The folder of a project was moved to the folder .trash in the projects folder, and checked there again. No prompt can use the project until it is restored. This release does not delete it.
+
+| Field | Meaning |
+|---|---|
+| `project` | The ID of the project. |
+| `bytes` | The size of its files. |
+| `files` | How many files it has. |
+| `why` | expired (the time of a temporary project was over) or user (the user moved it there). |
+| `delete_at` | The earliest time at which a later release can delete it. |
+
+### `project.restored`
+
+**info**. The folder of a project came back from the trash. The days of a temporary project start again.
+
+| Field | Meaning |
+|---|---|
+| `project` | The ID of the project. |
+
+### `project.kept`
+
+**info**. A temporary project became one that stays.
+
+| Field | Meaning |
+|---|---|
+| `project` | The ID of the project. |
+| `was_expiring` | Whether a warning stood. |
+
+### `project.delete_failed`
+
+**warn**. The folder of a project could not be moved to the trash, or a move to or from the trash began and could not be ended. The service tries again within the hour.
+
+What to do: Check the permissions of the projects folder.
+
+| Field | Meaning |
+|---|---|
+| `project` | The ID of the project. |
+| `path` | The folder of the project outside the trash. |
+| `stage` | Where it stopped: move (the folder did not go), root (the projects folder cannot be used), look (it is not known where the folder is, or whether it is still the same), back (the folder could not go back), sync (the disk did not confirm the move) or save (the list of projects could not be saved). |
+| `err` | The full error text, at most 2,000 characters. |
 
 ### `project.unavailable`
 
@@ -905,7 +947,7 @@ What to do: Check the free space and permissions of the results folder, then res
 | Field | Meaning |
 |---|---|
 | `file` | The projects.json file. |
-| `action` | add, change, remove, retry, start when a start finished what the last stop cut short, sweep when the hourly look at the temporary projects was to be saved, or run when the time of the last run of a project was to be saved. |
+| `action` | add, change, remove, retry, trash, restore, keep, start when a start finished what the last stop cut short, sweep when the hourly look at the temporary projects was to be saved, or run when the time of the last run of a project was to be saved. |
 | `err` | The full error text, at most 2,000 characters. |
 
 ### `project.state_failed`

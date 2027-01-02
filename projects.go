@@ -43,7 +43,9 @@ type project struct {
 	LastRunAt *time.Time `json:"last_run_at,omitempty"`
 	// Clock is what the sweeps know of a temporary project (projects_clock.go). Only
 	// NightAgent sets it, no answer has it, and a change replaces the pointer.
-	Clock   *projectClock `json:"clock,omitempty"`
+	Clock *projectClock `json:"clock,omitempty"`
+	// Trash is where the folder is in the trash (projects_trash.go). No answer has it.
+	Trash   *projectTrash `json:"trash,omitempty"`
 	Created time.Time     `json:"created"`
 	Edited  time.Time     `json:"edited"`
 }
@@ -83,6 +85,24 @@ type projectClock struct {
 	Held []string `json:"held,omitempty"`
 }
 
+// projectTrash is what is known of a folder in the trash, or on its way there or
+// back. It is never changed in place, and it is nil outside the trash.
+type projectTrash struct {
+	Name string `json:"name"` // of the box in .trash: the ID, a hyphen and 16 small hex digits
+	Why  string `json:"why"`  // expired or user
+	// Print is the print of the walk before the move (projects_clock.go). The box must
+	// still have it after the move, and again before a later release deletes it.
+	Print string    `json:"print"`
+	Bytes int64     `json:"bytes"`
+	Files int64     `json:"files"`
+	At    time.Time `json:"at"` // when the move began, and then when it ended
+	// Stays says that the box could not go back because its old name was taken. It
+	// waits for a decision of the user and is never deleted by itself.
+	Stays bool `json:"stays,omitempty"`
+	// Restoring says that a restore began and has not ended.
+	Restoring bool `json:"restoring,omitempty"`
+}
+
 type projectWarning struct {
 	At     time.Time `json:"at"`      // when this warning began, later by the time in which nobody could see it
 	SeenAt time.Time `json:"seen_at"` // the last sweep that saw it
@@ -94,6 +114,8 @@ const (
 	projectCreating     = "creating"
 	projectFailed       = "failed"
 	projectActive       = "active"
+	projectTrashing     = "trashing"
+	projectDeleting     = "deleting"
 	projectStateRemoved = "removed"
 	projectStateTrashed = "trashed"
 	projectNormal       = "normal"
@@ -103,7 +125,7 @@ const (
 )
 
 var (
-	projectStates    = []string{projectCreating, projectFailed, projectActive, "trashing", "trashed", "deleting", "removed"}
+	projectStates    = []string{projectCreating, projectFailed, projectActive, projectTrashing, projectStateTrashed, projectDeleting, projectStateRemoved}
 	projectDecisions = []string{"strict", projectNormal, "loose"}
 	projectOrigins   = []string{projectFromFolder, projectFromNothing, projectFromClone}
 )

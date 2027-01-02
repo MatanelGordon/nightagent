@@ -215,7 +215,7 @@ func (e *engine) makeProject(w http.ResponseWriter, r *http.Request, action stri
 		respondError(w, r, issue)
 	default:
 		emitProjectCreated(ended, time.Since(started))
-		respondAdded(w, projectAdded{projectItems(r.Context(), []project{ended}, warnDaysOf(s))[0], []string{}}, status)
+		respondAdded(w, projectAdded{projectItems(r.Context(), []project{ended}, s)[0], []string{}}, status)
 	}
 }
 

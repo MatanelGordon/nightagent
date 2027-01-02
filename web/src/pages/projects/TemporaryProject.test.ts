@@ -23,7 +23,7 @@ function serve(settings: Response | Error, ...bodies: Array<Response | Promise<R
 const configured = (days: number, warn: number) => json({ values: { projects: { temporary_days: days, warn_days: warn } } });
 const posts = (fetcher: ReturnType<typeof serve>, method = 'POST') => fetcher.mock.calls.filter((call) => call[1]?.method === method).map((call) => JSON.parse(String(call[1]?.body)));
 const root = '/home/night/projects';
-const help = (warn: string) => `You get a warning ${warn} before the end. This release only warns: it moves and deletes nothing.`;
+const help = (warn: string) => `You get a warning ${warn} before the end. After the end the folder moves to the trash, from where it can come back.`;
 
 async function newSheet() {
   const user = userEvent.setup();

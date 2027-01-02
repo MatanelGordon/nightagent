@@ -15,8 +15,9 @@ import (
 	"time"
 )
 
-// What keeps the folder of a project where it is. Nothing here moves, changes or
-// writes anything in the projects folder, and every doubt is a reason to stay.
+// What keeps the folder of a project where it is. projects_trash.go moves it when
+// nothing does. Nothing here moves, changes or writes anything in the projects
+// folder, and every doubt is a reason to stay.
 
 // The words of the reasons. They are stored and written as project.held, so none may
 // get another meaning.
@@ -36,12 +37,18 @@ const (
 	heldInUse   = "in_use"
 	heldUnknown = "unknown" // what uses it cannot be known
 	heldBusy    = "busy"    // a download, push or clone works on its folder
+
+	// These three come from the move to the trash (projects_trash.go).
+	heldChanged   = "changed"    // it was not the same after the move, so it went back
+	heldNotMoved  = "not_moved"  // the rename, or the folder .trash, did not work
+	heldNameTaken = "name_taken" // it could not go back, so it stays in the trash
 )
 
 // heldOrder is the order of the words in a check.
 var heldOrder = []string{
 	heldNotManaged, heldNotTemporary, heldMachine, heldNotActive, heldMark, heldReplaced, heldUnreadable, heldSlow,
 	heldMounted, heldGit, heldInUse, heldUnknown, heldBusy,
+	heldChanged, heldNotMoved, heldNameTaken,
 }
 
 var (
@@ -238,6 +245,18 @@ func (e *engine) heldByUse(id string) []projectHold {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.heldNow(id, found, schedules)
+}
+
+// projectUseNow is what uses a project by the files of this moment, for a refusal.
+// The caller does not hold e.mu.
+func (e *engine) projectUseNow(id string) *projectUse {
+	schedules := e.holdSchedules()
+	defer schedules.release()
+	uses, found := &projectUses{byID: map[string]*projectUse{}}, e.readProjectTexts()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.addAllUsers(uses, found, schedules)
+	return uses.of(id)
 }
 
 // heldNow are the reasons that can come at any moment: what uses the project, a

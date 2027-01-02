@@ -188,7 +188,9 @@ func TestProjectSweepHeldNewWarning(t *testing.T) {
 	for name, works := range map[string]bool{"the second walk works": true, "both walks fail": false} {
 		t.Run(name, func(t *testing.T) {
 			c := newClockTest(t, 7, nil)
+			ends := c.works()
 			c.over()
+			ends()
 			walks := 0
 			c.atWalk(func(name string) error {
 				if name != "work" {
@@ -204,7 +206,7 @@ func TestProjectSweepHeldNewWarning(t *testing.T) {
 			})
 			c.sweep(7*day + time.Hour)
 			begun := len(c.got.named("project.expiring"))
-			if clock := savedProject(t, c.s, "shop").Clock; walks != 2 || clock.failed() == works || (begun == 2) != works || c.told() != "" {
+			if clock := savedProject(t, c.s, "shop").Clock; walks != 2 || clock.failed() == works || (begun == 2) != works || c.told() != "busy" {
 				t.Errorf("after %d walks %d warnings began, and the clock is %+v", walks, begun, clock)
 			}
 		})
@@ -214,13 +216,15 @@ func TestProjectSweepHeldNewWarning(t *testing.T) {
 // A check whose walk fails is a failed try only when one was due.
 func TestProjectSweepHeldUnmeasured(t *testing.T) {
 	c := newClockTest(t, 7, nil)
+	ends := c.works()
 	c.over()
+	ends()
 	c.measures(false)
 	c.hours(7*day+time.Hour, 7*day+23*time.Hour)
 	if failed := c.got.named("project.measure_failed"); len(failed) != 0 {
 		t.Errorf("within a day it failed %d times", len(failed))
 	}
-	c.wantTold("within a day", "unreadable", "unreadable")
+	c.wantTold("within a day", "busy unreadable", "unreadable")
 	if held := c.status().Held; len(held) != 1 || !strings.Contains(held[0], "When NightAgent last looked") {
 		t.Errorf("within a day it is held by %q", held)
 	}
@@ -232,7 +236,7 @@ func TestProjectSweepHeldUnmeasured(t *testing.T) {
 	if held := c.status().Held; len(held) != 1 || !strings.Contains(held[0], "could not read the whole folder") {
 		t.Errorf("after the failed try it is held by %q", held)
 	}
-	c.wantTold("after two days", "unreadable", "unreadable")
+	c.wantTold("after two days", "busy unreadable", "unreadable")
 }
 
 // Every word that a sweep can store has its own sentence, as long as the time is over.
@@ -241,7 +245,7 @@ func TestProjectSweepHeldStatus(t *testing.T) {
 	c.folder("shop", "work", ".git")
 	datedBox(t, c.box(), clockStart)
 	c.over()
-	words := []string{"mark", "replaced", "unreadable", "time", "mounted", "git", "in_use", "unknown", "busy"}
+	words := []string{"mark", "replaced", "unreadable", "time", "mounted", "git", "in_use", "unknown", "busy", "changed", "not_moved"}
 	stored := func(words ...string) {
 		c.entry(func(p *project) {
 			clock := *p.Clock

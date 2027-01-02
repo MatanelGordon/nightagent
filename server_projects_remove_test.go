@@ -165,7 +165,7 @@ func TestProjectsRemoveBody(t *testing.T) {
 		code, field    string
 	}{
 		{"trash of a folder that is not managed", "shop", `{"files":"trash"}`, 409, "not_managed", "files"},
-		{"trash of a managed folder", "made", `{"files":"trash"}`, 422, "invalid_project", "files"},
+		{"trash of a managed folder without a box", "made", `{"files":"trash"}`, 409, "not_managed", "files"},
 		{"another word", "shop", `{"files":"delete"}`, 422, "invalid_project", "files"},
 		{"an empty word", "shop", `{"files":""}`, 422, "invalid_project", "files"},
 		{"an unknown field", "shop", `{"files":"keep","force":true}`, 400, "invalid_request", ""},

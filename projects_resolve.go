@@ -151,7 +151,7 @@ func projectStateProblem(state string) *projectProblem {
 	switch state {
 	case projectStateRemoved:
 		return &projectProblem{why: "removed", text: "it was removed"}
-	case "trashing", projectStateTrashed, "deleting":
+	case projectTrashing, projectStateTrashed, projectDeleting:
 		return &projectProblem{why: "trashed", text: "it is in the trash"}
 	}
 	return &projectProblem{why: "not_ready", text: "it is not ready"}

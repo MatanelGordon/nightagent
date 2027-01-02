@@ -6,7 +6,7 @@ export type Problems = Partial<Record<'from' | 'path' | 'name' | 'id' | 'descrip
 export const daysWords = 'A whole number from 1 to 365.';
 export const daysAreValid = (days: string) => /^\d+$/.test(days.trim()) && Number(days.trim()) >= 1 && Number(days.trim()) <= 365;
 // "1 day before" or "2 days before", for the help under the days of a temporary project.
-export const warnWords = (warn: number) => `You get a warning ${warn === 1 ? '1 day' : `${warn} days`} before the end. This release only warns: it moves and deletes nothing.`;
+export const warnWords = (warn: number) => `You get a warning ${warn === 1 ? '1 day' : `${warn} days`} before the end. After the end the folder moves to the trash, from where it can come back.`;
 export const temporaryHelp = 'NightAgent warns you when nobody has used it for some days.';
 
 export const idWords = 'Small letters, digits and dashes, starting with a letter.';

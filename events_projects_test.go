@@ -15,13 +15,17 @@ var _ = registerEventLines(
 	"project.expiring info project expires_at trash_at bytes files",
 	"project.measure_failed warn project why",
 	"project.held info project why problem?",
+	"project.trashed info project bytes files why delete_at",
+	"project.restored info project",
+	"project.kept info project was_expiring",
+	"project.delete_failed warn project path stage",
 	"project.unavailable warn project why path?",
 	"project.save_failed error file action",
 	"project.state_failed error file",
 )
 
 func init() {
-	for _, name := range []string{"project.created", "project.create_failed", "project.changed", "project.removed", "project.expiring", "project.measure_failed", "project.held", "project.unavailable", "project.save_failed", "project.state_failed"} {
+	for _, name := range []string{"project.created", "project.create_failed", "project.changed", "project.removed", "project.expiring", "project.measure_failed", "project.held", "project.trashed", "project.restored", "project.kept", "project.delete_failed", "project.unavailable", "project.save_failed", "project.state_failed"} {
 		newerThanNight[name] = true
 	}
 }
@@ -63,6 +67,22 @@ var _ = addEventCases(
 		c := newClockTest(t, 7, nil)
 		c.folder("shop", "work", ".git")
 		datedBox(t, c.box(), clockStart)
+		c.over()
+	}},
+	eventCase{event: "project.trashed", cause: func(t *testing.T, got *capturedEvents) {
+		newClockTest(t, 7, nil).over()
+	}},
+	eventCase{event: "project.restored", cause: func(t *testing.T, got *capturedEvents) {
+		c := newClockTest(t, 7, nil)
+		c.inTrash()
+		c.ask("restore")
+	}},
+	eventCase{event: "project.kept", cause: func(t *testing.T, got *capturedEvents) {
+		newClockTest(t, 7, nil).ask("keep")
+	}},
+	eventCase{event: "project.delete_failed", cause: func(t *testing.T, got *capturedEvents) {
+		c := newClockTest(t, 7, nil)
+		write(t, c.under(trashFolder), "mine")
 		c.over()
 	}},
 	eventCase{event: "project.unavailable", cause: func(t *testing.T, got *capturedEvents) {
