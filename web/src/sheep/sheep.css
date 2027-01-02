@@ -1,0 +1,36 @@
+/* The hidden sheep page: plain CSS on the shared tokens (Tailwind does not read src/sheep). Type sizes 12/14/16/20/24 only. */
+.sheep-page {
+  position: fixed; inset: 0; z-index: 100; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; box-sizing: border-box;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  color: var(--color-fg); background: radial-gradient(120% 90% at 80% 0%, var(--color-ink-800), var(--color-ink-950) 70%);
+  animation: sheep-in 180ms ease-out both;
+}
+.sheep-page:focus { outline: none; }
+.sheep-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 16px; border-bottom: 1px solid var(--color-line); }
+.sheep-title { margin: 0; font-size: 20px; font-weight: 600; }
+.sheep-count { margin: 0; font-size: 14px; color: var(--color-muted); }
+.sheep-count strong { color: var(--color-fg); font-variant-numeric: tabular-nums; }
+.sheep-tools { display: flex; align-items: center; gap: 12px; margin-left: auto; }
+.sheep-sound { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--color-muted); }
+.sheep-back {
+  min-width: 44px; min-height: 44px; padding: 0 16px; border: 1px solid var(--color-line-strong); border-radius: 8px;
+  font: inherit; font-size: 14px; font-weight: 600; color: var(--color-accent-ink); background: var(--color-accent); cursor: pointer;
+}
+.sheep-back:hover { background: var(--color-accent-hi); }
+.sheep-stage { position: relative; min-height: 0; overflow: hidden; }
+.sheep-stage canvas, .sheep-flat { display: block; width: 100%; height: 100%; }
+.sheep-flat text { font-size: 12px; }
+.sheep-rest { position: absolute; left: 16px; right: 16px; top: 12px; margin: 0; font-size: 14px; color: var(--color-muted); }
+.sheep-flock { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 0; padding: 12px 16px 16px; list-style: none; border-top: 1px solid var(--color-line); }
+.sheep-poke {
+  min-width: 44px; min-height: 44px; padding: 0 12px; border: 1px solid var(--color-line-strong); border-radius: 8px;
+  font: inherit; font-size: 14px; color: var(--color-fg); background: var(--color-ink-800); cursor: pointer;
+}
+.sheep-poke:hover { background: var(--color-ink-700); }
+.sheep-poke[data-level='0'] { border-color: var(--color-line); }
+.sheep-poke:not([data-level='0']) { border-width: 2px; padding: 0 11px; }
+.sheep-page :is(button, [tabindex]):focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.sheep-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.sheep-hit { cursor: pointer; }
+@keyframes sheep-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .sheep-page { animation: none; } }

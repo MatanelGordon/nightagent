@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The moon in the corner has something to show you when you cannot sleep.
 - **The built-in look is now the night palette:** deep blue-black surfaces, moonlight whites and a cool accent. The earlier look stays available as the theme `themes/dusk.css`.
 - **A new NightAgent icon:** a crescent that holds a terminal prompt, in the rail and as the favicon, clear down to 16 px. Generated reports keep the earlier look for now.
 - **One step can have several next steps.** They start together when it ends, side by side while lanes are free ("Prompts at once"), and the others follow in queue order as **Waiting for a free lane**. A failed step affects only the steps behind it.

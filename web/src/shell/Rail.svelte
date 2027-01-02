@@ -8,11 +8,18 @@
   export let online: boolean | undefined = undefined;
 
   // The narrow rail shows icons alone, so each one carries its name as a tooltip.
+  // The logo opens a hidden page. It stays a link, so a modified or middle click still follows it; the sheep load only on a press.
+  function logo(event: MouseEvent) {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    void import('../sheep/open').then((sheep) => sheep.openSheep()).catch(() => { window.location.hash = firstPage; });
+  }
+
   $: service = `Service ${online === undefined ? 'checking' : online ? 'online' : 'offline'}`;
 </script>
 
 <aside class="hidden border-r border-line bg-ink-850 tab:sticky tab:top-0 tab:flex tab:h-screen tab:flex-col tab:gap-6 tab:px-3 tab:py-4" aria-label="Main">
-  <a href={firstPage} class="flex h-9 items-center gap-2.5 px-1.5" aria-label="NightAgent" title="NightAgent">
+  <a href={firstPage} class="flex h-9 items-center gap-2.5 px-1.5" aria-label="NightAgent" title="NightAgent" on:click={logo}>
     <span class="grid size-8 place-items-center rounded-[max(0px,calc(var(--radius-panel)-1px))] border border-accent/35 bg-accent/15 text-fg"><Icon name="moon-mark" size="size-5" /></span>
     <span class="hidden font-display text-base font-bold tracking-tight desk:inline">NightAgent</span>
   </a>
