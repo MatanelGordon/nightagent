@@ -239,9 +239,7 @@ func TestProjectResolveAgain(t *testing.T) {
 	first := p.attempt(t.Context())
 	harnessGiven(t, first)
 	moved := projectFolderIn(t, p.s, "moved")
-	if response := putProject(t, p.e, "shop", changeBody("Web shop", moved, nil)); response.Code != 200 {
-		t.Fatalf("PUT: %d %s", response.Code, response.Body)
-	}
+	p.setProjects(shopAt(moved)) // as an edit by hand does: PUT refuses it while the run is unfinished
 	p.in.session = first.session
 	second := p.attempt(t.Context())
 	if got, want := harnessGiven(t, second), "Parent answers\n\nWork"; second.session == first.session || got != want {

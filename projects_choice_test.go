@@ -149,7 +149,7 @@ func TestProjectChoiceRemovedMeanwhile(t *testing.T) {
 			before := *hook
 			t.Cleanup(func() { *hook = before })
 			*hook = func() { listedAs(e, inState(folder, projectStateRemoved)) }
-			wantProjectRefused(t, queueCall(t, e, "POST", "/api/queue", queueUpload("cart.md", "Work", choose(`{"use":"project","id":"shop"}`))), 422, "invalid_prompt", "it was removed")
+			wantProjectRefused(t, queueCall(t, e, "POST", "/api/queue", queueUpload("cart.md", "Work", choose(`{"use":"project","id":"shop"}`))), 409, "not_ready", "it was removed")
 			wantNothingQueued(t, e)
 		})
 	}

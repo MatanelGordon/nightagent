@@ -150,6 +150,13 @@ func (e *engine) addToQueue(ctx context.Context, add queueAddition) (queueAdditi
 		}
 		options[i] = candidates[i].options
 	}
+	e.mu.Lock()
+	err = e.projectsListed(candidates...)
+	usable := e.projectsUsable(options...)
+	e.mu.Unlock()
+	if err != nil {
+		return queueAdditionResult{}, err
+	}
 	queueSourceRead()
 	for {
 		e.mu.Lock()
@@ -175,7 +182,7 @@ func (e *engine) addToQueue(ctx context.Context, add queueAddition) (queueAdditi
 		}
 		e.mu.Lock()
 		if err = e.checkQueueRun(input.RequireRun); err == nil {
-			err = e.projectsListed(candidates...)
+			err = e.projectsGone(usable)
 		}
 		if err != nil || input.DryRun {
 			e.mu.Unlock()
