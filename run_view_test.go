@@ -66,3 +66,26 @@ func TestRunViewWaitsForLane(t *testing.T) {
 		t.Errorf("run.json: %s", saved)
 	}
 }
+
+// TestRunViewProject: a step gives its project, whether or not a step of the
+// run waits for something.
+func TestRunViewProject(t *testing.T) {
+	p := newPlaceRun(t, promptWith("project: shop", "Work"), nil)
+	for name, waits := range map[string]bool{"without waits_for": false, "with waits_for": true} {
+		t.Run(name, func(t *testing.T) {
+			locked(p.e, p.j.run, func(r *run) {
+				r.Steps[0].Status = "running"
+				p.e.folderWaits[p.j] = waits
+			})
+			run := queueWant(t, queueCall(t, p.e, http.MethodGet, "/api/runs/"+p.j.run, ""), http.StatusOK, "")
+			step := run["steps"].([]any)[0].(map[string]any)
+			if _, given := step["waits_for"]; given != waits {
+				t.Fatalf("waits_for is given: %t, want %t", given, waits)
+			}
+			pin, _ := step["project"].(map[string]any)
+			if pin["id"] != "shop" || pin["name"] != "Web shop" || pin["machine"] != "" || pin["path"] != p.folder {
+				t.Errorf("the project of the step is %v", step["project"])
+			}
+		})
+	}
+}

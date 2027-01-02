@@ -190,6 +190,9 @@ func startedFields(s *settings, p *step, harness, session, note string) fields {
 	if note != "" {
 		f["note"] = note
 	}
+	if p.Project != nil {
+		f["project"] = p.Project.ID
+	}
 	return f
 }
 

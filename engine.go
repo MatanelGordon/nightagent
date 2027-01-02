@@ -80,6 +80,9 @@ type step struct {
 	// FailedParents are the steps it waited for that had failed when its first
 	// session started (parent_saved.go).
 	FailedParents []failedParent `json:"failed_parents,omitempty"`
+	// Project is the project that the prompt names, and the folder of it that the
+	// saved session worked in (projects_pin.go). A change replaces the pointer.
+	Project *stepProject `json:"project,omitempty"`
 }
 
 // rerunOf names the step of an earlier run whose archived prompt a step runs
@@ -131,8 +134,9 @@ type engine struct {
 	// taken before mu, which is not held while a folder is looked at.
 	folderSaves sync.Mutex
 
-	// projectSaves lets one request at a time change projects.json. mu is not
-	// held while the file is written or a folder of a project is looked at.
+	// projectSaves lets one request or attempt at a time change projects.json. It
+	// is taken before mu, which is not held while the file is written or a
+	// folder of a project is looked at.
 	projectSaves sync.Mutex
 	// projects is projects.json as it was read and saved, and projectsFault is
 	// why it cannot be used until a restart; both under mu.

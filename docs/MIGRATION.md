@@ -939,7 +939,7 @@ EOF
 
 **A usage limit fails the step instead of waiting.** The message does not match `budget.patterns`. Add its wording to the list.
 
-**A step started over instead of continuing.** The harness no longer had the session, or the harness changed in between. NightAgent then starts a new session in the same working folder. The step's log says `Previous session is unavailable`, or the timeline names the new harness.
+**A step started over instead of continuing.** The harness no longer had the session, or the harness changed in between. NightAgent then starts a new session in the same working folder. The step's log says `Previous session is unavailable`, or the timeline names the new harness. Or the folder of the project changed: the timeline then says so, and the new session works in the new folder. See [What a step records](PROJECTS.md#what-a-step-records).
 
 **`fatal: detected dubious ownership in repository`**. The repository belongs to another user than `nightagent`. Give the service account access to it, or ask the user whether to add the folder to that account's Git `safe.directory`.
 

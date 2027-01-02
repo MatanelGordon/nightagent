@@ -32,7 +32,7 @@ run.resumed info
 run.recovered warn steps? reports?
 run.state_failed error folds file
 run.overview_failed warn folds file
-step.started info chain attempt harness model? resuming note? source?
+step.started info chain attempt harness model? resuming note? project? source?
 step.done info duration_s attempts waits commits? files_changed? answer_bytes source?
 step.waiting warn exit_code? waits retry_at source?
 step.retrying warn phase git? exit_code? failures max_retries retry_at last_lines? source?

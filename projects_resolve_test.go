@@ -228,9 +228,14 @@ func TestProjectResolveReadOnly(t *testing.T) {
 }
 
 // The project is looked up at each attempt: one whose folder changed between
-// two attempts is used with the new folder, also for a session that goes on.
+// two attempts is used with the new folder, and with a new session, which gets
+// what every new session is told.
 func TestProjectResolveAgain(t *testing.T) {
+	previous := makeJoinNote
+	t.Cleanup(func() { makeJoinNote = previous })
+	makeJoinNote = func(*settings, []stepRef, map[string]string) (string, error) { return "Parent answers", nil }
 	p := newPlaceRun(t, promptWith("project: shop", "Work"), nil)
+	p.in.parents = inRun(p.j.run, "1b-one.md", "1c-two.md")
 	first := p.attempt(t.Context())
 	harnessGiven(t, first)
 	moved := projectFolderIn(t, p.s, "moved")
@@ -238,8 +243,9 @@ func TestProjectResolveAgain(t *testing.T) {
 		t.Fatalf("PUT: %d %s", response.Code, response.Body)
 	}
 	p.in.session = first.session
-	if o := p.attempt(t.Context()); o.err != nil || o.session != first.session {
-		t.Fatalf("the second attempt: session %q, %v", o.session, o.err)
+	second := p.attempt(t.Context())
+	if got, want := harnessGiven(t, second), "Parent answers\n\nWork"; second.session == first.session || got != want {
+		t.Errorf("session %q after %q was given %q, want a new one with %q", second.session, first.session, got, want)
 	}
 	if got := workedIn(t); !reflect.DeepEqual(got, []string{p.folder, moved}) {
 		t.Errorf("the harness worked in %v, want %s and %s", got, p.folder, moved)
@@ -288,6 +294,10 @@ func TestProjectResolveLostSession(t *testing.T) {
 		if got := workedIn(t); !reflect.DeepEqual(got, []string{p.folder, moved}) {
 			t.Errorf("the harness worked in %v", got)
 		}
+		if q := p.step(); movedNotes(&q) != 0 {
+			t.Errorf("the session was lost and then dropped too: %+v", q.Events)
+		}
+		wantPin(t, "the step", p.step().Project, stepProject{ID: "shop", Name: "Web shop", Path: moved, Inode: inodeAt(t, moved)})
 	})
 }
 
@@ -344,7 +354,7 @@ func TestProjectWithoutProjectLooksAtNothing(t *testing.T) {
 		"project:\nworkdir: no": filepath.Join(filepath.Dir(p.s.file), "no"),
 	} {
 		_, options, _ := parseMarkdown([]byte(promptWith(front, "Work")))
-		if got, err := p.e.attemptWorkdir(t.Context(), p.s, where{}, options); err != nil || got != want {
+		if got, err := p.e.attemptWorkdir(t.Context(), p.s, job{}, &attemptInput{}, options); err != nil || got != want {
 			t.Errorf("%q: %q, %v, want %q", front, got, err, want)
 		}
 	}

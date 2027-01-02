@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -134,15 +135,81 @@ const (
 }`
 )
 
+// pinnedRun is runBeforeProjects whose first step worked in a project, and
+// whose second one names a project that is gone.
+var pinnedRun = strings.Replace(strings.Replace(runBeforeProjects, `      "requires_success": false
+    },`, `      "requires_success": false,
+      "project": {
+        "id": "shop",
+        "name": "Web shop",
+        "machine": "",
+        "path": "/srv/shop",
+        "inode": 18446744073709551615
+      }
+    },`, 1), `      "requires_success": true
+    }
+  ],`, `      "requires_success": true,
+      "project": {
+        "id": "gone",
+        "name": "",
+        "machine": "",
+        "path": "",
+        "problem": "there is no project with this ID"
+      }
+    }
+  ],`, 1)
+
+// projectsBeforeRuns is a projects.json without last_run_at.
+const projectsBeforeRuns = `{
+  "version": 1,
+  "projects": [
+    {
+      "id": "shop",
+      "name": "Web shop",
+      "machine": "",
+      "path": "/srv/shop",
+      "description": "",
+      "context": "",
+      "decisions": "normal",
+      "defaults": {
+        "model": "",
+        "timeout": "",
+        "max_retries": null,
+        "extra_args": []
+      },
+      "one_at_a_time": true,
+      "managed": false,
+      "origin": {
+        "kind": "folder"
+      },
+      "temporary": null,
+      "state": "active",
+      "created": "2026-12-19T07:00:00Z",
+      "edited": "2026-12-19T07:00:00Z"
+    }
+  ]
+}`
+
 // A queue and a run of the release before are loaded, and saved again with the
-// same bytes: the project of a prompt is only in its text.
+// same bytes, and so is a run whose steps have a project.
 func TestProjectUpgrade(t *testing.T) {
+	if strings.Count(pinnedRun, `"project": {`) != 2 {
+		t.Fatal("pinnedRun does not have its two projects")
+	}
+	t.Run("a run without a project", func(t *testing.T) { keepsItsBytes(t, runBeforeProjects) })
+	t.Run("a run with projects", func(t *testing.T) { keepsItsBytes(t, pinnedRun) })
+}
+
+// keepsItsBytes loads and saves the run, the queue and the projects.
+func keepsItsBytes(t *testing.T, runJSON string) {
+	t.Helper()
 	s := quietSettings(t, nil)
 	const id = "2026-12-19_0724"
 	state := filepath.Join(s.folder("results"), id, ".state")
 	must(t, os.MkdirAll(state, 0750))
 	must(t, os.MkdirAll(filepath.Join(s.folder("responses"), id), 0750))
-	write(t, filepath.Join(state, "run.json"), runBeforeProjects)
+	write(t, filepath.Join(state, "run.json"), runJSON)
+	projectsFileOf(t, s, projectsBeforeRuns)
 	write(t, queuePath(s), queueBeforeProjects)
 	for entry, text := range map[string]string{"0000000000000001": "Check the logs.\n", "0000000000000002": "Then report.\n"} {
 		must(t, os.MkdirAll(filepath.Join(queueDir(s), entry), 0700))
@@ -165,5 +232,8 @@ func TestProjectUpgrade(t *testing.T) {
 	must(t, writeQueue(s, e.queue))
 	locked(e, id, func(r *run) { must(t, e.persist(r)) })
 	same(queuePath(s), queueBeforeProjects)
-	same(e.statePath(id), runBeforeProjects)
+	same(e.statePath(id), runJSON)
+	must(t, os.Remove(projectsPath(s)))
+	must(t, writeProjects(s, e.projects))
+	same(projectsPath(s), projectsBeforeRuns)
 }

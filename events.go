@@ -298,6 +298,7 @@ var (
 			field("model?", "The model asked for, if one is set"),
 			field("resuming", "Whether the attempt continues the saved session"),
 			field("note?", "Why a new session was needed"),
+			field("project?", "The ID of the project that the prompt names, if it names one"),
 			sourceOfStep,
 		}})
 	stepDone = define(eventDef{Name: "step.done", Level: "info",
@@ -411,9 +412,9 @@ var (
 		Hint:    "Nothing to do. The step continues after the start.",
 		Fields:  []fieldDef{field("attempt", "The attempt that was stopped"), sourceOfStep}})
 	stepSessionLost = define(eventDef{Name: "step.session_lost", Level: "warn",
-		Meaning: "The saved session is gone, so the step starts over",
-		Hint:    "Nothing to do. What the earlier session had in mind is gone, its files are still there.",
-		Fields:  []fieldDef{field("harness", "The harness that lost it"), sourceOfStep}})
+		Meaning: "The saved session is gone, or it worked in another folder than the project has now, so the step starts over",
+		Hint:    "Usually nothing to do. What the earlier session had in mind is gone, its files are still there. If the folder of the project was replaced, check that it is the right one: those files are in the old folder.",
+		Fields:  []fieldDef{field("harness", "The harness that lost the session, or that gets a new one because the folder is another one"), sourceOfStep}})
 	stepDiffFailed = define(eventDef{Name: "step.diff_failed", Level: "warn", Retired: true,
 		Meaning: "The commits or the diff could not be read or saved. The answer is not affected",
 		Hint:    "Look at the branch with Git.",

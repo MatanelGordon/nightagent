@@ -30,7 +30,7 @@ var (
 	projectSaveFailed = define(eventDef{Name: "project.save_failed", Level: "error",
 		Meaning: "A change of the projects could not be saved, so no project changes until NightAgent is restarted",
 		Hint:    "Check the free space and permissions of the results folder, then restart NightAgent.",
-		Fields:  []fieldDef{field("file", "The projects.json file"), field("action", "add, change or remove")}})
+		Fields:  []fieldDef{field("file", "The projects.json file"), field("action", "add, change, remove, or run when the time of the last run of a project was to be saved")}})
 	projectStateFailed = define(eventDef{Name: "project.state_failed", Level: "error",
 		Meaning: "The saved projects could not be loaded or were invalid, so no project changes",
 		Hint:    "Fix the file and restart. Until then no project changes and nothing is deleted.",

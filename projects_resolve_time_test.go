@@ -18,7 +18,7 @@ func TestProjectLookTogether(t *testing.T) {
 	done := make(chan error, steps)
 	for n := range steps {
 		go func() {
-			folder, err := p.e.attemptWorkdir(context.Background(), p.s, where{Run: "r", Step: string(rune('a' + n))}, p.in.options)
+			folder, err := p.e.attemptWorkdir(context.Background(), p.s, job{"r", string(rune('a' + n))}, &attemptInput{}, p.in.options)
 			if err == nil && folder != p.folder {
 				err = errors.New("the folder is " + folder)
 			}
@@ -43,7 +43,7 @@ func TestProjectLookStuck(t *testing.T) {
 	shortProjectLook(t, 20*time.Millisecond)
 	asked, answers := blockedProjectLook(t)
 	find := func(front string) (string, error) {
-		return p.e.attemptWorkdir(t.Context(), p.s, where{Run: "r", Step: "a"}, optionsOf(t, promptWith(front, "Work")))
+		return p.e.attemptWorkdir(t.Context(), p.s, job{"r", "a"}, &attemptInput{}, optionsOf(t, promptWith(front, "Work")))
 	}
 	for range 3 {
 		if _, err := find("project: shop"); err == nil || !strings.Contains(err.Error(), "did not answer within 40ms") {
