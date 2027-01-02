@@ -27,6 +27,11 @@ describe('PhoneTabs', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
+  it('marks the bar as the floor of the message boxes', () => {
+    render(PhoneTabs, { route });
+    expect(screen.getByRole('navigation', { name: 'Main' })).toHaveAttribute('data-notice-floor');
+  });
+
   it('lists Settings alone in More: Projects is one of its sections', async () => {
     render(PhoneTabs, { route });
     await userEvent.setup().click(screen.getByRole('button', { name: 'More' }));

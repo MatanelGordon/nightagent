@@ -87,6 +87,22 @@ describe('SettingsPage', () => {
     expect(await screen.findByText('Prompts come from the inbox only')).toBeVisible();
   });
 
+  it('lets the description of a section wrap in the list on a phone', async () => {
+    render(SettingsPage);
+    await screen.findByRole('heading', { name: 'Working hours' });
+    const tab = within(screen.getByRole('navigation', { name: 'Settings sections' })).getAllByRole('tab')[0];
+    const description = tab.querySelector('.text-faint')!;
+    expect(description.textContent?.length).toBeGreaterThan(10);
+    expect(description).not.toHaveClass('truncate');
+    expect(tab).toHaveClass('max-tab:py-2');
+  });
+
+  it('marks the Save bar as the floor of the message boxes', async () => {
+    render(SettingsPage);
+    await screen.findByRole('heading', { name: 'Working hours' });
+    expect(screen.getByRole('region', { name: 'Save settings' })).toHaveAttribute('data-notice-floor');
+  });
+
   it('opens LLM models at its address', async () => {
     window.location.hash = '#settings/models';
     render(SettingsPage);

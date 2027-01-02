@@ -82,9 +82,9 @@ The order is only for display: it writes `priority` and leaves the list in the
 file as it is. If the environment sets a `priority` that would have to change,
 the order cannot be saved.
 
-On **Prompts › Add a prompt**, **Write** saves a named Markdown prompt in
+On **Prompts › Add a prompt**, **New prompt** saves a named Markdown prompt in
 Drafts before it is queued or run. **Upload** uses a Markdown prompt directly
-or saves it with **Save draft**. **Drafts/Shares** searches Drafts and
+or saves it with **Save draft**. **Drafts** searches Drafts and
 enabled shares and buckets, grouped by source.
 For a prompt already in Drafts or a share, **Save draft** is available only
 after the list confirms that no copy is queued and no start takes the prompt
