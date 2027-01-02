@@ -131,6 +131,13 @@ func TestSourceOriginalsLeftByARefusedClaim(t *testing.T) {
 	}
 }
 
+// foundCut says whether the first start after a cut is the one that finds it. A cut
+// after the last answer of a start harms nothing there, and a busy machine can start
+// again before the pool sees that its connection is gone. Only that one may fail.
+func foundCut(cut bool, again int, err error) bool {
+	return cut && again == 0 && strings.Contains(err.Error(), "EOF")
+}
+
 // The connection is lost at any question of the start that runs the copy. Each
 // text runs once, and nothing stays.
 func TestSourceOriginalsLeftByALostConnection(t *testing.T) {
@@ -146,10 +153,10 @@ func TestSourceOriginalsLeftByALostConnection(t *testing.T) {
 			cut := reached()
 			server.hook(nil, nil)
 			server.onLook(nil)
-			for range 3 {
+			for again := range 3 {
 				ran, err := start()
-				if err != nil && !nothingToStart(err) {
-					t.Fatalf("cut at %d, done %t: %v", number, done, err)
+				if err != nil && !nothingToStart(err) && !foundCut(cut, again, err) {
+					t.Fatalf("cut at %d, done %t, start %d after it: %v", number, done, again, err)
 				}
 				all = append(all, ran...)
 			}
@@ -194,9 +201,9 @@ func TestSourceOriginalsLeftByACutRemoval(t *testing.T) {
 					t.Fatalf("the start without a cut = %v", err)
 				}
 				all = append(all, ran...)
-				for range 3 {
-					if ran, err = start(); err != nil && !nothingToStart(err) {
-						t.Fatalf("cut at %d, done %t: %v", number, done, err)
+				for again := range 3 {
+					if ran, err = start(); err != nil && !nothingToStart(err) && !foundCut(cut, again, err) {
+						t.Fatalf("cut at %d, done %t, start %d after it: %v", number, done, again, err)
 					}
 					all = append(all, ran...)
 				}
