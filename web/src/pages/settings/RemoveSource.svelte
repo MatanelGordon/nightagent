@@ -86,5 +86,6 @@
   {/if}
   {#if copies}<p class="mt-3 text-warn">{plural(copies, 'answer')} not copied back yet will not be copied. You can still read {copies === 1 ? 'it' : 'them'} in NightAgent.</p>{/if}
   {#if gaveUp}<p class="mt-3 text-warn">{plural(gaveUp, 'answer')} that NightAgent stopped trying to copy will not be copied either. You can still read {gaveUp === 1 ? 'it' : 'them'} in NightAgent.</p>{/if}
+  {#if source.status.publishing}<p class="mt-3 text-warn">A copy that is running now may not finish, and it is not tried again.</p>{/if}
   <svelte:fragment slot="actions"><button type="button" class="btn" data-autofocus disabled={busy} on:click={close}>Keep the source</button><button type="button" class="btn-danger" disabled={busy || !queue} on:click={remove}>{busy ? 'Removing…' : 'Remove source'}</button></svelte:fragment>
 </Dialog>

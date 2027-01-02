@@ -53,8 +53,8 @@ type step struct {
 	// Source is the source ID the prompt came from; "" for folders.inbox,
 	// recurring runs and runs from before sources.
 	Source string `json:"source,omitempty"`
-	// SourceDigest is the digest of the prompt as it was taken from Source. A file
-	// of its name that is found claimed after a crash ran only when it has this
+	// SourceDigest is the digest of the text of a prompt from Source that this step
+	// has, which can be one that was edited in the chain. A file of its name that is found claimed after a crash ran only when it has this
 	// text. It pins nothing: Digest does that.
 	SourceDigest string `json:"source_digest,omitempty"`
 	// File is the prompt's name in its source; "" means the same as Name.
@@ -314,10 +314,12 @@ func (e *engine) recover() error {
 					publishes++
 				} else if p.Publish.State == "publishing" {
 					// The service ended without a stop: how long it was off is not
-					// known, so the first failure is dropped. Tries still bound the row.
+					// known, so the first failure is dropped. The try counts, so a row
+					// ends even when every try of it is cut by a crash.
 					p.Publish.State = "queued"
 					p.Publish.Next = time.Now()
 					p.Publish.First = time.Time{}
+					p.Publish.Tries++
 					publishes++
 				} else if p.Publish.State == "failed" {
 					// One more try after a restart, for a password put right in the

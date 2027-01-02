@@ -305,6 +305,13 @@ describe('copies that NightAgent stopped trying', () => {
     expect(dialog).toHaveTextContent('3 answers that NightAgent stopped trying to copy will not be copied either. You can still read them in NightAgent.');
   });
 
+  it('a copy that is running is named too, since the removal ends it for good', async () => {
+    server.state.items = [share, { ...team, status: { health: 'ok' as const, publishing: 1, copies_waiting: 0, copies_failed: 0 } }, lab];
+    render(SourcesSettings);
+    const dialog = await openRemoval();
+    expect(dialog).toHaveTextContent('A copy that is running now may not finish, and it is not tried again.');
+  });
+
   it('are named in the sheet, and the switch-off dialog does not promise that they are copied by themselves', async () => {
     server.state.items = [share, gaveUp, lab];
     render(SourcesSettings);

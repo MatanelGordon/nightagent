@@ -161,6 +161,10 @@ func (e *engine) launchPublish(src source, j job, sourceID string, publish *publ
 				p.Publish.Next = time.Time{}
 				gaveUp = true
 			}
+		} else if e.copyHasNewPlace(src, sourceID) {
+			// The answers are at the place from before the change. They go to the new one too.
+			p.Publish.State, p.Publish.Next, p.Publish.Error = "queued", ended, ""
+			p.Publish.Tries, p.Publish.First = 0, time.Time{}
 		} else {
 			p.Publish.State = "done"
 			p.Publish.Next = time.Time{}
@@ -192,6 +196,20 @@ func (e *engine) launchPublish(src source, j job, sourceID string, publish *publ
 		}
 		e.notify()
 	}()
+}
+
+// copyHasNewPlace says whether the connection of a source that still takes answers
+// changed since src made a copy.
+func (e *engine) copyHasNewPlace(src source, sourceID string) bool {
+	current, ok := e.currentSources().byID[sourceID]
+	if !ok {
+		return false
+	}
+	if outputs, _ := current.Config().Fields["outputs"].(string); outputs == "" {
+		return false
+	}
+	changed, err := sourceConnectionChanged(src.Config(), current.Config())
+	return err == nil && changed
 }
 
 // skipOverdue moves the first failure on by the time since the try was due, in

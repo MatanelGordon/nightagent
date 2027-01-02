@@ -86,6 +86,7 @@ func resetStep(p *step, now time.Time) {
 	p.Report = ""
 	p.ReportNext = time.Time{}
 	p.Page = false
+	p.Publish = nil // its answer is gone, so there is nothing to copy until the next one
 }
 
 // control does what the operator asked for a run or a step. A change is saved
