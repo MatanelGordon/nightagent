@@ -7,6 +7,9 @@ import { chat, database, hooks, row } from './page-test-data';
 type Answer = { columns: string[]; rows: (string | number)[][]; more: boolean; ms: number };
 const stepAnswer: Answer = { columns: ['started', 'finished', 'session'], rows: [[1, 2, 'kept']], more: false, ms: 0 };
 const sessionCount: Answer = { columns: ['count(*)'], rows: [[1]], more: false, ms: 0 };
+const ids: Answer = { columns: ['id'], rows: [[2]], more: false, ms: 0 };
+const sqlFilter = { sql: 'select id from logs where id = 2' };
+const query = (sql: string, options?: { owner?: string }) => Promise.resolve(options?.owner === 'sql' ? ids : sql.includes('from steps') ? stepAnswer : sessionCount);
 const failedFilter = { run: '2026-12-21_2239', step: '1a-check.md', events: ['session.tool_failed'] };
 const said = /The command that failed in the session of 1a-check/;
 const frame = () => screen.getByRole('region', { name: 'Activity' });
@@ -142,8 +145,8 @@ describe('Activity page races', () => {
     const fetcher = vi.fn(async () => Response.json({ rows: 0, bytes: 0, events: [], runs: [] }));
     render(LogsPage, { controlsOpen: true, engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
     await waitFor(() => expect(frame()).toHaveAttribute('data-scope-loaded', 'true'));
-    const gates: { pass: () => void; fail: () => void }[] = [];
-    vi.mocked(db.view).mockImplementation(() => new Promise((resolve, reject) => { gates.push({ pass: () => resolve({ count: 1 }), fail: () => reject(new Error('no')) }); }));
+    const gates: { pass: () => void; fail: (error?: unknown) => void }[] = [];
+    vi.mocked(db.view).mockImplementation(() => new Promise((resolve, reject) => { gates.push({ pass: () => resolve({ count: 1 }), fail: (error: unknown = new Error('no')) => reject(error) }); }));
     return { db, page, gates };
   }
   const box = (name: RegExp) => screen.getByRole('checkbox', { name, hidden: true }) as HTMLInputElement;
@@ -181,23 +184,104 @@ describe('Activity page races', () => {
     await waitFor(() => expect(page.setFilter).toHaveBeenLastCalledWith({ text: 'boom!' }));
   });
 
+  // The SQL panel asks like a person would: write a query, run it, press Show in list.
+  async function sqlRows() {
+    await fireEvent.click(screen.getByRole('tab', { name: 'SQL' }));
+    await fireEvent.input(document.querySelector<HTMLTextAreaElement>('#logs-sql-text')!, { target: { value: sqlFilter.sql } });
+    await fireEvent.click(screen.getByRole('button', { name: /^Run/ }));
+    return await screen.findByRole('button', { name: 'Show in list' });
+  }
+
   it('does not draw Failed commands over a filter set by SQL or Ask', async () => {
     window.history.replaceState(null, '', '#activity');
     let answerStep!: (answer: Answer) => void;
     const step = new Promise<Answer>((resolve) => { answerStep = resolve; });
-    const db = database([row(2)], { query: vi.fn(async (sql: string) => sql.includes('from steps') ? step : sessionCount), view: vi.fn(async () => ({ count: 1 })) });
+    const db = database([row(2)], { query: vi.fn((sql: string, options?: { owner?: string }) => sql.includes('from steps') ? step : query(sql, options)), view: vi.fn(async () => ({ count: 1 })) });
     const page = hooks(db);
     const fetcher = vi.fn(async () => Response.json({ rows: 0, bytes: 0, events: [], runs: [] }));
     render(LogsPage, { controlsOpen: true, engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
     await fireEvent.click(await screen.findByText('message 2'));
     await fireEvent.click(await screen.findByRole('button', { name: 'Failed commands of this step' }));
 
-    await page.setFilter({ sql: 'select id from logs where id = 2' });
+    await fireEvent.click(await sqlRows());
     answerStep(stepAnswer);
     await step;
     await settle();
+    expect(page.setFilter).toHaveBeenLastCalledWith(sqlFilter);
     expect(page.setFilter).not.toHaveBeenCalledWith(failedFilter);
     expect(screen.queryByText(said)).toBeNull();
+  });
+
+  it('lets Failed commands win over a filter of SQL that is still out when it is pressed', async () => {
+    const { db, page, gates } = await opened();
+    let answerStep!: () => void;
+    const step = new Promise<Answer>((resolve) => { answerStep = () => resolve(stepAnswer); });
+    vi.mocked(db.query).mockImplementation(((sql: string, options?: { owner?: string }) => sql.includes('from steps') ? step : query(sql, options)) as never);
+    await fireEvent.click(await sqlRows());
+    expect(gates).toHaveLength(1);
+    await fireEvent.click(screen.getByRole('tab', { name: 'List' }));
+    await fireEvent.click(await screen.findByText('message 2'));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Failed commands of this step' }));
+
+    // The read of the step waits behind the query of SQL, so SQL answers first.
+    gates[0].pass();
+    await settle();
+    answerStep();
+    await waitFor(() => expect(gates).toHaveLength(2));
+    gates[1].pass();
+    await settle();
+    expect(page.setFilter).toHaveBeenLastCalledWith(failedFilter);
+    expect(screen.getByText(said)).toBeVisible();
+  });
+
+  it('does not draw Failed commands over rows that SQL asked for while it read the session', async () => {
+    const { db, page, gates } = await opened();
+    let count!: () => void;
+    const held = new Promise<Answer>((resolve) => { count = () => resolve(sessionCount); });
+    vi.mocked(db.query).mockImplementation(((sql: string, options?: { owner?: string }) => sql.includes('ref like') ? held : query(sql, options)) as never);
+    await fireEvent.click(await screen.findByText('message 2'));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Failed commands of this step' }));
+    await fireEvent.click(await sqlRows());
+    expect(gates).toHaveLength(1);
+
+    // The session count answers while the filter of SQL is still out.
+    count();
+    await settle();
+    expect(page.setFilter).not.toHaveBeenCalledWith(failedFilter);
+    gates[0].pass();
+    await settle();
+    expect(page.setFilter).toHaveBeenLastCalledWith(sqlFilter);
+    expect(page.setFilter).not.toHaveBeenCalledWith(failedFilter);
+    expect(screen.queryByText(said)).toBeNull();
+  });
+
+  it('keeps a filter of SQL that was asked during the last part of a range', async () => {
+    window.history.replaceState(null, '', '#activity');
+    let answerSql!: () => void;
+    const held = new Promise<{ count: number }>((resolve) => { answerSql = () => resolve({ count: 1 }); });
+    const db = database([row(2)], { query: vi.fn(query as never), view: vi.fn(async (filter: { sql?: string }) => filter.sql ? held : { count: 1 }) as never });
+    const page = hooks(db);
+    const fetcher = vi.fn(async () => Response.json({ rows: 0, bytes: 0, events: [], runs: [] }));
+    render(LogsPage, { controlsOpen: true, engineFactory: () => ({ db, page, chat: chat as never }), fetcher, poll: false });
+    await waitFor(() => expect(frame()).toHaveAttribute('data-scope-loaded', 'true'));
+    const show = await sqlRows();
+    let finish!: () => void;
+    vi.mocked(db.load).mockImplementation(async (range) => {
+      db.state.range = range;
+      await new Promise<void>((resolve) => { finish = resolve; });
+      return { rows: 1, damaged: 0, reason: null };
+    });
+    await userEvent.setup().selectOptions(screen.getByRole('combobox', { name: 'Range' }), 'week');
+    await waitFor(() => expect(finish).toBeDefined());
+
+    // SQL asks while the range still loads; its answer is still out when the range ends.
+    await fireEvent.click(show);
+    finish();
+    await settle();
+    answerSql();
+    await waitFor(() => expect(frame()).toHaveAttribute('aria-busy', 'false'));
+    await settle();
+    expect(page.setFilter).toHaveBeenLastCalledWith(sqlFilter);
   });
 
   it('does not wait for a filter that failed', async () => {
@@ -213,6 +297,51 @@ describe('Activity page races', () => {
     void page.setFilter({ events: ['step.started'] });
     gates[2].pass();
     await waitFor(() => expect(box(/^step\.failed/).checked).toBe(false));
+    expect(box(/^step\.started/).checked).toBe(true);
+  });
+
+  it('puts the controls back on the filter of the rows when a newer filter fails', async () => {
+    const { page, gates } = await opened();
+    await fireEvent.click(screen.getByText(/^Events/));
+    await fireEvent.click(box(/^step\.started/));
+    await fireEvent.click(box(/^step\.failed/));
+    gates[0].pass();
+    await settle();
+    gates[1].fail();
+    await settle();
+    expect(box(/^step\.started/).checked).toBe(true);
+    expect(box(/^step\.failed/).checked).toBe(false);
+
+    await fireEvent.click(screen.getByRole('button', { name: /^Problems/, hidden: true }));
+    expect(page.setFilter).toHaveBeenLastCalledWith(expect.objectContaining({ events: ['step.started'], levels: ['error', 'warn'] }));
+  });
+
+  it('asks the chosen filter again after Load from… replaced it', async () => {
+    const { db, page, gates } = await opened();
+    vi.mocked(db.load).mockImplementation(async (range) => {
+      db.state.range = range;
+      Object.assign(db.state, { reason: 'limit', moreFrom: '2026-12-21T22:00:00Z' });
+      return { rows: 1, damaged: 0, reason: 'limit', moreFrom: '2026-12-21T22:00:00Z' } as never;
+    });
+    await userEvent.setup().selectOptions(screen.getByRole('combobox', { name: 'Range' }), 'week');
+    await waitFor(() => expect(gates).toHaveLength(1));
+    gates[0].pass();
+    const more = await screen.findByRole('button', { name: /^Load from/ });
+    await fireEvent.click(screen.getByText(/^Events/));
+    await fireEvent.click(box(/^step\.started/));
+    expect(gates).toHaveLength(2);
+
+    // The new range replaces the rows and turns the waiting filter away.
+    vi.mocked(page.more).mockImplementation(async () => {
+      gates[1].fail(Object.assign(new Error('replaced'), { kind: 'replaced' }));
+      await settle();
+      return { rows: 1, damaged: 0, reason: null };
+    });
+    await fireEvent.click(more);
+    await waitFor(() => expect(gates).toHaveLength(3));
+    gates[2].pass();
+    await settle();
+    expect(page.setFilter).toHaveBeenLastCalledWith({ events: ['step.started'] });
     expect(box(/^step\.started/).checked).toBe(true);
   });
 });

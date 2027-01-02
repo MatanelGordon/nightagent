@@ -118,6 +118,8 @@
   let filterRequest = 0;
   // The newest filter this page asked for that has no answer yet. The database answers in order: an older answer is not drawn.
   let asked: LogFilter | null = null;
+  // The filter of the rows on the screen: what the controls show again when a newer filter fails.
+  let answered: LogFilter = filter;
   let scopeLoaded = false;
   let replacingRows = false;
   let infoRequest = 0;
@@ -295,7 +297,7 @@
     error = '';
     note = ''; actionNote = '';
     selected = null;
-    filter = nextFilter; filterRequest++;
+    answered = filter = nextFilter; filterRequest++;
     sync();
     let loadFailed = false;
     let outcome: Awaited<ReturnType<typeof page.load>> | undefined;
@@ -316,7 +318,7 @@
           else error = message;
         }
       }
-      await ask(filter);
+      await ask(asked ?? filter); // A filter of SQL or Ask that is still out is the newer choice.
       if (!isActive(origin) || request !== rangeRequest) return result;
       scopeLoaded = true;
       if (!await refreshCounts(origin) || request !== rangeRequest) return result;
@@ -393,10 +395,28 @@
   function ask(next: LogFilter) {
     const mine = asked = { ...next };
     const answer = page.setFilter(mine);
-    const settle = () => { if (asked === mine) { asked = null; listRevision++; sync(); } }; // It failed: the rows are those of the last answer.
-    void answer.then(settle, settle);
+    // A side branch: the callers get the engine's own promise. On a failure the controls go back to the rows on the screen.
+    answer.catch((error) => {
+      if (asked !== mine) return;
+      asked = null;
+      if (disposed || error?.kind === 'replaced') return; // A new range turned it away and asks its own.
+      draw(answered);
+    });
     return answer;
   }
+
+  function draw(next: LogFilter) {
+    // The end of a range applies the filter that is set once more: the note of Failed commands stays with it.
+    if (JSON.stringify(next) !== JSON.stringify(filter)) actionNote = '';
+    filter = next;
+    const { run, step } = logRoute.params;
+    if (scopeLoaded && run && (filter.run !== run || step && filter.step !== step)) leaveScope();
+    listRevision++;
+    sync();
+  }
+
+  // SQL and Ask count when they ask: a Failed commands that still waits is older.
+  const panels: LogsPageHooks = Object.create(page, { setFilter: { value: (next: LogFilter) => { filterRequest++; return ask(next); } } });
 
   async function applyFilter(next: LogFilter, keepSelected = false) {
     const origin = logRoute;
@@ -514,6 +534,11 @@
       const result = await page.more(kind);
       if (!isActive(origin)) return;
       sync();
+      if (kind === 'from' && result.reason !== 'replaced') { // Loading from a moment empties the database and turns a waiting filter away.
+        await ask(asked ?? filter);
+        resolve('filter:logs');
+        if (!isActive(origin)) return;
+      }
       if (result.reason) {
         const until = result.moreFrom || db.state.moreFrom;
         note = result.reason === 'stopped'
@@ -736,7 +761,9 @@
         replacingRows = true;
         loading = true;
         const { sql, from, to, ...persistent } = filter;
+        const { sql: _sql, from: _from, to: _to, ...kept } = answered;
         filter = persistent;
+        answered = kept;
         sync();
       }),
       page.on('progress', () => sync()), page.on('reading', () => { sync(); loading = db.state.loading; }),
@@ -749,16 +776,10 @@
       }),
       page.on('filter', (event) => {
         const next = (event as { filter: LogFilter }).filter;
+        answered = next;
         if (asked && next !== asked) return;
-        if (!asked) filterRequest++; // Set by SQL or Ask: newer than a Failed commands that still waits.
         asked = null;
-        // The end of a range applies the filter that is set once more: the note of Failed commands stays with it.
-        if (JSON.stringify(next) !== JSON.stringify(filter)) actionNote = '';
-        filter = next;
-        const { run, step } = logRoute.params;
-        if (scopeLoaded && run && (filter.run !== run || step && filter.step !== step)) leaveScope();
-        listRevision++;
-        sync();
+        draw(next);
       })
     ];
     page.register('list', { show(input) { const id = Number((input as { id?: number })?.id); if (Number.isFinite(id)) void Promise.all([db.row(id), db.place(id)]).then(([row, place]) => { if (row) void selectRow(row, place < 0); }); } });
@@ -809,10 +830,10 @@
   </div>
 
   <div bind:this={sqlSlot} data-testid="logs-sql-slot" data-slot="sql">
-    <SqlTab {db} {page} {compact} loadedRows={dbState.rows} persist={sharesEngine} active={view === 'sql'} {loadMonaco} onactivate={() => view = 'sql'} onshowlist={() => view = 'list'} onopenrow={() => view = 'list'} />
+    <SqlTab {db} page={panels} {compact} loadedRows={dbState.rows} persist={sharesEngine} active={view === 'sql'} {loadMonaco} onactivate={() => view = 'sql'} onshowlist={() => view = 'list'} onopenrow={() => view = 'list'} />
   </div>
   <div bind:this={askSlot} data-testid="logs-ask-slot" data-slot="ask" data-area="ask" class="tab:max-desk:-order-1">
-    <AskPanel {db} {page} {chat} open={askOpen} onclose={closeAsk} onopenrow={() => view = 'list'} onshowlist={() => view = 'list'} onopensql={() => view = 'sql'} />
+    <AskPanel {db} page={panels} {chat} open={askOpen} onclose={closeAsk} onopenrow={() => view = 'list'} onshowlist={() => view = 'list'} onopensql={() => view = 'sql'} />
   </div>
   {#if rawTitle}<Dialog role="dialog" class="logs-raw" title={rawTitle} closeLabel="Close raw text" width="max-w-4xl" onclose={() => rawTitle = ''}><pre class="mt-3 max-h-[70dvh] min-h-0 overflow-auto whitespace-pre-wrap rounded-ctl border border-line bg-ink-950 p-3 font-mono text-xs text-muted">{rawText}</pre>{#if rawNext}<p class="mt-3"><button type="button" class="btn" on:click={moreRaw}>More</button></p>{/if}</Dialog>{/if}
   <p class="sr-only" id="logs-summary">{summary}</p>
