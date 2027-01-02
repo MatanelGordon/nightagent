@@ -75,18 +75,18 @@ func TestFolderBesideQueuedPrompt(t *testing.T) {
 // After a crash the claim is all a start has. The original of a queued copy
 // lists no files, and files beside it came later.
 func TestFolderBesideClaimAfterCrash(t *testing.T) {
-	crash := func(t *testing.T, copied bool, before bool) (inbox string) {
+	crash := func(t *testing.T, copied bool, put string) (inbox string) {
 		root := t.TempDir()
 		inbox = filepath.Join(root, "inbox")
 		must(t, os.Mkdir(inbox, 0750))
 		write(t, filepath.Join(inbox, "1a-once.md"), "Once")
 		files := filepath.Join(inbox, "1a-once.files")
-		put := func() {
+		putFiles := func() {
 			must(t, os.Mkdir(files, 0750))
 			write(t, filepath.Join(files, "data.txt"), "late")
 		}
-		if before {
-			put()
+		if put == "before" {
+			putFiles()
 		}
 		e, src := folderClaimEngine(t, root)
 		lease, err := src.Begin(context.Background(), sourceStart{Token: "committed", Instance: "one", Trigger: "manual"})
@@ -95,8 +95,8 @@ func TestFolderBesideClaimAfterCrash(t *testing.T) {
 		entry.Files, entry.Copied = nil, copied
 		_, err = claimCollectedSource(context.Background(), src, lease, []sourceEntry{entry})
 		must(t, err)
-		if !before {
-			put()
+		if put == "after" {
+			putFiles()
 		}
 		closeFolderLock(lease.state.(*folderLease).lock)
 
@@ -112,16 +112,21 @@ func TestFolderBesideClaimAfterCrash(t *testing.T) {
 		return errors.Is(err, os.ErrNotExist)
 	}
 
-	for name, before := range map[string]bool{"before": true, "after": false} {
-		t.Run("files put "+name+" the claim of a queued original stay", func(t *testing.T) {
-			inbox := crash(t, true, before)
+	for _, put := range []string{"before", "after"} {
+		t.Run("files put "+put+" the claim of a queued original stay", func(t *testing.T) {
+			inbox := crash(t, true, put)
 			if gone(filepath.Join(inbox, "1a-once.md")) || gone(filepath.Join(inbox, "1a-once.files", "data.txt")) {
 				t.Fatal("the prompt or its files were removed")
 			}
 		})
 	}
+	t.Run("a queued original goes when nothing came beside it", func(t *testing.T) {
+		if inbox := crash(t, true, "never"); !gone(filepath.Join(inbox, "1a-once.md")) {
+			t.Fatal("the prompt stayed")
+		}
+	})
 	t.Run("an ordinary prompt takes the files that are there", func(t *testing.T) {
-		inbox := crash(t, false, true)
+		inbox := crash(t, false, "before")
 		if !gone(filepath.Join(inbox, "1a-once.md")) || !gone(filepath.Join(inbox, "1a-once.files")) {
 			t.Fatal("the prompt or its files stayed")
 		}
@@ -136,7 +141,7 @@ func TestS3BesideQueuedPrompt(t *testing.T) {
 		late   = "team/inbox/1a-one.files/late.txt"
 	)
 	// A start with only queued copies never refreshes the claims.
-	open := func(t *testing.T) (*fakeS3, *s3Source, sourceLease) {
+	open := func(t *testing.T, later bool) (*fakeS3, *s3Source, sourceLease) {
 		fake := newFakeS3(t)
 		fake.put(prompt, "One")
 		src := testS3Source(t, fake)
@@ -148,38 +153,46 @@ func TestS3BesideQueuedPrompt(t *testing.T) {
 		if err != nil || len(lost) != 0 {
 			t.Fatalf("claim = %+v, %v", lost, err)
 		}
-		fake.put(late, "late")
+		if later {
+			fake.put(late, "late")
+		}
 		return fake, src, lease
 	}
-	t.Run("finish", func(t *testing.T) {
-		fake, src, lease := open(t)
-		entries := readAll(t, ctx, src)
-		entries[0].Copied = true
-		left := src.Finish(ctx, lease, true, entries)
-		if len(left) != 1 || left[0].Why != "changed" {
-			t.Fatalf("left = %+v", left)
+	for _, later := range []bool{true, false} {
+		name, stay := "nothing came later", []string(nil)
+		if later {
+			name, stay = "files came later", []string{late, prompt}
 		}
-		if keys := fake.keys("team/"); !slices.Equal(keys, []string{late, prompt}) {
-			t.Fatalf("objects = %q", keys)
-		}
-	})
-	t.Run("after a crash", func(t *testing.T) {
-		fake, src, _ := open(t)
-		next := testS3Source(t, fake)
-		_, err := next.Begin(ctx, sourceStart{Token: "two", Instance: "instance", Committed: map[string]bool{"one": true}})
-		must(t, err)
-		if keys := fake.keys("team/"); !slices.Equal(keys, []string{late, prompt}) {
-			t.Fatalf("objects = %q", keys)
-		}
-		if len(next.held) != 0 || len(src.held) != 0 {
-			t.Fatalf("held = %v %v", next.held, src.held)
-		}
-		for _, key := range fake.keys("") {
-			if filepath.Base(filepath.Dir(key)) == "claims" {
-				t.Fatalf("claim left: %s", key)
+		check := func(t *testing.T, fake *fakeS3, src *s3Source) {
+			t.Helper()
+			if keys := fake.keys("team/"); !slices.Equal(keys, stay) {
+				t.Errorf("objects = %q, want %q", keys, stay)
+			}
+			if claims := src.claimsLeft(t, ctx); len(claims) != 0 {
+				t.Errorf("claims left = %q", claims)
 			}
 		}
-	})
+		t.Run("finish, "+name, func(t *testing.T) {
+			fake, src, lease := open(t, later)
+			entries := readAll(t, ctx, src)
+			entries[0].Copied = true
+			left := src.Finish(ctx, lease, true, entries)
+			if later && (len(left) != 1 || left[0].Why != "changed") || !later && len(left) != 0 {
+				t.Errorf("left = %+v", left)
+			}
+			check(t, fake, src)
+		})
+		t.Run("after a crash, "+name, func(t *testing.T) {
+			fake, _, _ := open(t, later)
+			next := testS3Source(t, fake)
+			_, err := next.Begin(ctx, sourceStart{Token: "two", Instance: "instance", Committed: map[string]bool{"one": true}})
+			must(t, err)
+			if len(next.held) != 0 {
+				t.Errorf("held = %v", next.held)
+			}
+			check(t, fake, next)
+		})
+	}
 }
 
 // Files that came beside a queued original free it for another NightAgent, also
