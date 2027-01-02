@@ -296,7 +296,7 @@ type queueStepView struct {
 	// FollowedBy are the files of the steps of its run and of the prompts of the
 	// chain that wait for it already.
 	FollowedBy []string `json:"followed_by,omitempty"`
-	WaitsFor   string   `json:"waits_for,omitempty"` // as in stepView
+	stepWait            // as in stepView
 	// After are the files of the steps of its own run that it waits for.
 	After           []string `json:"after,omitempty"`
 	RequiresSuccess bool     `json:"requires_success"`
@@ -322,7 +322,7 @@ func (e *engine) pickableSteps(q *queueState) []queueStepView {
 				continue
 			}
 			ref := stepRef{r.ID, p.Name}
-			view := queueStepView{stepRef: ref, Chain: p.Chain, Number: stepNumber(r, i), Status: p.Status, Started: p.Started, Next: p.Next, FollowedBy: followersOf(q, r, parents, i), WaitsFor: waits[p.Name], RequiresSuccess: p.requiresSuccess(), LineGoesOn: e.lineGoesOn(q, ref)}
+			view := queueStepView{stepRef: ref, Chain: p.Chain, Number: stepNumber(r, i), Status: p.Status, Started: p.Started, Next: p.Next, FollowedBy: followersOf(q, r, parents, i), stepWait: waits[p.Name], RequiresSuccess: p.requiresSuccess(), LineGoesOn: e.lineGoesOn(q, ref)}
 			for _, parent := range parents[i] {
 				view.After = append(view.After, r.Steps[parent].Name)
 			}

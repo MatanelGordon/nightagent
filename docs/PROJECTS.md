@@ -10,7 +10,7 @@ Any folder that exists can be a project: a hidden one too, and one that you reac
 
 Add a project in **Settings › Projects**, or with `POST /api/projects`. Remove it there, or with `DELETE /api/projects/{id}`. Change one with `PUT /api/projects/{id}`, or on the page of the project: open its name in the list and choose **Edit**. A change replaces the name, the path, the description and the other properties that can be edited. A folder that is gone can still be renamed, because a path that you do not change is not looked at.
 
-Adding, changing or removing a project never creates, changes or deletes a folder or a file in it. Only the folder picker of **Choose…** can make a new, empty folder, when you ask it to. Removing a project leaves the folder as it is, and the ID of a removed project is never used again. NightAgent does not check yet whether a waiting prompt names the project you remove: the step of that prompt then fails when its turn comes.
+Adding, changing or removing a project never creates, changes or deletes a folder or a file in it. Only the folder picker of **Choose…** can make a new, empty folder, when you ask it to. Removing a project leaves the folder as it is, and the ID of a removed project is never used again. A prompt that is already in the chain and names the project you remove is not stopped: its step fails when its turn comes. A prompt with its name that you add with `POST /api/queue` later is refused, see [Choosing a project for a queued prompt](#choosing-a-project-for-a-queued-prompt).
 
 ## Choosing a project
 
@@ -48,9 +48,20 @@ A retry takes only seconds, and a disk that was unmounted is rarely back that fa
 
 A prompt in a project has no output note, and its `output_dir` has no effect. `{output_dir}` in the text of a prompt becomes the folder the step works in: the folder of the project, or the `workdir` inside it. See [the front matter](CONFIG.md#front-matter).
 
+### Choosing a project for a queued prompt
+
+`POST /api/queue` and `PUT /api/queue/{id}` can say in which project a prompt works, beside its text: `{"use":"prompt"}` (the front matter decides, the same as no choice), `{"use":"none"}` (no project) or `{"use":"project","id":"shop"}`. The choice wins over the `project:` of the front matter. The text is not changed, so its digest and its bytes stay as they are. See [the API](API.md#choose-a-project-for-a-queued-prompt).
+
+- With `none`, a relative `workdir` in the text counts from the configuration folder, as in any prompt without a project.
+- With a project, a `workdir` that is a full path makes the prompt invalid, as in the table above.
+- A text that is invalid by itself stays invalid, whatever is chosen.
+- A project that is unknown, removed, trashed or not ready refuses the prompt when it is added or changed, also when only the front matter names it. A folder that is missing, or a share that does not answer, may be right again by night, so the prompt is added with a warning. Importing the waiting files, starts by name, schedules and a run that starts at once do not check this: the step of such a prompt fails when it runs.
+- When you edit the text of a waiting prompt so that it names another project, or none where it named one, the text decides from then on. The choice is gone, and `warnings` in the answer says so.
+- **Put back** and moving the chain to the drafts write the original text. A choice that was made beside it is not in that file. After **Put back** the step in History still has it. After a move to the drafts it is nowhere, so the answer of that call names each such prompt.
+
 ### What a step records
 
-A step of a prompt that names a project records it as `project` in `run.json`, and the API shows it on the step: `id`, `name`, `machine`, `path`, `inode`, `workdir` and `problem`. `path` and `inode` are those of the folder of the project. `workdir` is there when the prompt works in a folder inside it: the full path, with its links followed. `inode` and `workdir` are added by the first look at the folder, so a step that was not started yet has neither. NightAgent records it when the run starts, so the name stays readable after the project is removed. A project that is unknown or cannot be used does not stop the start: the record has the ID and `problem`, and only that step fails when its turn comes. A prompt without a project, or with a `project` that is no ID, has no record.
+A step that works in a project, named by its text or chosen beside it, records it as `project` in `run.json`, and the API shows it on the step: `id`, `name`, `machine`, `path`, `inode`, `workdir` and `problem`. `path` and `inode` are those of the folder of the project. `workdir` is there when the prompt works in a folder inside it: the full path, with its links followed. `inode` and `workdir` are added by the first look at the folder, so a step that was not started yet has neither. NightAgent records it when the run starts, so the name stays readable after the project is removed. A project that is unknown or cannot be used does not stop the start: the record has the ID and `problem`, and only that step fails when its turn comes. A prompt without a project, or with a `project` that is no ID, has no record, and neither has one with the choice `none`. A [choice that was made beside the text](#choosing-a-project-for-a-queued-prompt) is on the step as `project_choice`, so the record can name another project than the front matter.
 
 The folder is looked at again at each attempt, and the record is updated. When the project cannot be used, the record gets the reason as `problem`, and its `path`, `inode` and `workdir` stay, because they say where the saved session worked. `problem` is gone once an attempt can use the project again.
 
@@ -66,23 +77,67 @@ The inode is the number that the disk gives a folder, and it does not tell every
 - Front matter that is typed on a phone is not read yet when the keyboard turns `---` into a long dash. NightAgent does not notice it, so the prompt runs without its project, like any other text. Check the first line, or switch smart punctuation off.
 - When a line `---` with a space behind it ends the front matter, NightAgent does not end it there yet, and a part of the text can be lost.
 - Reports do not show the project yet.
-- The Add a prompt dialog, the schedule editor and the queue API have no choice of a project yet. An ID that does not exist is first seen when the step runs.
-- The defaults of a project and one at a time change nothing yet.
+- The Add a prompt dialog and the schedule editor have no choice of a project yet. Only the API has ([Choose a project](API.md#choose-a-project-for-a-queued-prompt)). Where an ID that does not exist is refused, and where it is first seen when the step runs, is in [Choosing a project for a queued prompt](#choosing-a-project-for-a-queued-prompt).
 - Nothing stops you yet from removing a project that a waiting prompt names. Its step then fails with `project.unavailable`.
 
 ## Defaults
 
-The defaults of a project (`model`, `timeout`, `max_retries` and `extra_args`) can be set with the API and on the page of the project (**Edit**), and are stored. They change nothing yet.
+The defaults of a project (`model`, `timeout`, `max_retries` and `extra_args`) can be set with the API and on the page of the project (**Edit**). They apply to every step of a prompt that names the project.
+
+| Default       | Order, the first one that has a value wins   | Empty                          |
+| ------------- | -------------------------------------------- | ------------------------------ |
+| `model`       | prompt, project, Settings                    | Settings is used               |
+| `timeout`     | prompt, project, Settings                    | Settings is used               |
+| `max_retries` | prompt, project, Settings                    | Settings is used; 0 is a value |
+| `extra_args`  | added in the order Settings, project, prompt | Nothing is added               |
+
+`max_retries` of 0 means no retry. It is a value, not an empty one, at each level. The values are read when an attempt starts, so a change counts from the next attempt, not for one that is going on. The prompt and its step are not changed: `run.json` keeps what the prompt says. A stored value that is not valid, such as a `timeout` that is not above zero or a negative `max_retries`, counts as empty.
+
+## Context folder
+
+`context` of a project names a folder of reference files for its prompts. It can be:
+
+- empty: no project context, only the shared context folder.
+- a relative path: a folder inside the project, such as `docs/agent`. A path that leaves the project, also through a link, is refused.
+- an absolute path, as written.
+
+Every step of a prompt that names the project gets `NIGHTAGENT_PROJECT`, the ID of the project, and `{project}`, its name, in the prompt, the night note, the continue prompt and the files note. When the context folder can be given, it also gets:
+
+- `NIGHTAGENT_PROJECT_CONTEXT_DIR`, the full path of the folder, with its links followed.
+- `{project_context}`, the same path, in the same texts.
+- The arguments of `harness.dir_args`, once more for this folder, after those of the shared context folder.
+- A line of the files note that names it. An installation from before this release needs that line added by hand, see [Prompt files](CONFIG.md#prompt-files).
+
+The shared context folder (`folders.context`) stays beside it. The harness reads the folder itself and not a copy, so it sees a change of a file at once. Where the folder is, and whether it can be given, is looked up at each attempt.
+
+The folder is not given when it is:
+
+- missing, or not a folder, or it cannot be opened, or it does not answer in a few seconds (a share that is gone);
+- empty, or holds only hidden files (names that start with a dot);
+- a relative path whose links lead out of the project;
+- a folder whose full path has a brace, a control character or an invisible character, because the path goes into the text of the prompt;
+- one of NightAgent's own folders, inside one or around one, also through a link. The folder of the settings file holds secrets, and the shared context folder is one of them too.
+
+The step then runs without it. The step log has the line "The context folder of the project is not given" with the reason, and Activity shows `prompt.context_unavailable`, except for an empty folder, which is no fault. Adding or changing a project does not check where the context leads. Each attempt does.
 
 ## One at a time
 
-`one_at_a_time` can be set with the API and on the page of the project (**Edit**), and is stored. It changes nothing yet.
+`one_at_a_time` is on by default. It can be set with the API and on the page of the project (**Edit**).
+
+A step does not start while another step works in the same project folder, or in the folder of a project that lies inside or around it. The folders compared are those of the projects, not a `workdir` inside them: two prompts of one project with different `workdir` values still run one after the other. It stays queued and says "Waits for 1a in Web shop": the step that has the folder and the name of its project. The step is named by its number and letter, such as 1a, or by its file name without .md when the prompt runs by its file name. The rule holds when the switch is on in either of the two projects. With the switch off in both, nothing changes. A prompt without a project never waits, and nothing waits for it, also when it works in the same folder. A project that was removed, is not ready or is on another machine does not wait. Whether the folder is there is checked only when the step starts, so a step can wait and then fail with the reason.
+
+A step has the folder while it is running, while it waits to try again, while it waits for a usage limit, and after Cancel until its process has ended. After a restart, a step that was interrupted keeps its folder until it runs again.
+
+- A waiting step holds no lane, and no folder unless a restart interrupted it. An interrupted step waits only for a free lane or for a step at work, so this wait cannot lock a run up. Chains in other folders use the free lanes.
+- The order of the run decides who is next when several steps wait for one folder.
+- A change of the switch or of the path counts for the steps that have not started. A step at work is not stopped and goes on.
+- Paths are compared as they are saved, with their links followed at the time. A folder that is mounted in two places counts as two folders.
 
 ## History
 
 The Runs pages and the API show the project that a step recorded, by the name it had then, also after the project was removed. `GET /api/history?project=<id>` keeps only the steps that recorded that project, and `GET /api/projects/{id}/runs` lists them, also for runs whose prompt copies were removed ([the API](API.md#the-runs-of-a-project)). The Runs pages show the project as a label on Runs, on the run page and in By prompt. The details of a prompt link to the project and say why it could not be used.
 
-**Run again** uses the project that the step ran in, because the kept text names it. When the project was removed, a run that starts at once (`POST /api/runs`) still starts, and only that step fails, with the reason "it was removed". **Put back** gives the original text, with the project in its front matter.
+**Run again** uses the project that the step ran in: the kept text names it, or the step has the choice that was made beside the text. Another `project` in the request, or an edited text that names another project, or none where the kept text named one, wins. The answer does not say yet that an edited text ended a choice, so send `project` with it to `POST /api/queue` to be sure. When the project was removed, a run that starts at once (`POST /api/runs`) still starts, and only that step fails, with the reason "it was removed". **Put back** gives the original text, with the project in its front matter. A project that was chosen beside the text is not in it.
 
 ## Managed folders
 

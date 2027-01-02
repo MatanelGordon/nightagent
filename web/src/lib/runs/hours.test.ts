@@ -103,6 +103,10 @@ describe('where a prompt stands', () => {
     ['running, whatever the lanes', { status: 'running', waits_for: 'lane' as const, started: '2026-12-26T00:14:00Z' }, [], false, 'Running since 00:14 UTC'],
     ['running, while its folder does not answer', { status: 'running', waits_for: 'folder' as const, started: '2026-12-26T00:14:00Z' }, [], false, 'Waiting for the folder'],
     ['the same in a paused run', { status: 'running', waits_for: 'folder' as const, started: '2026-12-26T00:14:00Z' }, [], true, 'Waiting for the folder'],
+    ['waits for its project', { status: 'queued', waits_for: 'project' as const, behind: { run: 'r', step: '1a-plan.md', label: '1a', project: 'Web shop' } }, [], false, 'Waits for 1a in Web shop'],
+    ['waits for its project, without the step', { status: 'queued', waits_for: 'project' as const }, [], false, 'Waits for another prompt in the project'],
+    ['behind another step, whatever the project', { status: 'queued', waits_for: 'project' as const }, ['2b-tests.md'], false, 'After 2b-tests.md'],
+    ['in a paused run, whatever the project', { status: 'queued', waits_for: 'project' as const }, [], true, 'Paused'],
     ['done, whatever it waited for', { status: 'done', waits_for: 'folder' as const, finished: '2026-12-26T00:12:00Z' }, [], false, 'Done 00:12 UTC']
   ])('says it for a step of a run: %s', (_name, step, after, paused, text) => {
     expect(stepStanding(step, { after, paused }, planned, now)).toBe(text);

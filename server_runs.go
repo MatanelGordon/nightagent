@@ -120,6 +120,9 @@ func (e *engine) startDirectRun(ctx context.Context, input runsPostInput, agree 
 	ran, end := e.scheduleWaiting()
 	defer end()
 	candidates, err := e.prepareQueuePost(ctx, queueInput)
+	for i := 0; err == nil && i < len(candidates); i++ { // an edited text can have a workdir that is wrong beside the kept choice
+		candidates[i], err = candidates[i].withOptions()
+	}
 	if err != nil {
 		e.noteStartError(trigger, err)
 		return nil, err
@@ -207,7 +210,7 @@ func directPrompts(candidates []queueCandidate, entries []queueEntry, staged map
 		if entry.Files != nil {
 			parsed.Files, parsed.FilesDir = entry.Files, filepath.Join(staged[entry.ID], "files")
 		}
-		items = append(items, parsed)
+		items = append(items, parsed.withProject(entry.Project))
 	}
 	return items
 }

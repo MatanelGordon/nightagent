@@ -584,13 +584,15 @@ What to do: Remove the link or the extra files, or raise files.max_mb or files.m
 
 ### `prompt.context_unavailable`
 
-**warn**. The shared context folder is unavailable, so prompts start without it.
+**warn**. The shared context folder, or the one of a project, is unavailable, so prompts start without it.
 
-What to do: Check folders.context and its permissions.
+What to do: Check folders.context, or the context folder of the project, and its permissions.
 
 | Field | Meaning |
 |---|---|
 | `file` | The configured context folder. |
+| `project` (optional) | The ID of the project whose folder it is; absent for folders.context. |
+| `why` (optional) | Why the folder of a project is not given: missing, not_folder, denied, no_answer, moved, outside, own_folder, or bad_path. |
 | `err` | The full error text, at most 2,000 characters. |
 
 ### `prompt.saved`
@@ -724,10 +726,12 @@ What to do: Choose another name, or a step number that is free.
 | `source` (optional) | The waiting-file source; absent for folders.inbox. |
 | `join` | Whether the entry waits for several parents. |
 | `requires_success` | Whether it runs only if every step it waits for succeeded. |
+| `project_use` (optional) | none or project, when that was chosen beside the text; absent when the front matter decides. |
+| `project` (optional) | The ID of the project chosen beside the text. |
 
 ### `queue.changed`
 
-**info**. The name or copied text of a prompt in the chain changed, or the steps of runs it waits for, or whether it requires their success.
+**info**. The name or copied text of a prompt in the chain changed, or the steps of runs it waits for, or whether it requires their success, or the project chosen beside its text.
 
 | Field | Meaning |
 |---|---|
@@ -737,6 +741,8 @@ What to do: Choose another name, or a step number that is free.
 | `was` (optional) | The earlier name, when it changed. |
 | `after_steps` (optional) | How many steps of runs it waits for now, when that changed. |
 | `requires_success` (optional) | Whether it runs only if every step it waits for succeeded, when that changed. |
+| `project_use` (optional) | none, project, or prompt when the front matter decides now, when that changed. |
+| `project` (optional) | The ID of the project chosen beside the text, when that changed. |
 
 ### `queue.removed`
 

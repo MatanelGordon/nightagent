@@ -474,9 +474,13 @@ var (
 			field("path?", "The path inside the prompt's files"), field("limit?", "The limit that was crossed"), field("source?", "The waiting-file source; absent for folders.inbox"),
 		}})
 	promptContextUnavailable = define(eventDef{Name: "prompt.context_unavailable", Level: "warn",
-		Meaning: "The shared context folder is unavailable, so prompts start without it",
-		Hint:    "Check folders.context and its permissions.",
-		Fields:  []fieldDef{field("file", "The configured context folder")},
+		Meaning: "The shared context folder, or the one of a project, is unavailable, so prompts start without it",
+		Hint:    "Check folders.context, or the context folder of the project, and its permissions.",
+		Fields: []fieldDef{
+			field("file", "The configured context folder"),
+			field("project?", "The ID of the project whose folder it is; absent for folders.context"),
+			field("why?", "Why the folder of a project is not given: missing, not_folder, denied, no_answer, moved, outside, own_folder, or bad_path"),
+		},
 	})
 	promptSaved = define(eventDef{Name: "prompt.saved", Level: "info",
 		Meaning: "A prompt was created, changed or renamed in the app",

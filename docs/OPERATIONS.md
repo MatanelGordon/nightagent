@@ -59,7 +59,8 @@ Releases before the output folder refuse `harness.output_dir` and `harness.outpu
 
 1. Let every run with such a prompt end, or cancel it. An older release cannot read the front matter of the archived prompt and would send the harness an empty prompt. For a prompt with `project:` it would also work in the wrong folder: in `harness.workdir` and not in the project.
 2. Remove both settings and their overrides `NIGHTAGENT_HARNESS_OUTPUT_DIR` and `NIGHTAGENT_HARNESS_OUTPUT_NOTE`. In Docker they are in `/config/nightagent.yaml`.
-3. Take `output_dir:` and `project:` out of the front matter of every prompt that waits in the inbox or another source, in the Queue, and in `prompt.md` of a schedule. Change the Queue in the app, because `queue.json` has a digest of each copy.
+3. Take the line with `{project_context}` out of `templates/files.txt`, or of your own files note. An older release does not know the placeholder and would put the line, unfilled, before prompts that have files or shared context.
+4. Take `output_dir:` and `project:` out of the front matter of every prompt that waits in the inbox or another source, in the Queue, and in `prompt.md` of a schedule. Change the Queue in the app, because `queue.json` has a digest of each copy.
 
 Releases before the record of a project in a step ignore `project` in `run.json`. Before you go back, in this order:
 
@@ -67,6 +68,14 @@ Releases before the record of a project in a step ignore `project` in `run.json`
 2. Then do what this section says for the front matter (above) and for the projects folder (below).
 
 Finished runs can stay: the older release ignores the field. Do not use **Retry** or **Rerun** there in a run that has a step with `project` in its `run.json`: both also queue steps behind the one you choose. They first remove the answers and reports of those steps, and would then start the harness with an empty prompt in `harness.workdir`. `results/.projects` can stay too: a release does not look at it. Only a build from between two releases that already had projects reads `projects.json`, and it refuses the file once a step ran in a project. Stop NightAgent and take each line with `last_run_at` out of the file first, or its projects stay unavailable.
+
+Releases before the choice of a project for a queued prompt refuse a `queue.json` that has `project` on an entry: the chain is unavailable then and starts nothing. They ignore `project_choice` in `run.json` and read only the front matter, so such a step would work in another folder. Before you go back, in this order:
+
+1. Let every run that has a step with `project_choice` in its `run.json` end, or cancel it. This comes first, because a step that made no attempt goes back to the chain with its choice when the working hours close.
+2. Let each prompt of the chain that has `project` in `GET /api/queue` run, or remove it. `{"use":"prompt"}` with `PUT /api/queue/{id}` takes the choice away too, but then the front matter decides where the prompt works. Use it only when the front matter names the right place, or send the corrected `content` in the same request. Moving the chain to the drafts takes the choice away as well.
+3. Wait until the runs that took these prompts have ended too, and look again. Stop NightAgent only when no unfinished run has `project_choice` and no entry has `project`, and the reports and the copies of answers of the runs with `project_choice` are finished too: the older release would go on with them and save the run without the field.
+
+In the older release, do not use **Retry** or **Rerun** in a run that has a step with `project_choice`: both also queue steps behind the one you choose. Do not use **Run again** on such a step. A run that the older release saves loses `project_choice` for good. After you update again, such a step follows its front matter: send `project` in the request (`POST /api/queue`) when you run it again, and do not use **Retry** or **Rerun** on it if the front matter names another place.
 
 Releases before the projects folder refuse the section `projects` and the key `folders.projects`, and saving from Settings writes both. Before you go back, remove the section `projects` and `folders.projects` from the settings file (in Docker, `/config/nightagent.yaml`), and the variables `NIGHTAGENT_FOLDERS_PROJECTS` and `NIGHTAGENT_PROJECTS_*` from `nightagent.env`. The folder itself and its hidden file `.nightagent-projects` can stay. See [The projects folder](CONFIG.md#the-projects-folder).
 

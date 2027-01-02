@@ -1,2 +1,3 @@
 Files for this prompt are in {files}. Read what you need. They are a copy: do not change them.
 Shared reference files for every prompt are in {context}.
+Reference files for the project {project} are in {project_context}.

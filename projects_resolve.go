@@ -70,9 +70,10 @@ type projectProblem struct {
 // attemptWorkdir is the folder that an attempt works in. Without a project it
 // is stepWorkdir, without a look at the disk. With one it is the folder of the
 // project, or the workdir in it, as it was checked just now, and both the
-// project and the step have a record of it by then (projects_pin.go). When the
-// session of in worked in another folder, in has none any more. It looks at the
-// disk, so it runs outside the lock of the engine.
+// project and the step have a record of it by then (projects_pin.go). in gets
+// that project and its defaults. When the session of in worked in another
+// folder, in has none any more. It looks at the disk, so it runs outside the
+// lock of the engine.
 func (e *engine) attemptWorkdir(ctx context.Context, s *settings, j job, in *attemptInput, o overrides) (string, error) {
 	if !o.hasProject() {
 		return stepWorkdir(s, o), nil
@@ -88,6 +89,7 @@ func (e *engine) attemptWorkdir(ctx context.Context, s *settings, j job, in *att
 		if e.projectStarts(p) != nil {
 			continue // the list changed since, or cannot be saved: the next look says which
 		}
+		in.project, in.defaults = p, p.Defaults
 		return place.folder, e.pinProject(ctx, s, j, in, pinOf(p.ID, p, place, nil))
 	}
 }

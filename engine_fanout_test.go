@@ -45,12 +45,12 @@ func fanEnd(e *engine, r *run, name, state string) {
 	transition(r, r.getStep(name+".md"), change{state: state}, time.Now())
 }
 
-// fanSteps are the steps with that status, or "lane" for those that wait for
-// one, without .md.
+// fanSteps are the steps with that status, or "lane" or "project" for those
+// that wait for one, without .md.
 func fanSteps(e *engine, r *run, status string) string {
-	waits, names := e.laneWaits(r), []string{}
+	waits, names := e.startWaits(r), []string{}
 	for _, p := range r.Steps {
-		if p.Status == status || status == "lane" && waits[p.Name] {
+		if p.Status == status || waits[p.Name].WaitsFor == status {
 			names = append(names, stepTitle(p))
 		}
 	}

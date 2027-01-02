@@ -1,6 +1,37 @@
 package main
 
-import "path/filepath"
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+)
+
+// optionalVariables are left out of the environment of the harness when they
+// have no value for its step, also when NightAgent itself has them.
+var optionalVariables = []string{"NIGHTAGENT_FILES_DIR", "NIGHTAGENT_CONTEXT_DIR", "NIGHTAGENT_PROJECT", "NIGHTAGENT_PROJECT_CONTEXT_DIR"}
+
+// harnessEnv is the whole environment of the harness for a prompt.
+func harnessEnv(s *settings, j job, p prompt) []string {
+	env := slices.DeleteFunc(os.Environ(), func(v string) bool {
+		name, _, _ := strings.Cut(v, "=")
+		return slices.Contains(optionalVariables, name)
+	})
+	env = append(env, stepEnv(s, j, p.FilesPath, p.ContextPath)...)
+	return append(env, projectEnv(p.Project)...)
+}
+
+// projectEnv tells the harness which project its prompt works in.
+func projectEnv(p promptProject) []string {
+	var env []string
+	if p.ID != "" {
+		env = append(env, "NIGHTAGENT_PROJECT="+p.ID)
+	}
+	if p.Context != "" {
+		env = append(env, "NIGHTAGENT_PROJECT_CONTEXT_DIR="+p.Context)
+	}
+	return env
+}
 
 // stepEnv tells the harness which run and step it serves, and the folder where
 // files of that step belong, beside its answer and report. NightAgent does not

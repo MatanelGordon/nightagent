@@ -59,7 +59,7 @@ func (e *engine) buildQueueAdditions(q *queueState, input queuePostInput, candid
 
 func newQueueAPIEntry(q *queueState, candidate queueCandidate, chain string, after []string) queueEntry {
 	return queueEntry{ID: newQueueEntryID(q), Name: candidate.name, Chain: chain, Title: promptTitle(candidate.raw), After: slices.Clone(after),
-		Digest: digest(candidate.raw), Bytes: int64(len(candidate.raw)), Added: time.Now().UTC(), From: candidate.from, Source: candidate.source, File: candidate.file, RerunOf: candidate.rerun, Detached: candidate.detached, RequiresSuccess: candidate.requiresSuccess()}
+		Digest: digest(candidate.raw), Bytes: int64(len(candidate.raw)), Added: time.Now().UTC(), From: candidate.from, Source: candidate.source, File: candidate.file, RerunOf: candidate.rerun, Detached: candidate.detached, RequiresSuccess: candidate.requiresSuccess(), Project: candidate.project}
 }
 
 // checkQueueRun checks the same start the page showed, under the queue lock.
@@ -91,12 +91,17 @@ func (e *engine) queueAdd(w http.ResponseWriter, r *http.Request, _ string) (any
 	if err != nil {
 		return nil, 0, err
 	}
+	warnings := e.projectWarnings(r.Context(), added.s, added.options...)
 	queueSetTag(w, added.queue)
 	status := http.StatusCreated
 	if input.DryRun {
 		status = http.StatusOK
 	}
-	return e.queueAddAnswer(added.s, added.queue, added.entries), status, nil
+	answer := e.queueAddAnswer(added.s, added.queue, added.entries)
+	if len(warnings) > 0 {
+		answer["warnings"] = warnings
+	}
+	return answer, status, nil
 }
 
 // queueAddition is what is added to the queue, and under which conditions.
@@ -113,12 +118,17 @@ type queueAdditionResult struct {
 	base    string // the revision that it was made from
 	queue   *queueState
 	entries []queueEntry // the new ones
+	options []overrides  // of the new ones, each with its choice of a project
 }
 
 func (e *engine) addToQueue(ctx context.Context, add queueAddition) (queueAdditionResult, error) {
 	input, tag := add.input, add.tag
+	chosen, err := input.Project.asked()
+	if err != nil {
+		return queueAdditionResult{}, err
+	}
 	e.mu.Lock()
-	err := e.checkQueueRun(input.RequireRun)
+	err = e.checkQueueRun(input.RequireRun)
 	e.mu.Unlock()
 	if err != nil {
 		return queueAdditionResult{}, err
@@ -129,8 +139,16 @@ func (e *engine) addToQueue(ctx context.Context, add queueAddition) (queueAdditi
 	if err != nil {
 		return queueAdditionResult{}, err
 	}
+	options := make([]overrides, len(candidates))
 	for i := range candidates {
 		candidates[i].uploadFiles = add.files
+		if input.Project != nil {
+			candidates[i].project = chosen
+		}
+		if candidates[i], err = candidates[i].withOptions(); err != nil {
+			return queueAdditionResult{}, err
+		}
+		options[i] = candidates[i].options
 	}
 	queueSourceRead()
 	for {
@@ -156,13 +174,16 @@ func (e *engine) addToQueue(ctx context.Context, add queueAddition) (queueAdditi
 			return queueAdditionResult{}, stageErr
 		}
 		e.mu.Lock()
-		if err = e.checkQueueRun(input.RequireRun); err != nil || input.DryRun {
+		if err = e.checkQueueRun(input.RequireRun); err == nil {
+			err = e.projectsListed(candidates...)
+		}
+		if err != nil || input.DryRun {
 			e.mu.Unlock()
 			removeQueueAPIStages(s, staged)
 			if err != nil {
 				return queueAdditionResult{}, err
 			}
-			return queueAdditionResult{s: s, base: revision, queue: build.next, entries: build.entries}, nil
+			return queueAdditionResult{s: s, base: revision, queue: build.next, entries: build.entries, options: options}, nil
 		}
 		if e.queueFault != nil {
 			fault := e.queueFault
@@ -196,7 +217,7 @@ func (e *engine) addToQueue(ctx context.Context, add queueAddition) (queueAdditi
 		if err != nil {
 			return queueAdditionResult{}, err
 		}
-		return queueAdditionResult{s: s, base: revision, queue: q, entries: build.entries}, nil
+		return queueAdditionResult{s: s, base: revision, queue: q, entries: build.entries, options: options}, nil
 	}
 }
 

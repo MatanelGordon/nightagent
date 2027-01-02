@@ -1,5 +1,10 @@
 // moved: the step made no attempt before the working hours closed and went on in the chain.
 export type FlowState = 'running' | 'queued' | 'waiting' | 'done' | 'failed' | 'skipped' | 'moved' | 'canceled';
+// WaitsFor says what a step that cannot start or go on waits for (docs/API.md).
+export type WaitsFor = 'lane' | 'folder' | 'project';
+// StepBehind is the step that holds the folder of a step that waits for its project. label is its number and the letter
+// of its chain, and project the name of its own project.
+export type StepBehind = { run: string; step: string; label: string; project: string };
 export type EdgeState = 'done' | 'running' | 'blocked' | 'queued' | 'dependency';
 
 export type ChainNode = {
@@ -15,6 +20,8 @@ export type ChainNode = {
   reportState?: string;
   // standing: where it stands, in words, such as "Next" or "After 2b tests.md". Shown in place of what it waits for.
   standing?: string;
+  // help: hover text that explains the standing.
+  help?: string;
   // opens: its name opens it on this page (onopen), for a prompt that has no page of its own.
   opens?: boolean;
   attempts?: number;

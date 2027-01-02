@@ -162,21 +162,36 @@ func commandArgs(s *settings, p prompt, session string) ([]string, error) {
 	return harnessArgs(template, body, note, session), nil
 }
 
+// promptPlaceholders are the placeholders of the folders and the project of a
+// prompt, each with its value, or "" when it has none.
+func promptPlaceholders(p prompt) [][2]string {
+	return [][2]string{
+		{"{files}", p.FilesPath},
+		{"{context}", p.ContextPath},
+		{"{project}", p.Project.Name},
+		{"{project_context}", p.Project.Context},
+	}
+}
+
+// withPromptFolders fills the placeholders that have a value, all in one pass,
+// so that a name or a path with a placeholder in it is not filled again.
 func withPromptFolders(text string, p prompt) string {
-	if p.FilesPath != "" && p.ContextPath != "" {
-		return strings.NewReplacer("{files}", p.FilesPath, "{context}", p.ContextPath).Replace(text)
+	var pairs []string
+	for _, pair := range promptPlaceholders(p) {
+		if pair[1] != "" {
+			pairs = append(pairs, pair[0], pair[1])
+		}
 	}
-	if p.FilesPath != "" {
-		text = strings.ReplaceAll(text, "{files}", p.FilesPath)
-	}
-	if p.ContextPath != "" {
-		text = strings.ReplaceAll(text, "{context}", p.ContextPath)
-	}
-	return text
+	return strings.NewReplacer(pairs...).Replace(text)
 }
 
 func harnessFolderArgs(s *settings, p prompt) []string {
 	var result []string
+	add := func(path string) {
+		for _, arg := range s.list("harness", "dir_args") {
+			result = append(result, strings.ReplaceAll(arg, "{dir}", path))
+		}
+	}
 	for _, path := range []string{p.FilesPath, p.ContextPath} {
 		if path == "" {
 			continue
@@ -185,15 +200,24 @@ func harnessFolderArgs(s *settings, p prompt) []string {
 		if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 			continue
 		}
-		for _, arg := range s.list("harness", "dir_args") {
-			result = append(result, strings.ReplaceAll(arg, "{dir}", path))
-		}
+		add(path)
+	}
+	// projectContext looked at this one. Another look has no limit of time, and
+	// the folder can be on a share.
+	if p.Project.Context != "" {
+		add(p.Project.Context)
 	}
 	return result
 }
 
+// filesPreamble puts the files note before after. A prompt that names one of
+// the folders itself gets none. {project_context} counts only with a value: a
+// prompt without a project can have the word in its text for another reason.
 func filesPreamble(s *settings, p prompt, after string) (string, error) {
-	if p.FilesPath == "" && p.ContextPath == "" || strings.Contains(p.Body, "{files}") || strings.Contains(p.Body, "{context}") || s.str("harness", "files_note") == "" {
+	names := func(placeholder string) bool { return strings.Contains(p.Body, placeholder) }
+	given := p.FilesPath != "" || p.ContextPath != "" || p.Project.Context != ""
+	named := names("{files}") || names("{context}") || p.Project.Context != "" && names("{project_context}")
+	if !given || named || s.str("harness", "files_note") == "" {
 		return after, nil
 	}
 	_, b, err := s.readTemplate("harness", "files_note")
@@ -202,10 +226,9 @@ func filesPreamble(s *settings, p prompt, after string) (string, error) {
 	}
 	var lines []string
 	for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
-		if p.FilesPath == "" && strings.Contains(line, "{files}") || p.ContextPath == "" && strings.Contains(line, "{context}") {
-			continue
+		if !lacksValue(line, p) {
+			lines = append(lines, withPromptFolders(line, p))
 		}
-		lines = append(lines, withPromptFolders(line, p))
 	}
 	note := strings.TrimSpace(strings.Join(lines, "\n"))
 	if note == "" {
@@ -215,6 +238,13 @@ func filesPreamble(s *settings, p prompt, after string) (string, error) {
 		note += "\n\n" + after
 	}
 	return note, nil
+}
+
+// lacksValue says that the line has a placeholder that has no value.
+func lacksValue(line string, p prompt) bool {
+	return slices.ContainsFunc(promptPlaceholders(p), func(pair [2]string) bool {
+		return pair[1] == "" && strings.Contains(line, pair[0])
+	})
 }
 
 // branchName is the chains.branch_pattern of a chain in a run. {date} and

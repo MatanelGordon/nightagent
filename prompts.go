@@ -62,9 +62,12 @@ type prompt struct {
 	FilesPath   string         `json:"-"`
 	ContextPath string         `json:"-"`
 	WorkFolder  string         `json:"-"` // where the harness starts, set when the step runs
+	Project     promptProject  `json:"-"` // what the harness is told of its project, set when the step runs
 	HasFiles    bool           `json:"has_files,omitempty"`
 	// RequiresSuccess is what its front matter says, or its entry of the chain.
 	RequiresSuccess bool `json:"requires_success,omitempty"`
+	// ProjectChoice is applied to Options already (projects_choice.go).
+	ProjectChoice *projectChoice `json:"-"`
 }
 
 func parsePrompt(pattern *regexp.Regexp, name string, raw []byte) prompt {
