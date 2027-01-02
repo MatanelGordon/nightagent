@@ -1,8 +1,10 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -12,7 +14,12 @@ import (
 // has left the chain nothing else would know that its text ran. So the step says
 // it, in the save that makes the run (step.OriginalLeft). The next starts treat such
 // a file as the original of a copy that is still in the chain: they remove it and
-// do not run it. The mark ends when the original is gone.
+// do not run it. The mark ends when the original is gone, or when it is a new prompt
+// because its text, its time or its files are not those of the run any more.
+
+// errOriginalChanged is a start that took nothing but originals of earlier runs, and
+// found another text or other files. The source itself is well.
+var errOriginalChanged = errors.New("it or its files changed after a run had its text, so it is a new prompt now")
 
 type sourceHold struct {
 	source, file, digest string
@@ -23,6 +30,7 @@ type sourceHoldState struct {
 	files  *filesManifest
 	left   bool      // no copy is in the queue: a run had it, and left this file
 	ran    time.Time // the start of that run
+	run    string    // its ID
 }
 
 // sourceHolds are the prompts of the sources that do not run by their names.
@@ -32,7 +40,44 @@ type sourceHolds struct {
 }
 
 func (e *engine) sourceHolds() sourceHolds {
-	return sourceHolds{queue: sourceQueueHolds(e.queue), left: leftOriginals(e.runs)}
+	return sourceHolds{queue: sourceQueueHolds(e.queue), left: leftOriginals(e.runs, e.originalPlaces())}
+}
+
+// originalPlace names the folder of a source in the marks of its originals, or is
+// empty for a source that keeps its files: what stays there is no original that was
+// left, and it runs at every start. The ID of a source is not enough, because the
+// source can show another folder later, where an equal file is a prompt of its own.
+// It has no part that can change while the folder stays the same, and no secret.
+func originalPlace(config sourceConfig, s *settings) string {
+	if !sourceClaims(config, s) {
+		return ""
+	}
+	parts := []string{config.Kind}
+	inbox, isFolder := folderInbox(config, s)
+	switch {
+	case isFolder:
+		parts = append(parts, inbox)
+	case config.Kind == "sftp":
+		port := "22"
+		if value := config.Fields["port"]; value != nil {
+			port = fmt.Sprint(value)
+		}
+		parts = append(parts, strings.ToLower(fieldText(config.Fields["host"])), port, fieldText(config.Fields["path"]))
+	case config.Kind == "s3":
+		for _, key := range []string{"endpoint", "bucket", "prefix", "inbox"} {
+			parts = append(parts, fieldText(config.Fields[key]))
+		}
+	}
+	return digest(fmt.Appendf(nil, "%q", parts))
+}
+
+// originalPlaces are the places of the sources as they are now.
+func (e *engine) originalPlaces() map[string]string {
+	places := map[string]string{}
+	for id, src := range e.currentSources().byID {
+		places[canonicalWaitingSource(id)] = originalPlace(src.Config(), e.s)
+	}
+	return places
 }
 
 // removesOriginal says whether the original of a prompt of the chain goes away
@@ -60,17 +105,19 @@ func sourceQueueHolds(queue *queueState) map[sourceHold]sourceHoldState {
 }
 
 // leftOriginals are the originals that the runs left in their sources. Of two runs
-// with the same text of a prompt, the later one counts.
-func leftOriginals(runs []*run) map[sourceHold]sourceHoldState {
+// with the same text of a prompt, the later one counts. Only the place of the source
+// decides whether a mark counts now, also for a source that was removed and added.
+func leftOriginals(runs []*run, places map[string]string) map[sourceHold]sourceHoldState {
 	left := map[sourceHold]sourceHoldState{}
 	for _, r := range runs {
 		for _, p := range r.Steps {
-			if !p.OriginalLeft || p.Detached || p.SourceDigest == "" {
+			source := canonicalWaitingSource(p.Source)
+			if p.OriginalLeft == "" || p.OriginalLeft != places[source] || p.SourceDigest == "" {
 				continue
 			}
-			key := sourceHold{source: canonicalWaitingSource(p.Source), file: p.sourceFile(), digest: p.SourceDigest}
+			key := sourceHold{source: source, file: p.sourceFile(), digest: p.SourceDigest}
 			if r.Started.After(left[key].ran) {
-				left[key] = sourceHoldState{files: p.Files, left: true, ran: r.Started}
+				left[key] = sourceHoldState{files: p.Files, left: true, ran: r.Started, run: r.ID}
 			}
 		}
 	}
@@ -122,22 +169,28 @@ func (e *engine) markOriginals(items []prompt, collected *collectedStart) {
 	}
 	for i := range items {
 		entry, queued := entries[items[i].Entry]
-		items[i].OriginalLeft = queued && removesOriginal(entry) && !entry.Detached && e.leavesOriginal(entry, collected)
+		items[i].OriginalLeft = ""
+		if queued && removesOriginal(entry) && !entry.Detached {
+			items[i].OriginalLeft = e.leavesOriginal(entry, collected)
+		}
 	}
 }
 
-// leavesOriginal says whether the original of this entry stays in its source. One
-// that is switched off counts too (so not sourceNamed): it can be switched on again,
-// and then the original would run.
-func (e *engine) leavesOriginal(entry queueEntry, collected *collectedStart) bool {
+// leavesOriginal is the place where the original of this entry stays, or empty when
+// the start took it or it was not there. When the source changed during the
+// collection, that is the place where the start looked. A source that is switched
+// off counts too (so not sourceNamed): it can be switched on again, and then the
+// original would run.
+func (e *engine) leavesOriginal(entry queueEntry, collected *collectedStart) string {
 	id := entry.Source
 	if id == "" {
 		id = defaultSourceID
 	}
 	src, ok := e.currentSources().byID[id]
-	if !ok || !src.Config().ScheduleByName || !sourceClaims(src.Config(), e.s) {
-		return false
+	if !ok || !src.Config().ScheduleByName {
+		return ""
 	}
+	place := originalPlace(src.Config(), e.s)
 	file := entry.File
 	if file == "" {
 		file = entry.Name
@@ -145,17 +198,23 @@ func (e *engine) leavesOriginal(entry queueEntry, collected *collectedStart) boo
 	at := slices.IndexFunc(collected.items, func(item *sourceCollection) bool {
 		return item != nil && item.source.Config().ID == src.Config().ID
 	})
-	if at < 0 || collected.items[at].dropped {
-		return true
+	if at < 0 {
+		return place
 	}
 	item := collected.items[at]
 	if item.listed != nil && !item.listed[file] {
-		return false // It was not there.
+		return "" // It was not there.
 	}
-	return item.reason != "" || !slices.ContainsFunc(item.taken, func(taken sourceEntry) bool {
+	if item.dropped {
+		return item.place
+	}
+	if item.reason == "" && slices.ContainsFunc(item.taken, func(taken sourceEntry) bool {
 		// The claim has one that could not be read, and the next Begin compares it.
 		return taken.Name == file && (taken.Digest == "" || taken.Digest == entry.Digest)
-	})
+	}) {
+		return ""
+	}
+	return place
 }
 
 // clearSeenOriginals ends the marks whose original the collection saw to be gone.
@@ -166,7 +225,7 @@ func (e *engine) clearSeenOriginals(collected *collectedStart) {
 		if item.dropped || item.listed == nil {
 			return false
 		}
-		if !item.listed[p.sourceFile()] {
+		if !item.listed[p.sourceFile()] || slices.Contains(item.ended, p.sourceFile()) {
 			return true
 		}
 		// One that was not read, or that has no usable time, says nothing.
@@ -175,11 +234,13 @@ func (e *engine) clearSeenOriginals(collected *collectedStart) {
 	})
 }
 
-// clearRemovedOriginals ends the marks whose original went away with a saved run.
-// left is what finishStart reported.
+// clearRemovedOriginals ends the marks whose original went away with a saved run, or
+// is a new prompt. left is what finishStart reported.
 func (e *engine) clearRemovedOriginals(collected *collectedStart, left map[string][]sourceLeft) {
 	e.clearOriginals(collected, func(item *sourceCollection, p *step, _ time.Time) bool {
-		return !item.dropped && item.reason == "" && slices.Contains(item.removed(left[item.source.Config().ID]), p.sourceFile())
+		reports := left[item.source.Config().ID]
+		return !item.dropped && item.reason == "" &&
+			(slices.Contains(item.removed(reports), p.sourceFile()) || slices.Contains(item.endedOriginals(reports), p.sourceFile()))
 	})
 }
 
@@ -195,18 +256,21 @@ func (e *engine) clearOriginals(collected *collectedStart, gone func(*sourceColl
 	}
 	for _, r := range e.runs {
 		var cleared []*step
+		var places []string
 		for _, p := range r.Steps {
-			if item := items[canonicalWaitingSource(p.Source)]; p.OriginalLeft && item != nil && gone(item, p, r.Started) {
-				p.OriginalLeft = false
-				cleared = append(cleared, p)
+			item := items[canonicalWaitingSource(p.Source)]
+			// A mark of another place says nothing about the folder that was looked at.
+			if p.OriginalLeft != "" && item != nil && p.OriginalLeft == item.place && gone(item, p, r.Started) {
+				cleared, places = append(cleared, p), append(places, p.OriginalLeft)
+				p.OriginalLeft = ""
 			}
 		}
 		if len(cleared) == 0 {
 			continue
 		}
 		if err := e.writeRunState(r); err != nil {
-			for _, p := range cleared {
-				p.OriginalLeft = true
+			for i, p := range cleared {
+				p.OriginalLeft = places[i]
 			}
 		}
 	}
@@ -228,11 +292,51 @@ func (item *sourceCollection) removed(left []sourceLeft) []string {
 	return gone
 }
 
+// endedOriginals are the taken prompts that were given up, because their text or
+// their files are not those that were taken. Their files are of no run, so the
+// prompt is a new one.
+func (item *sourceCollection) endedOriginals(left []sourceLeft) []string {
+	var ended []string
+	for _, kept := range left {
+		if kept.Why == "changed" && slices.ContainsFunc(item.taken, func(entry sourceEntry) bool { return entry.Name == kept.Name }) {
+			ended = append(ended, kept.Name)
+		}
+	}
+	return ended
+}
+
+// noteRemoved writes which originals of earlier runs went away, each with the run
+// that had its text. Nothing else shows it, and a wrong match would be unseen.
+func (item *sourceCollection) noteRemoved(left []sourceLeft) {
+	removed := item.removed(left)
+	for _, entry := range item.taken {
+		if !entry.Left || !slices.Contains(removed, entry.Name) {
+			continue
+		}
+		name, id := item.reportName(entry.Name), item.source.Config().ID
+		data := fields{"file": name}
+		if id != defaultSourceID {
+			data["source"] = id
+		}
+		events.emit(promptOriginalRemoved, where{Run: item.queued[entry.Name].run}, fmt.Sprintf("%s was removed from its source, because this run had its text already", name), data)
+	}
+}
+
+// noteRemovedOriginals is noteRemoved for the sources that a saved run ended. left is
+// what finishStart reported.
+func noteRemovedOriginals(collected *collectedStart, left map[string][]sourceLeft) {
+	for _, item := range collected.items {
+		if item != nil && !item.dropped && item.reason == "" {
+			item.noteRemoved(left[item.source.Config().ID])
+		}
+	}
+}
+
 // takesOnlyLeft says whether all that a start takes are originals whose copy ran in
 // an earlier run.
 func (item *sourceCollection) takesOnlyLeft() bool {
 	return len(item.prompts) == 0 && len(item.taken) > 0 && !slices.ContainsFunc(item.taken, func(entry sourceEntry) bool {
-		return !item.queued[entry.Name].left
+		return !entry.Left
 	})
 }
 
@@ -250,6 +354,8 @@ func (item *sourceCollection) finishEmpty(stop <-chan struct{}) {
 	for _, name := range item.removed(left) {
 		delete(item.listed, name)
 	}
+	item.noteRemoved(left)
+	item.ended = item.endedOriginals(left)
 	item.taken, item.chains = nil, nil
 	var refused []sourceLeft
 	for _, kept := range left {
@@ -266,6 +372,9 @@ func (item *sourceCollection) finishEmpty(stop <-chan struct{}) {
 		}
 		if kept.Why == "read_refused" && len(taken) > 0 {
 			refused = append(refused, kept)
+		}
+		if kept.Why == "changed" && slices.Contains(item.ended, kept.Name) { // The next start runs it, so the chain tries again soon.
+			waiting = append(waiting, sourceLeft{Name: kept.Name, Why: kept.Why, Err: fmt.Errorf("%s: %w: %w", item.reportName(kept.Name), errOriginalChanged, kept.Err)})
 		}
 	}
 	waiting = append(refused, waiting...)

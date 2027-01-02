@@ -19,6 +19,11 @@ var errSFTPUnsettled = errors.New("the start had too little time or found too ma
 // errSFTPNoClock is a claimed file whose text ran, and whose age is not known.
 var errSFTPNoClock = errors.New("the time of the server is not known, so the file stays claimed and the next start looks at it again")
 
+// errSFTPNotRested is the original that an earlier run left. Under the token of this
+// start no run has its text, so a claim that stays would only go back at the next
+// Begin, and run then. It goes back at once, and the mark of its run stays.
+var errSFTPNotRested = errors.New("an upload may still have it open, so it went back to its source, and a later start removes it")
+
 // errSFTPTextUnknown is the original of a copy that was claimed unread.
 var errSFTPTextUnknown = errors.New("its text was not known when it was claimed, so it stays claimed and the next start compares it with the one that ran")
 

@@ -193,6 +193,7 @@ func (e *engine) startInbox(now time.Time, by string, releaseLock, recheckSlot, 
 	}
 	left := e.finishStart(collected, err == nil, releaseLock)
 	if err == nil {
+		noteRemovedOriginals(collected, left)
 		e.clearRemovedOriginals(collected, left)
 		noteSourceLeft(r.ID, left)
 	}
@@ -564,7 +565,7 @@ func (e *engine) writeRunWithToken(id string, now time.Time, items []prompt, sou
 		}
 		// A run with a token has prompts of a source. The default inbox is one too,
 		// and has no name in the step.
-		if token != "" || p.OriginalLeft || canonicalWaitingSource(p.Source) != "" {
+		if token != "" || p.OriginalLeft != "" || canonicalWaitingSource(p.Source) != "" {
 			s.SourceDigest = digest(p.Raw)
 		}
 		r.Steps = append(r.Steps, s)
