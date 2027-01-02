@@ -237,4 +237,11 @@ func TestProjectContextNote(t *testing.T) {
 	if got, err := filesPreamble(s, p, ""); err != nil || got != "" {
 		t.Errorf("a project without a context has the note %q, %v", got, err)
 	}
+	// Without a value {project_context} stays as it is, so it does not say where the files are.
+	for name, told := range map[string]promptProject{"no project": {}, "a project whose context is refused": p.Project} {
+		got, err := filesPreamble(s, prompt{Body: "Read {project_context}", FilesPath: "/files", Project: told}, "")
+		if err != nil || !strings.HasPrefix(got, "Files for this prompt are in /files.") {
+			t.Errorf("%s: the note is %q, %v", name, got, err)
+		}
+	}
 }

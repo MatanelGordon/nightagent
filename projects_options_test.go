@@ -174,8 +174,16 @@ func TestProjectDefaultsNotStored(t *testing.T) {
 // its end. Settings have 1 retry and a timeout of 8 seconds.
 func nightWithDefaults(t *testing.T, front, body string, defaults projectDefaults) (*step, *capturedEvents) {
 	t.Helper()
+	return nightWithRetries(t, 1, front, body, defaults)
+}
+
+// nightWithRetries is nightWithDefaults with this number of retries in Settings.
+func nightWithRetries(t *testing.T, retries int, front, body string, defaults projectDefaults) (*step, *capturedEvents) {
+	t.Helper()
 	got := captureEvents(t)
-	s := placeSettings(t, func(c config) { c["harness"]["model"] = "of-settings" })
+	s := placeSettings(t, func(c config) {
+		c["harness"]["model"], c["budget"]["max_retries"] = "of-settings", retries
+	})
 	shop := shopAt(projectFolderIn(t, s, "shop"))
 	shop.Defaults = defaults
 	storedProjects(t, s, shop)
@@ -185,19 +193,22 @@ func nightWithDefaults(t *testing.T, front, body string, defaults projectDefault
 
 func TestProjectDefaultsRetries(t *testing.T) {
 	for name, test := range map[string]struct {
-		front   string
-		project *int
-		want    int
+		settings int
+		front    string
+		project  *int
+		want     int
 	}{
-		"only Settings":                {"", nil, 1},
-		"more than Settings":           {"", retriesOf(3), 3},
-		"none":                         {"", retriesOf(0), 0},
-		"the prompt over the project":  {"\nmax_retries: 2", retriesOf(0), 2},
-		"none in the prompt":           {"\nmax_retries: 0", retriesOf(3), 0},
-		"a wrong number uses Settings": {"", retriesOf(-1), 1},
+		"only Settings":                {1, "", nil, 1},
+		"none in Settings":             {0, "", nil, 0},
+		"more than none in Settings":   {0, "", retriesOf(2), 2},
+		"more than Settings":           {1, "", retriesOf(3), 3},
+		"none":                         {1, "", retriesOf(0), 0},
+		"the prompt over the project":  {1, "\nmax_retries: 2", retriesOf(0), 2},
+		"none in the prompt":           {1, "\nmax_retries: 0", retriesOf(3), 0},
+		"a wrong number uses Settings": {1, "", retriesOf(-1), 1},
 	} {
 		t.Run(name, func(t *testing.T) {
-			p, got := nightWithDefaults(t, test.front, "[FAIL] Work", projectDefaults{MaxRetries: test.project})
+			p, got := nightWithRetries(t, test.settings, test.front, "[FAIL] Work", projectDefaults{MaxRetries: test.project})
 			if p.Status != "failed" || p.Attempts != test.want+1 {
 				t.Errorf("the step is %s after %d attempts, want %d", p.Status, p.Attempts, test.want+1)
 			}
@@ -287,5 +298,52 @@ func TestProjectDefaultsOfTheAttempt(t *testing.T) {
 	harnessGiven(t, o)
 	if got := end.defaults.MaxRetries; got == nil || *got != 5 {
 		t.Errorf("the attempt ended with the retries %v, want 5", got)
+	}
+}
+
+// An attempt that cannot open its step log never sees the project, so the
+// defaults of the launch say how often it is tried.
+func TestProjectDefaultsWithoutLog(t *testing.T) {
+	p := newPlaceRun(t, promptWith("project: shop", "Work"), nil)
+	must(t, os.MkdirAll(filepath.Join(p.s.folder("results"), p.j.run, ".state", p.j.step+".log"), 0700))
+	p.in.defaults.MaxRetries = retriesOf(5)
+	o, end := p.e.attempt(t.Context(), p.j, p.s, p.in)
+	if o.err == nil || o.started {
+		t.Fatalf("the attempt: started %t, %v", o.started, o.err)
+	}
+	if got := end.defaults.MaxRetries; got == nil || *got != 5 {
+		t.Errorf("the attempt ended with the retries %v, want 5", got)
+	}
+}
+
+// A change of the defaults counts from the next attempt of a step.
+func TestProjectDefaultsNextAttempt(t *testing.T) {
+	got := captureEvents(t)
+	s := placeSettings(t, toldConfig(t, func(c config) {
+		c["budget"]["max_retries"], c["budget"]["backoff"] = 0, "1h"
+	}))
+	shop := shopAt(projectFolderIn(t, s, "shop"))
+	shop.Defaults = projectDefaults{Model: "first", MaxRetries: retriesOf(1)}
+	storedProjects(t, s, shop)
+	const name = "1a-work.md"
+	e, id := startNight(t, s, map[string]string{name: promptWith("project: shop", "[FAIL] Work")})
+	finish(t, e, id, stepIn(name, "retrying"))
+	shop.Defaults = projectDefaults{Model: "second", MaxRetries: retriesOf(2)}
+	locked(e, id, func(r *run) {
+		e.projects.Projects = []project{shop}
+		r.Steps[0].Next = time.Now()
+	})
+	e.notify()
+	// With the first defaults the second failure would be the last one.
+	finish(t, e, id, func(r *run) bool { return r.Steps[0].Attempts == 2 && r.Steps[0].Status == "retrying" })
+	started, again := about(got, "step.started", name), about(got, "step.retrying", name)
+	if len(started) != 2 || !is(started[0], "model", "first") || !is(started[1], "model", "second") {
+		t.Errorf("step.started: %+v", started)
+	}
+	if len(again) != 2 || !is(again[0], "max_retries", 1) || !is(again[1], "max_retries", 2) {
+		t.Errorf("step.retrying: %+v", again)
+	}
+	if told := tellings(t); len(told) != 2 || told[0].after("--model") != "first" || told[1].after("--model") != "second" {
+		t.Errorf("the harness got %+v", told)
 	}
 }

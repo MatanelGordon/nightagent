@@ -211,11 +211,13 @@ func harnessFolderArgs(s *settings, p prompt) []string {
 }
 
 // filesPreamble puts the files note before after. A prompt that names one of
-// the folders itself gets none.
+// the folders itself gets none. {project_context} counts only with a value: a
+// prompt without a project can have the word in its text for another reason.
 func filesPreamble(s *settings, p prompt, after string) (string, error) {
 	names := func(placeholder string) bool { return strings.Contains(p.Body, placeholder) }
 	given := p.FilesPath != "" || p.ContextPath != "" || p.Project.Context != ""
-	if !given || slices.ContainsFunc([]string{"{files}", "{context}", "{project_context}"}, names) || s.str("harness", "files_note") == "" {
+	named := names("{files}") || names("{context}") || p.Project.Context != "" && names("{project_context}")
+	if !given || named || s.str("harness", "files_note") == "" {
 		return after, nil
 	}
 	_, b, err := s.readTemplate("harness", "files_note")

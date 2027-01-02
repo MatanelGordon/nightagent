@@ -118,11 +118,12 @@ var makeJoinNote = joinNote
 // attempt runs the harness once for a step, outside the lock, with the output
 // in the step log, and closes that log before the attempt ends.
 func (e *engine) attempt(ctx context.Context, j job, s *settings, in attemptInput) (o outcome, end attemptEnd) {
+	end.defaults = in.defaults
 	steps, err := openStepLog(filepath.Join(s.folder("results"), j.run, ".state", j.step+".log"), int64(s.integer("logs", "step_max_mb"))<<20, where{Run: j.run, Step: j.step})
 	if err != nil {
 		return outcome{err: err}, end
 	}
-	steps.source, end.defaults = in.source, in.defaults
+	steps.source = in.source
 	defer func() {
 		steps.close()
 		end.cut, end.limitMB = steps.cut, s.integer("logs", "step_max_mb")

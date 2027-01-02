@@ -42,11 +42,11 @@
 </fieldset>
 
 <fieldset class="min-w-0 space-y-4"><legend class="label">Defaults for prompts here</legend>
-  <p class="help">A prompt's own values win. Empty uses Settings.</p>
+  <p class="help">A prompt's own model, time limit and retries win. Empty uses Settings.</p>
   <ProjectField id="edit-project-model" label="Model" placeholder="As in Settings" value={draft.model} error={problems.model ?? ''} onchange={text('model', 'model')} />
   <ProjectField id="edit-project-timeout" label="Time limit" mono placeholder="As in Settings" help="For example 45m or 1h30m." value={draft.timeout} error={problems.timeout ?? ''} onchange={text('timeout', 'timeout')} />
   <ProjectField id="edit-project-retries" label="Retries" mono inputmode="numeric" placeholder="As in Settings" value={draft.retries} error={problems.retries ?? ''} onchange={text('retries', 'retries')} />
-  <ProjectField id="edit-project-flags" label="Extra flags" mono multiline help={splits ? 'One per line. A stored flag here is empty or has a line break: a change of this field makes each line a flag of its own.' : 'One per line.'} value={draft.flags} error={problems.flags ?? ''} onchange={text('flags', 'flags')} />
+  <ProjectField id="edit-project-flags" label="Extra flags" mono multiline help={splits ? 'One per line. Added after those of Settings and before those of a prompt. A stored flag here is empty or has a line break: a change of this field makes each line a flag of its own.' : 'One per line. Added after those of Settings and before those of a prompt.'} value={draft.flags} error={problems.flags ?? ''} onchange={text('flags', 'flags')} />
 </fieldset>
 
 <div class="flex items-center justify-between gap-3"><div><p>One prompt at a time in this folder</p><p class="help">Kept and not used yet.</p></div><Switch label="One prompt at a time in this folder" checked={draft.one} onchange={(on) => onchange({ one: on }, 'one')} /></div>

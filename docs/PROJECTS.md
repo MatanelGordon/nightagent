@@ -91,12 +91,12 @@ The defaults of a project (`model`, `timeout`, `max_retries` and `extra_args`) c
 - a relative path: a folder inside the project, such as `docs/agent`. A path that leaves the project, also through a link, is refused.
 - an absolute path, as written.
 
-A step of a prompt that names the project gets, when the folder can be given:
+Every step of a prompt that names the project gets `NIGHTAGENT_PROJECT`, the ID of the project, and `{project}`, its name, in the prompt, the night note, the continue prompt and the files note. When the context folder can be given, it also gets:
 
-- `NIGHTAGENT_PROJECT`, the ID of the project, always, and `NIGHTAGENT_PROJECT_CONTEXT_DIR`, the full path of the folder, with its links followed.
-- `{project}` (the name) and `{project_context}` (the path) in the prompt, the night note, the continue prompt and the files note.
+- `NIGHTAGENT_PROJECT_CONTEXT_DIR`, the full path of the folder, with its links followed.
+- `{project_context}`, the same path, in the same texts.
 - The arguments of `harness.dir_args`, once more for this folder, after those of the shared context folder.
-- A line of the files note that names it. See [Configuration](CONFIG.md#template-files).
+- A line of the files note that names it. An installation from before this release needs that line added by hand, see [Prompt files](CONFIG.md#prompt-files).
 
 The shared context folder (`folders.context`) stays beside it. The harness reads the folder itself and not a copy, so it sees a change of a file at once. Where the folder is, and whether it can be given, is looked up at each attempt.
 
