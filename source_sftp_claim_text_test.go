@@ -204,7 +204,7 @@ func TestSFTPClaimThatChangesBeforeTheDeleteStays(t *testing.T) {
 		server.put(t, "1a-one.md", "old")
 		src := server.source(t, nil)
 		lease, entries := sftpClaimStart(t, src, "night", "one")
-		changeAt(server, 1) // the listing showed it as it was
+		changeAt(server, 3) // after the two looks of the read
 		check(t, server, src.Finish(ctx, lease, true, entries))
 	})
 }
@@ -269,13 +269,13 @@ func TestSFTPClaimNewerTextCommittedTexts(t *testing.T) {
 	if want := "map[:map[night:map[1a-x.md:[]]] drop:map[night:map[1a-x.md:[a b] 1b-y.md:[]]]]"; fmt.Sprint(got) != want {
 		t.Fatalf("committedTexts = %v, want %s", got, want)
 	}
-	start := sourceStart{Texts: got["drop"]}
+	start := sourceStart{Committed: map[string]bool{"night": true}, Texts: got["drop"]}
 	for _, test := range []struct {
 		name, digest string
-		same, known  bool
-	}{{"1a-x.md", "a", true, true}, {"1a-x.md", "b", true, true}, {"1a-x.md", "c", false, true}, {"1b-y.md", "a", false, false}, {"1b-y.md", "", false, false}, {"1c-z.md", "a", false, false}} {
-		if same, known := start.ranText("night", test.name, test.digest); same != test.same || known != test.known {
-			t.Errorf("ranText(%s, %q) = %t, %t", test.name, test.digest, same, known)
+		want         claimEnd
+	}{{"1a-x.md", "a", claimDelete}, {"1a-x.md", "b", claimDelete}, {"1a-x.md", "c", claimBack}, {"1b-y.md", "a", claimAside}, {"1b-y.md", "", claimAside}, {"1c-z.md", "a", claimAside}} {
+		if end := claimEndOf(start.textsOf("night", test.name), claimText{digest: test.digest, rested: true}); end != test.want {
+			t.Errorf("claimEndOf(%s, %q) = %d, want %d", test.name, test.digest, end, test.want)
 		}
 	}
 }

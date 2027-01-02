@@ -72,16 +72,31 @@ func sftpE2EConn(t *testing.T, src *sftpSource) *sftpConn {
 	return conn
 }
 
-// sftpE2EClean removes what an earlier test left in the prompts folder.
+// sftpE2EClean empties the prompts folder. The tests share one server, and a
+// start settles what earlier starts left: a claim or a replaced file of another
+// test would change what this one sees. So .nightagent goes as well, over a
+// connection of its own, because a source neither lists nor removes that folder.
 func sftpE2EClean(t *testing.T, src *sftpSource) {
 	t.Helper()
-	ctx := context.Background()
-	entries, err := src.List(ctx)
+	conn := sftpE2EConn(t, src)
+	defer func() { _ = conn.Close() }()
+	sftpE2EEmpty(t, conn, "/prompts")
+}
+
+// sftpE2EEmpty removes everything below a folder, which stays itself.
+func sftpE2EEmpty(t *testing.T, conn *sftpConn, dir string) {
+	t.Helper()
+	conn.allow(1 << 20)
+	infos, err := conn.ReadDir(dir)
 	must(t, err)
-	for _, entry := range entries {
-		if err := src.Remove(ctx, entry.Name); err != nil && !errors.Is(err, errPromptGone) {
-			t.Fatal(err)
+	for _, info := range infos {
+		name := dir + "/" + info.Name()
+		if info.IsDir() {
+			sftpE2EEmpty(t, conn, name)
+			must(t, conn.RemoveDirectory(name))
+			continue
 		}
+		must(t, conn.Remove(name))
 	}
 }
 

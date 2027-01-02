@@ -1,7 +1,6 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -93,7 +92,7 @@ func (e *engine) collectStart(by string, releaseLock, kept bool) (*collectedStar
 	if err != nil {
 		return nil, err
 	}
-	took, texts := committedPrompts(e.runs), committedTexts(e.runs)
+	took, texts, saved := committedPrompts(e.runs), committedTexts(e.runs), committedTimes(e.runs)
 	holds := sourceQueueHolds(e.queue)
 	result := &collectedStart{token: token, remote: remote, items: make([]*sourceCollection, len(selected))}
 	e.startToken = token
@@ -112,10 +111,11 @@ func (e *engine) collectStart(by string, releaseLock, kept bool) (*collectedStar
 	for i, src := range selected {
 		start := sourceStart{
 			Token: token, Instance: instance, Committed: map[string]bool{}, Took: map[string]map[string]bool{},
-			Texts: texts[canonicalWaitingSource(src.Config().ID)], Trigger: by,
+			Texts: texts[canonicalWaitingSource(src.Config().ID)], Saved: map[string]time.Time{}, Trigger: by,
 		}
 		for runToken, names := range took[canonicalWaitingSource(src.Config().ID)] {
 			start.Committed[runToken], start.Took[runToken] = true, names
+			start.Saved[runToken] = saved[runToken]
 		}
 		group.Add(1)
 		go func(index int, item source) {
@@ -235,6 +235,18 @@ func committedTexts(runs []*run) map[string]map[string]map[string][]string {
 	return texts
 }
 
+// committedTimes are the starts of the runs by token, the latest one where more
+// than one run has the token.
+func committedTimes(runs []*run) map[string]time.Time {
+	times := map[string]time.Time{}
+	for _, r := range runs {
+		if r.Token != "" && r.Started.After(times[r.Token]) {
+			times[r.Token] = r.Started
+		}
+	}
+	return times
+}
+
 // collectWithin is collectSource for a source that may never answer. What such
 // a source still takes after it was given up is released again, and until then no
 // other start asks it.
@@ -334,14 +346,17 @@ func (e *engine) collectSource(src source, start sourceStart, holds map[sourceHo
 		}
 	}
 	available := unheldEntries(s, entries)
-	current, writing := map[string]sourceEntry{}, map[string]bool{}
+	current, unread := map[string]sourceEntry{}, map[string]error{}
 	parsed, err := checkPrompts(s, available, func(entry sourceEntry) ([]byte, error) {
 		raw, read, readErr := src.Read(ctx, entry)
+		if errors.Is(readErr, errSFTPReadChanged) { // Often only its time changed, once.
+			raw, read, readErr = src.Read(ctx, entry)
+		}
 		if readErr == nil {
 			current[entry.Name] = read
 		}
-		if errors.Is(readErr, errSFTPReadChanged) { // Only its own chain waits for it.
-			writing[entry.Name] = true
+		if errors.Is(readErr, errSFTPReadChanged) || errors.Is(readErr, errPromptGone) {
+			unread[entry.Name] = readErr
 			return nil, nil
 		}
 		return raw, readErr
@@ -355,14 +370,26 @@ func (e *engine) collectSource(src source, start sourceStart, holds map[sourceHo
 	for _, entry := range available {
 		entryByName[entry.Name] = entry
 	}
-	waits, writingErr := item.chainsBeingWritten(parsed, writing)
+	sourceID := canonicalWaitingSource(config.ID)
+	waits := item.chainsNotRead(parsed, unread, func(name string) bool {
+		_, queued := holdOf(holds, sourceID, name, "")
+		return queued
+	})
 	for i := range parsed {
 		p := &parsed[i]
 		if p.Ignored {
 			continue
 		}
-		if writing[p.Name] { // Its text is not known, so it has no issue yet.
-			item.leaveWritten(entryByName[p.Name], writingErr)
+		if reason := unread[p.Name]; reason != nil { // Its text is not known, so it has no issue yet.
+			gone := errors.Is(reason, errPromptGone)
+			// One that is gone can be back before the claim, when another NightAgent
+			// had it for a moment. Only an SFTP claim keeps a text that nobody knows; in
+			// the other sources a prompt that comes back is a new one.
+			if hold, queued := holdOf(holds, sourceID, p.Name, ""); queued && (!gone || config.Kind == "sftp") {
+				item.takeQueued(entryByName[p.Name], hold)
+			} else if !gone {
+				item.leaveWritten(entryByName[p.Name], waits[p.Chain])
+			}
 			continue
 		}
 		if p.Issue != "" {
@@ -374,24 +401,14 @@ func (e *engine) collectSource(src source, start sourceStart, holds map[sourceHo
 		if entry.Name == "" {
 			entry = entryByName[p.Name]
 		}
-		sourceID := config.ID
-		if sourceID == defaultSourceID {
-			sourceID = ""
-		}
 		if hold, held := holds[sourceHold{source: sourceID, file: p.Name, digest: entry.Digest}]; held {
 			if hold.remove {
-				entry.Files, entry.Copied = hold.files, true
-				item.taken = append(item.taken, entry)
-				item.chains = append(item.chains, "")
-				if item.queued == nil {
-					item.queued = map[string]sourceHoldState{}
-				}
-				item.queued[p.Name] = hold
+				item.takeQueued(entry, hold)
 			}
 			continue
 		}
-		if waits[p.Chain] {
-			item.leaveWritten(entry, writingErr)
+		if waiting := waits[p.Chain]; waiting != nil {
+			item.leaveWritten(entry, waiting)
 			continue
 		}
 		p.Source, p.File = sourceID, p.Name
@@ -419,10 +436,10 @@ func (e *engine) collectSource(src source, start sourceStart, holds map[sourceHo
 		}
 		item.dropLost(lost)
 	}
-	if len(item.taken) == 0 && writingErr != nil {
+	if len(item.taken) == 0 && len(item.left) > 0 {
 		// As after a claim that leaves everything (leavePrompts): the chain tries again soon.
 		item.release()
-		item.skip("unavailable", "", writingErr)
+		item.skip("unavailable", "", item.leftProblem())
 		return item
 	}
 	if len(item.taken) == 0 && config.Kind == "sftp" {
@@ -488,8 +505,8 @@ func (item *sourceCollection) revalidateHolds(holds map[sourceHold]sourceHoldSta
 		if !queued {
 			continue
 		}
-		hold, held := holds[sourceHold{source: canonicalWaitingSource(item.source.Config().ID), file: entry.Name, digest: entry.Digest}]
-		if !held || !hold.remove || !sameFilesManifest(before.files, hold.files) {
+		hold, held := holdOf(holds, canonicalWaitingSource(item.source.Config().ID), entry.Name, entry.Digest)
+		if !held || !hold.remove || entry.Digest != "" && !sameFilesManifest(before.files, hold.files) {
 			return true
 		}
 	}
@@ -542,47 +559,11 @@ func (item *sourceCollection) copiedMeanwhile(holds map[sourceHold]sourceHoldSta
 		if _, known := item.queued[entry.Name]; known {
 			continue
 		}
-		if holds[sourceHold{source: canonicalWaitingSource(item.source.Config().ID), file: entry.Name, digest: entry.Digest}].remove {
+		if hold, _ := holdOf(holds, canonicalWaitingSource(item.source.Config().ID), entry.Name, entry.Digest); hold.remove {
 			return true
 		}
 	}
 	return false
-}
-
-// chainsBeingWritten are the name chains with a prompt that changed while it was
-// read. err names the first of these prompts; it is nil when there is none.
-func (item *sourceCollection) chainsBeingWritten(parsed []prompt, writing map[string]bool) (chains map[string]bool, err error) {
-	chains = map[string]bool{}
-	first := ""
-	for _, p := range parsed {
-		if writing[p.Name] {
-			chains[p.Chain] = true
-			first = cmp.Or(first, item.reportName(p.Name))
-		}
-	}
-	if first == "" {
-		return chains, nil
-	}
-	if more := len(writing) - 1; more > 0 {
-		first = fmt.Sprintf("%s (and %d more)", first, more)
-	}
-	return chains, fmt.Errorf("%s: %w and may still be uploaded, so it stays in its source with its chain, and the next start takes it", first, errSFTPBeingWritten)
-}
-
-// reportName is the name of a prompt for an event or an error: the one of an SFTP
-// server can hold its password.
-func (item *sourceCollection) reportName(name string) string {
-	if src, ok := item.source.(*sftpSource); ok {
-		return sftpNamed(name, src.target.Password)
-	}
-	return name
-}
-
-// leaveWritten notes a prompt that stays in the folder, because it or one of its
-// chain is being written.
-func (item *sourceCollection) leaveWritten(entry sourceEntry, err error) {
-	item.lost = append(item.lost, entry)
-	item.left = append(item.left, sourceLeft{Name: item.reportName(entry.Name), Why: "being_written", Err: err})
 }
 
 // finishEmpty ends the lease of a start that takes nothing. A claim that Begin had
@@ -687,11 +668,23 @@ func (e *engine) abandonStart(collected *collectedStart) {
 	}
 }
 
+// finishTime is how long the end of the lease of one source may take. After a
+// saved run an SFTP source reads each prompt again before it deletes it, which a
+// slow link needs time for. What is not done then waits for the next start.
+func finishTime(kind string, committed bool, taken int) time.Duration {
+	const least, most = 5 * time.Second, 30 * time.Second
+	if !committed || kind != "sftp" {
+		return least
+	}
+	return min(least+time.Duration(taken)*500*time.Millisecond, most)
+}
+
 // finishSource ends the lease of one source. With patience it goes on without a
 // source that does not answer, whose claims the next start settles.
 func finishSource(item *sourceCollection, committed, patience bool) []sourceLeft {
+	limit := finishTime(item.source.Config().Kind, committed, len(item.taken))
 	finish := func() []sourceLeft {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), limit)
 		defer cancel()
 		return item.source.Finish(ctx, item.lease, committed, item.taken)
 	}
@@ -700,7 +693,7 @@ func finishSource(item *sourceCollection, committed, patience bool) []sourceLeft
 	}
 	finished := make(chan []sourceLeft, 1)
 	go func() { finished <- finish() }()
-	timer := time.NewTimer(5*time.Second + collectGrace)
+	timer := time.NewTimer(limit + collectGrace)
 	defer timer.Stop()
 	select {
 	case left := <-finished:

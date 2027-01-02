@@ -46,7 +46,7 @@ func (s *sftpSource) List(ctx context.Context) ([]sourceEntry, error) {
 	var entries []sourceEntry
 	var claims map[string]sftpClaimed
 	look := func(conn *sftpConn) error {
-		found, err := sftpClaimsOn(conn, s.folder)
+		found, err := s.claimsOn(conn)
 		if errors.Is(err, errSFTPClaimsUnread) {
 			return err
 		}
@@ -152,7 +152,7 @@ func (s *sftpSource) Read(ctx context.Context, entry sourceEntry) ([]byte, sourc
 			}
 		}
 		// This source may have listed nothing yet, or the claim is a newer one.
-		claims, err := sftpClaimsOn(conn, s.folder)
+		claims, err := s.claimsOn(conn)
 		if err != nil {
 			return err
 		}
@@ -187,11 +187,14 @@ func (s *sftpSource) readClaimed(conn *sftpConn, folder, name string) ([]byte, s
 	return body, current, err
 }
 
-// sftpClaimsOn finds the claimed prompts of every instance by their names. What
+// claimsOn finds the claimed prompts of every instance by their names. What
 // is not there or is no folder of NightAgent is left out. Claims that are there
 // and cannot all be read give errSFTPClaimsUnread, never a part of them.
-func sftpClaimsOn(conn *sftpConn, root string) (map[string]sftpClaimed, error) {
-	found, err := sftpFindClaims(conn, root)
+//
+// A file with the mark of a text that ran (sftpRanMark) is left out too: neither
+// its chain nor a new prompt of its name has to wait for it.
+func (s *sftpSource) claimsOn(conn *sftpConn) (map[string]sftpClaimed, error) {
+	found, err := sftpFindClaims(conn, s.folder)
 	if errors.Is(err, fs.ErrPermission) || errors.Is(err, errSFTPTooMuch) || errors.Is(err, errSFTPManyClaims) || errors.Is(err, errSFTPManyFolders) {
 		return nil, fmt.Errorf("%w (%w), so nothing is started from this source", errSFTPClaimsUnread, err)
 	}

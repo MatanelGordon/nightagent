@@ -420,12 +420,12 @@ func TestSFTPClaimErrorsHideAFolderWithThePassword(t *testing.T) {
 		file, err := conn.Lstat(folder + "/1a-one.md")
 		must(t, err)
 		refuse("Remove")
-		for _, item := range ends(sftpClaimFate{end: sftpClaimDone, version: sftpVersion(file)}) {
+		for _, item := range ends(sftpClaimFate{end: claimDelete, version: sftpVersion(file)}) {
 			hidden("no removal", item.Err, os.ErrPermission)
 		}
-		hidden("changed", ends(sftpClaimFate{end: sftpClaimDone, version: "another"})[0].Err, errSFTPClaimChanged)
+		hidden("changed", ends(sftpClaimFate{end: claimDelete, version: "another"})[0].Err, errSFTPClaimChanged)
 		refuse("Rename")
-		for _, item := range ends(sftpClaimFate{end: sftpClaimAside}) {
+		for _, item := range ends(sftpClaimFate{end: claimAside}) {
 			hidden("no move", item.Err, os.ErrPermission)
 		}
 		refuse()
@@ -594,15 +594,14 @@ func TestSFTPClaimLateReadHidesThePassword(t *testing.T) {
 	})
 	var late error
 	_ = src.withWrite(ctx, func(conn *sftpConn) error {
-		file, err := conn.Lstat("/prompts/" + name)
-		if err != nil {
-			return err
+		fate := sftpTextFate(conn, "/prompts", name, []string{"other"}, func(time.Time) (bool, error) { return true, nil })
+		if late = fate.err; fate.end != claimStays {
+			t.Errorf("the file ends as %d, want it to stay", fate.end)
 		}
-		_, _, late = sftpTextRan(conn, "/prompts", file, sourceEntry{Name: name, Version: "older", Size: file.Size(), Digest: "other"})
 		return late
 	})
 	if !errors.Is(late, errSFTPLate) || sftpHolds(late.Error(), password) {
-		t.Errorf("sftpTextRan = %v", late)
+		t.Errorf("sftpTextFate = %v", late)
 	}
 }
 

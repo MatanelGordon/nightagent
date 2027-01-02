@@ -380,8 +380,9 @@ func sftpClaimRan(token, instance, earlier string, prompts ...string) sourceStar
 	return sourceStart{Token: token, Instance: instance, Committed: map[string]bool{earlier: true}, Took: map[string]map[string]bool{earlier: took}, Texts: map[string]map[string][]string{earlier: texts}}
 }
 
-// The prompts of most tests were written just now. They wait only this long.
-func init() { sftpQuiet = 50 * time.Millisecond }
+// The prompts of most tests were written just now. They wait only this long, and
+// the files of their claims need no rest.
+func init() { sftpQuiet, sftpRest = 50*time.Millisecond, -time.Hour }
 
 // quietFor sets how long a prompt must be quiet in this test.
 func quietFor(t *testing.T, quiet time.Duration) {
@@ -389,6 +390,15 @@ func quietFor(t *testing.T, quiet time.Duration) {
 	before := sftpQuiet
 	sftpQuiet = quiet
 	t.Cleanup(func() { sftpQuiet = before })
+}
+
+// restFor sets how long nobody may have written to a claimed file in this test
+// before it is deleted.
+func restFor(t *testing.T, rest time.Duration) {
+	t.Helper()
+	before := sftpRest
+	sftpRest = rest
+	t.Cleanup(func() { sftpRest = before })
 }
 
 // showTime gives a file or a folder the time that the server shows for it.

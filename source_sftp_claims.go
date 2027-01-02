@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"slices"
 	"time"
 )
 
@@ -26,7 +25,8 @@ import (
 //   - after the rename and before the run is saved: no run has the prompt, so it
 //     goes back to the folder;
 //   - after the run is saved: the prompt ran, so the claimed file is deleted, but
-//     only when it has the text that the run has (settleInstance).
+//     only when it has the text that the run has and has rested (settleInstance).
+//     Until it has rested it only gets a mark (source_sftp_mark.go).
 //
 // Nobody else touches a claim, and no clock ends one.
 
@@ -36,12 +36,8 @@ type sftpLease struct {
 	folder  []string          // the claim folder of the start, below the folder of the source
 	claimed bool              // Claim has begun, so there may be something to settle
 	sent    map[string]bool   // the prompts whose rename was sent: true while one may be claimed
-	digests map[string]string // the text of each claimed prompt, as it was read in the claim folder
+	digests map[string]string // the text of each claimed prompt, as it was read in the claim folder; empty when that is not settled
 	made    time.Time         // the time of the claim folder, which is the clock of the server
-	// young are the claimed originals of copies that were not quiet, each with the
-	// version that was read in the claim folder (empty when it changed in that
-	// read). Finish keeps them claimed.
-	young map[string]string
 	// For the report of Finish:
 	aside     []sourceLeft // what Begin set aside or had to leave
 	left      []sourceLeft // what Claim left in the folder, because it was written to just now
@@ -91,7 +87,7 @@ func (s *sftpSource) Begin(ctx context.Context, start sourceStart) (sourceLease,
 	if err != nil {
 		return sourceLease{}, err
 	}
-	state := &sftpLease{folder: sftpClaimFolder(instance, start.Token, s.config.ID), sent: map[string]bool{}, digests: map[string]string{}, young: map[string]string{}, aside: aside, unsettled: unsettled}
+	state := &sftpLease{folder: sftpClaimFolder(instance, start.Token, s.config.ID), sent: map[string]bool{}, digests: map[string]string{}, aside: aside, unsettled: unsettled}
 	return sourceLease{Start: start, state: state}, nil
 }
 
@@ -109,8 +105,7 @@ func (s *sftpSource) Begin(ctx context.Context, start sourceStart) (sourceLease,
 //
 // The original of a copy in the chain is a chain of its own: no other prompt
 // decides about it, and it decides about none. One from just now is claimed at
-// once and looked at again after the same wait (lookAgain). Its copy runs in any
-// case, so nothing that fails there is an error of the claim.
+// once, because its copy runs in any case.
 //
 // On an error some prompts may be claimed, also one whose answer was lost. The
 // caller then ends the lease with Finish, which gives them all back.
@@ -150,44 +145,38 @@ func (s *sftpSource) Claim(ctx context.Context, lease sourceLease, entries []sou
 	if err != nil {
 		return lost, err
 	}
-	again := slices.DeleteFunc(slices.Clone(entries), func(entry sourceEntry) bool { _, is := state.young[entry.Name]; return !is })
 	leave := func(lost, left []sourceEntry, written []string) ([]sourceEntry, error) {
 		return s.leavePrompts(state, entries, lost, append(changed, left...), append(others, written...), chainOf)
 	}
-	if len(watch) == 0 && len(again) == 0 {
+	if len(watch) == 0 {
 		return leave(lost, nil, nil)
 	}
 	// No connection is held here: the answers of other runs need them.
 	enough, err := sftpQuietWait(ctx)
-	if err != nil && len(again) == 0 { // With one of these an error would give it back, and its copy runs.
+	if err != nil {
 		return nil, err
 	}
-	if err != nil || !enough {
+	if !enough {
 		return leave(append(lost, watch...), watch, young)
 	}
-	var gone, left, refused, back, late []sourceEntry
+	var gone, left, refused, late []sourceEntry
 	var written, lateNames []string
-	took := false
 	err = s.withClaims(ctx, state, func(conn *sftpConn, folder string) (err error) {
 		var quiet []sourceEntry
 		if quiet, gone, left, written, err = s.stillQuiet(conn, state, watch, chainOf); err != nil {
 			return err
 		}
-		if refused, late, lateNames, err = s.takePrompts(conn, lease.Start.Token, state, folder, quiet, chainOf); err != nil {
-			return err
-		}
-		took = true
-		back = s.lookAgain(conn, lease.Start.Token, state, folder, again)
-		return nil
+		refused, late, lateNames, err = s.takePrompts(conn, lease.Start.Token, state, folder, quiet, chainOf)
+		return err
 	})
-	if err != nil && !took { // What ends the second look loses nothing that was taken.
-		if lost = append(lost, watch...); len(watch) > 0 && sftpTookNothing(entries, lost, chainOf) {
+	if err != nil {
+		if lost = append(lost, watch...); sftpTookNothing(entries, lost, chainOf) {
 			return lost, err // Nothing else was taken, so nothing would show the failure.
 		}
 		state.leave(watch, fmt.Errorf("it was written to just before the start, and it could not be claimed after the wait: %w", err))
 		return leave(lost, nil, nil)
 	}
-	lost = append(append(append(append(lost, gone...), refused...), left...), back...)
+	lost = append(append(append(lost, gone...), refused...), left...)
 	return leave(lost, append(left, late...), append(written, lateNames...))
 }
 
@@ -280,22 +269,19 @@ func (s *sftpSource) takePrompt(conn *sftpConn, token string, state *sftpLease, 
 		state.sent[entry.Name] = false
 		return false, false, nil
 	}
-	delete(state.young, entry.Name)
-	if entry.Copied && errors.Is(err, errSFTPReadChanged) {
-		// Its copy runs, so the original must not run again from the folder. Its text
-		// is not known, so it must not be deleted either: the next Begin compares it.
-		state.digests[entry.Name], state.young[entry.Name] = entry.Digest, ""
+	if entry.Copied && (entry.Digest == "" || errors.Is(err, errSFTPReadChanged)) {
+		// Its copy runs, so the original must not run again from the folder. Whether
+		// it has the text of the copy is not known, so it must not be deleted either:
+		// Finish names it, and the next Begin compares it with the run.
+		state.digests[entry.Name] = ""
 		return true, false, nil
 	}
 	same := current.Version == entry.Version && (entry.Digest == "" || current.Digest == entry.Digest)
-	if entry.Copied && entry.Digest != "" { // Its text runs from the chain, whatever its time is now.
+	if entry.Copied { // Its text runs from the chain, whatever its time is now.
 		same = current.Digest == entry.Digest
 	}
 	if err == nil && same {
 		state.digests[entry.Name] = current.Digest
-		if entry.Copied && !sftpIsQuiet(current, state.made) {
-			state.young[entry.Name] = current.Version
-		}
 		return true, false, nil
 	}
 	another = !entry.Copied && (err == nil || errors.Is(err, errSFTPReadChanged))
