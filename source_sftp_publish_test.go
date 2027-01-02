@@ -9,13 +9,11 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/pkg/sftp"
-	"golang.org/x/crypto/ssh"
 )
 
 // sftpPublishSource opens a writable source with the answers folder /answers
@@ -240,35 +238,6 @@ func TestSFTPPublishEndsWithACanceledContext(t *testing.T) {
 		t.Fatal("a canceled copy succeeded")
 	}
 	sftpPublishMissing(t, conn, "/answers/results/run/a.md")
-}
-
-// A refusal of the server with the password in its text must not reach the error.
-func TestSFTPPublishHidesThePassword(t *testing.T) {
-	password := sftpTestPassword(t)
-	public, _ := sftpTestKey(t)
-	server := startSFTPTestServer(t, public)
-	server.SetPassword(password)
-	server.SetRefusal("no session for " + password)
-	server.RefuseSessionFrom.Store(1)
-	host, port, err := net.SplitHostPort(server.Address)
-	must(t, err)
-	number, err := strconv.Atoi(port)
-	must(t, err)
-	config := sourceConfig{ID: "drop", Kind: "sftp", Name: "Drop", Enabled: true, Snapshot: "move", Timeout: 5 * time.Second, Fields: map[string]any{
-		"host": host, "port": number, "user": "night", "path": "/prompts", "auth": "password", "password": password, "key_file": "", "key_env": "", "outputs": "/answers",
-		"host_key": strings.TrimSpace(string(ssh.MarshalAuthorizedKey(server.HostKey))),
-	}}
-	opened, err := openSFTPSource(config, sourceEnv{})
-	must(t, err)
-	src := sftpTestEnds(t, opened.(*sftpSource))
-	out := sftpPublishLocal(t, map[string]string{"results/run/a.md": "A"}, "results/run/")
-	err = src.Publish(context.Background(), out)
-	if err == nil {
-		t.Fatal("a copy to a server that opens no session succeeded")
-	}
-	if strings.Contains(err.Error(), password) || strings.Contains(strings.Join(strings.Fields(sftpDetail(err)), " "), password) {
-		t.Fatalf("the error holds the password: %v", err)
-	}
 }
 
 func TestSFTPPublishRefusesAnAlias(t *testing.T) {

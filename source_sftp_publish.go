@@ -1,7 +1,7 @@
 // The copies of the answers of an SFTP source: the files of one step of a run
 // go below the answers folder, and what an earlier copy of the step left there
-// and the run no longer has is removed. Every server name is untrusted, and
-// no link is followed.
+// and the run no longer has is removed (source_sftp_publish_stale.go). Every
+// server name is untrusted, and no link is followed.
 
 package main
 
@@ -12,18 +12,18 @@ import (
 	"io"
 	"io/fs"
 	"net"
+	"os"
 	"path"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/pkg/sftp"
 )
 
-const (
-	// sftpStaleDepth is how deep below the folder of a step a copy looks for old files.
-	sftpStaleDepth = 32
-	// sftpStaleBatch is how many old files one call of the pool removes.
-	sftpStaleBatch = 100
-)
+// sftpCopiedBatch is how many files one call of the pool looks at, to find the
+// ones that an earlier try copied already.
+const sftpCopiedBatch = 50
 
 // sftpPublishFile is one file to copy: the folders below the answers folder
 // and then the name, each one path element.
@@ -36,7 +36,8 @@ type sftpPublishFile struct {
 // Publish copies the files of one step below the answers folder. Nothing
 // happens without an answers folder. A file that cannot be copied does not
 // stop the others; a lost connection, the end of the time or a closed source
-// stops the rest, and the copy is repeated as a whole (it is safe to repeat).
+// stops the rest. The copy is safe to repeat, and a repeat does not send again
+// what has arrived.
 func (s *sftpSource) Publish(ctx context.Context, out outputSet) error {
 	if s.outputs == "" || s.config.ReadOnly || (len(out.Files) == 0 && out.Folder == "") {
 		return nil
@@ -44,47 +45,113 @@ func (s *sftpSource) Publish(ctx context.Context, out outputSet) error {
 	if len(out.Files) > sftpMaxOutputFiles {
 		return fmt.Errorf("the step has more than %d output files", sftpMaxOutputFiles)
 	}
-	files, present, problems := sftpPublishPlan(out)
-	if err := s.withWrite(ctx, func(conn *sftpConn) error { return sftpPrepareOutputs(conn, s.folder, s.outputs) }); err != nil {
-		return sftpShort(errors.Join(append(problems, err)...))
+	problems := &sftpProblems{}
+	files, present := sftpPublishPlan(out, problems)
+	err := s.withWrite(ctx, func(conn *sftpConn) error { return sftpPrepareOutputs(conn, s.folder, s.outputs) })
+	copied := map[string]bool{}
+	if err == nil {
+		err = s.copyFiles(ctx, files, copied, problems)
 	}
-	stopped := false
-	for _, file := range files {
-		if err := ctx.Err(); err != nil {
-			problems, stopped = append(problems, err), true
-			break
+	if err == nil && out.Folder != "" {
+		err = s.removeStale(ctx, out.Folder, present, copied, problems)
+	}
+	if err == nil {
+		// What a broken copy left behind only takes room, and the next copy tries
+		// again, so a failure here fails nothing.
+		_ = s.withWrite(ctx, func(conn *sftpConn) error {
+			_, err := sftpSweepTemp(conn, s.outputs, time.Now())
+			return err
+		})
+	}
+	return sftpShort(problems.with(err))
+}
+
+// copyFiles copies the files and notes in copied which of them are there. An
+// error ends the copy; what only one file has goes to problems.
+func (s *sftpSource) copyFiles(ctx context.Context, files []sftpPublishFile, copied map[string]bool, problems *sftpProblems) error {
+	for batch := range slices.Chunk(files, sftpCopiedBatch) {
+		if err := s.withWrite(ctx, func(conn *sftpConn) error { return sftpFindCopied(conn, s.outputs, batch, copied) }); err != nil {
+			return err
 		}
-		if err := s.publishFile(ctx, file); err != nil {
-			problems = append(problems, fmt.Errorf("%s: %w", file.rel, err))
-			if sftpPublishStops(err) {
-				stopped = true
-				break
+		for _, file := range batch {
+			name := strings.Join(file.parts, "/")
+			if copied[name] {
+				continue
 			}
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			err := s.publishFile(ctx, file)
+			if err != nil {
+				err = fmt.Errorf("%s: %w", file.rel, err)
+				if sftpPublishStops(err) {
+					return err
+				}
+				problems.add(err)
+				continue
+			}
+			copied[name] = true
 		}
 	}
-	if out.Folder != "" && !stopped {
-		if err := s.removeStale(ctx, out.Folder, present); err != nil {
-			problems = append(problems, err)
+	return nil
+}
+
+// sftpFindCopied notes which files are on the server already: a regular file of
+// the same size that is not older than the local one. A large step that did not
+// end within its time goes on from there at the next try, instead of sending
+// its first files again for ever. Whatever cannot be told is copied.
+func sftpFindCopied(conn *sftpConn, root string, files []sftpPublishFile, copied map[string]bool) error {
+	above, usable := "", false
+	for _, file := range files {
+		local, err := os.Lstat(file.local)
+		if err != nil || !local.Mode().IsRegular() {
+			continue // the copy says what is wrong with it
+		}
+		full, err := sftpBelow(root, file.parts...)
+		if err != nil {
+			continue
+		}
+		parent := file.parts[:len(file.parts)-1]
+		if joined := "/" + strings.Join(parent, "/"); joined != above {
+			err := sftpCheckFolders(conn, root, parent...)
+			if err != nil && sftpPublishStops(err) {
+				return err
+			}
+			above, usable = joined, err == nil
+		}
+		if !usable {
+			continue
+		}
+		conn.allow(sftpAnswerBytes)
+		info, err := conn.Lstat(full)
+		if err = conn.problem(err); err != nil {
+			if sftpPublishStops(err) {
+				return err
+			}
+			continue
+		}
+		if info.Mode().IsRegular() && info.Size() == local.Size() && !info.ModTime().Before(local.ModTime()) {
+			copied[strings.Join(file.parts, "/")] = true
 		}
 	}
-	return sftpShort(errors.Join(problems...))
+	return nil
 }
 
 // sftpPublishPlan checks every path of the step before anything is sent. A bad
 // path is a problem of its own file. present holds every valid path, also of
 // a file that fails, so that the older copy of it is not taken for a stale one.
-func sftpPublishPlan(out outputSet) (files []sftpPublishFile, present map[string]bool, problems []error) {
+func sftpPublishPlan(out outputSet, problems *sftpProblems) (files []sftpPublishFile, present map[string]bool) {
 	present = map[string]bool{}
 	for _, item := range out.Files {
 		parts, err := sftpOutputParts(item.Rel)
 		if err != nil {
-			problems = append(problems, fmt.Errorf("invalid output path %q: %w", item.Rel, err))
+			problems.add(fmt.Errorf("invalid output path %q: %w", item.Rel, err))
 			continue
 		}
 		present[strings.Join(parts, "/")] = true
 		files = append(files, sftpPublishFile{rel: item.Rel, parts: parts, local: item.Path})
 	}
-	return files, present, problems
+	return files, present
 }
 
 // sftpOutputParts splits the relative path of an output file into names. A
@@ -150,6 +217,12 @@ func sftpPrepareOutputs(conn *sftpConn, folder, outputs string) error {
 		if parentErr != nil || !parent.IsDir() {
 			return errors.New("the answers folder cannot be made: the folder above it is missing or is not a folder")
 		}
+		// A server need not resolve a name that is missing, so the comparison above
+		// can have found nothing. The folder above it has a real name, and a link
+		// there may lead to the prompts.
+		if err := sftpNewApart(conn, folder, outputs); err != nil {
+			return err
+		}
 		made := conn.Mkdir(outputs)
 		// Another NightAgent may have made it just now, so the look decides.
 		if info, err = conn.Stat(outputs); err != nil && made != nil {
@@ -163,148 +236,4 @@ func sftpPrepareOutputs(conn *sftpConn, folder, outputs string) error {
 		return errors.New("the answers folder is not a folder")
 	}
 	return nil
-}
-
-// removeStale removes what the folder of the step holds and the step no longer
-// has. It looks first, and removes in batches, each in a call of its own, so
-// that a large folder does not use the time of one call.
-func (s *sftpSource) removeStale(ctx context.Context, folder string, present map[string]bool) error {
-	prefix := strings.Split(strings.TrimSuffix(folder, "/"), "/")
-	if !validOutputRel(folder) {
-		return fmt.Errorf("invalid output folder %q", folder)
-	}
-	for _, part := range prefix {
-		if err := sftpElement(part); err != nil {
-			return fmt.Errorf("invalid output folder %q: %w", folder, err)
-		}
-	}
-	if prefix[0] == sftpOwnFolder {
-		return fmt.Errorf("invalid output folder %q: %s is the folder of NightAgent", folder, sftpOwnFolder)
-	}
-	var stale sftpStale
-	err := s.withWrite(ctx, func(conn *sftpConn) (err error) {
-		stale, err = sftpFindStale(conn, s.outputs, prefix, present)
-		return err
-	})
-	if err != nil {
-		return err
-	}
-	problems := []error{stale.problem}
-	remove := func(items [][]string, folders bool) error {
-		for start := 0; start < len(items); start += sftpStaleBatch {
-			batch := items[start:min(start+sftpStaleBatch, len(items))]
-			err := s.withWrite(ctx, func(conn *sftpConn) error { return sftpRemoveStale(conn, s.outputs, batch, folders) })
-			if err != nil && sftpPublishStops(err) {
-				return err
-			}
-			problems = append(problems, err)
-		}
-		return nil
-	}
-	// The folders go last and deepest first. One that is not empty stays.
-	if err := errors.Join(remove(stale.files, false), remove(stale.folders, true)); err != nil {
-		problems = append(problems, err)
-	}
-	return errors.Join(problems...)
-}
-
-// sftpStale is what a look at the folder of a step found. Each item is the
-// names below the answers folder. folders are deepest first.
-type sftpStale struct {
-	files   [][]string
-	folders [][]string
-	problem error
-}
-
-// sftpFindStale lists the folder of a step and collects the files and links
-// that are not in present. A link is never followed: it is collected as a link.
-func sftpFindStale(conn *sftpConn, root string, prefix []string, present map[string]bool) (sftpStale, error) {
-	var found sftpStale
-	current := path.Clean(root)
-	for _, name := range prefix {
-		conn.allow(sftpAnswerBytes)
-		current = path.Join(current, name)
-		info, err := conn.Lstat(current)
-		if errors.Is(err, fs.ErrNotExist) {
-			return found, nil
-		}
-		if err = conn.problem(err); err != nil {
-			return found, fmt.Errorf("the output folder %s cannot be looked at: %w", name, err)
-		}
-		if !info.IsDir() {
-			return found, fmt.Errorf("the output folder %s: %w", name, errSFTPNotFolder)
-		}
-	}
-	seen := 0
-	var walk func(names []string) error
-	walk = func(names []string) error {
-		full, err := sftpBelow(root, names...)
-		if err != nil {
-			return err
-		}
-		conn.allow(sftpListBytes)
-		infos, err := conn.ReadDirContext(conn.ctx, full)
-		if err = conn.problem(err); err != nil {
-			return fmt.Errorf("the output folder %s cannot be listed: %w", path.Base(full), err)
-		}
-		for _, info := range infos {
-			if seen++; seen > sftpMaxOutputFiles {
-				return fmt.Errorf("the output folder has more than %d entries", sftpMaxOutputFiles)
-			}
-			// The server chooses these names, so each one is checked like any other.
-			if err := sftpElement(info.Name()); err != nil {
-				found.problem = errors.Join(found.problem, fmt.Errorf("an entry of the output folder has a name that is not used: %w", err))
-				continue
-			}
-			item := append(append([]string{}, names...), info.Name())
-			switch {
-			case info.Mode()&fs.ModeSymlink == 0 && info.IsDir():
-				if len(item)-len(prefix) >= sftpStaleDepth {
-					return fmt.Errorf("the output folder is deeper than %d levels", sftpStaleDepth)
-				}
-				if err := walk(item); err != nil {
-					return err
-				}
-				found.folders = append(found.folders, item)
-			case !present[strings.Join(item, "/")]:
-				found.files = append(found.files, item)
-			}
-		}
-		return nil
-	}
-	return found, walk(prefix)
-}
-
-// sftpRemoveStale removes files and links, or empty folders. A missing one is
-// done already, a folder that is not empty is left, and a file that cannot be
-// removed does not stop the others. Only a lost connection or the end of the
-// time ends the batch.
-func sftpRemoveStale(conn *sftpConn, root string, items [][]string, folders bool) error {
-	var problems []error
-	for _, names := range items {
-		if err := conn.ctx.Err(); err != nil {
-			return conn.problem(err)
-		}
-		full, err := sftpBelow(root, names...)
-		if err != nil {
-			problems = append(problems, err)
-			continue
-		}
-		conn.allow(sftpAnswerBytes)
-		if folders {
-			err = conn.problem(conn.RemoveDirectory(full))
-			if err != nil && sftpPublishStops(err) {
-				return err
-			}
-			continue // a folder with a file in it is not a problem
-		}
-		if err = sftpRemoveFile(conn, full); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			err = fmt.Errorf("%s cannot be removed: %w", path.Base(full), err)
-			if sftpPublishStops(err) {
-				return err
-			}
-			problems = append(problems, err)
-		}
-	}
-	return errors.Join(problems...)
 }
