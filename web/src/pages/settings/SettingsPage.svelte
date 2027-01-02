@@ -13,7 +13,7 @@
   import Empty from '../../lib/ui/Empty.svelte';
   import Notice from '../../lib/ui/Notice.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
-  import { guardLeave } from '../../lib/ui/leave-guard';
+  import { guardLeave, pushEntry } from '../../lib/ui/leave-guard';
   import FoldersSettings from './folders/FoldersSettings.svelte';
   import type { FoldersState } from './folders/types';
   import { listText, parseList } from './list-field';
@@ -23,6 +23,7 @@
   import SourcesSettings from './SourcesSettings.svelte';
   import ProjectsSettings from '../projects/ProjectsSettings.svelte';
   import SettingFieldLabel from './SettingFieldLabel.svelte';
+  import OutputNote from './OutputNote.svelte';
 
   import { daysValue, otherEntries, pickedDays, samePicks } from './schedule-window';
   import AssistantPrompt from './AssistantPrompt.svelte';
@@ -134,7 +135,15 @@
   // The same for a function, which may run before the line above did.
   const unsaved = () => pendingOf(changed, draft);
   $: shownKeys = plainKeysFor(draft, section).filter((key) => key === hoursKeys[0] || !hoursFormKeys.includes(key));
-  $: fieldGroups = [{ advanced: false, keys: shownKeys.filter((key) => !isAdvanced(key)) }, { advanced: true, keys: shownKeys.filter(isAdvanced) }];
+  // The folder for prompts without a project has a part of its own, with the note that names it.
+  const projectless = (key: string) => key === 'harness.output_dir';
+  $: fieldGroups = [
+    { advanced: false, projectless: false, keys: shownKeys.filter((key) => !isAdvanced(key) && !projectless(key)) },
+    { advanced: false, projectless: true, keys: shownKeys.filter(projectless) },
+    { advanced: true, projectless: false, keys: shownKeys.filter(isAdvanced) }
+  ];
+  // The note is read again when the saved folder or the saved path of the note changes.
+  $: noteRevision = `${valueIn(saved, 'harness.output_dir') ?? ''}\n${valueIn(saved, 'harness.output_note') ?? ''}`;
   let advancedOpen = false;
   // A value that Save refused is shown, also behind the disclosure.
   $: if (fieldError && isAdvanced(fieldError.key)) advancedOpen = true;
@@ -352,7 +361,7 @@
     // On a phone plain #settings is the list, so Working hours takes its long address there.
     const address = id === 'schedule' && onPhone() ? '#settings/schedule' : settingsAddress(id, modelsView);
     if (window.location.hash === address) return;
-    if (enter) { window.history.pushState(window.history.state, '', address); entered = true; }
+    if (enter) { pushEntry(address); entered = true; }
     else window.history.replaceState(window.history.state, '', address);
   }
   function showModelsView(view: ModelsView) {
@@ -447,6 +456,7 @@
             {#if section === 'folders'}<h3 class="subheading mt-8 border-t border-line pt-6">Names and limits</h3>{/if}
             {#if section === 'harness' && data.harness_presets.length}<div class="mt-5"><span class="label">Fill in a harness</span><div class="mt-1 flex flex-wrap gap-2">{#each data.harness_presets as preset}<button type="button" class="btn" on:click={() => applyPreset(preset)}>{preset.name}</button>{/each}</div></div>{/if}
             {#each fieldGroups as group}{#if group.keys.length}{@const waiting = group.advanced ? pending.filter((key) => group.keys.includes(key)).length : 0}
+            {#if group.projectless}<h3 class="subheading mt-8 border-t border-line pt-6">Prompts without a project</h3>{/if}
             <svelte:element this={group.advanced ? 'details' : 'div'} data-advanced={group.advanced || undefined} open={group.advanced ? advancedOpen : undefined} class={group.advanced ? 'mt-6 border-t border-line pt-4' : ''} on:toggle={(event: Event) => { if (group.advanced) advancedOpen = (event.currentTarget as HTMLDetailsElement).open; }}>
             {#if group.advanced}<summary class="cursor-pointer text-sm font-medium text-muted hover:text-fg max-tab:py-3">Advanced{#if waiting}<span data-advanced-changed class="ml-2 font-normal">{waiting} {waiting === 1 ? 'change' : 'changes'}</span>{/if}</summary>{/if}
             <div class="mt-6 grid gap-5 desk:grid-cols-2">{#each group.keys as key}
@@ -463,7 +473,7 @@
                 {#if fieldError?.key === key}<p id={`setting-${key.replace('.', '-')}-error`} class="mt-1 break-words text-xs text-bad" role="alert">{fieldError.text}</p>{/if}
                 {#if data.environment[key]}<p class="help mt-1">Set by <span class="font-mono">{data.environment[key]}</span></p>{/if}{/if}
               </div>
-            {/each}</div></svelte:element>{/if}{/each}
+            {/each}</div>{#if group.projectless}<OutputNote folder={String(valueIn(draft, 'harness.output_dir') ?? '')} savedFolder={String(valueIn(saved, 'harness.output_dir') ?? '')} revision={noteRevision} busy={saving} />{/if}</svelte:element>{/if}{/each}
             {#if section === 'harness'}<div class="mt-6 flex flex-wrap items-center gap-3"><button type="button" class="btn" on:click={() => testConnection('harness')}>Test harness</button>{#if testMessage}<p role="status">{testMessage}</p>{/if}</div>{/if}
             </div>
           {/if}

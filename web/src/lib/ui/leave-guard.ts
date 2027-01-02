@@ -61,6 +61,14 @@ function visited() {
 window.addEventListener('hashchange', changed, { capture: true });
 window.addEventListener('popstate', visited);
 
+// pushEntry adds an entry without a change of the page. It gets a place of its own: with a copy of the place
+// before it, Back would not count as a step and nobody would be asked.
+export function pushEntry(hash: string) {
+  here += 1;
+  window.history.pushState({ ...window.history.state, [key]: here }, '', hash);
+  address = window.location.hash;
+}
+
 // guardLeave returns what removes the guard.
 export function guardLeave(guard: LeaveGuard): () => void {
   guards.push(guard);
