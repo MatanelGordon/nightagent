@@ -244,6 +244,14 @@ func TestProjectBriefOtherFolder(t *testing.T) {
 		linkOrSkip(t, elsewhereFilled(t), context)
 		brief, body = b.read(t)
 		wantNoContext(t, brief, body, "outside")
+		must(t, os.Remove(context))
+		linkOrSkip(t, folderPath(s, "results"), context)
+		p.Context = context // a full path into the box
+		b.e.mu.Lock()
+		b.e.projects.Projects = []project{p}
+		b.e.mu.Unlock()
+		brief, body = b.read(t)
+		wantNoContext(t, brief, body, "own_folder")
 	})
 }
 

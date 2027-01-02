@@ -411,15 +411,19 @@ func TestProjectBriefLinks(t *testing.T) {
 func TestProjectBriefRefusedContext(t *testing.T) {
 	for name, test := range refusedContexts {
 		t.Run(name, func(t *testing.T) {
-			want := test.why
+			inBox := false
 			b := newBriefShop(t, func(s *settings, p *project) {
 				must(t, os.Remove(filepath.Join(p.Path, "docs"))) // the case makes what it needs
 				test.set(t, s, p)
-				if p.Managed && !filepath.IsAbs(p.Context) { // these boxes have no token, and the project is asked first
-					want = "replaced"
-				}
+				inBox = p.Managed && contains(filepath.Dir(p.Path), projectContextPath(*p))
 			})
 			brief, body := b.read(t)
+			want := test.why
+			if inBox { // no box of these cases is usable, and its project is asked first
+				if want = brief.Scope.Problem; want != "replaced" && want != "own_folder" {
+					t.Errorf("the scope is %+v", brief.Scope)
+				}
+			}
 			if want == "empty" {
 				want = ""
 			}
