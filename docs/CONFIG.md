@@ -196,7 +196,8 @@ The harness is the coding agent NightAgent runs. The `harness` section spells ou
 | `resume_args` | Arguments that continue a saved session, added after the extra flags. With neither these nor a `resume_command`, a waiting prompt starts over in a new session. |
 | `resume_command` | The whole command for a saved session, for a harness that resumes differently. When set, `command` and `resume_args` are not used for saved sessions. |
 | `dir_args` | Arguments repeated once for each available prompt-files or context folder. A non-empty list needs `{dir}` in one argument and must omit `{extra_args}`. The default is empty, so NightAgent widens no harness access unless a configuration or preset asks it to. |
-| `output_dir` | Where a prompt without a `workdir` of its own puts new files: an absolute path, or a path relative to the configuration directory that stays inside it. NightAgent puts a short note before the prompt of a new session that names the folder, and the report of the step shows it as **New files**. A prompt that uses `{output_dir}` gets the folder filled in and no note. The agent makes the folder; NightAgent does not. Empty, the default, adds no note. Refused: a value over 1,024 bytes; a value with `..`, a control character, a line or paragraph separator, an invisible format character, `{` or `}`; the configuration directory itself; and a folder that is one of the `folders.*` values or the folder of a template file, or lies inside one. The check follows symbolic links and ignores letter case. A path that is or passes through a symbolic link whose target does not exist cannot be checked, because nothing says where it will lead once the target is made; folders that are simply not there yet are fine. The same holds for the folders it is compared with: while a `folders.*` value or the folder of a template file is behind such a link, no output folder can be checked and the text names the setting to repair. Such a folder does not stop the start of NightAgent, which warns instead, but a save that sets it is refused, and so is a session that would use it. The check runs when the settings are loaded or saved, and again before each session, see [The output folder check](#the-output-folder-check). |
+| `output_dir` | Where a prompt without a `workdir` of its own puts new files (a prompt can name its own folder with `output_dir` in its front matter, which wins; a `workdir` alone means no note): an absolute path, or a path relative to the configuration directory that stays inside it. NightAgent puts a short note before the prompt of a new session that names the folder, and the report of the step shows it as **New files**. A prompt that uses `{output_dir}` gets the folder filled in and no note. The agent makes the folder; NightAgent does not. Empty, the default, adds no note. Refused: a value over 1,024 bytes; a value with `..`, a control character, a line or paragraph separator, an invisible format character, `{` or `}`; the configuration directory itself; and a folder that is one of the `folders.*` values or the folder of a template file, or lies inside one. The check follows symbolic links and ignores letter case. A path that is or passes through a symbolic link whose target does not exist cannot be checked, because nothing says where it will lead once the target is made; folders that are simply not there yet are fine. The same holds for the folders it is compared with: while a `folders.*` value or the folder of a template file is behind such a link, no output folder can be checked and the text names the setting to repair. Such a folder does not stop the start of NightAgent, which warns instead, but a save that sets it is refused, and so is a session that would use it. The check runs when the settings are loaded or saved, and again before each session, see [The output folder check](#the-output-folder-check). |
+| `output_note` | The file with the note that names the output folder, with `{output_dir}` for the folder. Default `templates/output.txt`. A missing file gives the built-in text. See [Template files](#template-files). |
 | `files_note` | A template put before the prompt when files or context are available and the prompt uses neither `{files}` nor `{context}`. Empty disables it. |
 
 Each YAML array entry is one argument, and no shell is involved. `{prompt}`, `{night_note}` and `{session_id}` are replaced inside an argument. The prompt, night note and continue prompt can use `{files}` and `{context}`. `{extra_args}` must be an entry of its own. End a command with `--` and `'{prompt}'` when the harness allows it, so that a prompt starting with a dash, such as a Markdown list, is not read as a flag. Such a command needs `'{extra_args}'` before the `--`, because flags after it are read as text. `nightagent doctor` warns when it is missing.
@@ -276,7 +277,7 @@ Earlier releases kept these settings under `claude`. `claude.command`, `NIGHTAGE
 
 ### The output folder check
 
-`harness.output_dir` is checked at three moments, by the same rules. They find two kinds of problem:
+`harness.output_dir` is checked at three moments, by the same rules. The folder of a prompt (`output_dir` in its front matter) is checked before each session by the same rules; the reason then names `output_dir of the prompt`. They find two kinds of problem:
 
 - **Refused:** a folder that can never be right, such as `..`, a control character, the configuration directory, or a folder of NightAgent, also when a link leads there.
 - **Cannot be checked:** the folder, or one it is compared with, is behind a symbolic link whose target does not exist, or the disk or network share does not answer within 2 seconds. This often ends by itself, for example when a disk is mounted later. When a folder has both problems, it is refused.
@@ -299,7 +300,7 @@ A disk that sleeps can need a moment. When the folder does not answer within 2 s
 - **Cancel** ends the wait, and the step is canceled.
 - When NightAgent stops or restarts, the step is queued with its session. After the start it goes on, and waits again for up to 15 minutes if the folder still does not answer.
 
-A prompt with a `workdir` of its own has no output folder and is not checked, and neither is a session that was told no folder.
+A prompt with a `workdir` of its own and no `output_dir` has no output folder, so nothing is checked. The same holds for a session that was told no folder.
 
 ## Writing prompts
 
@@ -465,12 +466,13 @@ A by-name start copies the files while holding the engine lock. Large folders ca
 | `files.max_mb` | `64` | 1 to 1024 | Most MiB in one prompt's files. |
 | `files.max_count` | `1000` | 1 to 10000 | Most regular files in one prompt's folder. |
 | `harness.dir_args` | `[]` | A list containing `{dir}`, or empty | Folder-access arguments, repeated once per available folder. Empty passes none. |
-| `harness.output_dir` | empty | A path or empty | Where a prompt without a `workdir` of its own puts new files. Empty adds no note. |
+| `harness.output_dir` | empty | A path or empty | Where a prompt without a `workdir` of its own puts new files. A prompt's own `output_dir` wins. Empty adds no note. |
+| `harness.output_note` | `templates/output.txt` | A path or empty | File with the note that names the output folder. A missing file or an empty path gives the built-in text. |
 | `harness.files_note` | `templates/files.txt` | A path or empty | Note placed before a prompt that does not use the folder placeholders. |
 
 The harness receives absolute paths as `NIGHTAGENT_FILES_DIR` and `NIGHTAGENT_CONTEXT_DIR`; `{files}` and `{context}` provide the same paths in prompts, notes and continue prompts. If a folder is absent, its placeholder stays literal, its variable and flags are omitted, and the matching line drops out of the files note. A step whose run copied files never runs without them, and never with the archived folder itself: before each attempt NightAgent copies the archived files to `results/<run>/.state/files/<step>/`, the path the harness receives, and removes that copy when the attempt ends. The path stays the same for every attempt of a step, so a resumed session finds it. When the archived files are missing or no longer match their recorded manifest, byte for byte, the attempt fails before the harness starts. The files note precedes a join note. Claude Code and Copilot presets set `dir_args: [--add-dir, '{dir}']`, which permits both reading and editing. A harness may change its copy of the files; the next attempt gets the archived files again. Protect the live context folder as operator-owned data. Codex and Pi presets leave `dir_args` empty.
 
-The environment overrides are `NIGHTAGENT_FILES_MAX_MB`, `NIGHTAGENT_FILES_MAX_COUNT`, `NIGHTAGENT_HARNESS_DIR_ARGS` and `NIGHTAGENT_HARNESS_FILES_NOTE`.
+The environment overrides are `NIGHTAGENT_FILES_MAX_MB`, `NIGHTAGENT_FILES_MAX_COUNT`, `NIGHTAGENT_HARNESS_DIR_ARGS`, `NIGHTAGENT_HARNESS_OUTPUT_NOTE` and `NIGHTAGENT_HARNESS_FILES_NOTE`.
 
 ### Context folder
 
@@ -485,6 +487,7 @@ A prompt may start with YAML front matter between two `---` lines.
 | Field | Effect |
 | --- | --- |
 | `workdir` | The folder the harness works in: an absolute path or a path relative to the configuration directory. Without it, `harness.workdir` is used. The folder must exist: NightAgent does not make it, and the step fails with an error that names it. |
+| `output_dir` | Where new files of this prompt go: an absolute path. It wins over `harness.output_dir`, and it also counts beside a `workdir`. Empty, `null` or `""` means no note for this prompt. The same refusals as the setting `harness.output_dir` (length, unsafe characters, `{`, `}`, `..`, a folder of NightAgent). A wrong value makes the prompt invalid when it is read. See [The output folder check](#the-output-folder-check). |
 | `model` | Model to pass using `--model`. |
 | `extra_args` | Additional literal argv entries after the global extras and model. |
 | `timeout` | Attempt time as a Go duration, for example `25m` or `1h15m`. |
@@ -719,12 +722,14 @@ Releases before history do not know the section `history` and refuse a settings 
 
 These settings name a file. A relative path starts at the folder of the configuration file, and the defaults are in `templates/` there:
 
-- `harness.night_note`, `harness.continue_prompt`, `harness.join_note` and `harness.files_note`
+- `harness.night_note`, `harness.continue_prompt`, `harness.join_note`, `harness.files_note` and `harness.output_note` (which is different, see below)
 - `claude.settings_wanted` and `claude.settings_prompt`
 - `report.map_template`, `report.reduce_template`, `report.final_template` and `report.html_template`
 - `logs.chat_template` and `assistant.template`
 
 The shipped files are also built into the program. While a setting keeps its default path and that file is missing, NightAgent uses the built-in text, so it works without the folder. A file that is there always wins, also over a newer built-in text. A path of your own that cannot be read is an error, so a typing mistake does not go unnoticed. To use the built-in text again, set the default path and remove the file. `nightagent doctor` checks every one of these files.
+
+`harness.output_note` is different: a missing file, at the default path or at any other, gives the built-in text and no error. A file that cannot be used (it cannot be read, is not a regular file, is over 4 KiB, is not UTF-8, or has no `{output_dir}`) also gives the built-in text, the attempt goes on, and Activity shows `prompt.output_note_failed` with the file and the reason. The file is read at each new session that gets a note.
 
 ## Command and template inputs
 
