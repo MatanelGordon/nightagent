@@ -17,14 +17,24 @@ const older = run('2026-12-20_2200', [step('old review.md', 'ready', '2026-12-20
 const newer = run('2026-12-21_2239', [step('review.md', 'ready', '2026-12-21T22:45:00Z')]);
 
 describe('ReportsList', () => {
-  it('lists the steps whose report is ready, newest first, without an h1', async () => {
+  it('lists the steps whose report is ready, newest first', async () => {
     const fetcher = vi.fn(async () => json({ items: [older, newer], next_cursor: null }));
-    const { container } = render(ReportsList, { fetcher });
+    render(ReportsList, { fetcher });
     const links = await screen.findAllByRole('link');
     expect(links.map((link) => link.textContent)).toEqual([expect.stringContaining('review.md'), expect.stringContaining('old review.md')]);
     expect(links[0].textContent).toContain('2026-12-21_2239');
     expect(screen.queryByText('no-report.md')).toBeNull();
-    expect(container.querySelector('h1')).toBeNull();
+  });
+
+  it.each([
+    ['while it loads', () => new Promise<Response>(() => undefined)],
+    ['after an error', async () => json({ error: 'down' }, 500)],
+    ['with no reports', async () => json({ items: [], next_cursor: null })],
+    ['with reports', async () => json({ items: [newer], next_cursor: null })]
+  ])('has the heading of the page %s', async (_, fetcher) => {
+    render(ReportsList, { fetcher: vi.fn(fetcher) });
+    await new Promise((done) => setTimeout(done));
+    expect(screen.getByRole('heading', { level: 1, name: 'Reports' })).toBeTruthy();
   });
 
   it('links each entry to the real report page', async () => {
