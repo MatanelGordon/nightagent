@@ -1,5 +1,6 @@
-import { fireEvent, render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { goBack, visit } from '../../lib/ui/test-history';
 import SettingsPage from './SettingsPage.svelte';
 
 const values = {
@@ -85,6 +86,30 @@ describe('Settings on a phone', () => {
     await vi.waitFor(() => expect(offPhone(list())).toBe(false));
     expect(offPhone(page())).toBe(true);
     expect(window.location.hash).toBe('#settings');
+  });
+
+  it('asks before the phone\'s Back drops a typed output note', async () => {
+    const note = { text: 'In {output_dir}', default_text: 'In {output_dir}', is_default: true, path: '/srv/output.txt', editable: true, problem: '', output_dir: '' };
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const path = new URL(String(input)).pathname.replace('/api/', '');
+      if (path === 'settings') return Response.json({ values: { ...values, harness: { output_dir: '' } }, etag: '"1"', environment: {}, harness_presets: [] });
+      if (path === 'output-note') return Response.json(note, { headers: { ETag: '"1"' } });
+      return Response.json({ start: { ok: true } });
+    }));
+    narrow();
+    await visit('#runs', '#settings');
+    render(SettingsPage);
+    await fireEvent.click(await screen.findByRole('tab', { name: 'Harness' }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Edit the note' }));
+    await fireEvent.input(screen.getByRole('textbox', { name: 'Output note' }), { target: { value: 'Mine {output_dir}' } });
+    await goBack();
+    await fireEvent.click(await screen.findByRole('button', { name: 'Keep editing' }));
+    await vi.waitFor(() => expect(window.location.hash).toBe('#settings/harness'));
+    expect(screen.getByRole('textbox', { name: 'Output note' })).toHaveValue('Mine {output_dir}');
+    await goBack();
+    await fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Discard' }));
+    await vi.waitFor(() => expect(window.location.hash).toBe('#settings'));
+    expect(offPhone(list())).toBe(false);
   });
 
   it('gives Working hours an address of its own, so that a reload or a link opens it and not the list', async () => {
