@@ -329,9 +329,9 @@ A `path` that is exactly the stored one is not looked at again, so a project who
 | `from.path` | A full path to a folder that exists, without `..` or a control character. The request never creates, changes or deletes the folder. The path is stored with its links resolved, so the item's `path` can differ from what was sent. |
 | `machine` | `""` or left out: only this machine can have a project in this release. |
 | `description` | Optional, up to 4,000 characters. |
-| `context` | Optional: `""`, a relative path inside the project or a full path, without `..`. `managed` is refused for an existing folder. |
+| `context` | Optional: `""`, a relative path inside the project or a full path, without `..`. `managed` is refused for an existing folder. The folder is given to the steps of the prompts of the project, see [Context folder](PROJECTS.md#context-folder). |
 | `decisions` | `strict`, `normal` (default) or `loose`. |
-| `defaults` | `{model, timeout, max_retries, extra_args}`. `timeout` is empty or a time above zero such as `1h`; `max_retries` is 0 or more; left out, the item has `null`, the value of Settings. A property of the body cannot be `null`: leave it out instead, as for schedules. |
+| `defaults` | `{model, timeout, max_retries, extra_args}`. `timeout` is empty or a time above zero such as `1h`; `max_retries` is 0 or more; left out, the item has `null`, the value of Settings. A property of the body cannot be `null`: leave it out instead, as for schedules. They apply to the steps of the prompts of the project, see [Defaults](PROJECTS.md#defaults). |
 | `one_at_a_time` | Default `true`. |
 | `temporary` | Left out. A value is refused: NightAgent only deletes folders that it made itself. |
 | `dry_run` | `true` runs every check and answers 200 with the item as it would be and the `warnings`, without an `ETag` header. Nothing is written. |

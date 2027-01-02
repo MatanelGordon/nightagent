@@ -35,14 +35,14 @@
 </fieldset>
 
 <fieldset class="min-w-0"><legend class="label">Context folder</legend>
-  <p class="help">Kept and not used yet.</p>
+  <p class="help">Reference files for prompts in this project. The shared context folder stays beside it.</p>
   {#each contexts as option}<label class="choice mt-2"><input type="radio" name="project-context" checked={draft.contextKind === option.kind} data-problem={!!problems.context && draft.contextKind !== 'folder'} on:change={() => onchange({ contextKind: option.kind }, 'context')}><span>{option.label}{#if option.help} <span class="block text-xs text-muted">{option.help}</span>{/if}</span></label>{/each}
   {#if draft.contextKind === 'folder'}<div class="mt-3"><ProjectField id="edit-project-context" label="Context folder path" mono placeholder="docs/agent" value={draft.contextPath} error={problems.context ?? ''} onchange={text('contextPath', 'context')} /></div>
   {:else if problems.context}<p class="mt-1 text-xs text-bad" role="alert">{problems.context}</p>{/if}
 </fieldset>
 
 <fieldset class="min-w-0 space-y-4"><legend class="label">Defaults for prompts here</legend>
-  <p class="help">These defaults are kept and not used yet.</p>
+  <p class="help">A prompt's own values win. Empty uses Settings.</p>
   <ProjectField id="edit-project-model" label="Model" placeholder="As in Settings" value={draft.model} error={problems.model ?? ''} onchange={text('model', 'model')} />
   <ProjectField id="edit-project-timeout" label="Time limit" mono placeholder="As in Settings" help="For example 45m or 1h30m." value={draft.timeout} error={problems.timeout ?? ''} onchange={text('timeout', 'timeout')} />
   <ProjectField id="edit-project-retries" label="Retries" mono inputmode="numeric" placeholder="As in Settings" value={draft.retries} error={problems.retries ?? ''} onchange={text('retries', 'retries')} />
