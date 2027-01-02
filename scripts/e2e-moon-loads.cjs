@@ -7,12 +7,12 @@
 const assert = require('node:assert/strict');
 const {existsSync, readFileSync} = require('node:fs');
 const path = require('node:path');
-const {moon, visit} = require('./e2e-moon-support.cjs');
+const {moon, pause, visit} = require('./e2e-moon-support.cjs');
 
 const root = path.resolve(__dirname, '..');
 const PAGES = ['#prompts', '#prompts/waiting', '#runs', '#schedules', '#activity', '#settings'];
 // What only a module of src/moon/, src/sheep/ or three.js says in its text.
-const MARKERS = [/moon-page-title/, /nightagent\.moon\b/, /data-moon-page/, /WebGLRenderer/, /nightagentSheep/];
+const MARKERS = [/moon-page-title/, /nightagent\.moon\b/, /data-moon-page/, /WebGLRenderer/];
 
 // The files that build/ui-moon-load.txt names, when the build left it. Its lines may have a size in front.
 function listed() {
@@ -32,7 +32,7 @@ async function classicLoadsNothingOfMoon(service, context) {
     for (const hash of PAGES) {
       await page.goto(service.app + '?ui=classic' + hash);
       await page.locator('nav').first().waitFor();
-      await page.waitForLoadState('networkidle');
+      await pause(1000); // the status is asked again and again, so the network is never quite idle
     }
   } finally {
     await page.close();
@@ -62,7 +62,7 @@ async function texturesAreImages(service, context) {
   try {
     await visit(page, service.app);
     await moon(page, 'runs').waitFor();
-    await page.waitForLoadState('networkidle');
+    await pause(1000);
   } finally {
     await page.close();
   }

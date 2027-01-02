@@ -80,7 +80,8 @@ async function exercise(browsers, service, {check, summary}) {
       await visit(auto.page, service.app);
       await auto.page.locator('[data-view]').first().waitFor();
       await moon(auto.page, 'schedules').waitFor();
-      await auto.page.locator('.moon-home').evaluate((home) => assert.ok(['plain', 'orbit'].includes(home.dataset.view), home.dataset.view));
+      const view = await auto.page.locator('.moon-home').getAttribute('data-view');
+      assert.ok(['plain', 'orbit'].includes(view), `the home is ${view}`);
       await moon(auto.page, 'schedules').focus();
       await auto.page.keyboard.press('Enter');
       await auto.page.locator('[data-moon-page="schedules"]').waitFor();

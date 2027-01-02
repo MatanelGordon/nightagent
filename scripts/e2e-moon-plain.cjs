@@ -12,6 +12,8 @@ const {layer, moon, onMoon, pause, phone, desktop, sideways, small, titleFocused
 
 const MOONS = ['runs', 'history', 'schedules', 'logs'];
 const role = (scope, kind, name) => scope.getByRole(kind, {name, exact: true});
+// A tab may carry a count after its name ("Drafts 2").
+const tabNamed = (scope, name) => scope.getByRole('tab', {name: new RegExp(`^${name}\\b`)});
 
 // One place that reads the address the way a person sees it: the page, the tab and the hash.
 const place = async (page) => {
@@ -74,7 +76,7 @@ async function checkKeyboard({check}, service, page) {
     await opens(page, 'runs');
     // The real Prompts page, with the prompts of the fixtures, stands in the layer.
     await layer(page, 'runs').locator('[data-route="prompts"]').waitFor();
-    await role(layer(page, 'runs'), 'tab', 'Queue').waitFor();
+    await tabNamed(layer(page, 'runs'), 'Queue').waitFor();
     assert.match(await page.title(), /NightAgent/);
     await page.keyboard.press('Escape');
     await homeAgain(page, 'runs');
@@ -141,9 +143,9 @@ async function checkAddresses({check}, service, page) {
   });
   await check('the query follows the hash when the person moves inside a page', async () => {
     await visit(page, service.app, '&page=runs&tab=queue');
-    await role(layer(page, 'runs'), 'tab', 'Drafts').click();
+    await tabNamed(layer(page, 'runs'), 'Drafts').click();
     await until('page and tab to follow', async () => (await place(page)) === 'runs/drafts#prompts/waiting');
-    await role(layer(page, 'runs'), 'tab', 'Queue').click();
+    await tabNamed(layer(page, 'runs'), 'Queue').click();
     await until('page and tab to follow back', async () => (await place(page)) === 'runs/queue#prompts');
   });
   await check('History has the tabs Runs and Reports, and a tab changes at once', async () => {
