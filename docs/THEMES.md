@@ -50,36 +50,36 @@ A theme sets variables in one `:root` block. It need not set all of them: what i
 }
 ```
 
-| Variable              | What it is                                                       | Built-in                        |
-| --------------------- | ---------------------------------------------------------------- | ------------------------------- |
-| `--color-ink-950`     | The ground of a field, and of the darkest places                 | `#05070f`                       |
-| `--color-ink-900`     | The ground of the page                                           | `#080c18`                       |
-| `--color-ink-850`     | The ground of the rail                                           | `#0b1120`                       |
-| `--color-ink-800`     | The ground of a panel and of what floats                         | `#101830`                       |
-| `--color-ink-700`     | A chosen row, and a thing under the pointer                      | `#182342`                       |
-| `--color-ink-600`     | A raised part of a chosen thing                                  | `#213058`                       |
-| `--color-line`        | A line between things                                            | `#22305a`                       |
-| `--color-line-strong` | The border of a field                                            | `#5d74b4`                       |
-| `--color-fg`          | Text                                                             | `#e9effc`                       |
-| `--color-muted`       | Quieter text                                                     | `#aab7d8`                       |
-| `--color-faint`       | The quietest text, and the border of a checkbox                  | `#8b99c2`                       |
-| `--color-accent`      | The main button, the chosen tab and the chosen thing             | `#8fdcff`                       |
-| `--color-accent-hi`   | The main button under the pointer                                | `#c3ecff`                       |
-| `--color-accent-ink`  | Text on the accent                                               | `#04141f`                       |
-| `--color-info`        | Running, and links to read                                       | `#a5b4ff`                       |
-| `--color-ok`          | Done                                                             | `#5fdcae`                       |
-| `--color-bad`         | Failed, and an error                                             | `#ff8592`                       |
-| `--color-warn`        | Waiting, and a warning                                           | `#f2cf9a`                       |
-| `--color-focus`       | The ring around what the keyboard is on                          | `--color-fg`                    |
-| `--color-link`        | Links                                                            | `--color-info`                  |
-| `--color-running`     | A step that runs                                                 | a mix of `--color-info`         |
-| `--font-sans`         | The font of the pages                                            | Inter                           |
-| `--font-mono`         | The font of names, code and logs                                 | JetBrains Mono                  |
-| `--font-display`      | The font of the name NightAgent and of large headings            | Space Grotesk                   |
-| `--radius-ctl`        | The corner of a button or a field                                | `6px`                           |
-| `--radius-panel`      | The corner of a panel                                            | `6px`                           |
-| `--radius-float`      | The corner of a dialog or a menu                                 | `6px`                           |
-| `--shadow-float`      | The shadow of what floats above the page                         | a dark shadow with a faint edge |
+| Variable              | What it is                                            | Built-in                        |
+| --------------------- | ----------------------------------------------------- | ------------------------------- |
+| `--color-ink-950`     | The ground of a field, and of the darkest places      | `#05070f`                       |
+| `--color-ink-900`     | The ground of the page                                | `#080c18`                       |
+| `--color-ink-850`     | The ground of the rail                                | `#0b1120`                       |
+| `--color-ink-800`     | The ground of a panel and of what floats              | `#101830`                       |
+| `--color-ink-700`     | A chosen row, and a thing under the pointer           | `#182342`                       |
+| `--color-ink-600`     | A raised part of a chosen thing                       | `#213058`                       |
+| `--color-line`        | A line between things                                 | `#22305a`                       |
+| `--color-line-strong` | The border of a field                                 | `#5d74b4`                       |
+| `--color-fg`          | Text                                                  | `#e9effc`                       |
+| `--color-muted`       | Quieter text                                          | `#aab7d8`                       |
+| `--color-faint`       | The quietest text, and the border of a checkbox       | `#8b99c2`                       |
+| `--color-accent`      | The main button, the chosen tab and the chosen thing  | `#8fdcff`                       |
+| `--color-accent-hi`   | The main button under the pointer                     | `#c3ecff`                       |
+| `--color-accent-ink`  | Text on the accent                                    | `#04141f`                       |
+| `--color-info`        | Running, and links to read                            | `#a5b4ff`                       |
+| `--color-ok`          | Done                                                  | `#5fdcae`                       |
+| `--color-bad`         | Failed, and an error                                  | `#ff8592`                       |
+| `--color-warn`        | Waiting, and a warning                                | `#f2cf9a`                       |
+| `--color-focus`       | The ring around what the keyboard is on               | `--color-fg`                    |
+| `--color-link`        | Links                                                 | `--color-info`                  |
+| `--color-running`     | A step that runs                                      | a mix of `--color-info`         |
+| `--font-sans`         | The font of the pages                                 | Inter                           |
+| `--font-mono`         | The font of names, code and logs                      | JetBrains Mono                  |
+| `--font-display`      | The font of the name NightAgent and of large headings | Space Grotesk                   |
+| `--radius-ctl`        | The corner of a button or a field                     | `6px`                           |
+| `--radius-panel`      | The corner of a panel                                 | `6px`                           |
+| `--radius-float`      | The corner of a dialog or a menu                      | `6px`                           |
+| `--shadow-float`      | The shadow of what floats above the page              | a dark shadow with a faint edge |
 
 `--radius-in` and `--radius-tight`, the corners of small things inside a control, follow `--radius-ctl` by themselves. Inter, JetBrains Mono and Space Grotesk come with NightAgent; any other font must be one that the computer of the reader has, because the pages load nothing from elsewhere.
 
