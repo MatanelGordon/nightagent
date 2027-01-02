@@ -83,12 +83,16 @@ var trashRefusals = []struct {
 // refuseTrash answers a wish of the user that did not work. The answer has no cause, so
 // that is logged.
 func (e *engine) refuseTrash(w http.ResponseWriter, r *http.Request, p project, holds []projectHold, err error) {
+	active, unsaved := e.stillActive(p)
 	switch {
 	case errors.Is(err, errMovePending):
 		emitProjectDeleteFailed(p, err, true)
 		respondError(w, r, movePending("The move of the folder "+filepath.Dir(p.Path)+" to the trash"))
 		return
-	case p.State == projectActive && !e.stillActive(p): // another request or a sweep was first
+	case unsaved != nil: // a save failed, this one or another, and no state is sure
+		respondError(w, r, unsaved)
+		return
+	case p.State == projectActive && !active: // another request or a sweep was first
 		respondError(w, r, newScheduleError(http.StatusConflict, "not_ready", "This project is not active any more: another request or the end of its days was first. Read the project again to see its state."))
 		return
 	case errors.Is(err, errProjectChanged):

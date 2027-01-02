@@ -439,6 +439,9 @@ func TestProjectCrashTrashSaves(t *testing.T) {
 						if answer != nil && answer.Code == 200 {
 							t.Errorf("it answered 200: %s", answer.Body)
 						}
+						if answer != nil && number == 1 {
+							m.wantAnswer("after the first save failed", answer, 503, "projects_unavailable")
+						}
 						all, tree := m.everything(), exactTree(t, m.under())
 						if lstatInode(t, m.boxOnDisk()) != box {
 							t.Errorf("the box is not where the file says: %v", tree)

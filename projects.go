@@ -200,6 +200,8 @@ func (entry projectEntry) stored() (project, error) {
 		return project{}, fmt.Errorf("has the unknown origin %q", p.Origin.Kind)
 	case p.Box != nil && !projectsRootID.MatchString(p.Box.Token): // the error goes to the log, so it has no token
 		return project{}, errors.New("has a box whose token is not 32 small hex digits")
+	case p.State == projectTrashing && p.Trash == nil: // the move could not be ended, and nobody could ask for it
+		return project{}, errors.New("has the state trashing and no trash, so its folder cannot be found")
 	}
 	if p.Defaults.ExtraArgs == nil {
 		p.Defaults.ExtraArgs = []string{}
@@ -216,9 +218,9 @@ func projectsPath(s *settings) string {
 // readProjects returns the projects of the file. A missing file is an empty
 // list, and a read makes neither the file nor its folder. A file of another
 // version, with an unknown key, with an ID that NightAgent does not write (empty,
-// malformed or repeated), with a token that it does not write, or with a state,
-// decisions or origin that this release does not know is an error and stays as
-// it is. A file of the first shape is read too, and the next save writes it in
+// malformed or repeated), with a token that it does not write, with the state trashing
+// and no trash, or with a state, decisions or origin that this release does not
+// know is an error and stays as it is. A file of the first shape is read too, and the next save writes it in
 // this shape.
 func readProjects(s *settings) (projectsDisk, error) {
 	empty := projectsDisk{Version: projectsVersion, Projects: []project{}}

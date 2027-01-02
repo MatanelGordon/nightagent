@@ -104,7 +104,11 @@ func (e *engine) trashProject(p project, wish trashWish, clock func() time.Time)
 	trashStep("checked")
 	e.projectMoves.Lock()
 	defer e.projectMoves.Unlock()
-	if !e.stillActive(p) { // another move ended while this one waited
+	active, err := e.stillActive(p)
+	if err != nil {
+		return p, nil, err
+	}
+	if !active { // another move ended while this one waited
 		return p, nil, errProjectChanged
 	}
 	root, hold := e.openForTrash(p)
@@ -126,9 +130,9 @@ func (e *engine) trashProject(p project, wish trashWish, clock func() time.Time)
 }
 
 // stillActive says whether the list has the project as active, with the same folder.
-func (e *engine) stillActive(p project) bool {
+func (e *engine) stillActive(p project) (bool, error) {
 	disk, err := e.projectsNow()
-	return err == nil && slices.ContainsFunc(disk.Projects, func(q project) bool { return sameBox(q, p) && q.State == projectActive })
+	return slices.ContainsFunc(disk.Projects, func(q project) bool { return sameBox(q, p) && q.State == projectActive }), err
 }
 
 // projectRoot opens the projects folder when it has the mark of the list and the
