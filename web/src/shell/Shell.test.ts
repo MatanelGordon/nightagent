@@ -77,6 +77,22 @@ describe('Shell', () => {
     expect(follows(action, screen.getByRole('main'))).toBe(true);
   });
 
+  it('moves the focus to the page when the focused action opens it, and leaves any other focus alone', async () => {
+    const list: Route = { ...route, id: 'prompts', title: 'Prompts', section: 'prompts', hash: '#prompts' };
+    const add: Route = { ...list, hash: '#prompts/add', params: { tab: 'add' } };
+    const view = render(Shell, { route: list });
+    screen.getByRole('link', { name: 'Add a prompt' }).focus();
+    await view.rerender({ route: add });
+    expect(screen.queryByRole('link', { name: 'Add a prompt' })).toBeNull();
+    expect(screen.getByRole('main')).toHaveFocus();
+
+    await view.rerender({ route: list });
+    const rail = screen.getAllByRole('link', { name: 'Runs' })[0];
+    rail.focus();
+    await view.rerender({ route: add });
+    expect(rail).toHaveFocus();
+  });
+
   it('hides the active run chip when status has no live run', async () => {
     const fetcher = vi.fn(async () => response([]));
     vi.stubGlobal('fetch', fetcher);

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { afterUpdate, beforeUpdate } from 'svelte';
   import Breadcrumb from '../lib/ui/Breadcrumb.svelte';
   import { words } from '../lib/words';
   import { plural } from '../lib/format';
@@ -23,6 +24,16 @@
 
   $: action = pageAction(route);
 
+  // The page that the action opens has no action of its own. The link goes while it has the focus, so the focus
+  // goes on to that page and is not lost, unless the page has taken it.
+  let link: HTMLAnchorElement | null = null;
+  let focused = false;
+  beforeUpdate(() => { focused = !!link && document.activeElement === link; });
+  afterUpdate(() => {
+    if (focused && !link && document.activeElement === document.body) document.querySelector<HTMLElement>('#main')?.focus({ preventScroll: true });
+    focused = false;
+  });
+
   $: done = run?.steps.filter((step) => isTerminal(step.status)).length ?? 0;
 </script>
 
@@ -36,7 +47,7 @@
     </a>
   {/if}
   <!-- Last before Settings, so that the pill is left of it and the action never moves. -->
-  {#if action}<a href={action.href} class="btn-primary flex-none max-tab:min-h-11" data-page-action><Icon name="plus" />{action.label}</a>{/if}
+  {#if action}<a bind:this={link} href={action.href} class="btn-primary flex-none max-tab:min-h-11" data-page-action><Icon name="plus" />{action.label}</a>{/if}
   <!-- On a phone Settings is behind the More entry of the bottom bar, and from the desktop width the rail names it. -->
   <div class="hidden tab:flex desk:hidden" data-top-settings>
     <IconButton label={words.settings} icon="settings" onclick={() => navigateHash('#settings')} />
