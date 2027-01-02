@@ -215,7 +215,9 @@ them. A name that starts with a dot is never listed as a prompt, so
   server offers it. Without it, NightAgent removes the old file and then
   renames: for a moment there is no file under that name. When the rename
   fails, the complete new file is kept in `.nightagent/tmp` with `.kept` at
-  the end of its name, and the error names it. NightAgent never deletes such a
+  the end of its name, and the error names it. When it cannot be renamed, or
+  the server did not say whether it did, the error names the file that exists,
+  or both names when that cannot be told. NightAgent never deletes such a
   file.
 - **On a server that cannot set file modes**, files get the server's default
   mode; set the account's umask there. A server that refuses the mode for
@@ -357,9 +359,11 @@ those in `claims/<its instance>/`:
   it and remove it by hand.
 
 When a run starts, the log names each file that this start moved to `replaced`
-(`prompt.kept` with `why` `set_aside`; its `err` has the folder). A start that
-makes no run writes no such record, so look into `.nightagent/replaced` after a
-crash as well.
+(`prompt.kept` with `why` `set_aside`; its `err` has the folder). Only a start
+that saves a run writes this record. When nothing runs in that start, or the
+start fails, the file is still kept in `.nightagent/replaced` and no event
+names it, so look into `.nightagent/replaced` after a crash even when the log
+says nothing.
 
 **What this misses: an upload that was still open.** The rule compares the time
 of the claimed file with the time of its claim folder, and that does not show
