@@ -208,8 +208,8 @@ history:
   # forever. From 0 to 3650. Applies without a restart.
   keep_days: 7
 
-# The folders of projects that NightAgent makes. None of these has an effect yet: nothing makes,
-# moves or deletes a project folder before temporary projects exist. Applies without a restart.
+# Limits for projects that NightAgent makes. None of these has an effect yet: temporary projects,
+# the trash and clones do not exist yet. Applies without a restart.
 # projects:
 #   # Days a temporary project lives without activity. From 1 to 365.
 #   # No effect until NightAgent has temporary projects.
@@ -221,7 +221,7 @@ history:
 #   # No effect until NightAgent has temporary projects.
 #   trash_days: 3
 #   # The least free space in GB on the disk of folders.projects. From 0 to 10000. 0 switches the
-#   # rule off. No effect until NightAgent can make project folders.
+#   # rule off. No effect yet: only a clone will be refused when the disk is low.
 #   min_free_gb: 5
 #   # The longest a clone may take. From 1m to 2h. No effect until NightAgent can clone.
 #   clone_timeout: 10m
@@ -306,10 +306,10 @@ folders:
   context: context
   # NightAgent's own log files. It makes the folder, and runs without it.
   logs: logs
-  # Where NightAgent will make the folders of new projects. Needs a restart. It must be apart from
+  # Where NightAgent makes the folders of new projects. Needs a restart. It must be apart from
   # every other folder here and from the configuration folder. It is not made at the start: the
-  # first project that NightAgent makes will make it and write the hidden file
-  # .nightagent-projects in it. No effect until NightAgent can make project folders.
+  # first project that NightAgent makes makes it and writes the hidden file .nightagent-projects
+  # in it. A project keeps its full path, so move this folder only while it is empty.
   # Files in the Data folder can be read by everyone who can read the share. Use a full path
   # elsewhere if the code of your projects must stay private.
   projects: projects
