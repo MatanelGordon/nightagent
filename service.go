@@ -37,6 +37,7 @@ func serve(ctx context.Context, s *settings, listen func(network, address string
 	}
 	// Only now, with the port open, does work begin.
 	e.started(listener.Addr().String(), fmt.Sprintf("NightAgent %s listening on %s%s", version, listener.Addr(), s.str("server", "base_path")))
+	e.finishProjects() // before a step can need one of them
 	e.startLoop()
 	if err = e.startRecurring(); err != nil { // The inbox must keep working.
 		events.emit(scheduleUnavailable, where{}, "Schedules are off until NightAgent is restarted: "+err.Error(), fields{"err": err})

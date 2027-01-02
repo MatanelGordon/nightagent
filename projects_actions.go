@@ -10,8 +10,9 @@ type projectAction struct {
 	handler func(e *engine, w http.ResponseWriter, r *http.Request, id string)
 }
 
-// projectActions has no action yet.
-var projectActions = map[string]projectAction{}
+var projectActions = map[string]projectAction{
+	"retry": {http.MethodPost, (*engine).retryProject},
+}
 
 // projectActionAPI runs an action of a project. A bad ID is 400. An action
 // that is not known, or that is asked with another method, is 404.

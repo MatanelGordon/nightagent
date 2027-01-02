@@ -12,11 +12,14 @@ import (
 // answer.
 type projectItem struct {
 	project
+	// NoBox hides the box of the project, whose token no answer has: JSON takes
+	// the key that is less deep, and this one is always left out.
+	NoBox  *struct{}     `json:"box,omitempty"`
 	Status projectStatus `json:"status"`
 }
 
 type projectStatus struct {
-	Folder string `json:"folder"`           // ok, missing, unreadable or unchecked
+	Folder string `json:"folder"`           // ok, missing, unreadable, replaced or unchecked
 	Branch string `json:"branch,omitempty"` // of a folder with a .git folder
 }
 
@@ -30,6 +33,8 @@ func projectFolderStatus(state string) string {
 		return "missing"
 	case folderNotFolder, folderDenied:
 		return "unreadable"
+	case folderReplaced:
+		return "replaced"
 	}
 	return "unchecked"
 }
@@ -93,7 +98,7 @@ func (e *engine) listProjects(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("ETag", projectsTag(disk))
-	respond(w, projectsView(r.Context(), disk, show))
+	respond(w, e.projectsView(r.Context(), disk, show))
 }
 
 func (e *engine) getProject(w http.ResponseWriter, r *http.Request, id string) {
@@ -121,39 +126,44 @@ func projectNotFound() *scheduleError {
 
 // projectItems adds the state of the folder to each project. The folders are
 // looked at together, each for no longer than folderCheckTime, and then the
-// branches of those that answered. The folder of a
-// removed project is not looked at.
+// branches of those that can be used. The folder of a removed project is not
+// looked at.
 func projectItems(ctx context.Context, projects []project) []projectItem {
-	paths := []string{}
-	for _, p := range projects {
-		if p.State != projectStateRemoved {
-			paths = append(paths, p.Path)
-		}
-	}
-	facts := lookAtProjectFolders(ctx, paths)
+	facts := lookAtProjectFolders(ctx, projects)
 	folders := []string{}
-	for _, path := range paths {
-		if projectFolderStatus(facts[path].state) == "ok" {
-			folders = append(folders, path)
+	for i, p := range projects {
+		if projectFolderStatus(facts[i].state) == "ok" {
+			folders = append(folders, p.Path)
 		}
 	}
 	branches := lookAtBranches(ctx, folders)
 	items := make([]projectItem, len(projects))
 	for i, p := range projects {
-		status := projectStatus{Folder: "unchecked"}
-		if p.State != projectStateRemoved {
-			status = projectStatus{Folder: projectFolderStatus(facts[p.Path].state), Branch: branches[p.Path]}
+		status := projectStatus{Folder: projectFolderStatus(facts[i].state)}
+		if status.Folder == "ok" {
+			status.Branch = branches[p.Path]
 		}
 		items[i] = projectItem{project: p, Status: status}
 	}
 	return items
 }
 
-// projectsView is the list answer. Nothing fills machines, managed_root, disk
-// and issue yet.
-func projectsView(ctx context.Context, disk projectsDisk, show func(project) bool) map[string]any {
+// managedRootShown is where NightAgent would make the folder of a new project, as
+// the settings say, or "" when it cannot make one. It does not look at the disk.
+func managedRootShown(s *settings) string {
+	if throughSSH(s) {
+		return ""
+	}
+	return folderPath(s, "projects")
+}
+
+// projectsView is the list answer. Nothing fills machines, disk and issue yet.
+func (e *engine) projectsView(ctx context.Context, disk projectsDisk, show func(project) bool) map[string]any {
+	e.mu.Lock()
+	root := managedRootShown(e.s)
+	e.mu.Unlock()
 	shown := slices.DeleteFunc(slices.Clone(disk.Projects), func(p project) bool { return !show(p) })
-	return map[string]any{"items": projectItems(ctx, shown), "machines": []string{}, "managed_root": "", "disk": nil, "issue": nil}
+	return map[string]any{"items": projectItems(ctx, shown), "machines": []string{}, "managed_root": root, "disk": nil, "issue": nil}
 }
 
 // errNotSaved is what a change returns to leave the file as it is without
@@ -211,6 +221,10 @@ func (e *engine) addProject(w http.ResponseWriter, r *http.Request, s, pending *
 		respondError(w, r, err)
 		return
 	}
+	if wanted.Managed {
+		e.addEmptyProject(w, r, s, pending, wanted, in.DryRun)
+		return
+	}
 	var added projectAdded
 	_, err = e.changeProjects("add", func(disk projectsDisk) (projectsDisk, error) {
 		// The ID comes first, so that no answer about the folder hides that it is taken.
@@ -242,11 +256,18 @@ func (e *engine) addProject(w http.ResponseWriter, r *http.Request, s, pending *
 	if added.Status.Folder == "ok" { // Outside the lock, which a slow file must not hold.
 		added.Status.Branch = lookAtBranch(r.Context(), added.Path)
 	}
-	if !in.DryRun {
-		w.Header().Set("ETag", projectTag(added.project))
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusCreated)
+	if in.DryRun {
+		respond(w, added)
+		return
 	}
+	respondAdded(w, added, http.StatusCreated)
+}
+
+// respondAdded answers with a project that was saved, and its tag.
+func respondAdded(w http.ResponseWriter, added projectAdded, status int) {
+	w.Header().Set("ETag", projectTag(added.project))
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
 	respond(w, added)
 }
 
@@ -289,6 +310,8 @@ func (e *engine) removeProject(w http.ResponseWriter, r *http.Request, id string
 			return disk, projectNotFound()
 		case projectTag(disk.Projects[i]) != `"`+sent+`"`:
 			return disk, projectRevisionChanged()
+		case disk.Projects[i].State == projectCreating:
+			return disk, newScheduleError(http.StatusConflict, "not_ready", "NightAgent is making the folder of this project. Try again when that has ended.")
 		case files == "trash" && disk.Projects[i].Managed:
 			return disk, fieldError("invalid_project", "files", "This release cannot move a folder to the trash yet. Send files keep.")
 		case files == "trash":
@@ -306,7 +329,14 @@ func (e *engine) removeProject(w http.ResponseWriter, r *http.Request, id string
 	}
 	events.emit(projectRemoved, where{}, gone.Name+" was removed from the projects", fields{"project": gone.ID, "name": gone.Name, "files_kept": true})
 	w.Header().Set("ETag", projectsTag(disk))
-	respond(w, projectsView(r.Context(), disk, func(p project) bool { return p.State != projectStateTrashed && p.State != projectStateRemoved }))
+	respond(w, e.projectsView(r.Context(), disk, func(p project) bool { return p.State != projectStateTrashed && p.State != projectStateRemoved }))
+}
+
+// emitProjectCreateFailed logs a folder that could not be made. p was saved as
+// failed.
+func emitProjectCreateFailed(p project, stage string, err error) {
+	events.emit(projectCreateFailed, where{}, "The folder of "+p.Name+" could not be made, so the project cannot be used",
+		fields{"project": p.ID, "kind": p.Origin.Kind, "stage": stage, "err": err})
 }
 
 // emitProjectCreated logs an add that was saved. It has no description,

@@ -34,6 +34,10 @@ type project struct {
 	Origin      projectOrigin     `json:"origin"`
 	Temporary   *projectTemporary `json:"temporary"` // nil is a project that stays
 	State       string            `json:"state"`     // of the project, not of its folder
+	// Box is how NightAgent knows the folder that it made again, or nil for a
+	// folder that it did not make. Only NightAgent sets it, and no answer, log
+	// line or error has its token.
+	Box *projectBox `json:"box,omitempty"`
 	// LastRunAt is when an attempt in the project last began or ended. It is not
 	// the last field, so that its whole line can be taken out of the file by hand.
 	LastRunAt *time.Time `json:"last_run_at,omitempty"`
@@ -62,6 +66,8 @@ type projectTemporary struct {
 }
 
 const (
+	projectCreating     = "creating"
+	projectFailed       = "failed"
 	projectActive       = "active"
 	projectStateRemoved = "removed"
 	projectStateTrashed = "trashed"
@@ -72,7 +78,7 @@ const (
 )
 
 var (
-	projectStates    = []string{"creating", "failed", projectActive, "trashing", "trashed", "deleting", "removed"}
+	projectStates    = []string{projectCreating, projectFailed, projectActive, "trashing", "trashed", "deleting", "removed"}
 	projectDecisions = []string{"strict", projectNormal, "loose"}
 	projectOrigins   = []string{projectFromFolder, projectFromNothing, projectFromClone}
 )
@@ -122,6 +128,8 @@ func (entry projectEntry) stored() (project, error) {
 		return project{}, fmt.Errorf("has the unknown decisions %q", p.Decisions)
 	case !slices.Contains(projectOrigins, p.Origin.Kind):
 		return project{}, fmt.Errorf("has the unknown origin %q", p.Origin.Kind)
+	case p.Box != nil && !projectsRootID.MatchString(p.Box.Token): // the error goes to the log, so it has no token
+		return project{}, errors.New("has a box whose token is not 32 small hex digits")
 	}
 	if p.Defaults.ExtraArgs == nil {
 		p.Defaults.ExtraArgs = []string{}
@@ -138,9 +146,10 @@ func projectsPath(s *settings) string {
 // readProjects returns the projects of the file. A missing file is an empty
 // list, and a read makes neither the file nor its folder. A file of another
 // version, with an unknown key, with an ID that NightAgent does not write (empty,
-// malformed or repeated) or with a state, decisions or origin that this
-// release does not know is an error and stays as it is. A file of the first
-// shape is read too, and the next save writes it in this shape.
+// malformed or repeated), with a token that it does not write, or with a state,
+// decisions or origin that this release does not know is an error and stays as
+// it is. A file of the first shape is read too, and the next save writes it in
+// this shape.
 func readProjects(s *settings) (projectsDisk, error) {
 	empty := projectsDisk{Version: projectsVersion, Projects: []project{}}
 	b, err := os.ReadFile(projectsPath(s))
@@ -201,7 +210,7 @@ func saveProjects(s *settings, disk projectsDisk) error {
 }
 
 // projectTag is the ETag of what a user can edit in a project. The state, the
-// status and the times are not in it, so a folder that goes missing, or a
+// status, the box and the times are not in it, so a folder that goes missing, or a
 // change of another project, leaves it as it is.
 func projectTag(p project) string {
 	b, _ := json.Marshal(struct {
