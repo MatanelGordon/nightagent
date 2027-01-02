@@ -109,6 +109,15 @@ func TestOutputFolder(t *testing.T) {
 			}
 		}
 	})
+	t.Run("an alias", func(t *testing.T) {
+		work := dir(t)
+		if got := givenFirst(t, setting, "workdir: &w "+quote(work)+"\noutput_dir: *w", "Work"); got != noteFor(work)+"\n\nWork" {
+			t.Errorf("an alias to a path: given %q", got)
+		}
+		if got := givenFirst(t, setting, "model: &none\noutput_dir: *none", "Work"); got != "Work" {
+			t.Errorf("an alias to nothing: given %q", got)
+		}
+	})
 	t.Run("the placeholder", func(t *testing.T) {
 		own := dir(t)
 		if got := givenFirst(t, setting, "output_dir: "+quote(own), "Write to {output_dir}/a.txt"); got != "Write to "+own+"/a.txt" {
@@ -143,6 +152,7 @@ func TestOutputFolder(t *testing.T) {
 			"control":  {`output_dir: "/a\tb"`, "output_dir must not contain control characters"},
 			"too long": {"output_dir: /" + strings.Repeat("a", outputDirBytes), "output_dir is longer than"},
 			"list":     {"output_dir: [/a]", "output_dir must be one path"},
+			"alias":    {"extra_args: &l [/a]\noutput_dir: *l", "output_dir must be one path"},
 			"map":      {"output_dir: {a: b}", "output_dir must be one path"},
 			"number":   {"output_dir: 5", "output_dir must be one path"},
 			"boolean":  {"output_dir: true", "output_dir must be one path"},
@@ -162,7 +172,7 @@ func TestOutputFolder(t *testing.T) {
 		raw := promptWith("output_dir: "+quote(filepath.Join(folderPath(s, "inbox"), "x")), "Work")
 		e, j := noteRun(t, s, raw)
 		o := noteAttempt(t, e, s, j, attemptInput{options: optionsOf(t, raw)})
-		if o.err == nil || !strings.Contains(o.err.Error(), "output_dir of the prompt") || strings.Contains(o.err.Error(), "harness.output_dir") || !o.final || o.session != "" {
+		if o.err == nil || !strings.HasPrefix(o.err.Error(), "the prompt was not started, because its output folder is not allowed: output_dir of the prompt must not be ") || strings.Contains(o.err.Error(), "harness.output_dir") || !o.final || o.session != "" {
 			t.Fatalf("outcome %+v", o)
 		}
 	})

@@ -81,6 +81,9 @@ func promptFolder(s *settings, p prompt) outputFolder {
 // missing, and dir is "" when it is set and empty (nothing, null, ~ or "").
 func (o overrides) ownOutputDir() (dir string, set bool, err error) {
 	node := o.OutputDir
+	if node.Kind == yaml.AliasNode { // a yaml.Node field gets the alias, not what it stands for
+		node = *node.Alias
+	}
 	switch {
 	case node.Kind == 0:
 		return "", false, nil
@@ -115,13 +118,16 @@ func outputDirIssue(o overrides) string {
 }
 
 // checkOutputNote has the rules for the text of an output note: not longer than
-// outputNoteBytes, valid UTF-8, and the place for the folder.
+// outputNoteBytes, valid UTF-8 without a NUL byte, which no argument of a command
+// can hold, and the place for the folder.
 func checkOutputNote(text string) error {
 	switch {
 	case len(text) > outputNoteBytes:
 		return fmt.Errorf("it is longer than %d KiB", outputNoteBytes>>10)
 	case !utf8.ValidString(text):
 		return errors.New("it is not valid UTF-8")
+	case strings.ContainsRune(text, 0):
+		return errors.New("it contains a NUL byte")
 	case !strings.Contains(text, "{output_dir}"):
 		return errors.New("it does not contain {output_dir}, the place for the folder")
 	}

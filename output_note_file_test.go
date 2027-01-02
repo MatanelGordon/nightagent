@@ -177,6 +177,7 @@ func TestOutputNote(t *testing.T) {
 			"too long": func(t *testing.T, path string) {
 				noteFileAt(t, path, "{output_dir} "+strings.Repeat("x", outputNoteBytes))
 			},
+			"a NUL byte":     func(t *testing.T, path string) { noteFileAt(t, path, "{output_dir} \x00") },
 			"not UTF-8":      func(t *testing.T, path string) { noteFileAt(t, path, "{output_dir} \xff\xfe") },
 			"no placeholder": func(t *testing.T, path string) { noteFileAt(t, path, "Put files somewhere.") },
 			"empty":          func(t *testing.T, path string) { noteFileAt(t, path, "") },
@@ -206,7 +207,7 @@ func TestOutputNote(t *testing.T) {
 		}
 	})
 	t.Run("the rules of the text", func(t *testing.T) {
-		for text, ok := range map[string]bool{"Put files in {output_dir}.": true, "": false, "Nothing here": false, "{output_dir}\xff": false, strings.Repeat("x", outputNoteBytes) + "{output_dir}": false} {
+		for text, ok := range map[string]bool{"Put files in {output_dir}.": true, "": false, "Nothing here": false, "{output_dir}\xff": false, "{output_dir}\x00": false, strings.Repeat("x", outputNoteBytes) + "{output_dir}": false} {
 			if err := checkOutputNote(text); (err == nil) != ok {
 				t.Errorf("%.30q: %v", text, err)
 			}

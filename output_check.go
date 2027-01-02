@@ -237,7 +237,11 @@ func (p outputPlace) stopped() string {
 
 // refused is the reason of an attempt whose folder is refused.
 func (p outputPlace) refused(refusal error) error {
-	return fmt.Errorf("%s, because its output folder is no longer allowed: %w", p.stopped(), refusal)
+	allowed := "no longer allowed"
+	if p.fromPrompt && !p.resumed { // nobody looked at this folder before
+		allowed = "not allowed"
+	}
+	return fmt.Errorf("%s, because its output folder is %s: %w", p.stopped(), allowed, refusal)
 }
 
 // silence says that the folder gave no answer to patientOutputLook.
