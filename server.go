@@ -286,12 +286,21 @@ func (e *engine) api(w http.ResponseWriter, r *http.Request, parts []string) {
 		themesAPI(w, r, s)
 		return
 	}
+	if len(parts) == 1 && parts[0] == "settings" && r.Method == "GET" { // It looks at a folder that may not answer.
+		e.readSettings(w, r)
+		return
+	}
 	if len(parts) == 1 && parts[0] == "settings" && r.Method == "PUT" {
 		done, ok := e.settleFolders(w, r)
 		defer done()
 		if !ok {
 			return
 		}
+		// A save checks the output folder under the lock. When the disk of the
+		// saved one hangs, the wait is here and the look under the lock is refused
+		// at once. Another folder that this save names is still waited for there,
+		// for one look.
+		_, _ = e.outputProblemsNow(r.Context())
 	}
 	if len(parts) >= 3 && parts[0] == "prompts" && parts[2] == "files" {
 		e.filesAPI(w, r, "prompt", parts[1:])
@@ -348,9 +357,6 @@ func (e *engine) api(w http.ResponseWriter, r *http.Request, parts []string) {
 			return
 		}
 		respond(w, run)
-		return
-	case key == "settings" && r.Method == "GET":
-		respondSettings(w, e.settingsView())
 		return
 	case key == "settings" && r.Method == "PUT":
 		e.saveSettings(w, r, s)
