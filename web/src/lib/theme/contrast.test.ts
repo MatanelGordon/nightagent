@@ -68,6 +68,18 @@ describe('the contrast of the palette', () => {
     expect(ratio(colour('line-strong'), colour(ground))).toBeGreaterThanOrEqual(3);
   });
 
+  it.each(['ok', 'bad'])('the %s part of a progress bar is at least 3 on its empty track, ink-700', (state) => {
+    expect(ratio(colour(state), colour('ink-700'))).toBeGreaterThanOrEqual(3);
+  });
+
+  it('keeps the running part of a progress bar at 3 on its track', () => {
+    expect(ratio(running(), colour('ink-700'))).toBeGreaterThanOrEqual(3);
+  });
+
+  it.each(['pages/prompts/chain/ChainStatus.svelte', 'pages/runs/RunsPage.svelte'])('%s paints an empty track with a quiet ground, not the border colour', (file) => {
+    expect(readFileSync(resolve(process.cwd(), 'src', file), 'utf8')).not.toContain('bg-line-strong');
+  });
+
   it('keeps the focus ring at 3 on a chosen thing, and it is the text colour', () => {
     expect(css).toContain('--color-focus: var(--color-fg)');
     expect(ratio(colour('fg'), colour('ink-700'))).toBeGreaterThanOrEqual(3);
