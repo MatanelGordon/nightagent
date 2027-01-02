@@ -264,7 +264,9 @@ same folder holds those prompts, also after a crash. The owner settles them at
 its next start: a prompt that ran is removed, and one that did not is free
 again. If a prompt that ran cannot be removed, its claim stays, so it does not
 run again. A claim is for one exact prompt with its files: if you change
-either, it can run again.
+either, it can run again. That also holds for the original of a prompt in the
+chain. Files that you put beside it later are not in the copy, so they stay
+with the original, which can run again.
 This rule does not apply to `keep`, `copy`, read-only, or non-by-name sources.
 
 Claims never expire. If the NightAgent that owns them never comes back,
