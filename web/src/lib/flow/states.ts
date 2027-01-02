@@ -18,17 +18,21 @@ export const projectWait = (behind?: StepBehind): { text: string; help: string }
   const text = behind ? `Waits for ${behind.label} in ${behind.project}` : 'Waits for another prompt in the project';
   return { text, help: `${text}. ${projectHelp}` };
 };
+// wrap lets the pill wrap a long project name inside its card or cell, with the whole text on hover.
+const wrap = { whole: true, class: 'max-w-full' } as const;
 // laneWords are those words for the Status of a step that waits for a lane, for its folder or for its project, and
 // nothing for any other step.
-export const laneWords = (step: { status: string; waits_for?: WaitsFor; behind?: StepBehind }): { label?: string; help?: string } => {
+export const laneWords = (step: { status: string; waits_for?: WaitsFor; behind?: StepBehind }): { label?: string; help?: string; whole?: true; class?: string } => {
   if (step.status === 'queued' && step.waits_for === 'project') {
     const { text, help } = projectWait(step.behind);
-    return { label: text, help };
+    return { label: text, help, ...wrap };
   }
-  return step.status === 'queued' && step.waits_for === 'lane' ? { label: laneWait.text, help: laneWait.help }
-    : step.status === 'running' && step.waits_for === 'folder' ? { label: folderWait.text, help: folderWait.help } : {};
+  return step.status === 'queued' && step.waits_for === 'lane' ? { label: laneWait.text, help: laneWait.help, ...wrap }
+    : step.status === 'running' && step.waits_for === 'folder' ? { label: folderWait.text, help: folderWait.help, ...wrap } : {};
 };
-const waitsForProject = /^Waits for \S+ in /;
+// The step behind may be a file name with spaces, and a project name has no limit on its words, so any words after
+// "Waits for" are taken, except the usage limit ones.
+const waitsForProject = /^Waits for (?!the usage limit).+ in ./;
 // standingHelp is the hover text of a standing that is one of those words, and '' for any other.
 export const standingHelp = (standing: string): string => {
   if (waitsForProject.test(standing) || standing === projectWait().text) return `${standing}. ${projectHelp}`;

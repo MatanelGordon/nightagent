@@ -18,5 +18,5 @@
 
 <span class={`st rounded-full px-2 py-0.5 font-medium ${states[state].pill} ${classes}`} role="status" aria-live={live} title={help || label || undefined}>
   <Icon name={states[state].icon} size="size-3.5" />
-  <span class={`min-w-0 ${whole ? 'whitespace-normal break-words' : 'truncate'}`}>{label || states[state].word}{#if detail}{' · '}{detail}{/if}</span>
+  <span class={`min-w-0 ${whole ? 'whitespace-normal [overflow-wrap:anywhere]' : 'truncate'}`}>{label || states[state].word}{#if detail}{' · '}{detail}{/if}</span>
 </span>

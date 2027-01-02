@@ -13,7 +13,7 @@ describe('what a step waits for', () => {
     ['a canceled step', { status: 'canceled', waits_for: 'folder' as const }, {}],
     ['a step that waits for nothing', { status: 'running' }, {}]
   ])('has the words of %s', (_name, step, words) => {
-    expect(laneWords(step)).toEqual(words);
+    expect(laneWords(step)).toEqual(Object.keys(words).length ? { ...words, whole: true, class: 'max-w-full' } : words);
   });
 
   it('has the hover text of those words, and none for others', () => {
@@ -26,15 +26,25 @@ describe('what a step waits for', () => {
   const sentence = 'Another prompt works in the same folder. One prompt at a time works there (Settings, Projects).';
   it('says which step a queued step waits for in its project, and where the folder is shared', () => {
     const words = { label: 'Waits for 1a in Web shop', help: `Waits for 1a in Web shop. ${sentence}` };
-    expect(laneWords({ status: 'queued', waits_for: 'project', behind })).toEqual(words);
+    expect(laneWords({ status: 'queued', waits_for: 'project', behind })).toEqual({ ...words, whole: true, class: 'max-w-full' });
     expect(standingHelp(words.label)).toBe(words.help);
   });
 
   it('has words for a project wait without the step behind, and none for a running step', () => {
     const words = { label: 'Waits for another prompt in the project', help: `Waits for another prompt in the project. ${sentence}` };
-    expect(laneWords({ status: 'queued', waits_for: 'project' })).toEqual(words);
+    expect(laneWords({ status: 'queued', waits_for: 'project' })).toEqual({ ...words, whole: true, class: 'max-w-full' });
     expect(standingHelp(words.label)).toBe(words.help);
     expect(laneWords({ status: 'running', waits_for: 'project', behind })).toEqual({});
+  });
+
+  it.each([
+    ['a file name without .md', '1b-docs', 'Web shop'],
+    ['a file name with spaces', 'my big plan', 'Web shop'],
+    ['a name with " in " in it', 'plan in depth', 'Web in shop']
+  ])('has the help of the sentence for %s', (_name, label, project) => {
+    const text = `Waits for ${label} in ${project}`;
+    expect(laneWords({ status: 'queued', waits_for: 'project', behind: { ...behind, label, project } }).help).toBe(`${text}. ${sentence}`);
+    expect(standingHelp(text)).toBe(`${text}. ${sentence}`);
   });
 
   it('gives no project help for the usage-limit words', () => {
