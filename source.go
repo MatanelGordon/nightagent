@@ -46,7 +46,10 @@ type sourceEntry struct {
 	Changed time.Time
 	Held    bool
 	HeldBy  string // who holds it, where the source can tell
-	Files   *filesManifest
+	// Copied is the original of a prompt whose copy in the chain runs instead. A
+	// start takes it only to remove it, so it is no step of a chain of the source.
+	Copied bool
+	Files  *filesManifest
 }
 
 type sourceStart struct {

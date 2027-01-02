@@ -401,6 +401,7 @@ func TestSFTPClaimErrorsHideAFolderWithThePassword(t *testing.T) {
 		_, err := src.Begin(ctx, sourceStart{Token: "next", Instance: "one"})
 		hidden(what, err, os.ErrPermission)
 	}
+	refuse() // the last one, which the order of the map decides
 	must(t, src.withWrite(ctx, func(conn *sftpConn) error {
 		ends := func(fate sftpClaimFate) []sourceLeft {
 			all := func(string) bool { return true }
@@ -411,9 +412,13 @@ func TestSFTPClaimErrorsHideAFolderWithThePassword(t *testing.T) {
 			}
 			return left
 		}
+		// Both get one time, which makes them one version. The time of the upload
+		// itself would not do: it has parts of a second, which Chtimes cannot send.
+		written := time.Now().Add(-time.Hour).Truncate(time.Second)
+		must(t, conn.Chtimes(folder+"/1a-one.md", written, written))
+		must(t, conn.Chtimes(folder+"/1b-two.md", written, written))
 		file, err := conn.Lstat(folder + "/1a-one.md")
 		must(t, err)
-		must(t, conn.Chtimes(folder+"/1b-two.md", time.Now(), file.ModTime())) // the same version
 		refuse("Remove")
 		for _, item := range ends(sftpClaimFate{end: sftpClaimDone, version: sftpVersion(file)}) {
 			hidden("no removal", item.Err, os.ErrPermission)
@@ -610,6 +615,7 @@ func TestSourceLeftSaysWhatRunsAgain(t *testing.T) {
 		"not_removed":   "will not run again",
 		"changed":       "stays there",
 		"set_aside":     "never runs by itself",
+		"being_written": "the next start takes it",
 	} {
 		seen := captureEvents(t)
 		noteSourceLeft("run", map[string][]sourceLeft{"drop": {{Name: "1a-one.md", Why: why, Err: errors.New("refused")}}})

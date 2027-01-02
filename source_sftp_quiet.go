@@ -19,6 +19,10 @@ import (
 // Tests shorten it.
 var sftpQuiet = 10 * time.Second
 
+// errSFTPBeingWritten is a claim that took nothing, because what there is to take
+// was written to just now. The source itself is well (sourceUseCounts).
+var errSFTPBeingWritten = errors.New("it was written to just now")
+
 // sftpQuietSplit parts the prompts of a claim. A chain goes as a whole, so one
 // young prompt makes its chain wait: with a step taken already, the start would
 // have to give it back when the other one is still being written.
@@ -26,27 +30,35 @@ var sftpQuiet = 10 * time.Second
 // now is the time of the claim folder, which was made or changed just before. It
 // is of the same clock as the times of the prompts, and never later than the
 // real time there, so no prompt looks older than it is, apart from the whole
-// seconds of SFTP. A time in the future, or none at all, says nothing about the
+// seconds of SFTP (sftpIsQuiet). A time in the future, or none at all, says nothing about the
 // age, so such a prompt is watched too.
-func sftpQuietSplit(entries []sourceEntry, now time.Time, chainOf func(string) string) (quiet, watch []sourceEntry) {
+//
+// The original of a copy in the chain never waits: its text runs in any case, so
+// the start must take it away. Finish sees to one that is young.
+//
+// young are the names of the prompts that make the others wait.
+func sftpQuietSplit(entries []sourceEntry, now time.Time, chainOf func(sourceEntry) string) (quiet, watch []sourceEntry, young []string) {
 	waits := map[string]bool{}
 	for _, entry := range entries {
-		if !sftpIsQuiet(entry, now) {
-			waits[chainOf(entry.Name)] = true
+		if !entry.Copied && !sftpIsQuiet(entry, now) {
+			waits[chainOf(entry)] = true
+			young = append(young, entry.Name)
 		}
 	}
 	for _, entry := range entries {
-		if waits[chainOf(entry.Name)] {
+		if waits[chainOf(entry)] {
 			watch = append(watch, entry)
 		} else {
 			quiet = append(quiet, entry)
 		}
 	}
-	return quiet, watch
+	return quiet, watch, young
 }
 
+// sftpIsQuiet asks for one second more than sftpQuiet: SFTP cuts the times to
+// whole seconds, so a prompt can be almost that much younger than it looks.
 func sftpIsQuiet(entry sourceEntry, now time.Time) bool {
-	return entry.Changed.Unix() > 0 && !entry.Changed.After(now.Add(-sftpQuiet))
+	return entry.Changed.Unix() > 0 && !entry.Changed.After(now.Add(-sftpQuiet-time.Second))
 }
 
 // sftpQuietWait waits until the watched prompts are old enough, or until the
@@ -70,16 +82,19 @@ func sftpQuietWait(ctx context.Context) (ok bool, err error) {
 // each of its prompts is as it was read. This looks before the rename, because a
 // file that is being written must not move. What comes between the look and the
 // rename is found by the read in the claim folder.
-func (s *sftpSource) stillQuiet(conn *sftpConn, state *sftpLease, entries []sourceEntry, chainOf func(string) string) (quiet, lost []sourceEntry, err error) {
-	changed := map[string]bool{}
+//
+// gone are the prompts of a chain that another NightAgent has, and left those of
+// a chain with a prompt that is still being written. written names these.
+func (s *sftpSource) stillQuiet(conn *sftpConn, state *sftpLease, entries []sourceEntry, chainOf func(sourceEntry) string) (quiet, gone, left []sourceEntry, written []string, err error) {
+	isGone, isWritten := map[string]bool{}, map[string]bool{}
 	for _, entry := range entries {
-		chain := chainOf(entry.Name)
-		if changed[chain] {
+		chain := chainOf(entry)
+		if isGone[chain] || isWritten[chain] {
 			continue
 		}
 		full, err := sftpRemotePath(s.folder, entry.Name)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, nil, err
 		}
 		conn.allow(sftpAnswerBytes)
 		info, err := conn.Lstat(full)
@@ -87,19 +102,52 @@ func (s *sftpSource) stillQuiet(conn *sftpConn, state *sftpLease, entries []sour
 		case errors.Is(err, fs.ErrNotExist):
 			// Another NightAgent was faster, unless this start sent its rename before
 			// and did not get the answer. takePrompt finds that out.
-			changed[chain] = !state.sent[entry.Name]
+			isGone[chain] = !state.sent[entry.Name]
 		case err != nil:
-			return nil, nil, fmt.Errorf("%s cannot be looked at: %w", sftpClaimLabel(conn, entry.Name), conn.problem(err))
-		default:
-			changed[chain] = sftpVersion(info) != entry.Version
+			return nil, nil, nil, nil, fmt.Errorf("%s cannot be looked at: %w", sftpClaimLabel(conn, entry.Name), conn.problem(err))
+		case sftpVersion(info) != entry.Version:
+			isWritten[chain] = true
+			written = append(written, entry.Name)
 		}
 	}
 	for _, entry := range entries {
-		if changed[chainOf(entry.Name)] {
-			lost = append(lost, entry)
-		} else {
+		switch chain := chainOf(entry); {
+		case isGone[chain]:
+			gone = append(gone, entry)
+		case isWritten[chain]:
+			left = append(left, entry)
+		default:
 			quiet = append(quiet, entry)
 		}
 	}
-	return quiet, lost, nil
+	return quiet, gone, left, written, nil
+}
+
+// leavePrompts ends a claim that leaves prompts in the folder, because those in
+// written are too young. lost are all that it did not take, with left among them.
+// When it took others, the report of Finish names what is left. When it took
+// nothing, that is an error: a start that only finds nothing counts as the one of
+// the working hours, and the prompts would wait for the next opening. After an
+// error the chain tries again soon.
+func (s *sftpSource) leavePrompts(state *sftpLease, all int, lost, left []sourceEntry, written []string) ([]sourceEntry, error) {
+	if len(left) == 0 {
+		return lost, nil
+	}
+	names := sftpNamed(written[0], s.target.Password)
+	if more := len(written) - 1; more > 0 {
+		names = fmt.Sprintf("%s (and %d more)", names, more)
+	}
+	err := fmt.Errorf("%s: %w and may still be uploaded, so it stays in its source with its chain, and the next start takes it", names, errSFTPBeingWritten)
+	if len(lost) == all {
+		return lost, err
+	}
+	state.leave(left, err)
+	return lost, nil
+}
+
+// leave notes prompts that are not taken for the report of Finish.
+func (l *sftpLease) leave(entries []sourceEntry, err error) {
+	for _, entry := range entries {
+		l.left = append(l.left, sourceLeft{Name: entry.Name, Why: "being_written", Err: sftpShort(err)})
+	}
 }
