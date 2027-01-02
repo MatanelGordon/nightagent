@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -124,21 +125,38 @@ type askMessage struct {
 	data    string // what was looked up, when it is that
 }
 
+// askFlag is "true", "false" or "". A model that gets no schema may write a JSON
+// boolean, as night_plan takes it, and that must not spoil its whole reply.
+type askFlag string
+
+func (f *askFlag) UnmarshalJSON(data []byte) error {
+	var flag *bool
+	if json.Unmarshal(data, &flag) != nil {
+		return json.Unmarshal(data, (*string)(f))
+	}
+	*f = ""
+	if flag != nil {
+		*f = askFlag(strconv.FormatBool(*flag))
+	}
+	return nil
+}
+
 // askStep is one reply of the model. Fields that do not apply are empty.
 type askStep struct {
-	Action string   `json:"action"`
-	What   string   `json:"what"`
-	Change string   `json:"change"`
-	Run    string   `json:"run"`
-	Step   string   `json:"step"`
-	Entry  string   `json:"entry"`
-	Source string   `json:"source"`
-	File   string   `json:"file"`
-	Query  string   `json:"query"`
-	Status string   `json:"status"`
-	Name   string   `json:"name"`
-	After  []string `json:"after"`
-	Text   string   `json:"text"`
+	Action          string   `json:"action"`
+	What            string   `json:"what"`
+	Change          string   `json:"change"`
+	Run             string   `json:"run"`
+	Step            string   `json:"step"`
+	Entry           string   `json:"entry"`
+	Source          string   `json:"source"`
+	File            string   `json:"file"`
+	Query           string   `json:"query"`
+	Status          string   `json:"status"`
+	Name            string   `json:"name"`
+	After           []string `json:"after"`
+	RequiresSuccess askFlag  `json:"requires_success"`
+	Text            string   `json:"text"`
 }
 
 func (c *mcpCall) ask(args askArgs) (any, error) {
@@ -390,7 +408,7 @@ func (n askStep) label() string {
 // brief is the reply without its empty fields, for the rest of the talk.
 func (n askStep) brief() map[string]any {
 	brief := map[string]any{"action": n.Action}
-	for name, value := range map[string]string{"what": n.What, "change": n.Change, "run": n.Run, "step": n.Step, "entry": n.Entry, "source": n.Source, "file": n.File, "query": n.Query, "status": n.Status, "name": n.Name} {
+	for name, value := range map[string]string{"what": n.What, "change": n.Change, "run": n.Run, "step": n.Step, "entry": n.Entry, "source": n.Source, "file": n.File, "query": n.Query, "status": n.Status, "name": n.Name, "requires_success": string(n.RequiresSuccess)} {
 		if value != "" {
 			brief[name] = cutText(value, 400)
 		}
@@ -409,6 +427,11 @@ func (n askStep) given(fits []string) map[string]any {
 		if slices.Contains(fits, name) {
 			given[name] = value
 		}
+	}
+	// The model says requires_success as a string; the plan takes a boolean.
+	delete(given, "requires_success")
+	if slices.Contains(fits, "requires_success") && (n.RequiresSuccess == "true" || n.RequiresSuccess == "false") {
+		given["requires_success"] = n.RequiresSuccess == "true"
 	}
 	return given
 }

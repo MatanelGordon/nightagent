@@ -17,7 +17,8 @@ import (
 // outputUnchecked is a problem of harness.output_dir that a repair of the disk
 // ends without a change of the settings: a link that cannot be followed, or a
 // file system that does not answer. It warns at the start and stops no start;
-// a prompt that is told the folder fails until it is repaired.
+// until it is repaired a new session that is told the folder fails, and one that
+// goes on waits for a disk that does not answer (runner_folder_wait.go).
 type outputUnchecked struct{ text string }
 
 func (p *outputUnchecked) Error() string { return p.text }
@@ -206,6 +207,38 @@ func (p outputPlace) refusal(s *settings) error {
 	return err
 }
 
+// named is how a reason names the folder.
+func (p outputPlace) named() string {
+	if p.earlier {
+		return p.dir + ", from an earlier harness.output_dir"
+	}
+	return "harness.output_dir"
+}
+
+// stopped is what a folder that cannot be used means for its attempt.
+func (p outputPlace) stopped() string {
+	if p.resumed {
+		return "the session was not continued"
+	}
+	return "the prompt was not started"
+}
+
+// refused is the reason of an attempt whose folder is refused.
+func (p outputPlace) refused(refusal error) error {
+	return fmt.Errorf("%s, because its output folder is no longer allowed: %w", p.stopped(), refusal)
+}
+
+// silence says that the folder gave no answer to patientOutputLook.
+func (p outputPlace) silence() string {
+	return fmt.Sprintf("(%s) did not answer within %s, nor within %[2]s more: check that the disk or the network share is there", p.named(), folderCheckTime)
+}
+
+// outputSilent is the error of checkedOutputDir for a folder that did not
+// answer. A session that goes on waits for such a folder (runner_folder_wait.go).
+type outputSilent struct{ text string }
+
+func (o *outputSilent) Error() string { return o.text }
+
 // checkedOutputDir checks the folder of an attempt against the file system as it
 // is now: a link made or pointed elsewhere after the settings were loaded is
 // seen here. It reads the disk, so it runs outside the lock of the engine. A
@@ -216,20 +249,13 @@ func checkedOutputDir(ctx context.Context, s *settings, place outputPlace) error
 		return nil
 	}
 	refusal, err := patientOutputLook(ctx, s, place)
-	stopped, named := "the prompt was not started", "harness.output_dir"
-	if place.resumed {
-		stopped = "the session was not continued"
-	}
-	if place.earlier {
-		named = place.dir + ", from an earlier harness.output_dir"
-	}
 	switch {
 	case ctx.Err() != nil: // canceled, or NightAgent stops
 		return ctx.Err()
 	case err != nil:
-		return fmt.Errorf("%s, because its output folder (%s) did not answer within %s, nor within %[3]s more: check that the disk or the network share is there", stopped, named, folderCheckTime)
+		return &outputSilent{place.stopped() + ", because its output folder " + place.silence()}
 	case refusal != nil:
-		return fmt.Errorf("%s, because its output folder is no longer allowed: %w", stopped, refusal)
+		return place.refused(refusal)
 	}
 	return nil
 }

@@ -451,4 +451,10 @@ describe('chain flow components', () => {
     expect(screen.getByRole('status')).toHaveAttribute('title', 'It is ready. Prompts at once (Settings, Harness) are all in use.');
     expect(screen.getByRole('status').querySelector('use')).toHaveAttribute('href', '#i-clock');
   });
+
+  it('says on a running step whose folder does not answer what that means', () => {
+    render(ChainNodeView, { id: 'two', data: { node: { ...nodes[1], state: 'running', standing: 'Waiting for the folder' } }, selected: false, standalone: true });
+    expect(screen.getByText('Waiting for the folder')).toBeVisible();
+    expect(screen.getByRole('status')).toHaveAttribute('title', 'Its output folder does not answer. It goes on by itself when the disk or the network share is back.');
+  });
 });

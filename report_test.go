@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -208,6 +209,37 @@ func TestReportWordsFollowTheGlossary(t *testing.T) {
 	p := step{Started: start, Finished: start.Add(time.Minute), Events: []event{{At: start, Status: "waiting_for_budget"}, {At: start.Add(time.Minute), Status: "done"}}}
 	if got := timeline(p); len(got) != 1 || got[0].Label != "Usage-limit wait · 1 m" {
 		t.Errorf("timeline = %+v", got)
+	}
+}
+
+// The wait for a silent output folder is no work, although the step is running
+// all the time.
+func TestReportShowsFolderWait(t *testing.T) {
+	start := time.Date(2026, 12, 24, 8, 0, 0, 0, time.UTC)
+	at := func(minutes int) time.Time { return start.Add(time.Duration(minutes) * time.Minute) }
+	p := step{Started: start, Finished: at(20), Events: []event{
+		{At: start, Status: "running"},
+		{At: at(1), Status: "running", Note: folderWaitNote},
+		{At: at(15), Status: "running", Note: "The output folder answers again"},
+		{At: at(20), Status: "done"},
+	}}
+	want := []span{{"Working · 1 m", "work", 5}, {"Waiting for the folder · 14 m", "wait", 70}, {"Working · 5 m", "work", 25}}
+	got := timeline(p)
+	if !slices.Equal(got, want) {
+		t.Errorf("timeline\n got: %+v\nwant: %+v", got, want)
+	}
+	template, err := readReportTemplate("templates/report.html")
+	must(t, err)
+	for _, test := range []struct {
+		name  string
+		spans []span
+		want  bool
+	}{{"with a wait", got, true}, {"without one", got[:1], false}} {
+		var page bytes.Buffer
+		must(t, template.Execute(&page, reportData{Step: p, Timeline: test.spans}))
+		if has := strings.Contains(page.String(), `<span class="budget">Waiting for the folder</span>`); has != test.want {
+			t.Errorf("%s: the legend names it: %v", test.name, has)
+		}
 	}
 }
 

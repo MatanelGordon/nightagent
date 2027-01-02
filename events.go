@@ -183,7 +183,7 @@ var (
 		Hint:    "On a new installation, save the settings once. Otherwise check that the configuration folder is mounted, then restart NightAgent.",
 		Fields:  []fieldDef{field("path", "Where the settings file should be")}})
 	settingsOutputDir = define(eventDef{Name: "settings.output_dir", Level: "warn",
-		Meaning: "NightAgent started, but harness.output_dir could not be checked: a symbolic link cannot be followed, or the disk did not answer. Prompts that are told this folder fail until it is repaired",
+		Meaning: "NightAgent started, but harness.output_dir could not be checked: a symbolic link cannot be followed, or the disk did not answer. Until it is repaired, a new session that is told this folder fails, and one that goes on waits up to 15 minutes for a disk that does not answer",
 		Hint:    "Mount the disk or repair the link that the error names, or change the output folder in Settings › Harness. No restart is needed.",
 		Fields:  []fieldDef{field("path", "The output folder")}})
 	settingsAssistAsked = define(eventDef{Name: "settings.assist_asked", Level: "info",
@@ -318,6 +318,20 @@ var (
 			field("exit_code?", "The exit code of the harness, if it ended"),
 			field("waits", "How often it has waited, this time included"),
 			field("retry_at", "When it tries again"),
+			sourceOfStep,
+		}})
+	stepFolderWaiting = define(eventDef{Name: "step.folder_waiting", Level: "warn",
+		Meaning: "The step goes on with its session, but its output folder does not answer. It is waiting for the folder and looks again every few seconds",
+		Hint:    "Check that the disk or the network share is there. Nothing else to do: the step goes on by itself.",
+		Fields: []fieldDef{
+			field("dir", "The output folder"),
+			field("limit_s", "After how many seconds without an answer the step fails"),
+			sourceOfStep,
+		}})
+	stepFolderAnswered = define(eventDef{Name: "step.folder_answered", Level: "info",
+		Meaning: "The output folder that the step waited for answers again, so the step goes on with its session",
+		Fields: []fieldDef{
+			field("waited_s", "Seconds from the start of the wait, with the time the run was paused"),
 			sourceOfStep,
 		}})
 	stepRetrying = define(eventDef{Name: "step.retrying", Level: "warn",

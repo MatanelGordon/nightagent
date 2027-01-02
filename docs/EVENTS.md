@@ -11,7 +11,7 @@ Every record in NightAgent's log files names one of the events below. [LOGS.md](
 - Names of fields end in their unit: `_ms`, `_s`, `_at` (a time in UTC), `_bytes`. Others are counts, names or words.
 - `debug` events are written only when `logs.level` is `debug`. `service.*` events are written at every level.
 
-112 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [Projects](#projects) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Activity page](#the-chat-of-the-activity-page) · [Schedules](#schedules) · [MCP and hooks](#mcp-and-hooks) · [The log itself](#the-log-itself) · [source](#source) · [ui](#ui) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
+114 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [Projects](#projects) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Activity page](#the-chat-of-the-activity-page) · [Schedules](#schedules) · [MCP and hooks](#mcp-and-hooks) · [The log itself](#the-log-itself) · [source](#source) · [ui](#ui) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
 
 ## Service and web server
 
@@ -121,7 +121,7 @@ What to do: On a new installation, save the settings once. Otherwise check that 
 
 ### `settings.output_dir`
 
-**warn**. NightAgent started, but harness.output_dir could not be checked: a symbolic link cannot be followed, or the disk did not answer. Prompts that are told this folder fail until it is repaired.
+**warn**. NightAgent started, but harness.output_dir could not be checked: a symbolic link cannot be followed, or the disk did not answer. Until it is repaired, a new session that is told this folder fails, and one that goes on waits up to 15 minutes for a disk that does not answer.
 
 What to do: Mount the disk or repair the link that the error names, or change the output folder in Settings › Harness. No restart is needed.
 
@@ -328,6 +328,28 @@ What to do: Nothing to do. It tries again at the time shown.
 | `retry_at` | When it tries again. |
 | `source` (optional) | The source the prompt came from. Left out for NightAgent's own inbox. |
 | `err` | The full error text, at most 2,000 characters. |
+
+### `step.folder_waiting`
+
+**warn**. The step goes on with its session, but its output folder does not answer. It is waiting for the folder and looks again every few seconds.
+
+What to do: Check that the disk or the network share is there. Nothing else to do: the step goes on by itself.
+
+| Field | Meaning |
+|---|---|
+| `dir` | The output folder. |
+| `limit_s` | After how many seconds without an answer the step fails. |
+| `source` (optional) | The source the prompt came from. Left out for NightAgent's own inbox. |
+| `err` | The full error text, at most 2,000 characters. |
+
+### `step.folder_answered`
+
+**info**. The output folder that the step waited for answers again, so the step goes on with its session.
+
+| Field | Meaning |
+|---|---|
+| `waited_s` | Seconds from the start of the wait, with the time the run was paused. |
+| `source` (optional) | The source the prompt came from. Left out for NightAgent's own inbox. |
 
 ### `step.retrying`
 

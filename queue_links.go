@@ -316,13 +316,13 @@ func (e *engine) pickableSteps(q *queueState) []queueStepView {
 		if !r.Finished.IsZero() {
 			continue
 		}
-		parents, waits := runParents(r), e.laneWaits(r)
+		parents, waits := runParents(r), e.waitWords(r)
 		for i, p := range r.Steps {
 			if terminal(p.Status) {
 				continue
 			}
 			ref := stepRef{r.ID, p.Name}
-			view := queueStepView{stepRef: ref, Chain: p.Chain, Number: stepNumber(r, i), Status: p.Status, Started: p.Started, Next: p.Next, FollowedBy: followersOf(q, r, parents, i), WaitsFor: waitWord(waits, p), RequiresSuccess: p.requiresSuccess(), LineGoesOn: e.lineGoesOn(q, ref)}
+			view := queueStepView{stepRef: ref, Chain: p.Chain, Number: stepNumber(r, i), Status: p.Status, Started: p.Started, Next: p.Next, FollowedBy: followersOf(q, r, parents, i), WaitsFor: waits[p.Name], RequiresSuccess: p.requiresSuccess(), LineGoesOn: e.lineGoesOn(q, ref)}
 			for _, parent := range parents[i] {
 				view.After = append(view.After, r.Steps[parent].Name)
 			}
