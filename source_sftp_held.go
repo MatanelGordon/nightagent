@@ -36,6 +36,7 @@ type sftpClaimed struct {
 	instance, source string
 	folder           string // the claim folder that has the file
 	entry            sourceEntry
+	named            func(string) string // hides a name that has the password (sftpConn.named)
 }
 
 // List returns the prompts of the folder and, as held, those that a NightAgent
@@ -103,11 +104,11 @@ func (s *sftpSource) addHeld(entries []sourceEntry, claims map[string]sftpClaime
 func (c sftpClaimed) holder(own string, config sourceConfig) string {
 	switch {
 	case c.instance != own:
-		return fmt.Sprintf("NightAgent %s, claim %s", c.instance, c.folder)
+		return fmt.Sprintf("NightAgent %s, claim %s", c.named(c.instance), c.named(c.folder))
 	case c.source != config.ID:
-		return fmt.Sprintf("this NightAgent for its source %s, claim %s", c.source, c.folder)
+		return fmt.Sprintf("this NightAgent for its source %s, claim %s", c.named(c.source), c.named(c.folder))
 	case config.ReadOnly: // It was not when it took the prompt, and now it settles nothing.
-		return fmt.Sprintf("this NightAgent from before the source was read only, claim %s", c.folder)
+		return fmt.Sprintf("this NightAgent from before the source was read only, claim %s", c.named(c.folder))
 	}
 	return ""
 }
@@ -257,7 +258,7 @@ func sftpFindClaims(conn *sftpConn, root string) (map[string]sftpClaimed, error)
 					continue
 				}
 				if _, twice := found[prompt]; !twice {
-					found[prompt] = sftpClaimed{instance: name, source: source, folder: folder, entry: sourceEntry{
+					found[prompt] = sftpClaimed{instance: name, source: source, folder: folder, named: conn.named, entry: sourceEntry{
 						Name: prompt, Version: sftpVersion(info), Size: info.Size(), Changed: info.ModTime(),
 					}}
 				}

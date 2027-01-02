@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
+	"path"
 	"slices"
 	"strings"
 	"testing"
@@ -341,6 +343,156 @@ func TestSFTPClaimErrorsHideANameWithThePassword(t *testing.T) {
 	server.onLook(nil)
 	if len(left) != 1 || left[0].Why != "changed" || !errors.Is(left[0].Err, os.ErrPermission) || sftpHolds(left[0].Err.Error(), password) {
 		t.Errorf("Finish of an unreadable prompt left %+v", left)
+	}
+}
+
+// It can also name a claim folder so. The errors name the folder that a claim is
+// in, and the list names it for a held prompt.
+func TestSFTPClaimErrorsHideAFolderWithThePassword(t *testing.T) {
+	ctx := context.Background()
+	server := startSFTPClaimServer(t)
+	password := sftpTestPassword(t)
+	server.SetPassword(password)
+	src := server.source(t, func(config *sourceConfig) {
+		config.Fields["auth"], config.Fields["password"], config.Fields["key_file"] = "password", password, ""
+	})
+	folder := path.Dir(sftpClaimPath("one", password, "drop", "1a-one.md"))
+	other := path.Dir(sftpClaimPath(password, "night", "drop", "1c-three.md"))
+	server.do(t, func(conn *sftpConn) {
+		must(t, conn.MkdirAll(folder))
+		must(t, conn.MkdirAll(other))
+		sftpTestPut(t, conn, folder+"/1a-one.md", "1")
+		sftpTestPut(t, conn, folder+"/1b-two.md", "2")
+		sftpTestPut(t, conn, other+"/1c-three.md", "3")
+		sftpTestPut(t, conn, "/prompts/"+password, "a file")
+	})
+	hidden := func(what string, err, want error) {
+		t.Helper()
+		if !errors.Is(err, want) || sftpHolds(err.Error(), password) || !strings.Contains(err.Error(), "an entry") {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	refuse := func(methods ...string) {
+		no := func(method, name string) error {
+			if slices.Contains(methods, method) && strings.Contains(name, password) {
+				return sftp.ErrSSHFxPermissionDenied
+			}
+			return nil
+		}
+		server.hook(func(method, from, _ string) error { return no(method, from) }, nil)
+		server.onLook(no)
+	}
+	listed, err := src.List(ctx)
+	must(t, err)
+	held := 0
+	for _, entry := range listed {
+		if entry.Held {
+			held++
+			if sftpHolds(entry.HeldBy, password) || !strings.HasSuffix(entry.HeldBy, "claim an entry") {
+				t.Errorf("%s is held by %q", entry.Name, entry.HeldBy)
+			}
+		}
+	}
+	if held != 3 {
+		t.Errorf("%d prompts are held, want 3", held)
+	}
+	for what, method := range map[string]string{"Begin, no move": "Rename", "Begin, no look": "Lstat", "Begin, no listing": "List"} {
+		refuse(method)
+		_, err := src.Begin(ctx, sourceStart{Token: "next", Instance: "one"})
+		hidden(what, err, os.ErrPermission)
+	}
+	must(t, src.withWrite(ctx, func(conn *sftpConn) error {
+		ends := func(first sftpClaimEnd) []sourceLeft {
+			_, left, err := src.settleFolder(conn, password, folder, func(file os.FileInfo) sftpClaimEnd {
+				if file.Name() == "1a-one.md" {
+					return first
+				}
+				return sftpClaimDone
+			})
+			must(t, err)
+			if len(left) != 2 {
+				t.Fatalf("settleFolder left %+v", left)
+			}
+			return left
+		}
+		refuse("Remove")
+		for _, item := range ends(sftpClaimDone) {
+			hidden("no removal", item.Err, os.ErrPermission)
+		}
+		refuse("Rename")
+		for _, item := range ends(sftpClaimAside) {
+			if sftpHolds(item.Err.Error(), password) || !strings.Contains(item.Err.Error(), "an entry") {
+				t.Errorf("%s waits: %v", item.Name, item.Err)
+			}
+		}
+		refuse()
+		_, err := sftpLookFolders(conn, "/prompts", password)
+		hidden("a file", err, errSFTPNotFolder)
+		return nil
+	}))
+	many := make(sftpHostileInfos, sftpMaxEntries+1)
+	for i := range many {
+		many[i] = sftpHostileInfo{name: fmt.Sprint(i), mode: 0o600}
+	}
+	server.answerListing(func(name string) sftp.ListerAt {
+		if name == folder {
+			return many
+		}
+		return nil
+	})
+	_, err = src.Begin(ctx, sourceStart{Token: "next", Instance: "one"})
+	hidden("Begin, too many", err, errSFTPManyClaims)
+	server.answerListing(nil)
+	// The password can be a part of a real token, so the claim is settled.
+	_, err = src.Begin(ctx, sourceStart{Token: "next", Instance: "one"})
+	must(t, err)
+	if files := server.files(t, "/prompts"); !slices.Contains(files, "/prompts/1a-one.md=1") || !slices.Contains(files, "/prompts/1b-two.md=2") {
+		t.Errorf("the claims are not settled: %d files", len(files))
+	}
+}
+
+// What Begin set aside goes into an event, with its name and its folder.
+func TestSFTPClaimSetAsideReportHidesThePassword(t *testing.T) {
+	ctx := context.Background()
+	server := startSFTPClaimServer(t)
+	password := sftpTestPassword(t)
+	server.SetPassword(password)
+	secret := "1a-" + password + ".md"
+	server.put(t, secret, "new", "1b-two.md", "new")
+	server.do(t, func(conn *sftpConn) {
+		for _, claim := range []string{sftpClaimPath("one", "night", "drop", secret), sftpClaimPath("one", password, "drop", "1b-two.md")} {
+			must(t, conn.MkdirAll(path.Dir(claim)))
+			sftpTestPut(t, conn, claim, "old")
+		}
+	})
+	src := server.source(t, func(config *sourceConfig) {
+		config.Fields["auth"], config.Fields["password"], config.Fields["key_file"] = "password", password, ""
+	})
+	lease, err := src.Begin(ctx, sourceStart{Token: "next", Instance: "one"})
+	must(t, err)
+	left := src.Finish(ctx, lease, true, nil)
+	found := map[string]string{}
+	for _, item := range left {
+		if item.Why != "set_aside" || item.Err == nil {
+			t.Fatalf("Finish left %+v", item)
+		}
+		_, found[item.Name], _ = strings.Cut(item.Err.Error(), " is kept in ")
+	}
+	want := map[string]string{"an entry": ".nightagent/replaced/night", "1b-two.md": ".nightagent/replaced/an entry"}
+	if !maps.Equal(found, want) {
+		t.Errorf("Finish reports %q, want %q", found, want)
+	}
+	seen := captureEvents(t)
+	noteSourceLeft("run", map[string][]sourceLeft{"drop": left})
+	seen.mu.Lock()
+	defer seen.mu.Unlock()
+	if len(seen.records) != 2 {
+		t.Errorf("%d events, want 2", len(seen.records))
+	}
+	for _, event := range seen.records {
+		if text := fmt.Sprint(event.Message, event.Data); sftpHolds(text, password) {
+			t.Errorf("the event holds the password: %s", text)
+		}
 	}
 }
 
