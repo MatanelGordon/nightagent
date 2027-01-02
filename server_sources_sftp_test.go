@@ -67,10 +67,12 @@ func TestSourcesAPISFTPKeepsTheKeyOut(t *testing.T) {
 		}
 	}
 
-	// A source that may write, or a key in place of its path, is refused, and
+	// A claim mode that does not exist, or a key in place of its path, is refused, and
 	// the answer does not repeat the key.
 	for name, wrong := range map[string]string{
-		"not read only": body(func(value map[string]any) { value["read_only"] = false }),
+		"an unknown claim mode": body(func(value map[string]any) {
+			value["fields"] = map[string]any{"host": host, "port": json.Number(port), "user": "night", "path": "/prompts", "key_file": keyFile, "host_key": fields["host_key"], "claim_mode": "sometimes"}
+		}),
 		"a pasted key": body(func(value map[string]any) {
 			value["fields"] = map[string]any{"host": host, "port": json.Number(port), "user": "night", "path": "/prompts", "key_file": string(private), "host_key": fields["host_key"]}
 		}),

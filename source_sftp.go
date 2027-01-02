@@ -23,9 +23,10 @@ var sftpSourceFields = []sourceField{
 	{Key: "key_file", Label: "Private key file", Help: "A file on this machine. NightAgent reads it when it connects and never stores its content.", Type: "path", Default: ""},
 	{Key: "key_env", Label: "Private key variable", Help: "The name of an environment variable that holds the key.", Type: "text", Default: ""},
 	{Key: "password", Label: "Password", Help: "The secret that the account signs in with instead of a private key. A saved secret stays masked.", Type: "text", Secret: true, Default: ""},
-	{Key: "outputs", Label: "Answers folder", Help: "Leave it empty. An SFTP source is read only for now and copies no answers.", Type: "text", Default: ""},
+	{Key: "outputs", Label: "Answers folder", Help: "A full path on the server for copies of the answers, such as /answers. It must be separate from the prompts folder. Leave it empty to copy nothing.", Type: "text", Default: ""},
+	{Key: "claim_mode", Label: "Claiming prompts", Help: "How a start takes a prompt so that no other NightAgent runs it too. Use atomic to refuse a server that has no atomic rename.", Type: "choice", Choices: []string{sftpClaimAuto, sftpClaimAtomic}, Default: sftpClaimAuto},
 	{Key: "read_connections", Label: "Read connections", Help: "How many connections to the server read prompts at the same time, from 1 to 8.", Type: "number", Default: sftpPoolReadDefault},
-	{Key: "write_connections", Label: "Write connections", Help: "How many connections to the server are kept for writing, from 1 to 4. None is used while the source is read only.", Type: "number", Default: sftpPoolWriteDefault},
+	{Key: "write_connections", Label: "Write connections", Help: "How many connections to the server write at the same time, from 1 to 4. None is used while the source is read only.", Type: "number", Default: sftpPoolWriteDefault},
 	{Key: "refresh_interval", Label: "Refresh interval", Help: "How long the list of waiting prompts is kept before it is read again, from 10s to 1h.", Type: "duration", Default: "1m"},
 }
 
@@ -44,16 +45,8 @@ func checkSFTPSource(config sourceConfig, s *settings) error {
 	if err := sftpNumbersOf(config); err != nil {
 		return err
 	}
-	// The source only reads for now: it has no claim on the server, so two
-	// NightAgents could take the same prompt, and it has no safe way yet to
-	// replace an answer. The settings say so instead of doing half of it.
-	if !config.ReadOnly {
-		return fmt.Errorf("sources.%s.read_only must be true: an SFTP source only reads prompts for now. It takes no claim on the server, moves no prompt and writes no answer", config.ID)
-	}
-	if fieldText(config.Fields["outputs"]) != "" {
-		return fmt.Errorf("sources.%s.outputs must be empty: an SFTP source is read only for now and copies no answers", config.ID)
-	}
-	return nil
+	_, _, err := sftpWriteOf(config)
+	return err
 }
 
 // sftpTargetOf checks the fields and says what a connection needs.
@@ -112,7 +105,7 @@ func sftpHasControl(text string) bool {
 
 // sftpName says whether a name from the server or from the API is one path
 // element that NightAgent uses: not empty, no slash of either kind, no "..",
-// no dot at the start and no control character.
+// no dot at the start, no control character and at most sftpNameBytes long.
 func sftpName(name string) error {
 	switch {
 	case name == "":
@@ -123,6 +116,8 @@ func sftpName(name string) error {
 		return errors.New("the name starts with a dot")
 	case sftpHasControl(name):
 		return errors.New("the name has a control character")
+	case len(name) > sftpNameBytes:
+		return fmt.Errorf("the name is longer than %d bytes", sftpNameBytes)
 	}
 	return nil
 }

@@ -18,7 +18,7 @@ const (
 	sftpListBytes = 4 << 20
 )
 
-var errSFTPReadOnly = errors.New("an SFTP source is read only: NightAgent writes nothing to it")
+var errSFTPReadOnly = errors.New("this SFTP source is read only: NightAgent writes nothing to it")
 
 // sftpList returns the prompts of a folder: its regular .md files with a name
 // that is one path element. A link, a folder and a hidden file are left out.
