@@ -96,7 +96,13 @@ A project cannot be removed while something uses it. Three things do:
 - a prompt in the chain that names it, by its own choice or by its front matter;
 - a schedule that names it, also one that is off.
 
-**Remove** then says "Not removed" and lists what uses the project (at most five of each kind, then "and N more"). Change or finish those, then remove the project again. The same happens when NightAgent cannot be sure, for example when the chain or the schedules cannot be read: it then refuses, and the sentence says why. That is also so when the folder of the schedules had none of the schedules that NightAgent knew when it started, for example because a share was not mounted yet. Mount the share, then restart NightAgent. It remembers this until a start finds a schedule in the folder, so if you removed all schedules yourself while NightAgent was off, add one and restart it.
+**Remove** then says "Not removed" and lists what uses the project (at most five of each kind, then "and N more"). Change or finish those, then remove the project again. The same happens when NightAgent cannot be sure, for example when the chain or the schedules cannot be read: it then refuses, and the sentence says why.
+
+The folder of the schedules is often on a network share, and a share can go away. NightAgent then does not know which projects the schedules use, so no project can be removed:
+
+- **The share goes away while NightAgent runs.** The folder cannot be read, or another folder stands in its place. The schedules are suspended and nothing of them is forgotten. They go on by themselves when the same folder is back. If the message stays after the share is mounted again, restart NightAgent.
+- **The share is not there when NightAgent starts.** NightAgent finds none of the schedules that it knew. It keeps them in the list as blocked, with the reason, and they do not run. Mount the share, then restart NightAgent: they go on with the dates they had.
+- **You removed all schedules yourself while NightAgent was off.** NightAgent cannot tell this from a share that is away. Add a schedule, then restart NightAgent: it then forgets the others.
 
 A new folder (`path`) for the project is refused only while a run that is not finished uses it, while a canceled step still works in it, or when NightAgent cannot be sure about the runs. Prompts in the chain and schedules do not stop that, and the other properties can always be changed.
 

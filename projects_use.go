@@ -292,14 +292,15 @@ func (e *engine) projectUsesNow() *projectUses {
 	case r == nil:
 		uses.doubt(schedulesOff)
 		return uses
-	case !r.scanned.Equal(r.lastScan):
-		uses.doubt(schedulesUnreadable)
+	case r.unreadable != "":
+		uses.doubt(r.unreadable)
 	case r.away:
 		uses.doubt(schedulesAway)
 	}
 	schedules := map[string]definition{}
 	for id, item := range r.items {
-		if item.definition.Revision != "" {
+		// A missing schedule is in the sentence of r.away, and its prompt cannot be read.
+		if item.definition.Revision != "" && !item.missing {
 			schedules[id] = item.definition
 		}
 	}

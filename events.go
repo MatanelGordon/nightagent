@@ -687,11 +687,15 @@ var (
 		Fields:  []fieldDef{field("file", "The file that remembers the first start of the working hours")}})
 	scheduleSuspended = define(eventDef{Name: "schedule.suspended", Level: "error",
 		Meaning: "No schedule starts until the folder or its state works again",
-		Hint:    "Check that the scheduled folder can be read and written. It goes on by itself.",
-		Fields:  []fieldDef{field("reason", "folder: it cannot be read; state: a state cannot be saved; run: a run could not be made")}})
+		Hint:    "Check that the scheduled folder is mounted and can be read and written. It goes on by itself. If it does not, restart NightAgent.",
+		Fields:  []fieldDef{field("reason", "folder: it cannot be read, or another folder is in its place; state: a state cannot be saved; run: a run could not be made")}})
 	scheduleResumed = define(eventDef{Name: "schedule.resumed", Level: "info",
 		Meaning: "Schedules start again",
 		Fields:  []fieldDef{field("suspended_s", "Seconds they were suspended")}})
+	scheduleMissing = define(eventDef{Name: "schedule.missing", Level: "error",
+		Meaning: "A start found none of the schedules that NightAgent knew, as when a share is not mounted. They are kept and do not run",
+		Hint:    "Check that the folder of the schedules is mounted, then restart NightAgent. If you removed all schedules yourself, add one and restart.",
+		Fields:  []fieldDef{field("schedules", "How many known schedules are missing. 0 when only the mark of an earlier start says so")}})
 	scheduleUnavailable = define(eventDef{Name: "schedule.unavailable", Level: "error",
 		Meaning: "Schedules are off for this start of the service. The inbox works",
 		Hint:    "Read the error, then restart NightAgent."})

@@ -286,18 +286,18 @@ func (r *recurring) onDisk() heldSchedules {
 // schedulesScanned is a test hook: a look at the disk has read the schedules.
 var schedulesScanned = func() {}
 
-// opened says that root is still the folder whose lock file was opened at the start.
-// A share that is not mounted leaves another one, which can have a lock file of its
-// own.
+// opened says that root is still the folder that was opened at the start. A share
+// that is not mounted leaves another one, which can have a lock file of its own. The
+// folder itself is compared, so that a lock file that somebody removed changes nothing.
 func (r *recurring) opened() bool {
-	if r.lock == nil {
+	if r.folder == nil {
 		return false
 	}
-	held, err := r.lock.Stat()
+	held, err := r.folder.Stat()
 	if err != nil {
 		return false
 	}
-	there, err := os.Lstat(filepath.Join(r.root, ".nightagent.lock"))
+	there, err := os.Stat(r.root)
 	return err == nil && os.SameFile(held, there)
 }
 

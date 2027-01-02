@@ -38,6 +38,7 @@ func manual(t *testing.T, s *settings) *manualScheduler {
 	t.Helper()
 	e, err := newEngine(s)
 	must(t, err)
+	must(t, os.MkdirAll(s.folder("scheduled"), 0750)) // the service makes it before it starts
 	r, err := newRecurring(e, s.folder("scheduled"))
 	must(t, err)
 	e.recurring = r
@@ -49,6 +50,7 @@ func manual(t *testing.T, s *settings) *manualScheduler {
 // stop closes the log and releases the folder lock, as the end of the process
 // would. A second call does nothing.
 func (m *manualScheduler) stop() {
+	m.folder.Close()
 	m.e.shutdown("finished", nil)
 }
 

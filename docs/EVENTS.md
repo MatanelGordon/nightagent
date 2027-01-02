@@ -11,7 +11,7 @@ Every record in NightAgent's log files names one of the events below. [LOGS.md](
 - Names of fields end in their unit: `_ms`, `_s`, `_at` (a time in UTC), `_bytes`. Others are counts, names or words.
 - `debug` events are written only when `logs.level` is `debug`. `service.*` events are written at every level.
 
-118 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [Projects](#projects) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Activity page](#the-chat-of-the-activity-page) · [Schedules](#schedules) · [MCP and hooks](#mcp-and-hooks) · [The log itself](#the-log-itself) · [source](#source) · [ui](#ui) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
+119 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [Projects](#projects) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Activity page](#the-chat-of-the-activity-page) · [Schedules](#schedules) · [MCP and hooks](#mcp-and-hooks) · [The log itself](#the-log-itself) · [source](#source) · [ui](#ui) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
 
 ## Service and web server
 
@@ -1223,11 +1223,11 @@ What to do: Check the free space and permissions of the results folder. Starts a
 
 **error**. No schedule starts until the folder or its state works again.
 
-What to do: Check that the scheduled folder can be read and written. It goes on by itself.
+What to do: Check that the scheduled folder is mounted and can be read and written. It goes on by itself. If it does not, restart NightAgent.
 
 | Field | Meaning |
 |---|---|
-| `reason` | folder: it cannot be read; state: a state cannot be saved; run: a run could not be made. |
+| `reason` | folder: it cannot be read, or another folder is in its place; state: a state cannot be saved; run: a run could not be made. |
 | `err` | The full error text, at most 2,000 characters. |
 
 ### `schedule.resumed`
@@ -1237,6 +1237,17 @@ What to do: Check that the scheduled folder can be read and written. It goes on 
 | Field | Meaning |
 |---|---|
 | `suspended_s` | Seconds they were suspended. |
+
+### `schedule.missing`
+
+**error**. A start found none of the schedules that NightAgent knew, as when a share is not mounted. They are kept and do not run.
+
+What to do: Check that the folder of the schedules is mounted, then restart NightAgent. If you removed all schedules yourself, add one and restart.
+
+| Field | Meaning |
+|---|---|
+| `schedules` | How many known schedules are missing. 0 when only the mark of an earlier start says so. |
+| `err` | The full error text, at most 2,000 characters. |
 
 ### `schedule.unavailable`
 
