@@ -340,7 +340,7 @@ The chain is every prompt that was added, in order. It never closes: there is no
 - a prompt that waits for another one of the chain: after it, in the same run;
 - a prompt that waits for a step of a run: in the next run after that step is done.
 
-Each start takes everything in the chain that can run at that moment into one run, so two prompts that were added before the hours opened run side by side, and a prompt added during a run gets the next run.
+Each start takes everything in the chain that can run at that moment into one run, so two prompts that were added before the hours opened run side by side (in one [project](PROJECTS.md#one-at-a-time) one after the other), and a prompt added during a run gets the next run.
 
 **What it waits for.** In **Add a prompt** nothing has to be picked: a prompt without a pick waits for nothing and runs on its own, as soon as it can. Picking a step makes it wait for that one, and picking it again takes that back. A step that already has a next step can be picked too: both then start when it ends, see [Several next steps](#several-next-steps). There is no **New chain** switch any more.
 
