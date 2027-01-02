@@ -45,7 +45,13 @@ type sourceEntry struct {
 	Changed time.Time
 	Held    bool
 	HeldBy  string // who holds it, where the source can tell
-	Files   *filesManifest
+	// Copied is the original of a prompt whose copy in the chain runs instead. A
+	// start takes it only to remove it, so it is no step of a chain of the source.
+	Copied bool
+	// Left is a Copied one that an earlier run left in the source. No run has its text
+	// under the token of this start, so it must not stay claimed after it.
+	Left  bool
+	Files *filesManifest
 }
 
 type sourceStart struct {
@@ -55,7 +61,15 @@ type sourceStart struct {
 	Committed map[string]bool
 	// Took names the prompts that each of these runs took from it, by token. A
 	// nil map says that every claim of a committed token counts.
-	Took    map[string]map[string]bool
+	Took map[string]map[string]bool
+	// Texts are the digests of the texts that these runs have of a prompt, by
+	// token and by its name in the source. One run can have two: one from the
+	// chain and one from the source. A step that does not know its text, of a run
+	// from before it was recorded, has an empty digest here.
+	Texts map[string]map[string][]string
+	// Saved is when the latest run of each of these tokens started, by our own
+	// clock. A token without a run has no time here.
+	Saved   map[string]time.Time
 	Trigger string
 }
 
@@ -64,6 +78,26 @@ type sourceStart struct {
 // release: the prompt of that claim did not run and must not be removed.
 func (s sourceStart) ran(token, name string) bool {
 	return s.Committed[token] && (s.Took == nil || s.Took[token][name])
+}
+
+// textsOf are the digests that the run of a claim has of this prompt: none when
+// it did not run, and an empty one for a text that was not recorded.
+func (s sourceStart) textsOf(token, name string) []string {
+	if !s.ran(token, name) {
+		return nil
+	}
+	if texts := s.Texts[token][name]; len(texts) > 0 {
+		return texts
+	}
+	return []string{""}
+}
+
+// claimEnd is what becomes of a claimed prompt that now has this text.
+func (s sourceStart) claimEnd(token, name string, now claimText) claimEnd {
+	if s.Took == nil && s.Committed[token] {
+		return claimDelete // without Took, every claim of a committed token counts
+	}
+	return claimEndOf(s.textsOf(token, name), now)
 }
 
 type sourceLease struct {
@@ -247,9 +281,10 @@ func (e *engine) reopenSources(s *settings) error {
 	return nil
 }
 
-// settleCopies marks the unfinished copies to removed sources as skipped, and
-// makes those due that wait after a failure for a source whose connection
-// changed. It does so in all runs or in none. It writes the runs itself, because
+// settleCopies marks the unfinished copies (and those that gave up) to removed
+// sources as skipped, and makes those due that wait after a failure for a source
+// whose connection changed. Every copy of a changed connection, also one that
+// gave up, starts a fresh row of tries. It does so in all runs or in none. It writes the runs itself, because
 // persist stops the engine at the first error, and an undone change is no reason
 // for that.
 func (e *engine) settleCopies(removed, changedConnections map[string]bool) error {
@@ -266,13 +301,22 @@ func (e *engine) settleCopies(removed, changedConnections map[string]bool) error
 				continue
 			}
 			earlierState := earlier{step.Publish, *step.Publish}
-			switch waits := step.Publish.State == "queued"; {
-			case removed[step.Source] && (waits || step.Publish.State == "publishing"):
+			switch state := step.Publish.State; {
+			case removed[step.Source] && (state == "queued" || state == "publishing" || state == "failed"):
 				step.Publish.State = "skipped"
 				step.Publish.Next = time.Time{}
 				step.Publish.Error = errSourceGone.Error()
-			case changedConnections[step.Source] && waits && !step.Publish.Next.IsZero():
+			case changedConnections[step.Source] && state == "failed":
+				// A new connection may work: a fresh row of tries, as after Copy now. The last error stays.
+				step.Publish.State, step.Publish.Next = "queued", time.Time{}
+				step.Publish.Tries, step.Publish.First = 0, time.Time{}
+			case changedConnections[step.Source] && state == "queued" && (!step.Publish.Next.IsZero() || step.Publish.Tries != 0 || !step.Publish.First.IsZero()):
 				step.Publish.Next = time.Time{}
+				step.Publish.Tries, step.Publish.First = 0, time.Time{}
+			case changedConnections[step.Source] && state == "publishing" && (step.Publish.Tries != 0 || !step.Publish.First.IsZero()):
+				// The try that runs goes on (its end starts a fresh row in any case),
+				// but a stop or a crash in it must not bring the old count back.
+				step.Publish.Tries, step.Publish.First = 0, time.Time{}
 			default:
 				continue
 			}
@@ -449,7 +493,7 @@ func (e *engine) sourceStatusLocked(config sourceConfig) map[string]any {
 	default:
 		health = "ok"
 	}
-	status := map[string]any{"health": health, "publishing": state.Publishing, "copies_waiting": 0}
+	status := map[string]any{"health": health, "publishing": state.Publishing, "copies_waiting": 0, "copies_failed": 0}
 	if !state.LastReadAt.IsZero() {
 		status["last_read_at"] = state.LastReadAt
 		status["last_read_ms"] = state.LastReadMS
@@ -465,15 +509,23 @@ func (e *engine) sourceStatusLocked(config sourceConfig) map[string]any {
 		status["publish_error"] = state.PublishError
 		status["publish_error_at"] = state.PublishAt
 	}
-	waitingCopies := 0
+	waitingCopies, failedCopies := 0, 0
 	for _, r := range e.runs {
 		for _, step := range r.Steps {
-			if step.Source == config.ID && step.Publish != nil && step.Publish.State == "queued" {
+			if step.Source != config.ID || step.Publish == nil {
+				continue
+			}
+			switch step.Publish.State {
+			case "queued":
 				waitingCopies++
+			case "failed":
+				// Copies that gave up stay counted: removing the source drops them.
+				failedCopies++
 			}
 		}
 	}
 	status["copies_waiting"] = waitingCopies
+	status["copies_failed"] = failedCopies
 	if waiting, listedAt, ok := sourceWaitingCacheStatus(e, config.ID); ok {
 		status["waiting"] = waiting
 		status["listed_at"] = listedAt
@@ -497,10 +549,16 @@ type sourceStartResult struct {
 	Error   string   `json:"error,omitempty"`
 }
 
+// publishState is the copy of one step's answers. State is queued (due at
+// Next), publishing, done, skipped (it will never run) or failed (NightAgent
+// gave up after too many failures; only Copy now, a changed connection of the
+// source or a restart tries again). First is the time of the first failure in the current row
+// of failures: a copy saved before it existed has none until its next failure.
 type publishState struct {
 	State string    `json:"state"`
 	Next  time.Time `json:"next"`
 	Tries int       `json:"tries"`
 	Error string    `json:"error,omitempty"`
 	At    time.Time `json:"at"`
+	First time.Time `json:"first_failed,omitzero"`
 }

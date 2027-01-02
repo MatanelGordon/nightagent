@@ -78,9 +78,17 @@ func startsByName(s *settings, config sourceConfig, entries []sourceEntry) map[s
 	return taken
 }
 
+// leftByRun says whether a file is an original that an earlier run left in its
+// source. A start takes it away and does not run it, so no list may offer it as a
+// prompt that runs. The entry needs the digest and the time of the file as read.
+func (h sourceHolds) leftByRun(source string, entry sourceEntry) bool {
+	hold, held := h.of(source, entry)
+	return held && hold.left
+}
+
 // byNameCounts bounds the whole poll, even for the built-in Inbox. Both
 // counts use one listing, without settling swaps or contacting remote sources.
-func byNameCounts(ctx context.Context, s *settings, q *queueState, src source) (int, int) {
+func byNameCounts(ctx context.Context, s *settings, q *queueState, holds sourceHolds, src source) (int, int) {
 	folder, ok := src.(*folderSource)
 	if !ok {
 		return 0, 0
@@ -101,7 +109,7 @@ func byNameCounts(ctx context.Context, s *settings, q *queueState, src source) (
 		if err != nil {
 			return err
 		}
-		runs, err = folder.byNameRuns(ctx, s, q, entries)
+		runs, err = folder.byNameRuns(ctx, s, q, holds, entries)
 		return err
 	})
 	if err != nil {
@@ -112,7 +120,7 @@ func byNameCounts(ctx context.Context, s *settings, q *queueState, src source) (
 
 // One invalid prompt stops collection from the whole source, even when
 // the queue is empty. Read only the files a start would take.
-func (f *folderSource) byNameRuns(ctx context.Context, s *settings, q *queueState, entries []sourceEntry) (int, error) {
+func (f *folderSource) byNameRuns(ctx context.Context, s *settings, q *queueState, holds sourceHolds, entries []sourceEntry) (int, error) {
 	runs := startsByName(s, f.config, entries)
 	sourceID := canonicalWaitingSource(f.config.ID)
 	for _, file := range entries {
@@ -126,7 +134,7 @@ func (f *folderSource) byNameRuns(ctx context.Context, s *settings, q *queueStat
 		if !validSourcePrompt(s, f.config, file.Name, raw) {
 			return 0, nil
 		}
-		if q.holds(sourceID, file.Name, current.Digest) {
+		if q.holds(sourceID, file.Name, current.Digest) || holds.leftByRun(sourceID, current) {
 			delete(runs, file.Name)
 		}
 	}

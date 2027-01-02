@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 )
@@ -21,6 +20,9 @@ type s3Claim struct {
 	ETag         string    `json:"etag"`
 	LastModified time.Time `json:"last_modified"`
 	At           time.Time `json:"at"`
+	// Digest is the one of the text that was read with this ETag, as the run records
+	// it. A claim of an earlier release has none.
+	Digest string `json:"digest,omitempty"`
 	// Files are the files that go with the prompt. It is null until the start has
 	// copied them, and empty when the prompt has none.
 	Files []s3TakenFile `json:"files"`
@@ -95,7 +97,7 @@ func (s *s3Source) Begin(ctx context.Context, start sourceStart) (sourceLease, e
 			}
 			continue
 		}
-		if start.ran(claim.Token, claim.Name) {
+		if claim.claimedEnd(start) != claimBack {
 			// One that changed has lost its claim, so what is there now is free.
 			if left := s.finishClaim(ctx, owned); left != nil && left.Why != "changed" {
 				held[claim.id(s)] = ""
@@ -110,6 +112,19 @@ func (s *s3Source) Begin(ctx context.Context, start sourceStart) (sourceLease, e
 	s.held = held
 	s.mu.Unlock()
 	return sourceLease{Start: start, state: state}, nil
+}
+
+// claimedEnd says what becomes of an earlier claim of this instance: claimBack
+// when its run does not have the text that was claimed. Then nothing of the
+// prompt is removed, also when only its files are still there. Otherwise
+// finishClaim looks whether the prompt is still the claimed one. A claim or a run
+// of an earlier release did not record its text: then the ETag of the claim has
+// to do, or it would be held for ever.
+func (c s3Claim) claimedEnd(start sourceStart) claimEnd {
+	if c.Digest == "" && start.ran(c.Token, c.Name) {
+		return claimDelete
+	}
+	return start.claimEnd(c.Token, c.Name, claimText{digest: c.Digest, rested: true})
 }
 
 // readClaim reads a claim and gives its own ETag.
@@ -167,7 +182,7 @@ func (s *s3Source) claim(ctx context.Context, lease sourceLease, entries []sourc
 		return nil, errors.New("invalid S3 source lease")
 	}
 	seen := s.client.now() // every entry was read before this
-	chainOf, err := s.chainNames()
+	chainOf, err := sourceChainNames(s.s)
 	if err != nil {
 		return nil, err
 	}
@@ -210,24 +225,6 @@ func (s *s3Source) claim(ctx context.Context, lease sourceLease, entries []sourc
 	return lost, nil
 }
 
-// chainNames gives the chain of a prompt by its name, as a start reads it. A
-// name that does not fit the pattern is a chain of its own.
-func (s *s3Source) chainNames() (func(string) string, error) {
-	if s.s == nil {
-		return func(name string) string { return "file " + name }, nil
-	}
-	pattern, err := regexp.Compile(s.s.str("chains", "pattern"))
-	if err != nil {
-		return nil, fmt.Errorf("chains.pattern: %w", err)
-	}
-	return func(name string) string {
-		if item := parsePrompt(pattern, name, nil); !item.Ignored {
-			return "chain " + item.Chain
-		}
-		return "file " + name
-	}, nil
-}
-
 // takeClaim creates the claim of one entry. taken is false when another start
 // holds it. A claim of this start is there already when its reply was lost. One
 // for files that were replaced since is taken over.
@@ -235,7 +232,7 @@ func (s *s3Source) chainNames() (func(string) string, error) {
 func (s *s3Source) takeClaim(ctx context.Context, lease sourceLease, entry sourceEntry, files []s3TakenFile) (owned s3OwnedClaim, served time.Time, taken bool, err error) {
 	record := s3Claim{
 		Instance: lease.Start.Instance, Token: lease.Start.Token, Name: entry.Name, ETag: entry.Version,
-		LastModified: s3Modified(entry.Changed), At: time.Now().UTC(), Files: files,
+		LastModified: s3Modified(entry.Changed), At: time.Now().UTC(), Digest: entry.Digest, Files: files,
 	}
 	if state, ok := lease.state.(*s3LeaseState); ok {
 		record.RenamedTo = state.renamedTo

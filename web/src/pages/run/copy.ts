@@ -4,7 +4,7 @@ import { getSources, type Fetcher, type Source } from '../../lib/sources';
 import { formatInstant, isTerminal, isTime } from '../../lib/timeline/run-data';
 import type { HistoryStep } from './presentation';
 
-export type CopyKind = 'none' | 'waiting' | 'held' | 'copying' | 'copied' | 'failed' | 'skipped';
+export type CopyKind = 'none' | 'waiting' | 'held' | 'copying' | 'copied' | 'failed' | 'stopped' | 'skipped';
 export type CopyView = { kind: CopyKind; text: string; detail: string; canCopy: boolean };
 
 // CopyAttempt is a Copy now of the person: whether it is under way, and why the last one was refused.
@@ -46,7 +46,9 @@ export function copyView(step: HistoryStep, sources: Source[] | null, now = Date
   }
   if (publish.state === 'publishing') return view('copying', 'Copying…');
   if (publish.state === 'skipped') return view('skipped', 'Not copied', publish.error);
-  const detail = publish.error ? `Tried ${plural(publish.tries, 'time')}: ${publish.error}` : '';
+  // NightAgent gave up on this copy. Nothing waits, so an off source does not hold it: only Copy now is refused then.
+  if (publish.state === 'failed') return view('stopped', `Copy failed · stopped after ${plural(publish.tries, 'try', 'tries')}`, publish.error ?? '', !source || source.enabled);
+  const detail = publish.error ? (publish.tries > 0 ? `Tried ${plural(publish.tries, 'time')}: ${publish.error}` : publish.error) : '';
   if (source && !source.enabled) return view('held', `Waits · ${sourceLabel(id, sources ?? [])} is off`, detail);
   const next = isTime(publish.next) && new Date(publish.next!).valueOf() > now ? ` · next try ${clock(publish.next!, { timeZone })}` : '';
   if (detail) return view('failed', `Copy failed${next || ' · trying again'}`, detail, true);
@@ -55,17 +57,21 @@ export function copyView(step: HistoryStep, sources: Source[] | null, now = Date
 
 // copyNotes says above the steps which answers are not at their source yet, one sentence for each source.
 export function copyNotes(steps: HistoryStep[], sources: Source[] | null): string[] {
-  const counts = new Map<string, { label: string; kind: 'failed' | 'held'; count: number }>();
+  const counts = new Map<string, { label: string; kind: 'failed' | 'stopped' | 'held'; count: number; off: boolean }>();
   for (const step of steps) {
-    const { kind } = copyView(step, sources);
-    if (kind !== 'failed' && kind !== 'held') continue;
+    const { kind, canCopy } = copyView(step, sources);
+    if (kind !== 'failed' && kind !== 'stopped' && kind !== 'held') continue;
     const key = `${kind}/${stepSource(step)}`;
-    counts.set(key, { label: stepSourceLabel(step, sources), kind, count: (counts.get(key)?.count ?? 0) + 1 });
+    counts.set(key, { label: stepSourceLabel(step, sources), kind, count: (counts.get(key)?.count ?? 0) + 1, off: kind === 'stopped' && !canCopy });
   }
-  return [...counts.values()].map(({ label, kind, count }) => {
+  return [...counts.values()].map(({ label, kind, count, off }) => {
     const answers = plural(count, 'answer');
+    const them = count === 1 ? 'it' : 'them';
+    // Copy now is refused while the source is off, and a switch-on does not try a copy that gave up.
+    if (kind === 'stopped' && off) return `${answers} could not be copied to ${label}, and NightAgent stopped trying. You can read ${them} here; switch ${label} on first, then use Copy now.`;
+    if (kind === 'stopped') return `${answers} could not be copied to ${label}, and NightAgent stopped trying. You can read ${them} here; use Copy now to try again when ${label} works.`;
     return kind === 'failed'
-      ? `${answers} could not be copied to ${label} yet. You can read ${count === 1 ? 'it' : 'them'} here; NightAgent keeps trying.`
+      ? `${answers} could not be copied to ${label} yet. You can read ${them} here; NightAgent keeps trying.`
       : `${answers} ${count === 1 ? 'waits' : 'wait'} because ${label} is switched off. ${count === 1 ? 'It is' : 'They are'} copied when it is on again.`;
   });
 }

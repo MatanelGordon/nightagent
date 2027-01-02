@@ -53,6 +53,11 @@ type step struct {
 	// Source is the source ID the prompt came from; "" for folders.inbox,
 	// recurring runs and runs from before sources.
 	Source string `json:"source,omitempty"`
+	// SourceDigest is the digest of the text of a prompt from Source that this step
+	// has, which can be one that was edited in the chain. A file of its name that is
+	// found claimed after a crash ran only when it has this text. It pins nothing:
+	// Digest does that.
+	SourceDigest string `json:"source_digest,omitempty"`
 	// File is the prompt's name in its source; "" means the same as Name.
 	File string `json:"file,omitempty"`
 	// RerunOf is the step that History ran again as this one.
@@ -74,6 +79,10 @@ type step struct {
 	Publish *publishState `json:"publish,omitempty"`
 	// Detached keeps a queued prompt local after its source is removed.
 	Detached bool `json:"detached,omitempty"`
+	// OriginalLeft says that this step ran a copy from the chain and that the start
+	// left its original in the source, where it must not run again. It is the place
+	// of the original (originalPlace), and is cleared when the original is gone.
+	OriginalLeft string `json:"original_left,omitempty"`
 	// RequiresSuccess says that it runs only if every step it waits for
 	// succeeded. A run from before this key has none, which reads as true.
 	RequiresSuccess *bool `json:"requires_success,omitempty"`
@@ -303,12 +312,24 @@ func (e *engine) recover() error {
 				reports = append(reports, p.Name)
 			}
 			if p.Publish != nil {
-				if _, exists := e.currentSources().byID[p.Source]; !exists && (p.Publish.State == "queued" || p.Publish.State == "publishing") {
+				if _, exists := e.currentSources().byID[p.Source]; !exists && (p.Publish.State == "queued" || p.Publish.State == "publishing" || p.Publish.State == "failed") {
 					p.Publish.State = "skipped"
 					p.Publish.Next = time.Time{}
 					p.Publish.Error = errSourceGone.Error()
 					publishes++
 				} else if p.Publish.State == "publishing" {
+					// The service ended without a stop: how long it was off is not
+					// known, so the first failure is dropped. The try counts, so
+					// the next failure can end the row. Nothing is ended here: a copy
+					// that crashes the service every time is tried at every start.
+					p.Publish.State = "queued"
+					p.Publish.Next = time.Now()
+					p.Publish.First = time.Time{}
+					p.Publish.Tries++
+					publishes++
+				} else if p.Publish.State == "failed" {
+					// One more try after a restart, for a password put right in the
+					// environment. Tries and First stay, so one more failure ends it again.
 					p.Publish.State = "queued"
 					p.Publish.Next = time.Now()
 					publishes++

@@ -42,7 +42,7 @@
   <header class="moon-page-head">
     <button type="button" class="moon-page-logo" aria-label="NightAgent" title="NightAgent" use:logoPress={{ go: onhome, sheep: onsheep }}>
       <span class="grid size-8 place-items-center rounded-[max(0px,calc(var(--radius-panel)-1px))] border border-accent/35 bg-accent/15 text-fg"><Icon name="moon-mark" size="size-5" /></span>
-      <span class="hidden font-display text-base font-bold tracking-tight desk:inline" aria-hidden="true">NightAgent</span>
+      <span class="moon-page-word hidden desk:inline" aria-hidden="true">NightAgent</span>
     </button>
     <IconButton label="Back to the moon" icon="back" onclick={onhome} />
     <p id="moon-page-title" class="moon-page-title" tabindex="-1" bind:this={title}>

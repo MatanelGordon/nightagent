@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync"
 	syncatomic "sync/atomic"
 	"testing"
 	"time"
@@ -166,7 +167,7 @@ func (h *sftpHostileFiles) Fileread(request *sftp.Request) (io.ReaderAt, error) 
 	case "/drip/a.md":
 		return sftpHostileBody{files: h, wait: time.Second}, nil
 	case "/cut/a.md":
-		return sftpHostileBody{files: h, cutAt: 64 << 10}, nil
+		return sftpHostileBody{files: h, cutAt: 64 << 10, cut: new(sync.Once)}, nil
 	case "/loop/a.md", "/loop/b.md":
 		return nil, errors.New("too many symbolic links")
 	}
@@ -180,6 +181,7 @@ type sftpHostileBody struct {
 	files *sftpHostileFiles
 	wait  time.Duration
 	cutAt int64
+	cut   *sync.Once
 }
 
 func (b sftpHostileBody) ReadAt(to []byte, at int64) (int, error) {
@@ -194,7 +196,9 @@ func (b sftpHostileBody) ReadAt(to []byte, at int64) (int, error) {
 		to = to[:1]
 	}
 	if b.cutAt > 0 && at >= b.cutAt {
-		b.files.server.Drop()
+		// A client asks for several parts at once. Only the first one cuts: a late
+		// one would close the connection that the next call has made by then.
+		b.cut.Do(b.files.server.Drop)
 		return 0, io.ErrUnexpectedEOF
 	}
 	for i := range to {

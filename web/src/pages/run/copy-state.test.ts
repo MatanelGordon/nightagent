@@ -7,7 +7,7 @@ import { dismiss, notices } from '../../lib/notices';
 import { clock, instant } from '../../lib/format';
 import type { Publish, Source } from '../../lib/sources';
 import StepPage from '../step/StepPage.svelte';
-import { copyView } from './copy';
+import { copyNotes, copyView } from './copy';
 import type { HistoryStep } from './presentation';
 import RunPage from './RunPage.svelte';
 
@@ -56,6 +56,38 @@ describe('copyView', () => {
     expect(view(queued(), [share])).toMatchObject({ kind: 'skipped', text: 'Not copied · source removed', canCopy: false });
     expect(view(queued(), undefined, { detached: true })).toMatchObject({ kind: 'skipped', text: 'Not copied · source removed' });
     expect(view({ state: 'done', tries: 1, at: zero }, [share]).text).toBe('Copied');
+  });
+
+  it('shows a copy that NightAgent gave up, and still offers Copy now', () => {
+    const gaveUp = { state: 'failed', tries: 100, error: 'no space left', next: zero, at: zero } as const;
+    expect(view(gaveUp)).toMatchObject({ kind: 'stopped', text: 'Copy failed · stopped after 100 tries', detail: 'no space left', canCopy: true });
+    expect(view({ ...gaveUp, tries: 1 }).text).toBe('Copy failed · stopped after 1 try');
+    // Nothing waits for a source that is off, but Copy now would be refused there.
+    expect(view(gaveUp, [share, { ...lab, enabled: false }])).toMatchObject({ kind: 'stopped', canCopy: false });
+    expect(view(gaveUp, [share])).toMatchObject({ kind: 'skipped', text: 'Not copied · source removed', canCopy: false });
+    // After Copy now the row is new, and only the last error is left to show.
+    expect(view(queued({ tries: 0, next: zero }))).toMatchObject({ kind: 'failed', detail: 'i/o timeout', canCopy: true });
+  });
+
+  it('counts the copies that gave up apart from those that are tried again', () => {
+    const gaveUp = { state: 'failed', tries: 100, error: 'no space left', next: zero, at: zero } as const;
+    const steps = [
+      step('1a.md', { source: 'lab', publish: queued() }),
+      step('2a.md', { source: 'lab', publish: gaveUp }),
+      step('3a.md', { source: 'lab', publish: gaveUp }),
+    ];
+    const notes = copyNotes(steps, [share, lab]);
+    expect(notes).toHaveLength(2);
+    expect(notes[0]).toBe('1 answer could not be copied to Lab yet. You can read it here; NightAgent keeps trying.');
+    expect(notes[1]).toBe('2 answers could not be copied to Lab, and NightAgent stopped trying. You can read them here; use Copy now to try again when Lab works.');
+    expect(notes[1]).not.toMatch(/keeps trying/);
+  });
+
+  it('tells to switch a source on before Copy now when it is off', () => {
+    const gaveUp = { state: 'failed', tries: 100, error: 'no space left', next: zero, at: zero } as const;
+    const steps = [step('2a.md', { source: 'lab', publish: gaveUp })];
+    expect(copyNotes(steps, [share, { ...lab, enabled: false }])).toEqual(['1 answer could not be copied to Lab, and NightAgent stopped trying. You can read it here; switch Lab on first, then use Copy now.']);
+    expect(copyNotes(steps, [share, lab])[0]).toMatch(/use Copy now to try again when Lab works/);
   });
 
   it('says what happens without a copy', () => {
@@ -118,6 +150,22 @@ describe('copies on the Run page', () => {
     expect(asked('/api/runs/r1/2a-lab.md/copy')).toHaveLength(1);
     expect(screen.queryByRole('button', { name: /Copy the answer/ })).toBeNull();
     expect(screen.queryByText(/could not be copied to Lab yet/)).toBeNull();
+  });
+
+  it('offers Copy now for a copy that NightAgent gave up', async () => {
+    const user = userEvent.setup();
+    steps = [step('1a-share.md'), step('2a-lab.md', { source: 'lab', publish: { state: 'failed', tries: 100, error: 'no space left', next: zero, at: zero } })];
+    window.location.hash = '#run/r1';
+    render(RunPage, { props: { fetcher, poll: false } });
+    const button = await screen.findByRole('button', { name: 'Copy the answer of 2a-lab.md now' });
+    const row = button.closest('tr')!;
+    expect(row).toHaveTextContent('Copy failed · stopped after 100 tries');
+    expect(row).toHaveTextContent('no space left');
+    expect(screen.getByText(/1 answer could not be copied to Lab, and NightAgent stopped trying/)).toBeVisible();
+    expect(screen.queryByText(/keeps trying/)).toBeNull();
+    await user.click(button);
+    await waitFor(() => expect(row).toHaveTextContent(/Copied/));
+    expect(asked('/api/runs/r1/2a-lab.md/copy')).toHaveLength(1);
   });
 
   it('shows a fixed notice when Copy now is refused', async () => {
