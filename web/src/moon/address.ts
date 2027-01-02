@@ -42,6 +42,9 @@ export function placeOfHash(hash: string): Place | null {
   return found ? { ...found[1] } : { page: 'none', tab: null };
 }
 
+// The list of reports, a page of Moon mode only. The report of one step belongs to the same tab and is a page of the app.
+export const isReportList = (hash: string): boolean => cleaned(hash).split('?')[0] === 'reports';
+
 // The hash a place is written with. A page that was left with no tab opens its first one.
 export function hashOfPlace(place: Place): string {
   switch (place.page) {

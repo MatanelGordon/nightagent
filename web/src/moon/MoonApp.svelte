@@ -17,7 +17,7 @@
   import { anyLayer } from '../lib/ui/modal';
   import { installUILog } from '../lib/uilog';
   import { words } from '../lib/words';
-  import { moonAddress, placeOfHash, readPlace } from './address';
+  import { isReportList, moonAddress, placeOfHash, readPlace } from './address';
   import type { MoonFacts, MoonPageID, Place } from './contracts';
   import { moonFacts } from './facts';
   import Home from './Home.svelte';
@@ -60,6 +60,8 @@
   let phase: Phase = place ? 'page' : 'home';
   // arrived: the page of this opening has come. Without it nothing of a page is mounted.
   let arrived = false;
+  // listed: that page is the list of reports, which is not in the map of pages.
+  let listed = false;
   let wantsFocus = false;
   let marking = false;
   let goingHome = false;
@@ -80,9 +82,11 @@
     if (!place) return tick();
     const mine = ++visit;
     // #reports is an address of Moon mode only: a view of History, so the route is the one of Runs.
-    await view.show(route.unknown && place.tab === 'reports' ? parseHash('#runs') : route);
+    const list = isReportList(route.hash);
+    await view.show(list ? parseHash('#runs') : route);
     if (mine !== visit || !place) return;
     seen = place;
+    listed = list;
     arrived = true;
     await tick();
     focusTitle();
@@ -314,7 +318,7 @@
   $: route = $view.route;
   $: label = moons.find((moon) => moon.id === seen?.page)?.label ?? (seen?.page === 'settings' ? words.settings : 'Page not found');
   $: current = arrived ? nameOf(route, label) : label;
-  $: title = !arrived ? label : seen?.tab === 'reports' && route.id === 'runs' ? 'Reports' : route.id === 'run' || route.id === 'night' ? `${route.params.run} · Runs` : route.title;
+  $: title = !arrived ? label : listed ? 'Reports' : route.id === 'run' || route.id === 'night' ? `${route.params.run} · Runs` : route.title;
   $: document.title = seen ? `${title} · NightAgent` : 'NightAgent';
   // At opening the home is there: a moon was pressed. With a direct address it comes with the first render.
   $: stoneMoon = moonOf(seen);
@@ -341,7 +345,7 @@
           <Empty state="error" title="This page could not load" description="NightAgent was updated, or the connection was lost.">
             <div class="mt-4"><Button label="Reload the page" variant="primary" onclick={() => window.location.reload()} /></div>
           </Empty>
-        {:else if seen.tab === 'reports'}
+        {:else if listed}
           <ReportsList />
         {:else if route.id === 'schedule' || route.id === 'schedule-edit'}
           {#key route.hash}

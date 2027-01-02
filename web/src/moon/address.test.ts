@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Place } from './contracts';
-import { hashOfPlace, moonAddress, placeOfHash, readPlace } from './address';
+import { hashOfPlace, isReportList, moonAddress, placeOfHash, readPlace } from './address';
 
 const at = (text: string) => { const url = new URL(text, 'https://moon.test/'); return readPlace(url); };
 const is = (text: string, page: string, tab: string | null = null) => expect(at(text)?.place, text).toEqual({ page, tab });
@@ -97,6 +97,11 @@ describe('the table of places', () => {
   it('takes garbage as no page, and nothing as the home', () => {
     for (const hash of ['#', '', '#/']) expect(placeOfHash(hash), hash).toBeNull();
     for (const hash of ['#nonsense', '#runsx', '#prompts/nope', '#run/', '#step/r1', '#schedulesx', '#activityx', '#%E0%A4%A', '#<script>', '#__proto__', '#settingsx', '#projects/x', '#report/r1']) expect(placeOfHash(hash), hash).toEqual(p('none'));
+  });
+
+  it('knows the list of reports from the report of one step', () => {
+    for (const hash of ['#reports', '#/reports', 'reports']) expect(isReportList(hash), hash).toBe(true);
+    for (const hash of ['#report/r1/s1', '#run/r1/s1/report', '#runs', '#reportsx', '#report/%E0%A4%A/s1', '']) expect(isReportList(hash), hash).toBe(false);
   });
 
   it('never throws on what is typed', () => {

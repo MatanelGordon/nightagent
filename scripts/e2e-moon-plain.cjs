@@ -222,6 +222,9 @@ async function checkAddresses({check}, service, page) {
   });
 }
 
+// The report itself, in its frame, and not only its address.
+const reportOf = (page) => layer(page, 'history').locator('[data-route="report"] iframe');
+
 async function checkWalk({check}, service, page, seeded) {
   await check(
     'a run, its step and its report open inside History, and Back walks the same way',
@@ -242,6 +245,7 @@ async function checkWalk({check}, service, page, seeded) {
       await report.waitFor();
       await report.click();
       await until('a report address', async () => /\/report$/.test((await where(page)).hash));
+      await reportOf(page).waitFor();
       assert.equal(
         await page.locator('[data-moon-page]').getAttribute('data-moon-page'),
         'history',
@@ -257,6 +261,15 @@ async function checkWalk({check}, service, page, seeded) {
       await until('the run once more', async () => (await where(page)).hash.startsWith('#run/'));
       await page.goBack();
       await until('the list of runs', async () => (await where(page)).hash === '#runs');
+      // The list of reports leads to the same page, and Back to the list.
+      await role(layer(page, 'history'), 'tab', 'Reports').click();
+      const entry = role(layer(page, 'history'), 'list', 'Reports').getByRole('link').first();
+      await entry.click();
+      await reportOf(page).waitFor();
+      await page.goBack();
+      await entry.waitFor();
+      await page.goBack();
+      await until('the list of runs again', async () => (await where(page)).hash === '#runs');
       await page.goBack();
       await layer(page).waitFor({state: 'detached'});
     },

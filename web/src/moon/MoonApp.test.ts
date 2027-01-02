@@ -305,6 +305,38 @@ describe('addresses', () => {
     expect(document.title).toBe('Reports · NightAgent');
   });
 
+  it.each(['#run/r1/review.md/report', '#report/r1/review.md'])('shows the report itself at %s, not the list', async (address) => {
+    show('/?ui=moon#reports');
+    fireEvent.click(await screen.findByRole('link', { name: /review\.md/ }));
+    await onPage();
+    expect(window.location.hash).toBe('#run/r1/review.md/report');
+    window.location.hash = '#reports';
+    await waitFor(() => expect(screen.queryByTestId('stub-page')).toBeNull());
+    window.location.hash = address;
+    await onPage();
+    expect(loaders.report).toHaveBeenCalled();
+    expect(screen.queryByRole('link', { name: /review\.md/ })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Report' })).toBeInTheDocument();
+    expect(layer()).toHaveAccessibleName('History review.md');
+    expect(query().get('tab')).toBe('reports');
+  });
+
+  it('goes from a report to the list of runs without the list of reports in between', async () => {
+    show('/?ui=moon#run/r1/review.md/report');
+    await onPage();
+    readRuns.mockClear();
+    window.location.hash = '#runs';
+    await waitFor(() => expect(document.title).toBe('Runs · NightAgent'));
+    await settled();
+    expect(readRuns).not.toHaveBeenCalled();
+  });
+
+  it('says of a report address that cannot be read that it is not there', async () => {
+    show('/?ui=moon#report/%E0%A4%A/review.md');
+    expect((await screen.findAllByText('Page not found')).length).toBeGreaterThan(0);
+    expect(readRuns).not.toHaveBeenCalled();
+  });
+
   it('mounts another schedule anew', async () => {
     show('/?ui=moon#schedules/one');
     await onPage();
