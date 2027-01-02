@@ -29,7 +29,9 @@ function checks() {
   }
   function summary() {
     const failed = results.filter((result) => !result.ok);
-    console.log(`\nMoon mode: ${results.length - failed.length} checks passed, ${failed.length} failed.`);
+    console.log(
+      `\nMoon mode: ${results.length - failed.length} checks passed, ${failed.length} failed.`,
+    );
     for (const result of failed) console.log(`  FINDING ${result.name}: ${result.why}`);
     return failed.length === 0;
   }
@@ -46,7 +48,9 @@ async function seed(service) {
     return reply.json();
   };
   // The themes of the release, so that Settings has more than one look to choose.
-  await cp(path.join(__dirname, '..', 'themes'), path.join(service.state, 'themes'), {recursive: true});
+  await cp(path.join(__dirname, '..', 'themes'), path.join(service.state, 'themes'), {
+    recursive: true,
+  });
   await call('/queue', 'POST', {name: 'first.md', content: '# First', new_chain: true});
   await call('/queue', 'POST', {name: 'second.md', content: '# Second', new_chain: true});
   const run = await call('/runs', 'POST', {});
@@ -64,12 +68,18 @@ async function seed(service) {
 
 // Where the browser is, as the three parts of the address.
 const where = (page) =>
-  page.evaluate(() => ({search: location.search, hash: location.hash, params: Object.fromEntries(new URLSearchParams(location.search))}));
+  page.evaluate(() => ({
+    search: location.search,
+    hash: location.hash,
+    params: Object.fromEntries(new URLSearchParams(location.search)),
+  }));
 
 const layer = (page, id) => page.locator(id ? `[data-moon-page="${id}"]` : '[data-moon-page]');
 const moon = (page, id) => page.locator(`[data-moon="${id}"]`);
-const onMoon = (page, id) => page.evaluate((want) => document.activeElement?.dataset?.moon === want, id);
-const titleFocused = (page) => page.evaluate(() => document.activeElement?.id === 'moon-page-title');
+const onMoon = (page, id) =>
+  page.evaluate((want) => document.activeElement?.dataset?.moon === want, id);
+const titleFocused = (page) =>
+  page.evaluate(() => document.activeElement?.id === 'moon-page-title');
 
 // A visit from the start: the address, then the home or the page it names.
 async function visit(page, app, query = '', hash = '') {
@@ -88,11 +98,28 @@ async function small(page, selector, least = 44) {
         .filter((element) => element.getClientRects().length)
         .map((element) => [element, element.getBoundingClientRect()])
         .filter(([, box]) => box.width < least - 0.5 || box.height < least - 0.5)
-        .map(([element, box]) => `${element.dataset.moon || element.className || element.tagName}: ${Math.round(box.width)}x${Math.round(box.height)}`),
+        .map(
+          ([element, box]) =>
+            `${element.dataset.moon || element.className || element.tagName}: ${Math.round(box.width)}x${Math.round(box.height)}`,
+        ),
     {selector, least},
   );
 }
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-module.exports = {checks, desktop, layer, moon, onMoon, pause, phone, seed, sideways, small, titleFocused, visit, where};
+module.exports = {
+  checks,
+  desktop,
+  layer,
+  moon,
+  onMoon,
+  pause,
+  phone,
+  seed,
+  sideways,
+  small,
+  titleFocused,
+  visit,
+  where,
+};

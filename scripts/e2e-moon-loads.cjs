@@ -41,7 +41,8 @@ async function classicLoadsNothingOfMoon(service, context) {
   assert.ok(files.length > 0, 'the classic pages loaded no file at all');
   const bad = [];
   for (const url of files) {
-    if (/three|moon|sheep/i.test(path.basename(new URL(url).pathname))) bad.push(`${url}: its name`);
+    if (/three|moon|sheep/i.test(path.basename(new URL(url).pathname)))
+      bad.push(`${url}: its name`);
     if (/\.webp/.test(url)) bad.push(`${url}: a Moon texture`);
     if (/\.webp/.test(url)) continue;
     const text = await (await context.request.get(url)).text();
@@ -51,7 +52,9 @@ async function classicLoadsNothingOfMoon(service, context) {
   // the rule is the text of what was requested, and the list is only shown beside it.
   const moonFiles = listed();
   const shared = (moonFiles || []).filter((name) => files.some((url) => url.endsWith(name)));
-  console.log(`        ${files.length} files requested by the classic pages; of the ${moonFiles ? moonFiles.length : 0} of the Moon load, ${shared.length} are shared (${shared.join(', ')})`);
+  console.log(
+    `        ${files.length} files requested by the classic pages; of the ${moonFiles ? moonFiles.length : 0} of the Moon load, ${shared.length} are shared (${shared.join(', ')})`,
+  );
   assert.equal(bad.length, 0, bad.join('; '));
 }
 

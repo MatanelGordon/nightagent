@@ -7,11 +7,11 @@ The classic interface stays the default and is not changed by Moon mode: the sam
 
 ## Switch it on
 
-| Way | What it does |
-| --- | --- |
-| Settings, Appearance, **Interface** | Choose **Moon** or **Classic**. The page loads again in the other interface. |
-| The gear on the Moon home | Opens a panel with the same **Interface** choice, and the looks and options of Moon mode. |
-| `?ui=moon` or `?ui=classic` in the address | Decides for this visit only. Nothing is stored. |
+| Way                                        | What it does                                                                              |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------- |
+| Settings, Appearance, **Interface**        | Choose **Moon** or **Classic**. The page loads again in the other interface.              |
+| The gear on the Moon home                  | Opens a panel with the same **Interface** choice, and the looks and options of Moon mode. |
+| `?ui=moon` or `?ui=classic` in the address | Decides for this visit only. Nothing is stored.                                           |
 
 The choice of the switch is remembered in this browser only, under the key `nightagent.interface` of its local storage. It is stored when the page really goes, so a switch you cancel changes nothing.
 There is no setting on the server, so another browser, another profile or a private window starts in the classic interface.

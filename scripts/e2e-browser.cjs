@@ -82,7 +82,8 @@ async function launch(options = {}) {
   const {chromium} = require(playwrightPath());
   const program = process.env.NIGHTAGENT_CHROMIUM;
   const args = options.webgl ? GRAPHICS[options.webgl] : undefined;
-  if (options.webgl && !args) throw new Error(`launch: webgl is ${options.webgl}, not software or off.`);
+  if (options.webgl && !args)
+    throw new Error(`launch: webgl is ${options.webgl}, not software or off.`);
   const browser = await chromium.launch({
     timeout: limit(30000),
     ...(program ? {executablePath: program} : {}),

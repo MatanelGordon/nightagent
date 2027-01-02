@@ -14,7 +14,7 @@ func TestStaticFiles(t *testing.T) {
 	types := map[string]string{
 		".css": "text/css; charset=utf-8", ".html": "text/html; charset=utf-8",
 		".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml",
-		".wasm": "application/wasm", ".woff2": "font/woff2",
+		".wasm": "application/wasm", ".woff2": "font/woff2", ".webp": "image/webp",
 	}
 	for _, base := range []string{"", "/night"} {
 		s := testSettings(t, func(c config) { c["server"]["base_path"] = base })
