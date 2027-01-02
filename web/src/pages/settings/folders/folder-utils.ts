@@ -10,6 +10,7 @@ export const folders: FolderText[] = [
   { key: 'context', name: 'Shared context', job: 'Reference files that every prompt may read while it runs.', example: 'style-guide.md', who: 'You write here.', does: 'NightAgent only reads. Leave secrets out.', optional: true },
   { key: 'results', name: 'Results', job: 'The answer of every prompt, and the state of every run.', example: '2026-12-24_1700/fix-login.md', who: 'Only NightAgent writes here.', does: 'Files stay until you delete them.' },
   { key: 'responses', name: 'Reports', job: 'The report pages of the steps.', example: '2026-12-24_1700/fix-login.html', who: 'Only NightAgent writes here.', does: 'Files stay until you delete them.' },
+  { key: 'projects', name: 'Projects folder', job: 'Where NightAgent will make the folders of new projects. No effect until NightAgent can make project folders.', example: 'web-shop/work', who: 'NightAgent and the prompts of those projects will write here.', does: 'It is not made before the first project that NightAgent makes.' },
   { key: 'logs', name: 'NightAgent’s logs', job: 'What NightAgent itself did. The Activity page reads them.', example: 'nightagent-2026-12-24T170000Z.jsonl', who: 'Only NightAgent writes here.', does: 'Old files go as set under Settings › Logs.' }
 ];
 export const historyFolder: FolderText = {
@@ -31,6 +32,7 @@ export function hasError(report: FolderReport) { return report.issues.some((issu
 
 export function badge(report: FolderReport): { tone: string; label: string } {
   const [tone, label] = states[report.state];
+  if (report.key === 'projects' && report.state === 'missing' && !hasError(report)) return { tone: 'bg-faint', label: 'Not made yet' };
   if (report.state === 'ready' && hasError(report)) return { tone: 'bg-bad', label: 'Conflict' };
   if (report.state === 'ready' && report.issues.length) return { tone: 'bg-warn', label: 'Check' };
   return { tone: report.state === 'missing' && hasError(report) ? 'bg-bad' : tone, label };

@@ -38,7 +38,7 @@ A step that names a project works in that folder, or it fails with `project.unav
 
 - The ID is unknown, the project was removed, or it is being trashed, deleted or made, so it is not active.
 - The folder is missing, is not a folder, cannot be opened, or does not answer in a few seconds (a share that is gone, a disk that sleeps). The folder is compared with NightAgent's own folders, so one of those that does not answer gives the same reason.
-- The folder is not the one that was stored: a link was put in its place or above it, so the path now leads to another folder. Also refused is a folder that is one of NightAgent's own.
+- The folder is not the one that was stored: a link was put in its place or above it, so the path now leads to another folder. Also refused is a folder that is one of NightAgent's own. The projects folder (`folders.projects`) is one of them, also while NightAgent has made nothing there: a project that you added in it before this release stays in the list, but its steps fail until you remove it and add a folder outside.
 - The `workdir` of the prompt leads out of the project through a link, or is missing, is not a folder or cannot be opened.
 - The list of projects cannot be read, or a change of it could not be saved. Then only the steps that name a project fail, until NightAgent is restarted. Other steps run.
 - The harness runs behind `nightagent-ssh`, as in the Docker image. It works in a folder of another machine, so the folder of the project would not be used. NightAgent recognises only the name `nightagent-ssh` in `harness.command` and `harness.resume_command`. Another program that sends the harness to another machine, such as `ssh` or a script of your own, starts in the folder of the project, but where its agent works is up to that program.
@@ -73,7 +73,7 @@ Not in this release.
 
 ## Managed folders
 
-Not in this release.
+NightAgent does not make a project folder yet. This release has the settings and the rules only: `folders.projects` and the five `projects.*` limits, none of which has an effect yet. The rules of the folder, its mark `.nightagent-projects` and how to move it are in [The projects folder](CONFIG.md#the-projects-folder). `projects.json` may hold a `managed_root_id` once a managed project exists; no release writes it yet.
 
 ## Temporary projects
 

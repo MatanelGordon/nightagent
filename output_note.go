@@ -297,7 +297,7 @@ func outputFolderRules(s *settings, subject, folder string, inside bool) error {
 	if strings.EqualFold(home, dir) {
 		return errors.New(subject + " must not be the folder of the configuration file: name a folder inside it")
 	}
-	for _, key := range checkedFolders {
+	for _, key := range usedFolders(s) {
 		folder := folderPath(s, key)
 		if folder == "" {
 			continue

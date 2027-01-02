@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -69,6 +70,54 @@ func TestSaveDataFolder(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(data, s.str("folders", key))); err != nil {
 			t.Errorf("%s: %v", key, err)
 		}
+	}
+}
+
+// A save names the projects folder and does not make it.
+func TestSaveProjectsFolder(t *testing.T) {
+	s := testSettings(t, nil)
+	e := idleEngine(t, s)
+	code, body := saveFolders(t, e, map[string]any{"projects": "a/work"})
+	if code != 200 || !strings.Contains(body, `"restart_required":true`) {
+		t.Fatalf("save: %d %s", code, body)
+	}
+	for _, name := range []string{"a", "projects"} {
+		if _, err := os.Lstat(filepath.Join(s.path("share"), name)); !os.IsNotExist(err) {
+			t.Errorf("the save made %s: %v", name, err)
+		}
+	}
+	report := folderNamed(t, foldersCall(t, e, "GET", "/api/folders", ""), "projects")
+	if report.Path != filepath.Join(s.path("share"), "a", "work") || report.InUse != filepath.Join(s.path("share"), "projects") {
+		t.Errorf("until the restart the old folder is in use: %+v", report)
+	}
+	next, err := loadSettings(s.file)
+	must(t, err)
+	if next.str("folders", "projects") != "a/work" {
+		t.Errorf("after the restart: %s", next.str("folders", "projects"))
+	}
+}
+
+// The projects folder follows the Data folder, but a save never makes it, and
+// says that it moves only when there is one.
+func TestMoveDataFolderWithProjects(t *testing.T) {
+	s := testSettings(t, nil)
+	e := idleEngine(t, s)
+	data := filepath.Join(filepath.Dir(s.file), "disk")
+	isProjects := func(change folderChange) bool { return change.Key == "projects" }
+	if changes := checkDraft(t, e, map[string]string{"share": data}).Changes; slices.ContainsFunc(changes, isProjects) {
+		t.Errorf("a projects folder that is not there moves: %+v", changes)
+	}
+	must(t, os.MkdirAll(filepath.Join(s.folder("projects"), "shop"), 0750))
+	changes := checkDraft(t, e, map[string]string{"share": data}).Changes
+	want := folderChange{Key: "projects", From: s.folder("projects"), To: filepath.Join(data, "projects"), Follows: true, Stays: 1}
+	if i := slices.IndexFunc(changes, isProjects); i < 0 || changes[i] != want {
+		t.Errorf("the changes are %+v, want %+v", changes, want)
+	}
+	if code, body := saveFolders(t, e, map[string]any{"share": data}); code != 200 {
+		t.Fatalf("save: %d %s", code, body)
+	}
+	if _, err := os.Lstat(filepath.Join(data, "projects")); !os.IsNotExist(err) {
+		t.Errorf("the save made the projects folder: %v", err)
 	}
 }
 

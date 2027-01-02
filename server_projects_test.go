@@ -665,3 +665,46 @@ func quotedJSON(t *testing.T, text string) string {
 	must(t, err)
 	return string(b)
 }
+
+// Every change through the API keeps the id of the projects folder, which
+// NightAgent needs to know the folder again.
+func TestProjectsAPIKeepsRootID(t *testing.T) {
+	s := quietSettings(t, nil)
+	projectsFileOf(t, s, `{"version":1,"managed_root_id":"`+testRootID+`","projects":[]}`)
+	e := idleEngine(t, s)
+	kept := func(after string) {
+		t.Helper()
+		if disk, err := readProjects(s); err != nil || disk.RootID != testRootID || len(disk.Projects) != 1 {
+			t.Errorf("after %s the list is %+v, %v", after, disk, err)
+		}
+	}
+	folder := projectFolderIn(t, s, "shop")
+	addTestProject(t, e, "shop", "Shop", folder)
+	kept("an add")
+	b, err := json.Marshal(map[string]any{"name": "Web shop", "path": folder})
+	must(t, err)
+	if response := send(e, "PUT", "/api/projects/shop", string(b), ifMatch(projectTagOf(t, e, "shop"))); response.Code != 200 {
+		t.Fatalf("change: %d %s", response.Code, response.Body)
+	}
+	kept("a change")
+	if response := deleteProject(t, e, "shop", "{}"); response.Code != 200 {
+		t.Fatalf("remove: %d %s", response.Code, response.Body)
+	}
+	kept("a remove")
+	if disk, err := restarted(t, e, s).projectsNow(); err != nil || disk.RootID != testRootID {
+		t.Errorf("after a restart the list is %+v, %v", disk, err)
+	}
+}
+
+// What is in the projects folder is NightAgent's own, also while the folder has
+// no mark yet, so a folder there cannot be added as an existing one.
+func TestProjectsAPIRefusesProjectsFolder(t *testing.T) {
+	s := quietSettings(t, nil)
+	e := idleEngine(t, s)
+	folder := filepath.Join(s.folder("projects"), "shop")
+	must(t, os.MkdirAll(folder, 0750))
+	response := send(e, "POST", "/api/projects", projectBody("shop", "Shop", folder), nil)
+	if response.Code != 422 || !strings.Contains(response.Body.String(), "which NightAgent uses itself") {
+		t.Errorf("a folder in the projects folder: %d %s", response.Code, response.Body)
+	}
+}
