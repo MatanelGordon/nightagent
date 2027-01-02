@@ -421,7 +421,7 @@
 
 <svelte:window on:hashchange={followAddress} on:click|capture={interceptNavigation} />
 
-<section data-route="settings" aria-label={title} class="min-w-0 overflow-x-clip pb-32">
+<section data-route="settings" aria-label={title} class="min-w-0 overflow-x-clip pb-32 max-tab:-mx-4 max-tab:px-4">
   <h1 class="sr-only">{title}</h1>
   {#if loading}<Empty title="Loading settings…" state="loading" />
   {:else if error && !data}<Notice action="Try again" onclick={load}><p>{error}</p></Notice>

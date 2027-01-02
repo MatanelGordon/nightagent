@@ -34,9 +34,12 @@ export function clamp(at: Point, box: Size, seen: View): Point {
 }
 
 // The lowest line a box may reach: the top of the highest bar that is in sight, or the navigation's height above the lower edge.
+// A marked row that scrolls with its page does not count: it moves, and a box beside it must not jump with it.
 export function floor(seen: View): number {
   const edge = seen.y + seen.height;
-  const tops = [...document.querySelectorAll(FLOOR)].map((bar) => bar.getBoundingClientRect())
+  const tops = [...document.querySelectorAll(FLOOR)]
+    .filter((bar) => ['fixed', 'sticky'].includes(getComputedStyle(bar).position))
+    .map((bar) => bar.getBoundingClientRect())
     .filter((rect) => rect.width > 0 && rect.height > 0 && rect.bottom > seen.y && rect.top < edge)
     .map((rect) => rect.top);
   return Math.min(edge - NAVIGATION, ...tops);
@@ -53,11 +56,20 @@ export function stepped(from: Point, step: number): Point {
   return { x: from.x + step * STEP.x, y: from.y + step * STEP.y };
 }
 
+const STEPS = [0, 1, 2, 3, -1, -2, -3];
+
 // How many steps from its place a new box goes, so that it covers no title bar. At the lower edge it goes up.
-export function freeStep(from: Point, box: Size, seen: View, taken: Point[]): number {
-  const free = (step: number) => {
-    const at = clamp(stepped(from, step), box, seen);
-    return taken.every((other) => Math.abs(other.y - at.y) >= STEP.y || Math.abs(other.x - at.x) >= box.width);
-  };
-  return [0, 1, 2, 3, -1, -2, -3].find(free) ?? 0;
+// taken: where every open box stands. held: the steps that open boxes with the same starting place stand at.
+// Best first: a step nobody holds that leaves every title bar in sight (STEP.y below it, above the box or beside it), then one that keeps STEP.y from every box,
+// then any step nobody holds.
+export function freeStep(from: Point, box: Size, seen: View, taken: Point[], held: number[] = []): number {
+  const at = (step: number) => clamp(stepped(from, step), box, seen);
+  const apart = (a: Point, b: Point) => Math.abs(a.x - b.x) >= box.width;
+  const titles = (step: number) => taken.every((other) => {
+    const mine = at(step);
+    return mine.y - other.y >= STEP.y || mine.y + box.height <= other.y || apart(mine, other);
+  });
+  const distant = (step: number) => taken.every((other) => Math.abs(other.y - at(step).y) >= STEP.y || apart(at(step), other));
+  const loose = STEPS.filter((step) => !held.includes(step));
+  return loose.find(titles) ?? loose.find(distant) ?? loose[0] ?? 0;
 }

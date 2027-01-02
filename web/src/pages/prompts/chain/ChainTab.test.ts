@@ -128,6 +128,22 @@ describe('ChainTab', () => {
     expect(classes.filter((name) => /^min-h-|^h-/.test(name))).toEqual([]);
   });
 
+  it('keeps the buttons of the prompt sheet in sight on a phone, as a bar that a message box must stay above', async () => {
+    const user = userEvent.setup();
+    render(ChainTab, { props: { queue, next: closed } });
+    await user.click(details());
+    const dialog = await screen.findByRole('dialog', { name: '2a follow-up.md' });
+    const row = within(dialog).getByRole('button', { name: 'Save changes' }).parentElement!;
+    expect(row).toHaveAttribute('data-notice-floor');
+    expect(row).toContainElement(within(dialog).getByRole('link', { name: 'Download original' }));
+    expect(row).toContainElement(within(dialog).getByRole('button', { name: 'Remove from the queue' }));
+    const classes = row.className.split(/\s+/);
+    // The sheet has p-4: the bar reaches its sides and its lower edge, and only below the tab width.
+    for (const name of ['max-tab:sticky', 'max-tab:bottom-0', 'max-tab:-mx-4', 'max-tab:-mb-4', 'max-tab:border-t', 'max-tab:bg-ink-900', 'max-tab:z-10']) expect(classes).toContain(name);
+    expect(classes.some((name) => name.startsWith('max-tab:pb-[') && name.includes('env(safe-area-inset-bottom)'))).toBe(true);
+    expect(classes.filter((name) => /^(sticky|fixed|bottom-|z-)/.test(name))).toEqual([]);
+  });
+
   it('counts every step it draws up to three, keeps the first view while the queue grows, and keeps a stored List', async () => {
     localStorage.removeItem('nightagent.flow.view.queue');
     const four = chainOf([entry, entryOf(3), entryOf(4), entryOf(5)]);

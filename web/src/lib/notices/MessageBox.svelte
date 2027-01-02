@@ -1,8 +1,9 @@
 <script context="module" lang="ts">
   import type { Point } from './place';
 
-  // The boxes that are open and where they stand, and the number of the one in front.
-  const open = new Map<HTMLElement, Point>();
+  // The boxes that are open, where they stand, their step from the place they started at (from), and the number of the one in front.
+  const open = new Map<HTMLElement, { at: Point; step: number; from: Point | null }>();
+  const sameStart = (a: Point | null, b: Point | null) => (a === null || b === null ? a === b : a.x === b.x && a.y === b.y);
   let front = 0;
 </script>
 
@@ -43,7 +44,7 @@
   function place() {
     const { seen, size, start } = measure();
     const at = clamp(stepped(start, step), size, seen);
-    open.set(box, at);
+    open.set(box, { at, step, from });
     box.style.transform = `translate(${at.x}px, ${at.y}px)`;
   }
 
@@ -51,11 +52,11 @@
     from = to;
     step = 0;
     place();
-    from = lastPlace.at = open.get(box) ?? to;
+    from = lastPlace.at = open.get(box)?.at ?? to;
   }
 
   function grab(event: PointerEvent) {
-    const at = open.get(box);
+    const at = open.get(box)?.at;
     if (grip || !at || !event.isPrimary || event.button !== 0 || (event.target as Element).closest('button')) return;
     (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
     grip = { pointer: event.pointerId, x: event.clientX - at.x, y: event.clientY - at.y };
@@ -76,7 +77,7 @@
   function barKey(event: KeyboardEvent) {
     if (event.target !== event.currentTarget) return;
     const by = arrows[event.key];
-    const at = open.get(box);
+    const at = open.get(box)?.at;
     if (by && at) {
       const times = event.shiftKey ? 4 : 1;
       moveTo({ x: at.x + times * by.x, y: at.y + times * by.y });
@@ -115,7 +116,8 @@
   onMount(() => {
     from = lastPlace.at;
     const { seen, size, start } = measure();
-    step = freeStep(start, size, seen, [...open.values()]);
+    const others = [...open.values()];
+    step = freeStep(start, size, seen, others.map((other) => other.at), others.filter((other) => sameStart(other.from, from)).map((other) => other.step));
     place();
     // Another text changes the size of the box; a keyboard, a zoom or a turned phone the room it has.
     const observer = new ResizeObserver(place);

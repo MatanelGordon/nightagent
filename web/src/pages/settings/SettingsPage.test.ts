@@ -97,6 +97,15 @@ describe('SettingsPage', () => {
     expect(tab).toHaveClass('max-tab:py-2');
   });
 
+  it('lets the clip edge of the section reach the screen on a phone, so that the list has its full width and its text its 16 px', async () => {
+    render(SettingsPage);
+    await screen.findByRole('heading', { name: 'Working hours' });
+    const section = document.querySelector('[data-route="settings"]')!;
+    // The list has -mx-4 and the section clips at its side edges: without this the clip cuts 16 px off the rows.
+    expect(section).toHaveClass('overflow-x-clip', 'max-tab:-mx-4', 'max-tab:px-4');
+    expect(screen.getByRole('tablist', { name: 'Settings' })).toHaveClass('-mx-4');
+  });
+
   it('marks the Save bar as the floor of the message boxes', async () => {
     render(SettingsPage);
     await screen.findByRole('heading', { name: 'Working hours' });

@@ -257,6 +257,23 @@ describe('the message box', () => {
     expect(place('Two')).toEqual([40, 520]);
   });
 
+  it('gives a box that opens above a higher floor a step of its own, also after a resize', async () => {
+    notify({ tone: 'error', text: 'Older' });
+    render(NoticeHost);
+    await screen.findByText('Older');
+    const bar = document.createElement('div');
+    bar.setAttribute('data-notice-floor', '');
+    bar.style.position = 'fixed';
+    bar.getBoundingClientRect = () => ({ top: 634, bottom: 704, width: 1024, height: 70 }) as DOMRect;
+    document.body.append(bar);
+    notify({ tone: 'error', text: 'Newer' });
+    await screen.findByText('Newer');
+    expect(place('Newer')).not.toEqual(place('Older'));
+    await fireEvent(window, new Event('resize'));
+    expect(place('Newer')).not.toEqual(place('Older'));
+    bar.remove();
+  });
+
   it('takes no focus, and gives it back to the field the person typed in', async () => {
     const user = userEvent.setup();
     const field = document.createElement('input');
