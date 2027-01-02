@@ -495,7 +495,7 @@ var (
 		Hint:    "For a changed prompt, check whether the edit should run. For another cause, check source access; NightAgent will not run that exact object twice.",
 		Fields: []fieldDef{
 			field("file", "The name of the prompt"),
-			field("why", "changed: it or its files changed after the run took them; unreadable: it could not be read again; not_removed: it could not be removed; unreachable: its source could not be reached; claim_kept: its claim could not be released"),
+			field("why", "changed: it or its files changed after the run took them; unreadable: it could not be read again; not_removed: it could not be removed; unreachable: its source could not be reached; claim_kept: its claim could not be released; claim_unknown: the connection was lost while it was claimed, so it may still be claimed"),
 			field("source?", "The waiting-file source; absent for folders.inbox"),
 		}})
 )

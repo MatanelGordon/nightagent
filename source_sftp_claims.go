@@ -33,7 +33,7 @@ import (
 type sftpLease struct {
 	folder  []string        // the claim folder of the start, below the folder of the source
 	claimed bool            // Claim has begun, so there may be something to settle
-	sent    map[string]bool // the prompts whose rename was sent to the server
+	sent    map[string]bool // the prompts whose rename was sent: true while one may be claimed
 }
 
 var errSFTPLease = errors.New("invalid SFTP source lease")
@@ -142,19 +142,23 @@ func (s *sftpSource) takePrompt(conn *sftpConn, token string, state *sftpLease, 
 		return false, err
 	}
 	var refused error
-	if state.sent[entry.Name] {
+	if _, again := state.sent[entry.Name]; again {
 		// This lease sent the rename before, and it may have worked without its
 		// answer. A rename that replaces could now put a new prompt of that name
 		// over the claimed one, so this one does not replace.
+		state.sent[entry.Name] = true
 		refused = sftpMoveNew(conn, from, to)
 	} else {
 		state.sent[entry.Name] = true
 		refused = conn.renameClaim(from, to)
 	}
 	if refused != nil {
-		moved, err := sftpClaimMoved(conn, from, to, refused)
-		if err != nil || !moved {
+		claimed, waiting, err := sftpClaimMoved(conn, from, to, refused)
+		if err != nil {
 			return false, err
+		}
+		if state.sent[entry.Name] = claimed; !claimed || waiting {
+			return false, nil
 		}
 	}
 	// The prompt is out of the way of its writers now. SFTP gives the time in
@@ -162,6 +166,7 @@ func (s *sftpSource) takePrompt(conn *sftpConn, token string, state *sftpLease, 
 	// that came between the reading and the rename.
 	_, current, err := sftpRead(conn, folder, entry.Name, sftpMaxPromptBytes)
 	if errors.Is(err, errPromptGone) {
+		state.sent[entry.Name] = false
 		return false, nil
 	}
 	if err == nil && current.Version == entry.Version && (entry.Digest == "" || current.Digest == entry.Digest) {
@@ -169,7 +174,9 @@ func (s *sftpSource) takePrompt(conn *sftpConn, token string, state *sftpLease, 
 	}
 	// It is another prompt, or cannot be read, or the connection is lost. In the
 	// last case this fails as well, and Finish or the next Begin does it.
-	return false, s.giveBack(conn, token, folder, entry.Name)
+	err = s.giveBack(conn, token, folder, entry.Name)
+	state.sent[entry.Name] = err != nil
+	return false, err
 }
 
 // renameClaim is the one step that decides who has a prompt.
@@ -187,19 +194,19 @@ func (c *sftpConn) renameClaim(from, to string) error {
 // the old one may be a new prompt, or the same one on a server that stopped half
 // way, which others can still take. Then it counts as lost, and Finish sets the
 // claimed file aside.
-func sftpClaimMoved(conn *sftpConn, from, to string, refused error) (bool, error) {
-	claimed, err := sftpIsThere(conn, to)
+func sftpClaimMoved(conn *sftpConn, from, to string, refused error) (claimed, waiting bool, err error) {
+	claimed, err = sftpIsThere(conn, to)
 	if err != nil {
-		return false, errors.Join(refused, err)
+		return false, false, errors.Join(refused, err)
 	}
-	waiting, err := sftpIsThere(conn, from)
+	waiting, err = sftpIsThere(conn, from)
 	if err != nil {
-		return false, errors.Join(refused, err)
+		return false, false, errors.Join(refused, err)
 	}
 	if waiting && !claimed && !errors.Is(refused, fs.ErrNotExist) {
-		return false, refused // Nobody took it: the server does not let NightAgent do so.
+		return false, true, refused // Nobody took it: the server does not let NightAgent do so.
 	}
-	return claimed && !waiting, nil
+	return claimed, waiting, nil
 }
 
 // sftpIsThere says whether a name exists, as a file, a folder or a link.

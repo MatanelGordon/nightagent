@@ -10,9 +10,10 @@ import (
 	"github.com/pkg/sftp"
 )
 
-// cutAt ends every connection at the numbered command that changes something:
-// before the server does it, or when it is done and its answer is not sent yet.
-// reached says whether there was such a command.
+// cutAt ends every connection at the numbered question to the server, which is a
+// command, a look at a name, a listing or a part of a file: before the server
+// does it, or when it is done and its answer is not sent yet. reached says
+// whether there was such a question.
 func (s *sftpClaimServer) cutAt(number int, done bool) (reached func() bool) {
 	count := 0
 	cut := func(string, string, string) error {
@@ -30,6 +31,7 @@ func (s *sftpClaimServer) cutAt(number int, done bool) (reached func() bool) {
 	} else {
 		s.hook(cut, nil)
 	}
+	s.onLook(func(method, name string) error { return cut(method, name, "") })
 	return func() bool {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -37,13 +39,15 @@ func (s *sftpClaimServer) cutAt(number int, done bool) (reached func() bool) {
 	}
 }
 
-// A start is cut at each command that it sends, and then NightAgent starts
+// A start is cut at each question that it sends, and then NightAgent starts
 // again. Whatever the moment, a prompt that ran is gone, and one that did not
-// run is in the folder with its text. None is lost and none can run twice.
+// run is in the folder with its text, or aside when a new one has its name. None
+// is lost and none can run twice.
 func TestSFTPClaimCutAtEveryStep(t *testing.T) {
 	ctx := context.Background()
 	prompts := []string{"1a-one.md", "first", "1b-other.md", "other", "2a-two.md", "second"}
 	waiting := []string{"/prompts/1a-one.md=first", "/prompts/1b-other.md=other", "/prompts/2a-two.md=second"}
+	const replaced = "settle a replaced prompt"
 	// Each start does its work with the cut and says whether its run was made.
 	starts := map[string]func(t *testing.T, server *sftpClaimServer, cut func()) (ran bool){
 		"claim and run": func(t *testing.T, server *sftpClaimServer, cut func()) bool {
@@ -80,6 +84,13 @@ func TestSFTPClaimCutAtEveryStep(t *testing.T) {
 			_, _ = server.source(t, nil).Begin(ctx, sourceStart{Token: "second", Instance: "one"})
 			return false
 		},
+		replaced: func(t *testing.T, server *sftpClaimServer, cut func()) bool {
+			sftpClaimStart(t, server.source(t, nil), "night", "one")
+			server.put(t, "1a-one.md", "newer")
+			cut()
+			_, _ = server.source(t, nil).Begin(ctx, sourceStart{Token: "second", Instance: "one"})
+			return false
+		},
 	}
 	for name, start := range starts {
 		for _, done := range []bool{false, true} {
@@ -90,9 +101,10 @@ func TestSFTPClaimCutAtEveryStep(t *testing.T) {
 					var reached func() bool
 					ran := start(t, server, func() { reached = server.cutAt(number, done) })
 					server.hook(nil, nil)
+					server.onLook(nil)
 					if !reached() {
-						if number < 4 {
-							t.Fatalf("only %d commands were cut", number-1)
+						if number < 10 {
+							t.Fatalf("only %d questions were cut", number-1)
 						}
 						return
 					}
@@ -101,10 +113,13 @@ func TestSFTPClaimCutAtEveryStep(t *testing.T) {
 					if ran {
 						next, want = sftpClaimRan("next", "one", "night", "1a-one.md", "1b-other.md", "2a-two.md"), nil
 					}
+					if name == replaced {
+						want = []string{"/prompts/.nightagent/replaced/night/1a-one.md=first", "/prompts/1a-one.md=newer", waiting[1], waiting[2]}
+					}
 					_, err := server.source(t, nil).Begin(ctx, next)
 					must(t, err)
 					if got := server.files(t, "/prompts"); !slices.Equal(got, want) {
-						t.Fatalf("cut at command %d, ran %t: the server has %q, want %q", number, ran, got, want)
+						t.Fatalf("cut at question %d, ran %t: the server has %q, want %q", number, ran, got, want)
 					}
 				}
 			})

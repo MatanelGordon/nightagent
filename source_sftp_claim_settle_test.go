@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path"
 	"slices"
 	"strings"
 	"testing"
@@ -25,7 +26,8 @@ func TestSFTPClaimOfARunIsRemovedAtBegin(t *testing.T) {
 	server.wantFiles(t, "/prompts/1b-two.md=2")
 	sftpClaimWantList(t, again, "1b-two.md")
 	server.do(t, func(conn *sftpConn) {
-		if infos, err := conn.ReadDir("/prompts/.nightagent/claims"); err != nil || len(infos) != 0 {
+		// The folder of the instance stays: another source may be using it.
+		if infos, err := conn.ReadDir("/prompts/.nightagent/claims/one"); err != nil || len(infos) != 0 {
 			t.Fatalf("folders left: %d, %v", len(infos), err)
 		}
 	})
@@ -60,7 +62,7 @@ func TestSFTPClaimOfAnotherIsHeld(t *testing.T) {
 	must(t, err)
 	claim := sftpClaimPath("one", "night", "drop", "1a-one.md")
 	listed := sftpClaimWantList(t, second, "1a-one.md* 1b-free.md 2a-two.md")
-	if want := "NightAgent one, claim " + claim; listed[0].HeldBy != want {
+	if want := "NightAgent one, claim " + path.Dir(claim); listed[0].HeldBy != want {
 		t.Fatalf("held by %q, want %q", listed[0].HeldBy, want)
 	}
 	if raw, entry, err := second.Read(ctx, listed[0]); err != nil || string(raw) != "1" || entry.Name != "1a-one.md" || entry.Digest != digest(raw) {
@@ -82,7 +84,7 @@ func TestSFTPClaimOfAnotherSourceIsHeld(t *testing.T) {
 	must(t, err)
 	claim := sftpClaimPath("one", "night", "old", "1a-one.md")
 	listed := sftpClaimWantList(t, src, "1a-one.md*")
-	if want := "this NightAgent for its source old, claim " + claim; listed[0].HeldBy != want {
+	if want := "this NightAgent for its source old, claim " + path.Dir(claim); listed[0].HeldBy != want {
 		t.Fatalf("held by %q, want %q", listed[0].HeldBy, want)
 	}
 	server.wantFiles(t, claim+"=1")
@@ -287,11 +289,11 @@ func TestSFTPClaimLeavesForeignFilesAlone(t *testing.T) {
 		sftpTestPut(t, conn, "/prompts/.nightagent/claims/one/no-source/1a-x.md", "x")
 		sftpTestPut(t, conn, "/prompts/.nightagent/claims/one/note.txt", "n")
 	})
-	before := server.files(t, "/prompts")
+	before := server.names(t, "/prompts")
 	src := server.source(t, nil)
 	_, err := src.Begin(ctx, sourceStart{Token: "next", Instance: "one"})
 	must(t, err)
-	if after := server.files(t, "/prompts"); !slices.Equal(after, before) || len(after) != 3 {
+	if after := server.names(t, "/prompts"); !slices.Equal(after, before) || len(after) != 10 {
 		t.Fatalf("files before:\n%s\nafter:\n%s", strings.Join(before, "\n"), strings.Join(after, "\n"))
 	}
 	sftpClaimWantList(t, src, "")
