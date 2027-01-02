@@ -315,7 +315,8 @@ prompt is unchanged, it runs; if it changed, it is still being uploaded, and it
 waits in the folder for the next start with the rest of its chain. The same
 happens when less than 15 seconds of the **Time limit** of the source are left
 (with a limit below about 20 seconds a fresh prompt always waits for a later
-start), and when the connection or the time ends in the claim after the wait. The
+start), when the prompt changes while the start reads it, and when the connection
+or the time ends in the claim after the wait. The
 prompts that were claimed before run all the same, and `prompt.kept` names those
 that stayed (`why` `being_written`). When a start could take nothing else from the
 source, it skips the source with an error that names the prompt. If nothing else
@@ -409,6 +410,9 @@ is not enough, such as for a large file on a slow link, the start goes on with t
 prompts of the folder. What is not settled stays claimed, so it is held and cannot
 run, and `prompt.kept` names it. Raise `timeout` when the same file is named at
 every start.
+
+When a claim stays for one of these two reasons and the start can take nothing else
+from the source, it skips the source with an error that names the claim.
 
 **What this misses: an upload that stalls.** An upload under the final name that
 writes nothing for more than 10 seconds just when a start looks is taken with the
