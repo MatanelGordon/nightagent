@@ -215,7 +215,7 @@ If it cannot be put back: move the files you need elsewhere, remove the project,
 
 A temporary project has a number of days, from 1 to 365. Only a project whose folder NightAgent made can be temporary. Choose it in **New project** or **Edit**, or send `temporary` with [the API](API.md#projects).
 
-After the days are over and a whole warning has passed, the folder moves to [the trash](#the-trash). **NightAgent deletes nothing yet.**
+After the days are over and a whole warning has passed, the folder moves to [the trash](#the-trash). Once `projects.trash_days` have passed there, its files are [deleted for good](#the-trash).
 
 **How the days count.** They begin again with each activity: the project was made or changed, a step in it started or ended, or a file, folder or link in `work/`, in `context/` or beside them changed. A rename and a deletion count too, because they change the time of the folder. NightAgent takes the latest of these times and adds the days: that is the end of the project.
 
@@ -258,6 +258,8 @@ Each reason is a sentence in `status.held`, which the page of the project shows,
 | `busy`                  | A download, a push or a clone works in the folder. No release has one yet.                                                                                                                              | Wait until it has ended.                                                                                                                  |
 | `changed`               | The folder was moved to the trash and then looked different there, so it went back. Something wrote in it while it moved, or something was swapped in.                                                  | Look at what works in the folder. The next look tries the move again, unless a file is newer now: then the days start again.              |
 | `not_moved`             | The move could not begin or did not happen, for example because `.trash` cannot be made.                                                                                                                | Check the permissions of the projects folder. The next look tries again.                                                                  |
+| `touched`               | A file in the folder in the trash changed while the project was there, after the look at the move.                                                                                                      | Nothing is deleted by itself. Restore the project to keep the files, or remove it from the list and delete the folder yourself.          |
+| `not_deleted`           | NightAgent could not delete everything in the folder in the trash. A part of the files may be gone.                                                                                                     | Activity has the error. Correct it, for example the permissions. NightAgent tries again each hour.                                        |
 | `name_taken`            | The folder could not go back after a look that differed, because something has its old name. It stays in the trash and waits for your decision.                                                         | See [Needs your decision](#the-trash): the folder stays in the trash.                                                                     |
 
 **A project with a git repository always stays for now.** NightAgent cannot check yet whether all work in it was pushed. If you do not need the project any more, save what you need, remove the project and delete the folder yourself.
@@ -266,21 +268,37 @@ When you choose that the project stays, its warning, its size and these reasons 
 
 ## The trash
 
-A temporary project goes to the trash when its time is over, a whole warning has passed and the look of [the last section](#when-the-time-is-over) finds nothing that keeps it. The folder `<projects folder>/<id>` moves, whole, to `<projects folder>/.trash/<id>-<random>`, and the project is `trashed`. **NightAgent deletes nothing yet.** A folder in the trash stays there until a later release deletes it after `projects.trash_days`. `delete_at` in the status of the project is the earliest time for that.
+A temporary project goes to the trash when its time is over, a whole warning has passed and the look of [the last section](#when-the-time-is-over) finds nothing that keeps it. The folder `<projects folder>/<id>` moves, whole, to `<projects folder>/.trash/<id>-<random>`, and the project is `trashed`. A folder in the trash stays there for `projects.trash_days`, and is then [deleted for good](#the-deletion). `delete_at` in the status of the project is the earliest time for that.
 
 **What is checked.** Before the move everything of [the reasons above](#when-the-time-is-over) is checked, and again at the last moment, just before the list is saved. After the move the folder is looked at again, in its new place. When anything differs from the look before, for example a file that changed while it moved, the folder goes back at once and the project says `changed`. `.trash` is never removed by NightAgent.
 
 **Needs your decision.** When the folder must go back and something has its old name, it stays in the trash and is never deleted by itself. The project says `name_taken` with both paths. To decide, move away what has the old name and restore the project, or remove the project from the list and do with the folder what you like.
 
+### The deletion
+
+**When.** Once an hour the service looks at the projects in the trash. A project is deleted when it has been there for `projects.trash_days` days in which the service ran and looked. Time in which it did not look does not count when it is more than two hours, so a stop of a month moves `delete_at` by a month. A jump of the clock, or a shorter `projects.trash_days`, never makes a deletion come at once. `nightagent run-now` deletes nothing, and neither does a service that has not loaded its queue and schedules, or whose state is faulted.
+
+**What is checked before.** The same as for [the move to the trash](#when-the-time-is-over): the projects folder and its mark, the folder itself and what is mounted in it, whether anything uses the project, and a walk over the files. The walk must find the folder as it was when it moved. At the last moment, in the same step that saves the list as `deleting`, NightAgent asks again whether the days are over, whether anything uses the project and whether you restored it. A file that is written after the look began stops the deletion.
+
+**What holds it.** The project stays in the trash and says why in `status.held`, with the event `project.held` once for each reason. The reasons are the words of [the table above](#when-the-time-is-over) that fit a folder in the trash (`mark`, `replaced`, `unreadable`, `time`, `mounted`, `in_use`, `unknown`), and two more: `touched` (a file changed in the trash) and `not_deleted` (the deletion failed in the middle). The look comes again each hour, so after you correct something the deletion goes on by itself. A folder that needs a decision (`name_taken`, `touched`) is never deleted by itself: restore the project to keep the files, or remove it from the list and delete the folder yourself.
+
+**How.** The list is saved as `deleting` first. From then on there is no way back, and Restore is refused. NightAgent removes the files one by one, inside the folder only. A link is removed and never followed, so what it points to stays. A folder on another disk stops the deletion, and so does a file that is newer than the start, because then someone works in it. The hidden token file and the folder `work` go last. Then the empty box is removed and the project is `removed`.
+
+**Deleted for good.** The files cannot be brought back. What stays: the history of the project, its answers and reports, and a small record in the project (`deleted`) with the ID, the name, when it was deleted, how big it was (bytes and files), why, and its last activity. The event `project.deleted` is written once. A folder in the trash still uses its disk space until the deletion ends, so a project that is held there keeps its space until you decide.
+
+**After a crash in the middle.** The project is `deleting`, and the next hourly look goes on with what is left, as long as the token shows that the folder is NightAgent's own. A part of the files may be gone by then, and Restore is refused with 409 `not_ready`. If an error stops it, the project says `not_deleted` and the look tries again.
+
+**What is never deleted.** The folder `.trash` itself, and the folder of a project that you removed from the list while it was in the trash. Delete them yourself when you do not need them.
+
 **Keep.** For an active temporary project, Keep makes it a project that stays: the end is gone and the days do not count any more. A project without an end answers at once and nothing changes.
 
-**Restore.** A trashed project comes back to its old place, with its old name, and is active. The days start again, from now. A restore never goes onto something: when the old name is taken, or the folder in the trash is not the one NightAgent moved, it answers 409 and nothing moves.
+**Restore.** Until the deletion begins, a trashed project comes back to its old place, with its old name, and is active. The days start again, from now. A restore never goes onto something: when the old name is taken, or the folder in the trash is not the one NightAgent moved, it answers 409 and nothing moves.
 
-**Move it yourself.** `DELETE` with `{"files":"trash"}` moves a project of NightAgent's making to the trash at once, with the same checks and with the same `project.trashed` event. It is then `trashed` and not `removed`. A trashed project can be removed from the list; its folder stays in `.trash`.
+**Move it yourself.** `DELETE` with `{"files":"trash"}` moves a project of NightAgent's making to the trash at once, with the same checks and with the same `project.trashed` event. It is then `trashed` and not `removed`. A trashed project can be removed from the list; its folder stays in `.trash` and is never deleted by NightAgent.
 
 **After a crash.** The list is saved as `trashing` before the folder moves, and only after a successful sync of the folders it is saved as `trashed`. The first hourly look after the next start, which waits until the queue and the schedules have loaded, sees where the folder is and ends the move, or takes it back. A restore that was cut short is ended the same way. Nothing begins before the gate of `projectsMayMove` is open, so `nightagent run-now` never moves a folder.
 
-**Prompts that name a trashed project** are refused, as for a removed one. A prompt with a `workdir` that is a full path into the folder and does not name the project is not seen as a user of the project: the program that works there goes on in the moved folder. Nothing is lost, and the folder is compared again before anything is ever deleted.
+**Prompts that name a trashed project** are refused, as for a removed one. A prompt with a `workdir` that is a full path into the folder and does not name the project is not seen as a user of the project: the program that works there goes on in the moved folder. Nothing is lost, and the folder is compared again before anything is deleted.
 
 **A schedule edited by hand** is read again when the move begins, so a schedule that now names the project keeps it where it is.
 

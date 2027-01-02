@@ -19,7 +19,7 @@ import (
 // The state is saved before the move, and the folder is checked again after it. So
 // after a stop at any point the next sweep looks where the folder is and ends the
 // move. Every doubt leads to a folder that stays, goes back or waits. Nothing is
-// deleted here.
+// deleted here: projects_delete.go does it after the days in the trash.
 
 const (
 	trashFolder  = ".trash"
@@ -40,14 +40,14 @@ var (
 	errPrintOther  = errors.New("something in the folder changed while it was moved")
 )
 
-// trashStep is a test hook: a move or a restore is at this point. The caller holds
-// no lock but projectMoves, and at "checked" none.
+// trashStep is a test hook: a move, a restore or a deletion is at this point. The caller
+// holds no lock but projectMoves, and at "checked" and "due" none.
 var trashStep = func(stage string) {}
 
 // moveError is why a move that began could not be ended. The state stays as it was
 // saved, and the next sweep ends the move.
 type moveError struct {
-	stage string // look, back, sync, save or root
+	stage string // look, back, sync, save, root or delete
 	error
 }
 
@@ -156,17 +156,24 @@ func (e *engine) projectRoot(p project) (*os.Root, error) {
 	return root, nil
 }
 
+// rootHold is what holds a project when projectRoot gave this error.
+func rootHold(err error) projectHold {
+	switch {
+	case errors.Is(err, context.Canceled):
+		return projectHold{heldUnknown, err}
+	case errors.Is(err, errBoxElsewhere):
+		return projectHold{heldReplaced, err}
+	}
+	return projectHold{heldMark, err}
+}
+
 // openForTrash opens the projects folder when the box in it is ours and the trash is
 // there. Else it says what holds the project.
 func (e *engine) openForTrash(p project) (*os.Root, *projectHold) {
 	root, err := e.projectRoot(p)
-	switch {
-	case errors.Is(err, context.Canceled):
-		return nil, &projectHold{heldUnknown, err}
-	case errors.Is(err, errBoxElsewhere):
-		return nil, &projectHold{heldReplaced, err}
-	case err != nil:
-		return nil, &projectHold{heldMark, err}
+	if err != nil {
+		hold := rootHold(err)
+		return nil, &hold
 	}
 	err = e.inMeasureTime(p.Path, func(context.Context) error {
 		if err := madeIn(root, p.ID, p.Box); err != nil {
@@ -604,10 +611,8 @@ func (e *engine) storeHeld(p project, holds []projectHold) (held project, news [
 }
 
 func (e *engine) emitProjectTrashed(p project) {
-	e.mu.Lock()
-	days := trashDaysOf(e.s)
-	e.mu.Unlock()
-	events.emit(projectTrashed, where{}, "The folder of the project "+p.Name+" was moved to the trash. It can be restored, and this release does not delete it",
+	days := e.trashDays()
+	events.emit(projectTrashed, where{}, "The folder of the project "+p.Name+" was moved to the trash. It can be restored until its days there are over, and then NightAgent deletes it for good",
 		fields{"project": p.ID, "bytes": p.Trash.Bytes, "files": p.Trash.Files, "why": p.Trash.Why, "delete_at": p.deleteAt(days)})
 }
 

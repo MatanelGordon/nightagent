@@ -19,7 +19,8 @@ import (
 // A temporary project ends after its days without activity. An hourly sweep
 // measures its box and begins a warning before the end. When the time is over it asks
 // what holds the project (projects_held.go), and moves its folder to the trash when
-// nothing does (projects_trash.go). Nothing is deleted.
+// nothing does (projects_trash.go). After its days in the trash the folder is deleted
+// (projects_delete.go).
 // Every doubt leads to no warning, never to an earlier end.
 
 const (
@@ -321,14 +322,19 @@ type projectEnd struct {
 	expires time.Time
 }
 
-func (p project) end(now time.Time, warnDays int) projectEnd {
+// lastActivity is the last activity as it is written somewhere.
+func (p project) lastActivity() time.Time {
 	raw := p.Created
 	for _, at := range []*time.Time{&p.Edited, p.LastRunAt, p.newest()} {
 		if at != nil && at.After(raw) {
 			raw = *at
 		}
 	}
-	end := projectEnd{raw: roundedUp(raw)}
+	return roundedUp(raw)
+}
+
+func (p project) end(now time.Time, warnDays int) projectEnd {
+	end := projectEnd{raw: p.lastActivity()}
 	if end.raw.After(now.Add(clockDay)) {
 		end.ahead = true
 		return end
@@ -446,8 +452,8 @@ func (e *engine) sweepAllowed() (allowed bool, warnDays int) {
 	return e.projectsMayMove(), warnDaysOf(e.s)
 }
 
-// sweepProjects ends the moves that were cut short, and then looks at each temporary
-// project by itself. now is when the sweep began: a slow disk makes it later for the
+// sweepProjects ends the moves that were cut short, looks at each temporary project by
+// itself, and then at the trash. now is when the sweep began: a slow disk makes it later for the
 // next project. The caller does not hold e.mu.
 func (e *engine) sweepProjects(now time.Time) {
 	began := time.Now()
@@ -465,6 +471,7 @@ func (e *engine) sweepProjects(now time.Time) {
 			e.sweepProject(p, clock, p.Clock.measureDue(clock()))
 		}
 	}
+	e.sweepTrash(clock)
 }
 
 // sweepProject measures a project when that is asked, and then judges the entry as it

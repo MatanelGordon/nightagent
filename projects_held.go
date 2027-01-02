@@ -42,13 +42,17 @@ const (
 	heldChanged   = "changed"    // it was not the same after the move, so it went back
 	heldNotMoved  = "not_moved"  // the rename, or the folder .trash, did not work
 	heldNameTaken = "name_taken" // it could not go back, so it stays in the trash
+
+	// These two come from the deletion (projects_delete.go).
+	heldTouched    = "touched"     // something in it changed while it was in the trash
+	heldNotDeleted = "not_deleted" // the deletion began, and something could not be removed
 )
 
 // heldOrder is the order of the words in a check.
 var heldOrder = []string{
 	heldNotManaged, heldNotTemporary, heldMachine, heldNotActive, heldMark, heldReplaced, heldUnreadable, heldSlow,
 	heldMounted, heldGit, heldInUse, heldUnknown, heldBusy,
-	heldChanged, heldNotMoved, heldNameTaken,
+	heldChanged, heldNotMoved, heldNameTaken, heldTouched, heldNotDeleted,
 }
 
 var (

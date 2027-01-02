@@ -80,6 +80,17 @@ func (c *clockTest) wantActive(when string, tree map[string]string) {
 	}
 }
 
+// uncounted is the project without the count of its days in the trash, which each sweep
+// saves anew.
+func uncounted(p project) project {
+	if p.Trash != nil {
+		trash := *p.Trash
+		trash.Due, trash.Seen, trash.Days = time.Time{}, time.Time{}, 0
+		p.Trash = &trash
+	}
+	return p
+}
+
 // ask sends an action of the project shop with its tag.
 func (c *clockTest) ask(action string) *httptest.ResponseRecorder {
 	return send(c.e, "POST", "/api/projects/shop/"+action, "{}", ifMatch(projectTag(c.listed())))
@@ -176,12 +187,12 @@ func TestProjectLifecycleTrash(t *testing.T) {
 			if begun := len(c.got.named("project.expiring")); begun != test.begun || c.told() != test.held {
 				t.Errorf("%d warnings began and it was held by %q, want %d and %q", begun, c.told(), test.begun, test.held)
 			}
-			file, count := projectsFile(t, c.s), len(c.got.all())
+			entry, count := uncounted(savedProject(t, c.s, "shop")), len(c.got.all())
 			c.hours(test.goes+time.Hour, test.goes+30*time.Hour)
 			c.sweep(400 * day)
 			c.wantTrashed(tree)
-			if projectsFile(t, c.s) != file || len(c.got.all()) != count {
-				t.Error("later sweeps saved or logged something")
+			if !sameJSON(t, uncounted(savedProject(t, c.s, "shop")), entry) || len(c.got.all()) != count {
+				t.Error("later sweeps saved more than the count of the days, or logged something")
 			}
 			after := besideTree(t, c.s)
 			maps.DeleteFunc(after, func(name, _ string) bool {

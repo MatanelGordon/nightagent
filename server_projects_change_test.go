@@ -212,7 +212,7 @@ func TestProjectsAPIChangeNotThereStaleNotReady(t *testing.T) {
 		disk, err := readProjects(s)
 		must(t, err)
 		disk.Projects[0].State, disk.Projects[0].Trash = state, nil
-		if state == "trashing" {
+		if state == "trashing" || state == "deleting" {
 			disk.Projects[0].Trash = testTrash("shop")
 		}
 		b, _ := json.Marshal(disk)

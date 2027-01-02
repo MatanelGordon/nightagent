@@ -328,12 +328,12 @@ var projectLooks = make(chan struct{}, 32)
 // lookAtProjectFolders looks at each folder by itself, for no longer than
 // folderCheckTime each, so that one that does not answer cannot make another
 // one "unchecked". The facts are in the order of the projects. The folder of a
-// removed or trashed project is not looked at.
+// removed project, or of one in the trash, is not looked at.
 func lookAtProjectFolders(ctx context.Context, projects []project) []folderFacts {
 	found := make([]folderFacts, len(projects))
 	var wait sync.WaitGroup
 	for i, p := range projects {
-		if p.State != projectStateRemoved && p.State != projectStateTrashed {
+		if listedAlways(p) {
 			wait.Go(func() { found[i] = lookAtProjectFolder(ctx, p) })
 		}
 	}

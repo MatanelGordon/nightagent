@@ -45,9 +45,11 @@ type project struct {
 	// NightAgent sets it, no answer has it, and a change replaces the pointer.
 	Clock *projectClock `json:"clock,omitempty"`
 	// Trash is where the folder is in the trash (projects_trash.go). No answer has it.
-	Trash   *projectTrash `json:"trash,omitempty"`
-	Created time.Time     `json:"created"`
-	Edited  time.Time     `json:"edited"`
+	Trash *projectTrash `json:"trash,omitempty"`
+	// Deleted is the record of a removed project whose files NightAgent deleted.
+	Deleted *projectDeleted `json:"deleted,omitempty"`
+	Created time.Time       `json:"created"`
+	Edited  time.Time       `json:"edited"`
 }
 
 // projectDefaults are the front matter keys of the same names. An empty value
@@ -91,7 +93,7 @@ type projectTrash struct {
 	Name string `json:"name"` // of the box in .trash: the ID, a hyphen and 16 small hex digits
 	Why  string `json:"why"`  // expired or user
 	// Print is the print of the walk before the move (projects_clock.go). The box must
-	// still have it after the move, and again before a later release deletes it.
+	// still have it after the move, and again before it is deleted.
 	Print string    `json:"print"`
 	Bytes int64     `json:"bytes"`
 	Files int64     `json:"files"`
@@ -101,6 +103,26 @@ type projectTrash struct {
 	Stays bool `json:"stays,omitempty"`
 	// Restoring says that a restore began and has not ended.
 	Restoring bool `json:"restoring,omitempty"`
+	// These come from the sweeps that count the days in the trash (projects_delete.go).
+	// A file of the release before has none of them.
+	Due  time.Time `json:"due,omitzero"`     // when the days are over
+	Seen time.Time `json:"seen_at,omitzero"` // the last sweep that saw the folder there
+	Days int       `json:"days,omitempty"`   // projects.trash_days when Due was counted
+	// Held are the words of what keeps the folder in the trash, or stopped its
+	// deletion, when a sweep last looked.
+	Held []string `json:"held,omitempty"`
+	// Deleting is when the last look before the deletion began. A file that is newer
+	// was not in that look.
+	Deleting time.Time `json:"deleting_at,omitzero"`
+}
+
+// projectDeleted is what stays of a project whose files NightAgent deleted for good.
+type projectDeleted struct {
+	At           time.Time `json:"at"`
+	Bytes        int64     `json:"bytes"`
+	Files        int64     `json:"files"`
+	Why          string    `json:"why"` // grace_over
+	LastActivity time.Time `json:"last_activity"`
 }
 
 type projectWarning struct {
@@ -202,6 +224,8 @@ func (entry projectEntry) stored() (project, error) {
 		return project{}, errors.New("has a box whose token is not 32 small hex digits")
 	case p.State == projectTrashing && p.Trash == nil: // the move could not be ended, and nobody could ask for it
 		return project{}, errors.New("has the state trashing and no trash, so its folder cannot be found")
+	case p.State == projectDeleting && p.Trash == nil:
+		return project{}, errors.New("has the state deleting and no trash, so its folder cannot be found")
 	}
 	if p.Defaults.ExtraArgs == nil {
 		p.Defaults.ExtraArgs = []string{}
@@ -219,9 +243,9 @@ func projectsPath(s *settings) string {
 // list, and a read makes neither the file nor its folder. A file of another
 // version, with an unknown key, with an ID that NightAgent does not write (empty,
 // malformed or repeated), with a token that it does not write, with the state trashing
-// and no trash, or with a state, decisions or origin that this release does not
-// know is an error and stays as it is. A file of the first shape is read too, and the next save writes it in
-// this shape.
+// or deleting and no trash, or with a state, decisions or origin that this release does
+// not know is an error and stays as it is. A file of the first shape is read too, and
+// the next save writes it in this shape.
 func readProjects(s *settings) (projectsDisk, error) {
 	empty := projectsDisk{Version: projectsVersion, Projects: []project{}}
 	b, err := os.ReadFile(projectsPath(s))
