@@ -142,7 +142,7 @@ func makeReport(ctx context.Context, s *settings, j job, p step, model *reportMo
 	if data.plain {
 		gaps.add("summary", "the model did not give the summary in its form, so the report shows the plain text")
 	}
-	report := reportData{Run: j.run, Step: reportStepInZone(p, s.zone), Summary: data, Answer: string(raw), Model: model.config.Model, Calls: model.calls, Usage: model.usage, Timeline: timeline(p), Font: reportFont(), PullRequests: pullRequests(final),
+	report := reportData{Run: j.run, Step: reportStepInZone(p, s.zone), Summary: data, Answer: string(raw), Model: model.config.Model, Calls: model.calls, Usage: model.usage, Timeline: timeline(p), Font: reportFont(), PullRequests: pullRequests(final), OutputLine: p.outputLine(),
 
 		Raw:    "../../results/" + url.PathEscape(j.run) + "/" + url.PathEscape(outputName(j.step, ".md")),
 		Detail: base + "/#step/" + url.PathEscape(j.run) + "/" + url.PathEscape(j.step),

@@ -95,7 +95,7 @@ func (e *engine) waitForFolder(ctx context.Context, s *settings, j job, in attem
 		look: func(ctx context.Context) (refusal, err error) {
 			once, done := context.WithTimeout(ctx, folderCheckTime)
 			defer done()
-			return lookAtOutputDir(once, s, place.dir, place.refusal)
+			return lookAtOutputDir(once, s, place.top(), place.refusal)
 		},
 		stands: func() runStanding { return e.runStands(j.run) }}
 	refusal, err := wait.run(ctx)

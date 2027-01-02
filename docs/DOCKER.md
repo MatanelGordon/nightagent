@@ -88,6 +88,8 @@ The [templates](CONFIG.md#template-files) stay in the image, in `/opt/nightagent
 
 The note that names the output folder is the exception. `harness.output_note` is `/config/output-note.txt`, so you can change it there: an edit in `/config/templates` could not be saved, because that is a link into the image. Until the file exists, the built-in text is used. An older `/config/nightagent.yaml` does not have the line. Add `output_note: /config/output-note.txt` under `harness:` by hand if you want it.
 
+With `nightagent-ssh`, `harness.output_dir` and the folder of each prompt in it are on the SSH machine. NightAgent does not count their files, passes nothing through `harness.dir_args` for them, and the line about new files names the machine.
+
 `docker compose exec nightagent nightagent -config /config/nightagent.yaml doctor` checks the setup. It passes without Git: NightAgent runs no Git, and the prompts run on the remote machine.
 
 ## Change where the files are

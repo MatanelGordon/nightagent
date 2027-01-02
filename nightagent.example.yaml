@@ -80,6 +80,9 @@ harness:
   # prompt names this folder. Empty adds no note. Not a folder NightAgent uses itself.
   # A prompt can name its own folder with output_dir in its front matter.
   # output_dir: /tmp
+  # With output_dir set, each prompt gets its own new folder in it, with a generated
+  # name. false puts the new files of every prompt in output_dir itself.
+  output_per_step: true
   # The file with that note, with {output_dir} for the folder. A missing file gives
   # the built-in text.
   output_note: templates/output.txt

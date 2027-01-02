@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -162,15 +163,26 @@ func outputWarnings(saved, inUse error) []settingsWarning {
 // outputPlace is the output folder of one attempt: dir, or "" for none.
 type outputPlace struct {
 	dir string
+	// base is the folder that dir lies in when dir is that of a step alone, or "".
+	base string
 	// inside says that dir has to stay inside the folder of the configuration file.
 	inside bool
 	// resumed says that a session goes on with the folder.
 	resumed bool
-	// earlier says that the session was told dir by another harness.output_dir
-	// than the one of now.
+	// earlier says that dir is from another harness.output_dir than the one of now.
 	earlier bool
 	// fromPrompt says that the prompt names dir itself, in its output_dir.
 	fromPrompt bool
+}
+
+// top is the folder that the settings or the prompt name. The looks at dir have
+// its key in folderChecks: with one key for each step a dead share would use up
+// all of them in one night.
+func (p outputPlace) top() string {
+	if p.base != "" {
+		return p.base
+	}
+	return p.dir
 }
 
 // key is how messages name the setting or the key that gave the folder.
@@ -183,13 +195,18 @@ func (p outputPlace) key() string {
 
 // attemptOutputPlace is the folder that an attempt may be writing new files to.
 // A new session is told the folder of promptFolder. The output_dir of a prompt
-// stays the same for all its sessions. Any other session that goes on has the
-// folder it was told, whatever the setting says now. Only a step that an
-// earlier release started can lack it: then the setting stands for it when the
-// prompt names {output_dir}.
+// and the folder of a step alone stay the same for all sessions. Any other session
+// that goes on has the folder it was told, whatever the setting says now. Only a
+// step that an earlier release started can lack it: then the setting stands for
+// it when the prompt names {output_dir}.
 func attemptOutputPlace(s *settings, p prompt, session string, told *toldOutput) outputPlace {
 	folder := promptFolder(s, p)
 	place := outputPlace{dir: folder.dir, inside: folder.inside, fromPrompt: folder.named(), resumed: session != ""}
+	if folder.step {
+		place.base = filepath.Dir(folder.dir)
+		place.earlier = place.base != outputDir(s)
+		return place
+	}
 	switch {
 	case session == "" || folder.own || told == nil && strings.Contains(p.Body, "{output_dir}"):
 		return place
@@ -200,9 +217,13 @@ func attemptOutputPlace(s *settings, p prompt, session string, told *toldOutput)
 }
 
 // refusal is why new files may not go to the folder. It says where the folder
-// leads when that is not its path: the owner sees that it is a link.
+// leads when that is not its path: the owner sees that it is a link. The folder
+// that the one of a step lies in has to follow the rules too.
 func (p outputPlace) refusal(s *settings) error {
-	err := outputFolderRules(s, p.key(), p.dir, p.inside)
+	err := outputFolderRules(s, p.key(), p.top(), p.inside)
+	if err == nil && p.base != "" {
+		err = outputFolderRules(s, p.key(), p.dir, p.inside)
+	}
 	if err == nil {
 		return nil
 	}
@@ -211,8 +232,10 @@ func (p outputPlace) refusal(s *settings) error {
 		leads = ", which now leads to " + real
 	}
 	switch {
-	case p.earlier:
+	case p.earlier && p.resumed:
 		return fmt.Errorf("%w (the session was told %s%s)", err, p.dir, leads)
+	case p.base != "" && (p.earlier || leads != ""):
+		return fmt.Errorf("%w (the folder of this step is %s%s)", err, p.dir, leads)
 	case leads != "":
 		return fmt.Errorf("%w (%s is %s%s)", err, p.key(), p.dir, leads)
 	}
@@ -264,7 +287,7 @@ func checkedOutputDir(ctx context.Context, s *settings, place outputPlace) error
 	if place.dir == "" {
 		return nil
 	}
-	refusal, err := patientOutputLook(ctx, s, place)
+	refusal, err := patientOutputLook(ctx, s, place, place.refusal)
 	switch {
 	case ctx.Err() != nil: // canceled, or NightAgent stops
 		return ctx.Err()
@@ -276,19 +299,19 @@ func checkedOutputDir(ctx context.Context, s *settings, place outputPlace) error
 	return nil
 }
 
-// patientOutputLook asks for the folder until there is an answer, twice
+// patientOutputLook asks rules about the folder until there is an answer, twice
 // folderCheckTime has passed or ctx ends. One look waits for folderCheckTime.
 // While an overdue one still runs, folderChecks refuses the next at once, so
 // the pause keeps the questions apart.
-func patientOutputLook(ctx context.Context, s *settings, place outputPlace) (refusal, err error) {
+func patientOutputLook(ctx context.Context, s *settings, place outputPlace, rules func(*settings) error) (found, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*folderCheckTime)
 	defer cancel()
 	for {
 		once, done := context.WithTimeout(ctx, folderCheckTime)
-		refusal, err = lookAtOutputDir(once, s, place.dir, place.refusal)
+		found, err = lookAtOutputDir(once, s, place.top(), rules)
 		done()
 		if err == nil {
-			return refusal, nil
+			return found, nil
 		}
 		select {
 		case <-ctx.Done():

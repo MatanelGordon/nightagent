@@ -41,10 +41,10 @@ func (e *engine) launch(r *run, p *step, now time.Time) {
 	if p.Output != nil && p.Output.State == "removed" { // a rerun stores its output again
 		p.Output = nil
 	}
-	if p.Session == "" {
+	if p.Session == "" && p.OutputID == "" {
 		p.Told = nil // it belongs to the session
 	}
-	session := p.Session
+	session, folder := p.Session, p.stepFolder(e.s)
 	p.Attempts++
 	if before.Attempts == 0 {
 		p.FailedParents = savedParents(r.ID, e.failedParents(stepParents(r, p)))
@@ -56,7 +56,7 @@ func (e *engine) launch(r *run, p *step, now time.Time) {
 	defaults := e.pinnedDefaults(p)
 	model := p.Options.withDefaults(defaults).Model
 	save := func() error { return e.persist(r) }
-	if !transition(r, p, change{event: stepStarted, state: "running", note: note, message: startedMessage(p, name, session, note), fields: startedFields(e.s, p, model, name, session, note), save: save}, now) {
+	if !transition(r, p, change{event: stepStarted, state: "running", note: note, message: startedMessage(p, name, session, note), fields: startedFields(e.s, p, model, name, session, note, p.startedOutputDir(e.s, folder, session)), save: save}, now) {
 		*p = before // as on disk: no attempt began
 		delete(e.workers, j)
 		cancel()
@@ -82,7 +82,7 @@ func (e *engine) launch(r *run, p *step, now time.Time) {
 			lanes[ref.Step] = earlier.getStep(ref.Step).Chain
 		}
 	}
-	in := attemptInput{session: session, branch: stepBranch(e.s, r, p), digest: p.Digest, source: p.Source, options: p.Options, defaults: defaults, files: p.Files, parents: parents, failed: e.failedParents(parents), lanes: lanes, at: now, cancel: stop, told: p.toldOutputDir(e.s), choice: p.ProjectChoice}
+	in := attemptInput{session: session, branch: stepBranch(e.s, r, p), digest: p.Digest, source: p.Source, options: p.Options, defaults: defaults, files: p.Files, parents: parents, failed: e.failedParents(parents), lanes: lanes, at: now, cancel: stop, told: p.toldOutputDir(e.s), folder: folder, choice: p.ProjectChoice}
 	s := e.s
 	e.tasks.Add(1)
 	go func() {
@@ -111,6 +111,8 @@ type attemptInput struct {
 	failed []parentEnd
 	// told is the output folder that the saved session was told, or nil.
 	told *toldOutput
+	// folder is the folder of this step alone, when it has one or may get one.
+	folder stepFolder
 	// choice is the project chosen beside the text, or nil.
 	choice *projectChoice
 }
@@ -155,17 +157,8 @@ func (e *engine) attempt(ctx context.Context, j job, s *settings, in attemptInpu
 	if input.Project, notGiven, err = toldProject(ctx, s, in.project); err != nil {
 		return outcome{err: err}, end
 	}
-	// A session that goes on waits for a folder that does not answer. No retry
-	// otherwise: a person has to look at a refused folder first. The step keeps
-	// its session and its folder then. An attempt that was canceled meanwhile
-	// ends as any canceled one.
-	place := attemptOutputPlace(s, input, in.session, in.told)
-	err = checkedOutputDir(ctx, s, place)
-	var silent *outputSilent
-	if place.resumed && errors.As(err, &silent) {
-		err = e.waitForFolder(ctx, s, j, in, place)
-	}
-	if err != nil {
+	// An attempt that was canceled meanwhile ends as any canceled one.
+	if input.Output, err = e.attemptOutput(ctx, s, j, input, in); err != nil {
 		return outcome{err: err, final: ctx.Err() == nil}, end
 	}
 	if in.session == "" {
@@ -185,6 +178,7 @@ func (e *engine) attempt(ctx context.Context, j job, s *settings, in attemptInpu
 	steps.write(fmt.Sprintf("[NightAgent] attempt at %s (resuming: %t)", in.at.Format(time.RFC3339), in.session != ""))
 	noteContextNotGiven(j, in.project.ID, notGiven, steps.write)
 	o = e.runHarness(ctx, s, j, input, in, steps.write)
+	end.files = e.countedOutput(s, j)
 	if o.err != nil {
 		steps.write("[NightAgent] " + o.err.Error())
 	}
@@ -314,7 +308,7 @@ func (e *engine) runHarness(ctx context.Context, s *settings, j job, input promp
 			return outcome{err: err}
 		}
 		noteContextNotGiven(j, in.project.ID, notGiven, write)
-		if err = checkedOutputDir(ctx, s, attemptOutputPlace(s, input, "", nil)); err != nil {
+		if input.Output, err = e.attemptOutput(ctx, s, j, input, in); err != nil {
 			return outcome{err: err, final: ctx.Err() == nil}
 		}
 		// The fresh session of a join must be given its parents' answers too.

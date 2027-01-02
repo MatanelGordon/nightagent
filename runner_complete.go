@@ -15,6 +15,8 @@ type attemptEnd struct {
 	unsaved bool // the attempt was stopped because its session could not be saved
 	// defaults are those of the project that the attempt worked in.
 	defaults projectDefaults
+	// files are those in the folder of the step alone, or nil when not counted.
+	files *outputFiles
 }
 
 // complete ends an attempt. A step that ends saves its answer before its state
@@ -27,6 +29,7 @@ func (e *engine) complete(j job, s *settings, o outcome, end attemptEnd) {
 	r := e.getRun(j.run)
 	p := r.getStep(j.step)
 	now := time.Now()
+	p.OutputFiles = end.files
 	if end.cut {
 		p.Output = &outputState{State: "cut", At: now.UTC(), LimitMB: end.limitMB}
 	}
@@ -181,8 +184,8 @@ func startedMessage(p *step, harness, session, note string) string {
 }
 
 // startedFields has the model that runs. model is that of the prompt or of its
-// project, or "" for the one of the settings.
-func startedFields(s *settings, p *step, model, harness, session, note string) fields {
+// project, or "" for the one of the settings. outputDir is "" when it is not known.
+func startedFields(s *settings, p *step, model, harness, session, note, outputDir string) fields {
 	f := fields{"chain": p.Chain, "attempt": p.Attempts, "harness": harness, "resuming": session != ""}
 	if model == "" {
 		model = s.str("harness", "model")
@@ -192,6 +195,9 @@ func startedFields(s *settings, p *step, model, harness, session, note string) f
 	}
 	if note != "" {
 		f["note"] = note
+	}
+	if outputDir != "" {
+		f["output_dir"] = outputDir
 	}
 	if p.Project != nil {
 		f["project"] = p.Project.ID

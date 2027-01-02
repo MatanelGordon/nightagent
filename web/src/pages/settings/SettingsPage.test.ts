@@ -545,7 +545,7 @@ describe('SettingsPage', () => {
   describe('the part for prompts without a project', () => {
     const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
     const withFolder = () => {
-      const settings = { ...values, harness: { ...values.harness, output_dir: '/srv/out', output_note: '' } };
+      const settings = { ...values, harness: { ...values.harness, output_dir: '/srv/out', output_per_step: true, output_note: '' } };
       const note = { text: 'In {output_dir}.', default_text: 'In {output_dir}.', is_default: true, path: '/srv/output.txt', editable: true, problem: '', output_dir: '/srv/out' };
       vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
         const path = new URL(String(input)).pathname.replace('/api/', '');
@@ -569,6 +569,31 @@ describe('SettingsPage', () => {
       expect(follows(folder, await screen.findByRole('button', { name: 'Edit the note' }))).toBe(true);
       expect(follows(screen.getByRole('button', { name: 'Edit the note' }), document.querySelector('[data-advanced]')!)).toBe(true);
       expect(document.querySelector('[data-advanced] [data-key="harness.output_dir"]')).toBeNull();
+    });
+
+    it('draws the switch for a folder of its own in the same part, and not under Advanced', async () => {
+      withFolder();
+      render(SettingsPage);
+      await userEvent.setup().click(await screen.findByRole('tab', { name: 'Harness' }));
+      const heading = await screen.findByRole('heading', { level: 3, name: 'Prompts without a project' });
+      const box = await screen.findByRole('checkbox', { name: 'A folder for each prompt' });
+      expect(document.querySelectorAll('[data-key="harness.output_per_step"]')).toHaveLength(1);
+      expect(document.querySelector('[data-advanced] [data-key="harness.output_per_step"]')).toBeNull();
+      const follows = (first: Element, second: Element) => !!(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
+      expect(follows(heading, box)).toBe(true);
+      expect(follows(screen.getByLabelText('Output folder'), box)).toBe(true);
+      expect(follows(box, await screen.findByRole('button', { name: 'Edit the note' }))).toBe(true);
+    });
+
+    it('shows the example folder in the note when the switch is on, also before saving', async () => {
+      withFolder();
+      render(SettingsPage);
+      await userEvent.setup().click(await screen.findByRole('tab', { name: 'Harness' }));
+      const box = await screen.findByRole('checkbox', { name: 'A folder for each prompt' });
+      expect(box).toBeChecked();
+      expect((await screen.findByTestId('note-preview')).textContent).toBe('In /srv/out/k7m2x4q5w3hn6tbd.');
+      await userEvent.setup().click(box);
+      await waitFor(() => expect(screen.getByTestId('note-preview').textContent).toBe('In /srv/out.'));
     });
 
     it('shows a refused folder in its part and gives it the focus', async () => {

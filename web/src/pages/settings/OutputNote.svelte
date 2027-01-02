@@ -6,16 +6,19 @@
   import IconButton from '../../lib/ui/IconButton.svelte';
   import Notice from '../../lib/ui/Notice.svelte';
   import { guardLeave } from '../../lib/ui/leave-guard';
-  import { NOTE_LIMIT, NoteError, bytesOf, fillIn, getNote, problemOf, resetNote, saveNote, textProblem, type NoteAnswer, type OutputNote } from './output-note';
+  import { NOTE_LIMIT, NoteError, bytesOf, fillIn, ownFolder, getNote, problemOf, resetNote, saveNote, textProblem, type NoteAnswer, type OutputNote } from './output-note';
 
   // folder is harness.output_dir in the form, savedFolder the saved one. revision changes when the saved folder or
   // the saved path of the note changed, so that the note is read again.
   export let folder = '';
   export let savedFolder = '';
   export let revision = '';
+  // perStep is harness.output_per_step in the form: each prompt gets a folder of its own inside the output folder.
+  export let perStep = false;
   // busy: the settings are being saved. A refusal can move the focus or change the section, so the editor waits.
   export let busy = false;
 
+  const OWN_HELP = 'The last part is an example. Each prompt gets its own generated name.';
   const limit = NOTE_LIMIT.toLocaleString('en-US');
   let note: OutputNote | null = null;
   let etag = '';
@@ -48,14 +51,15 @@
   $: bytes = bytesOf(text);
   $: problem = textProblem(text);
   $: canSave = dirty && !problem && !saving;
-  $: preview = previewFor(note, folder, savedFolder, note?.text ?? '', noteFor === revision);
-  $: draftPreview = previewFor(note, folder, savedFolder, text, noteFor === revision);
+  $: preview = previewFor(note, folder, savedFolder, note?.text ?? '', noteFor === revision, perStep);
+  $: draftPreview = previewFor(note, folder, savedFolder, text, noteFor === revision, perStep);
   $: unsavedFolder = folder !== savedFolder;
 
   // The saved folder comes from the answer as a full path; a folder typed into the form is shown as typed.
-  function previewFor(current: OutputNote | null, typedFolder: string, saved: string, shown: string, fresh: boolean) {
+  function previewFor(current: OutputNote | null, typedFolder: string, saved: string, shown: string, fresh: boolean, own: boolean) {
     if (!typedFolder) return shown;
-    return fillIn(shown, fresh && typedFolder === saved && current?.output_dir ? current.output_dir : typedFolder);
+    const base = fresh && typedFolder === saved && current?.output_dir ? current.output_dir : typedFolder;
+    return fillIn(shown, own ? ownFolder(base) : base);
   }
 
   async function load(wanted: string) {
@@ -186,7 +190,7 @@
   {#if note}
     <p class="text-sm text-muted">{#if !folder}{unsavedFolder ? 'The output folder is empty, so after you save no note is sent.' : 'No output folder is set, so no note is sent.'} Only a prompt that names its own output_dir gets it.{:else}{unsavedFolder ? 'After you save, a prompt' : 'A prompt'} without a project and without a working folder of its own starts with this note:{/if}</p>
     <pre data-testid="note-preview" class="mt-2 max-h-64 overflow-y-auto whitespace-pre-wrap rounded-panel border border-line bg-ink-800 p-3 font-mono text-xs text-muted [overflow-wrap:anywhere]">{preview}</pre>
-    {#if !folder}<p class="help mt-1">The folder takes the place of {'{output_dir}'}.</p>{/if}
+    {#if !folder}<p class="help mt-1">The folder takes the place of {'{output_dir}'}.</p>{:else if perStep}<p class="help mt-1">{OWN_HELP}</p>{/if}
     <p class="help mt-2"><span>{note.is_default ? 'The built-in text' : 'Your own text'}</span>{#if note.path}{' · '}<span class="font-mono [overflow-wrap:anywhere]">{note.path}</span>{/if}</p>
     {#if note.problem}<p class="mt-1 text-xs text-warn [overflow-wrap:anywhere]">{note.problem}</p>{/if}
     {#if note.editable}<div class="mt-3"><button type="button" class="btn" bind:this={editButton} disabled={busy} on:click={openEditor}>Edit the note</button></div>{/if}
@@ -210,7 +214,7 @@
     {#if typed && problem}<p class="mt-1 break-words text-xs text-bad" role="alert">{problem}</p>{/if}
     <h3 class="subheading mt-6">Preview</h3>
     <pre data-testid="editor-preview" class="mt-2 whitespace-pre-wrap rounded-panel border border-line bg-ink-800 p-3 font-mono text-xs text-muted [overflow-wrap:anywhere]">{draftPreview}</pre>
-    {#if !folder}<p class="help mt-1">No folder is set, so the preview shows {'{output_dir}'} as it is.</p>{/if}
+    {#if !folder}<p class="help mt-1">No folder is set, so the preview shows {'{output_dir}'} as it is.</p>{:else if perStep}<p class="help mt-1">{OWN_HELP}</p>{/if}
   </fieldset>
   <footer slot="footer" class="flex flex-none flex-wrap items-center gap-2 border-t border-line px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3">
     <button type="button" class="btn-quiet mr-auto" disabled={saving || !note || note.is_default} on:click={() => resetAsk = true}>Reset to default</button>

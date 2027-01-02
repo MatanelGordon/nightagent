@@ -204,6 +204,8 @@ type reportData struct {
 	Font                      template.CSS
 	PullRequests              []string
 	Usage                     modelUsage
+	// OutputLine says where the new files of the step are, or is "".
+	OutputLine string
 }
 
 // folderWaitLabel is the name of the wait for a silent output folder, as in the UI.

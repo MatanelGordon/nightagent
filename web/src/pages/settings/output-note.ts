@@ -24,6 +24,10 @@ export const bytesOf = (text: string) => new TextEncoder().encode(text).length;
 // split and join, so that a folder such as /a/$&/b is put in as it is.
 export const fillIn = (text: string, folder: string) => text.split(FOLDER_MARK).join(folder);
 
+export const EXAMPLE_ID = 'k7m2x4q5w3hn6tbd';
+// The folder with the example name of an own folder, with one slash between them.
+export const ownFolder = (folder: string) => `${folder.replace(/\/+$/, '')}/${EXAMPLE_ID}`;
+
 // Why the text cannot be saved, or an empty string.
 export function textProblem(text: string): string {
   if (text.includes('\0')) return 'The text cannot contain a NUL character.';

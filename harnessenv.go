@@ -9,7 +9,7 @@ import (
 
 // optionalVariables are left out of the environment of the harness when they
 // have no value for its step, also when NightAgent itself has them.
-var optionalVariables = []string{"NIGHTAGENT_FILES_DIR", "NIGHTAGENT_CONTEXT_DIR", "NIGHTAGENT_PROJECT", "NIGHTAGENT_PROJECT_CONTEXT_DIR"}
+var optionalVariables = []string{"NIGHTAGENT_FILES_DIR", "NIGHTAGENT_CONTEXT_DIR", "NIGHTAGENT_PROJECT", "NIGHTAGENT_PROJECT_CONTEXT_DIR", "NIGHTAGENT_OUTPUT_DIR"}
 
 // harnessEnv is the whole environment of the harness for a prompt.
 func harnessEnv(s *settings, j job, p prompt) []string {
@@ -18,7 +18,11 @@ func harnessEnv(s *settings, j job, p prompt) []string {
 		return slices.Contains(optionalVariables, name)
 	})
 	env = append(env, stepEnv(s, j, p.FilesPath, p.ContextPath)...)
-	return append(env, projectEnv(p.Project)...)
+	env = append(env, projectEnv(p.Project)...)
+	if p.Output.dir != "" {
+		env = append(env, "NIGHTAGENT_OUTPUT_DIR="+p.Output.dir)
+	}
+	return env
 }
 
 // projectEnv tells the harness which project its prompt works in.

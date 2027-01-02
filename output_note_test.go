@@ -301,24 +301,33 @@ func TestResetStepOutputDir(t *testing.T) {
 func TestOutputDirReport(t *testing.T) {
 	template, err := readReportTemplate("templates/report.html")
 	must(t, err)
-	render := func(p step) string {
+	render := func(p step, answer, line string) string {
 		var report bytes.Buffer
-		must(t, template.Execute(&report, reportData{Run: "night", Step: p, Summary: summary{Title: "Done", TLDR: "Work was done."}}))
+		must(t, template.Execute(&report, reportData{Run: "night", Step: p, Answer: answer, OutputLine: line, Summary: summary{Title: "Done", TLDR: "Work was done."}}))
 		return report.String()
 	}
 	p := step{Name: "1a-work.md", Status: "done", Started: time.Date(2026, 12, 21, 22, 39, 0, 0, time.UTC)}
-	without := render(p)
-	if strings.Contains(without, "New files") {
+	if strings.Contains(render(p, "", p.outputLine()), "New files") {
 		t.Fatal("a step without an output folder has a New files line in its report")
 	}
-	p.OutputDir = "/tmp/night"
-	with := render(p)
-	line := `<dt>New files</dt><dd class="mono">/tmp/night</dd>`
-	if strings.Count(with, line) != 1 {
-		t.Fatalf("the report does not name the folder for new files once:\n%s", with)
+	p.Attempts, p.OutputDir = 1, "/srv/night"
+	for _, answer := range []string{"", "The work is done."} {
+		plain, with := render(p, answer, ""), render(p, answer, p.outputLine())
+		line := `<p class="notes">New files, if any, are in /srv/night</p>`
+		if strings.Count(with, line+"</div>") != 1 || strings.Contains(plain, "New files") {
+			t.Fatalf("the report does not name the folder for new files once, after the answer %q:\n%s", answer, with)
+		}
+		// The line is all the folder adds: without it the report is as before.
+		if strings.Replace(with, line, "", 1) != plain {
+			t.Fatal("the output folder changes more of the report than its own line")
+		}
 	}
-	// The line is all the folder adds: without it the report is as before.
-	if strings.Replace(with, line, "", 1) != without {
-		t.Fatal("the output folder changes more of the report than its own line")
+	// A template of a user can still name the folder.
+	old, err := parseReportTemplate("own.html", []byte("{{.Step.OutputDir}}"))
+	must(t, err)
+	var page bytes.Buffer
+	must(t, old.Execute(&page, reportData{Step: p}))
+	if page.String() != "/srv/night" {
+		t.Fatalf("an older template gives %q", page.String())
 	}
 }
