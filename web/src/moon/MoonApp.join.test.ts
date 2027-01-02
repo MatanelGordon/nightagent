@@ -161,7 +161,8 @@ describe('the sheep behind the logo', () => {
   async function openSheep() {
     const logo = screen.getByRole('button', { name: 'NightAgent' });
     logo.focus();
-    await fireEvent.click(logo);
+    await fireEvent.click(logo, { detail: 1 });
+    await fireEvent.click(logo, { detail: 2 });
     await waitFor(() => expect(sheep()).not.toBeNull());
     return logo;
   }
@@ -180,6 +181,53 @@ describe('the sheep behind the logo', () => {
     expect(window.location.href).toBe(address);
     expect(fake.calls).toEqual([]);
     expect(logo).toHaveFocus();
+  });
+
+  it('do not open on a plain click, which stays on the home', async () => {
+    show();
+    const address = window.location.href;
+    await fireEvent.click(screen.getByRole('button', { name: 'NightAgent' }), { detail: 1 });
+    await new Promise((done) => setTimeout(done, 400));
+    expect(sheep()).toBeNull();
+    expect(phase()).toBe('home');
+    expect(window.location.href).toBe(address);
+    expect(screen.getByRole('button', { name: 'NightAgent' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('open on a long press and keep the address', async () => {
+    show();
+    const address = window.location.href;
+    const logo = screen.getByRole('button', { name: 'NightAgent' });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      logo.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, isPrimary: true, pointerId: 1, pointerType: 'touch', button: 0 }));
+      vi.advanceTimersByTime(600);
+    } finally {
+      vi.useRealTimers();
+    }
+    await waitFor(() => expect(sheep()).not.toBeNull());
+    window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 1 }));
+    expect(window.location.href).toBe(address);
+    await escape();
+    await waitFor(() => expect(sheep()).toBeNull());
+  });
+
+  // A page can open the sheep as well: the page stays under them, and Escape and Back close the sheep alone.
+  it.each([['Escape', escape], ['the browser Back', goBack]])('opened over a page close with %s and leave the page', async (_, leave) => {
+    saveOptions({ still: true });
+    show();
+    await fireEvent.click(moon('runs'));
+    await inPhase('page');
+    const address = window.location.href;
+    const { openSheep } = await import('../sheep/open');
+    await openSheep();
+    await waitFor(() => expect(sheep()).not.toBeNull());
+    await leave();
+    await waitFor(() => expect(sheep()).toBeNull());
+    await settled();
+    expect(phase()).toBe('page');
+    expect(window.location.href).toBe(address);
+    expect(window.history.state?.nightagentSheep).toBeFalsy();
   });
 
   it('leave the way to a page and back as it was', async () => {

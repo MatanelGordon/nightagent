@@ -1,14 +1,19 @@
 // What the logo does when the sheep cannot be fetched (the app was updated, or the connection was lost).
-import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, render, screen } from '@testing-library/svelte';
 import { expect, it, vi } from 'vitest';
-import { firstPage, parseHash } from '../lib/router';
+import NoticeHost from '../lib/notices/NoticeHost.svelte';
+import { parseHash } from '../lib/router';
 import Rail from '../shell/Rail.svelte';
 
 vi.mock('./open', () => { throw new Error('the chunk is gone'); });
 
-it('goes to the first page, as the plain link does', async () => {
+it('says that the page could not load, and stays where it is', async () => {
   window.history.replaceState(null, '', '/#settings');
+  render(NoticeHost);
   render(Rail, { route: parseHash('#settings'), online: true });
-  await fireEvent.click(screen.getByRole('link', { name: 'NightAgent' }));
-  await waitFor(() => expect(window.location.hash).toBe(firstPage));
+  const logo = screen.getByRole('link', { name: 'NightAgent' });
+  await fireEvent.click(logo, { detail: 1 });
+  await fireEvent.click(logo, { detail: 2 });
+  expect(await screen.findByText('The sheep page could not load')).toBeVisible();
+  expect(window.location.hash).toBe('#settings');
 });

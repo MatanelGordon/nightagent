@@ -1,6 +1,7 @@
 <script lang="ts">
   // The Moon home: little moons as real buttons, the orbit scene behind them (only in the orbit view), or the plain list.
   import { onDestroy, onMount, tick } from 'svelte';
+  import { logoPress } from '../lib/ui/logo-press';
   import { anyLayer } from '../lib/ui/modal';
   import type { LookID, MoonFacts, MoonPage, MoonPageID, MoonWord, Stage } from './contracts';
   import { moonOptions, saveOptions } from './options';
@@ -17,7 +18,8 @@
   export let onopen: (id: MoonPageID) => void;
   export let onwarm: (id: MoonPageID) => void;
   export let ongear: () => void;
-  export let onlogo: (() => void) | null;
+  export let onlogo: (() => void) | null; // a click: the main page, which is this one
+  export let onsheep: () => void = () => undefined; // a double-click, a long press or Shift+Enter
   export let asleep = false; // another page (the sheep) covers the window and draws by itself
 
   type View = 'loading' | 'orbit' | 'plain';
@@ -221,7 +223,7 @@
   <header class="moon-top">
     <!-- A page that covers the home has the one h1 of the document. -->
     <svelte:element this={covered ? 'p' : 'h1'} class="moon-logo">
-      {#if onlogo}<button type="button" data-still on:click|stopPropagation={onlogo}>NightAgent</button>{:else}NightAgent{/if}
+      {#if onlogo}<button type="button" data-still aria-current={covered ? undefined : 'page'} use:logoPress={{ go: onlogo, sheep: onsheep }} on:click|stopPropagation>NightAgent</button>{:else}NightAgent{/if}
     </svelte:element>
   </header>
   <nav aria-label="Pages" class="moon-words">

@@ -10,7 +10,9 @@ it('says that the page could not load, and leaves the home working', async () =>
   window.scrollTo = vi.fn() as never;
   window.history.replaceState(null, '', '/?ui=moon&nowebgl');
   render(MoonApp, { loaders: {} as never });
-  await fireEvent.click(screen.getByRole('button', { name: 'NightAgent' }));
+  const logo = screen.getByRole('button', { name: 'NightAgent' });
+  await fireEvent.click(logo, { detail: 1 });
+  await fireEvent.click(logo, { detail: 2 });
   expect(await screen.findByText('The sheep page could not load')).toBeVisible();
   await waitFor(() => expect(document.querySelector('.moon-home')).not.toHaveAttribute('inert'));
 });

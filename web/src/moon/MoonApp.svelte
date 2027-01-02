@@ -7,12 +7,12 @@
   import { stepTaken } from '../lib/ui/leave-guard';
   import { pages as appPages } from '../App.svelte';
   import { onRequestFailed } from '../lib/api';
-  import { notify } from '../lib/notices';
   import NoticeHost from '../lib/notices/NoticeHost.svelte';
   import { readStatus } from '../lib/page-reads';
   import { createHashRouter, parseHash, settingsAddress, type Route } from '../lib/router';
   import { createPageView } from '../lib/router/page-view';
   import { browserTitle } from '../lib/router/title';
+  import { showSheep } from '../lib/show-sheep';
   import Button from '../lib/ui/Button.svelte';
   import Empty from '../lib/ui/Empty.svelte';
   import IconSprite from '../lib/ui/IconSprite.svelte';
@@ -318,15 +318,7 @@
   // ---- the sheep page ----
   // The home stops drawing while the sheep cover the window, so two scenes never run at once.
   let asleep = false;
-  function openSheep() {
-    asleep = true;
-    void import('../sheep/open')
-      .then((sheep) => sheep.openSheep(() => { asleep = false; }))
-      .catch(() => {
-        asleep = false;
-        notify({ tone: 'error', text: 'The sheep page could not load', detail: 'NightAgent was updated, or the connection was lost.' });
-      });
-  }
+  const openSheep = () => showSheep((on) => { asleep = on; });
 
   // ---- names ----
   function nameOf(route: Route, moon: string): string {
@@ -351,7 +343,7 @@
 <NoticeHost />
 <div class="moon-app" data-phase={phase} style:--stone={stone || null}>
   <div class="moon-behind" inert={phase !== 'home'}>
-    <svelte:component this={homeView} bind:this={home} pages={moons} {facts} covered={phase === 'page'} {asleep} onopen={(id) => open(moons.find((moon) => moon.id === id)?.hash ?? '')} onwarm={warm} ongear={() => { gearOpen = true; }} onlogo={openSheep} />
+    <svelte:component this={homeView} bind:this={home} pages={moons} {facts} covered={phase === 'page'} {asleep} onopen={(id) => open(moons.find((moon) => moon.id === id)?.hash ?? '')} onwarm={warm} ongear={() => { gearOpen = true; }} onlogo={goHome} onsheep={openSheep} />
   </div>
   {#if seen}
     <PageLayer bind:this={layer} place={seen} {label} {current} {stone} {phase} banner={riskHeight} onhome={goHome}>

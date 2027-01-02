@@ -309,7 +309,7 @@ describe('SettingsPage', () => {
     expect(screen.getByRole('alertdialog', { name: 'Discard unsaved settings?' })).toBeVisible();
   });
 
-  it('opens the sheep from the logo without asking, since an overlay loses nothing', async () => {
+  it('asks before a plain click on the logo goes to the main page', async () => {
     const user = userEvent.setup();
     window.location.hash = '#settings/sources';
     render(Rail, { route: parseHash('#settings') });
@@ -317,6 +317,18 @@ describe('SettingsPage', () => {
     await user.click(await screen.findByRole('tab', { name: 'Working hours' }));
     setTime(screen.getByLabelText('Start'), '22:45');
     await user.click(screen.getByRole('link', { name: 'NightAgent' }));
+    expect(await screen.findByRole('alertdialog', { name: 'Discard unsaved settings?' })).toBeVisible();
+    expect(openSheep).not.toHaveBeenCalled();
+  });
+
+  it('opens the sheep from a double-click on the logo without asking, since an overlay loses nothing', async () => {
+    const user = userEvent.setup();
+    window.location.hash = '#settings/sources';
+    render(Rail, { route: parseHash('#settings') });
+    render(SettingsPage);
+    await user.click(await screen.findByRole('tab', { name: 'Working hours' }));
+    setTime(screen.getByLabelText('Start'), '22:45');
+    await user.dblClick(screen.getByRole('link', { name: 'NightAgent' }));
     await waitFor(() => expect(openSheep).toHaveBeenCalledOnce());
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(screen.getByLabelText('Start')).toHaveValue('22:45');

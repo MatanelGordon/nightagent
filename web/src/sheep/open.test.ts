@@ -13,7 +13,7 @@ const stillMedia = (reduce: boolean) =>
 // The hidden page opens through the same dynamic import as the logo; a test closes it so the next one starts clean.
 async function opened() {
   const logo = screen.getByRole('link', { name: 'NightAgent' });
-  await userEvent.click(logo);
+  await userEvent.dblClick(logo);
   return { logo, page: await screen.findByRole('dialog', { name: 'Counting sheep' }) };
 }
 
@@ -26,7 +26,7 @@ describe('the sheep page', () => {
     vi.unstubAllGlobals();
   });
 
-  it('opens on a press of the logo, with the hash kept and the history entry marked', async () => {
+  it('opens on a double-click on the logo, with the hash kept and the history entry marked', async () => {
     render(Rail, { route: parseHash('#prompts'), online: true });
     await opened();
     expect(window.location.hash).toBe('#prompts');
@@ -53,6 +53,35 @@ describe('the sheep page', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('goes to the main page on a plain click and opens no sheep', async () => {
+    window.history.replaceState({ nightagentEntry: 1 }, '', '/#settings');
+    render(Rail, { route: parseHash('#settings'), online: true });
+    await userEvent.click(screen.getByRole('link', { name: 'NightAgent' }));
+    await vi.waitFor(() => expect(window.location.hash).toBe('#prompts'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('opens on Shift+Enter and keeps the address', async () => {
+    render(Rail, { route: parseHash('#prompts'), online: true });
+    const logo = screen.getByRole('link', { name: 'NightAgent' });
+    logo.focus();
+    await userEvent.keyboard('{Shift>}{Enter}{/Shift}');
+    expect(await screen.findByRole('dialog', { name: 'Counting sheep' })).toBeVisible();
+    expect(window.location.hash).toBe('#prompts');
+  });
+
+  it('opens on a long press', async () => {
+    render(Rail, { route: parseHash('#prompts'), online: true });
+    const logo = screen.getByRole('link', { name: 'NightAgent' });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    logo.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, isPrimary: true, pointerId: 1, pointerType: 'mouse', button: 0 }));
+    vi.advanceTimersByTime(600);
+    vi.useRealTimers();
+    expect(await screen.findByRole('dialog', { name: 'Counting sheep' })).toBeVisible();
+    window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 1 }));
+    expect(window.location.hash).toBe('#prompts');
+  });
+
   it('keeps the logo a link without a description', () => {
     render(Rail, { route: parseHash('#prompts'), online: true });
     const logo = screen.getByRole('link', { name: 'NightAgent' });
@@ -60,10 +89,11 @@ describe('the sheep page', () => {
     expect(logo).not.toHaveAttribute('aria-describedby');
   });
 
-  it('mounts once when the logo is pressed twice', async () => {
+  it('mounts once when the logo is double-clicked twice', async () => {
     render(Rail, { route: parseHash('#prompts'), online: true });
     const { logo } = await opened();
-    await fireEvent.click(logo);
+    await fireEvent.click(logo, { detail: 1 });
+    await fireEvent.click(logo, { detail: 2 });
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(screen.getAllByRole('dialog')).toHaveLength(1);
   });
@@ -120,7 +150,8 @@ describe('the sheep page', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
     render(Rail, { route: parseHash('#prompts'), online: true });
     const logo = screen.getByRole('link', { name: 'NightAgent' });
-    await fireEvent.click(logo);
+    await fireEvent.click(logo, { detail: 1 });
+    await fireEvent.click(logo, { detail: 2 });
     await vi.waitFor(() => expect(screen.getByRole('dialog')).toBeInTheDocument());
     await fireEvent.click(screen.getByRole('button', { name: 'Sheep 1, asleep on its feet' }));
     await fireEvent.click(await screen.findByRole('button', { name: 'Sheep 1, awake' }));

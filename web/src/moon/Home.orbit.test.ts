@@ -90,6 +90,26 @@ describe('the stage of the home', () => {
     expect(pause).toHaveBeenLastCalledWith(false);
   });
 
+  it('leaves the orbit alone while the logo is pressed, and a long press there opens the sheep', async () => {
+    const onsheep = vi.fn();
+    const { getByRole } = await mount({ onlogo: vi.fn(), onsheep });
+    const { grab, drag } = last().stage;
+    const logo = getByRole('button', { name: 'NightAgent' });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const init = { bubbles: true, isPrimary: true, pointerId: 1, pointerType: 'mouse', button: 0 };
+      logo.dispatchEvent(new PointerEvent('pointerdown', { ...init, clientX: 10, clientY: 10 }));
+      logo.dispatchEvent(new PointerEvent('pointermove', { ...init, clientX: 17, clientY: 10 })); // past a drag of the orbit, within the slop of a press
+      vi.advanceTimersByTime(600);
+      window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 1 }));
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(onsheep).toHaveBeenCalledOnce();
+    expect(grab).not.toHaveBeenCalled();
+    expect(drag).not.toHaveBeenCalled();
+  });
+
   it('is given back when the home goes', async () => {
     const { unmount } = await mount();
     unmount();
