@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 )
@@ -167,7 +166,7 @@ func (s *s3Source) claim(ctx context.Context, lease sourceLease, entries []sourc
 		return nil, errors.New("invalid S3 source lease")
 	}
 	seen := s.client.now() // every entry was read before this
-	chainOf, err := s.chainNames()
+	chainOf, err := sourceChainNames(s.s)
 	if err != nil {
 		return nil, err
 	}
@@ -208,24 +207,6 @@ func (s *s3Source) claim(ctx context.Context, lease sourceLease, entries []sourc
 		}
 	}
 	return lost, nil
-}
-
-// chainNames gives the chain of a prompt by its name, as a start reads it. A
-// name that does not fit the pattern is a chain of its own.
-func (s *s3Source) chainNames() (func(string) string, error) {
-	if s.s == nil {
-		return func(name string) string { return "file " + name }, nil
-	}
-	pattern, err := regexp.Compile(s.s.str("chains", "pattern"))
-	if err != nil {
-		return nil, fmt.Errorf("chains.pattern: %w", err)
-	}
-	return func(name string) string {
-		if item := parsePrompt(pattern, name, nil); !item.Ignored {
-			return "chain " + item.Chain
-		}
-		return "file " + name
-	}, nil
 }
 
 // takeClaim creates the claim of one entry. taken is false when another start

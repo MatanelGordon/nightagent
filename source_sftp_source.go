@@ -30,10 +30,11 @@ type sftpSource struct {
 	outputs   string // the answers folder, or empty
 	claimMode string // sftpClaimAuto or sftpClaimAtomic
 
-	mu     sync.Mutex // guards pool, closed and held; never held during I/O
-	pool   sftpPooler
-	closed bool
-	held   map[string]string // name to claim folder, guarded by mu
+	mu       sync.Mutex // guards pool, closed, held and instance; never held during I/O
+	pool     sftpPooler
+	closed   bool
+	held     map[string]string // the claimed prompts of the last listing, each with its claim folder
+	instance string            // this NightAgent, as its last start named it
 
 	// kept is the source whose pool this one uses instead of its own: the one
 	// it replaced at a save of the settings that changed nothing of the
@@ -119,35 +120,6 @@ func sftpShort(err error) error {
 		return err
 	}
 	return &sftpShortError{text: text, err: err}
-}
-
-func (s *sftpSource) List(ctx context.Context) ([]sourceEntry, error) {
-	var entries []sourceEntry
-	err := s.with(ctx, func(conn *sftpConn) (err error) {
-		entries, err = sftpList(conn, s.folder)
-		return err
-	})
-	if err != nil {
-		return nil, err
-	}
-	return entries, nil
-}
-
-func (s *sftpSource) Read(ctx context.Context, entry sourceEntry) ([]byte, sourceEntry, error) {
-	// The name is checked before anything is sent to the server.
-	if _, err := sftpRemotePath(s.folder, entry.Name); err != nil {
-		return nil, sourceEntry{}, err
-	}
-	var body []byte
-	var current sourceEntry
-	err := s.with(ctx, func(conn *sftpConn) (err error) {
-		body, current, err = sftpRead(conn, s.folder, entry.Name, sftpMaxPromptBytes)
-		return err
-	})
-	if err != nil {
-		return nil, sourceEntry{}, err
-	}
-	return body, current, nil
 }
 
 // Check reports the health checks: the reading side, and the writing side
