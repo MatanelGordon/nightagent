@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/sve
 import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dismiss, notices } from '../../lib/notices';
-import type { Theme } from '../../lib/theme';
+import { builtInTheme, type Theme } from '../../lib/theme';
 import type { SettingsValues } from './metadata';
 import SettingsPage from './SettingsPage.svelte';
 
@@ -63,8 +63,8 @@ describe('Settings › Appearance', () => {
     expect(within(panel).queryByRole('status')).toBeNull();
     // Each sample is in the colours and the corners of its own file, and in the built-in ones where the file says nothing.
     const sample = (name: string) => group.querySelector<HTMLElement>(`[data-theme="${name}"] .theme-sample`)!.style;
-    expect([sample('cyber').getPropertyValue('--sample-ground'), sample('cyber').getPropertyValue('--sample-panel'), sample('cyber').getPropertyValue('--sample-radius')]).toEqual(['#040704', '#161936', '0px']);
-    expect(sample('').getPropertyValue('--sample-accent')).toBe('#f2b84b');
+    expect([sample('cyber').getPropertyValue('--sample-ground'), sample('cyber').getPropertyValue('--sample-panel'), sample('cyber').getPropertyValue('--sample-radius')]).toEqual(['#040704', builtInTheme.colors.panel, '0px']);
+    expect(sample('').getPropertyValue('--sample-accent')).toBe(builtInTheme.colors.accent);
   });
 
   it('offers the choice between Classic and Moon, with Classic marked', async () => {

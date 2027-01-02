@@ -78,22 +78,30 @@ func apart(t *testing.T, a, b string) float64 {
 }
 
 // TestShippedThemes reads the themes of the release. Each has a title, sets
-// only variables that app.css has, and keeps every text readable on every
+// only variables that tokens.css or app.css have, and keeps every text readable on every
 // ground it stands on, a field's border and the focus ring visible, and the
 // four states apart from each other and from the accent.
 func TestShippedThemes(t *testing.T) {
-	block := themeBlock.FindStringSubmatch(string(mustRead(t, "web/src/app.css")))
-	if block == nil {
-		t.Fatal("web/src/app.css has no @theme block")
+	// The colours live in tokens.css, the other variables in app.css.
+	builtIn := map[string]string{}
+	for _, file := range []string{"web/src/tokens.css", "web/src/app.css"} {
+		blocks := themeBlock.FindAllStringSubmatch(string(mustRead(t, file)), -1)
+		if blocks == nil {
+			t.Fatalf("%s has no @theme block", file)
+		}
+		for _, block := range blocks {
+			for key, value := range cssVariables(block[1]) {
+				builtIn[key] = value
+			}
+		}
 	}
-	builtIn := cssVariables(block[1])
 	files, err := filepath.Glob("themes/*.css")
 	must(t, err)
 	var names []string
 	for _, file := range files {
 		names = append(names, strings.TrimSuffix(filepath.Base(file), ".css"))
 	}
-	if want := []string{"christmas", "cyber", "hanukkah", "yellow-jacket"}; !slices.Equal(names, want) {
+	if want := []string{"christmas", "cyber", "dusk", "hanukkah", "yellow-jacket"}; !slices.Equal(names, want) {
 		t.Fatalf("the release has the themes %q, want %q", names, want)
 	}
 	grounds := []string{"ink-950", "ink-900", "ink-850", "ink-800", "ink-700"}
@@ -123,7 +131,7 @@ func TestShippedThemes(t *testing.T) {
 			}
 			for key, value := range cssVariables(text) {
 				if _, known := builtIn[key]; !known {
-					t.Errorf("%s is not a variable of app.css", key)
+					t.Errorf("%s is not a variable of tokens.css or app.css", key)
 				}
 				colors[strings.TrimPrefix(key, "--color-")] = value
 			}

@@ -1,8 +1,8 @@
 # Themes
 
-A theme changes how NightAgent's pages look: the colours, the fonts, the corners and the shadow. Each theme is one CSS file. Without a theme the pages have the built-in look, which Settings calls **NightAgent**.
+A theme changes how NightAgent's pages look: the colours, the fonts, the corners and the shadow. Each theme is one CSS file. Without a theme the pages have the built-in look, which Settings calls **NightAgent**: the night palette, deep blue-black grounds, moonlight text and a pale cyan accent. Yellow is used only as the colour of a warning.
 
-Four themes come with a release:
+Five themes come with a release:
 
 | File                | Look                                                                               |
 | ------------------- | ---------------------------------------------------------------------------------- |
@@ -10,6 +10,7 @@ Four themes come with a release:
 | `christmas.css`     | Deep evergreen and warm cream, with cranberry and a little gold.                   |
 | `yellow-jacket.css` | Real black and strong yellow, with one thin band along the top edge.               |
 | `cyber.css`         | A terminal: near black, phosphor green, one monospace, sharp corners.              |
+| `dusk.css`          | The built-in look of the releases before the night palette: violet-grey and amber. |
 
 ## Switch
 
@@ -51,35 +52,40 @@ A theme sets variables in one `:root` block. It need not set all of them: what i
 
 | Variable              | What it is                                                       | Built-in                        |
 | --------------------- | ---------------------------------------------------------------- | ------------------------------- |
-| `--color-ink-950`     | The ground of a field, and of the darkest places                 | `#090b18`                       |
-| `--color-ink-900`     | The ground of the page                                           | `#0e1022`                       |
-| `--color-ink-850`     | The ground of the rail                                           | `#11142b`                       |
-| `--color-ink-800`     | The ground of a panel and of what floats                         | `#161936`                       |
-| `--color-ink-700`     | A chosen row, and a thing under the pointer                      | `#1d2143`                       |
-| `--color-ink-600`     | A raised part of a chosen thing                                  | `#262b52`                       |
-| `--color-line`        | A line between things                                            | `#2b3055`                       |
-| `--color-line-strong` | The border of a field                                            | `#3a416c`                       |
-| `--color-fg`          | Text                                                             | `#ecedf6`                       |
-| `--color-muted`       | Quieter text                                                     | `#a3a7c7`                       |
-| `--color-faint`       | The quietest text, and the border of a checkbox                  | `#6f74a0`                       |
-| `--color-accent`      | The main button, the chosen tab, links to act on, the focus ring | `#f2b84b`                       |
-| `--color-accent-hi`   | The main button under the pointer                                | `#ffcd70`                       |
-| `--color-accent-ink`  | Text on the accent                                               | `#1a1722`                       |
-| `--color-info`        | Running, and links to read                                       | `#9b9fff`                       |
-| `--color-ok`          | Done                                                             | `#4fd18b`                       |
-| `--color-bad`         | Failed, and an error                                             | `#ffa1a9`                       |
-| `--color-warn`        | Waiting, and a warning                                           | `#ffd37d`                       |
+| `--color-ink-950`     | The ground of a field, and of the darkest places                 | `#05070f`                       |
+| `--color-ink-900`     | The ground of the page                                           | `#080c18`                       |
+| `--color-ink-850`     | The ground of the rail                                           | `#0b1120`                       |
+| `--color-ink-800`     | The ground of a panel and of what floats                         | `#101830`                       |
+| `--color-ink-700`     | A chosen row, and a thing under the pointer                      | `#182342`                       |
+| `--color-ink-600`     | A raised part of a chosen thing                                  | `#213058`                       |
+| `--color-line`        | A line between things                                            | `#22305a`                       |
+| `--color-line-strong` | The border of a field                                            | `#5d74b4`                       |
+| `--color-fg`          | Text                                                             | `#e9effc`                       |
+| `--color-muted`       | Quieter text                                                     | `#aab7d8`                       |
+| `--color-faint`       | The quietest text, and the border of a checkbox                  | `#8b99c2`                       |
+| `--color-accent`      | The main button, the chosen tab and the chosen thing             | `#8fdcff`                       |
+| `--color-accent-hi`   | The main button under the pointer                                | `#c3ecff`                       |
+| `--color-accent-ink`  | Text on the accent                                               | `#04141f`                       |
+| `--color-info`        | Running, and links to read                                       | `#a5b4ff`                       |
+| `--color-ok`          | Done                                                             | `#5fdcae`                       |
+| `--color-bad`         | Failed, and an error                                             | `#ff8592`                       |
+| `--color-warn`        | Waiting, and a warning                                           | `#f2cf9a`                       |
+| `--color-focus`       | The ring around what the keyboard is on                          | `--color-fg`                    |
+| `--color-link`        | Links                                                            | `--color-info`                  |
+| `--color-running`     | A step that runs                                                 | a mix of `--color-info`         |
 | `--font-sans`         | The font of the pages                                            | Inter                           |
 | `--font-mono`         | The font of names, code and logs                                 | JetBrains Mono                  |
 | `--font-display`      | The font of the name NightAgent and of large headings            | Space Grotesk                   |
 | `--radius-ctl`        | The corner of a button or a field                                | `6px`                           |
-| `--radius-panel`      | The corner of a panel                                            | `10px`                          |
-| `--radius-float`      | The corner of a dialog or a menu                                 | `14px`                          |
+| `--radius-panel`      | The corner of a panel                                            | `6px`                           |
+| `--radius-float`      | The corner of a dialog or a menu                                 | `6px`                           |
 | `--shadow-float`      | The shadow of what floats above the page                         | a dark shadow with a faint edge |
 
 `--radius-in` and `--radius-tight`, the corners of small things inside a control, follow `--radius-ctl` by themselves. Inter, JetBrains Mono and Space Grotesk come with NightAgent; any other font must be one that the computer of the reader has, because the pages load nothing from elsewhere.
 
-Keep it readable. In the themes of the release, every text colour has a contrast of at least 4.5:1 on every ground from `--color-ink-950` to `--color-ink-700`, the text on the accent too, and the border of a field and the focus ring have 3:1. The four states stay clearly apart from each other and from the accent, so that nobody takes a button for an error. The pages always say a state in words as well.
+The built-in values live in `web/src/tokens.css`, the one file that the classic pages, Moon and the sheep all read; `web/src/lib/theme/contrast.test.ts` checks the pairs of it that the pages draw: the text colours on the grounds `--color-ink-950` to `--color-ink-700`, on the tinted grounds in use and on the selection of the SQL editor, and the distance between the states.
+
+Keep it readable. In the themes of the release, every text colour has a contrast of at least 4.5:1 on every ground from `--color-ink-950` to `--color-ink-700`, the text on the accent too, and the border of a field and the focus ring have 3:1. The states and the accent stay clearly apart from each other (at least 0.10 in Oklab), so that nobody takes a button for an error. The pages always say a state in words as well.
 
 After the variables a file is ordinary CSS and can do more, as the flames of `hanukkah.css` and the band of `yellow-jacket.css` do. A rule of a theme wins over the styles of the pages without `!important`. A few styles are the exception: those of a checkbox, of the flow canvas, and what a page brings along when it is first opened. There the more specific selector decides, or `!important` as in `cyber.css`. The class names of the pages are not a promise and can change with a release; the variables stay. The pages allow pictures only from the file itself, as `url("data:image/svg+xml,…")`.
 

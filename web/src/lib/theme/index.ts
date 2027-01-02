@@ -4,8 +4,8 @@
 export type ThemeColors = { ground: string; panel: string; text: string; accent: string };
 export type Theme = { name: string; title: string; colors: ThemeColors; radius: string };
 
-/** The look without a theme, as app.css says it. */
-export const builtInTheme: Theme = { name: '', title: 'NightAgent', colors: { ground: '#0e1022', panel: '#161936', text: '#ecedf6', accent: '#f2b84b' }, radius: '6px' };
+/** The look without a theme, as tokens.css says it. */
+export const builtInTheme: Theme = { name: '', title: 'NightAgent', colors: { ground: '#080c18', panel: '#101830', text: '#e9effc', accent: '#8fdcff' }, radius: '6px' };
 
 const sheets = () => [...document.querySelectorAll<HTMLLinkElement>('link[data-theme-sheet]')];
 
