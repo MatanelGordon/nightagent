@@ -45,6 +45,8 @@ type scheduleError struct {
 	Fields    map[string]string `json:"fields,omitempty"`
 	Retryable bool              `json:"retryable"`
 	Status    int               `json:"-"`
+	// InUse is what uses the project, for project_in_use (projects_use.go).
+	InUse *projectUse `json:"in_use,omitempty"`
 }
 
 func (e *scheduleError) Error() string { return e.Message }

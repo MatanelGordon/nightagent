@@ -21,6 +21,8 @@ type projectItem struct {
 type projectStatus struct {
 	Folder string `json:"folder"`           // ok, missing, unreadable, replaced or unchecked
 	Branch string `json:"branch,omitempty"` // of a folder with a .git folder
+	// InUse is what uses the project. The answer to an add leaves it out.
+	InUse *projectUse `json:"in_use,omitempty"`
 }
 
 // projectFolderStatus is the word of status.folder for a state of
@@ -117,7 +119,7 @@ func (e *engine) getProject(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	w.Header().Set("ETag", projectTag(disk.Projects[i]))
-	respond(w, projectItems(r.Context(), disk.Projects[i:i+1])[0])
+	respond(w, e.withUse(projectItems(r.Context(), disk.Projects[i:i+1]))[0])
 }
 
 func projectNotFound() *scheduleError {
@@ -148,6 +150,18 @@ func projectItems(ctx context.Context, projects []project) []projectItem {
 	return items
 }
 
+// withUse adds to the items what uses them. Without a project it reads nothing.
+func (e *engine) withUse(items []projectItem) []projectItem {
+	if len(items) == 0 {
+		return items
+	}
+	uses := e.projectUsesNow()
+	for i := range items {
+		items[i].Status.InUse = uses.of(items[i].ID)
+	}
+	return items
+}
+
 // managedRootShown is where NightAgent would make the folder of a new project, as
 // the settings say, or "" when it cannot make one. It does not look at the disk.
 func managedRootShown(s *settings) string {
@@ -163,7 +177,7 @@ func (e *engine) projectsView(ctx context.Context, disk projectsDisk, show func(
 	root := managedRootShown(e.s)
 	e.mu.Unlock()
 	shown := slices.DeleteFunc(slices.Clone(disk.Projects), func(p project) bool { return !show(p) })
-	return map[string]any{"items": projectItems(ctx, shown), "machines": []string{}, "managed_root": root, "disk": nil, "issue": nil}
+	return map[string]any{"items": e.withUse(projectItems(ctx, shown)), "machines": []string{}, "managed_root": root, "disk": nil, "issue": nil}
 }
 
 // errNotSaved is what a change returns to leave the file as it is without
@@ -175,6 +189,12 @@ var errNotSaved = errors.New("nothing to save")
 // memory replaced. A save that fails leaves the list as it was, and the
 // fault of failProjects stops every later request until a restart.
 func (e *engine) changeProjects(action string, change func(projectsDisk) (projectsDisk, error)) (projectsDisk, error) {
+	return e.changeUnused(action, &projectGate{}, change)
+}
+
+// changeUnused is changeProjects for a change that can need a project to be unused:
+// then change sets gate, and the list is saved only if nothing uses that project.
+func (e *engine) changeUnused(action string, gate *projectGate, change func(projectsDisk) (projectsDisk, error)) (projectsDisk, error) {
 	e.projectSaves.Lock()
 	defer e.projectSaves.Unlock()
 	disk, err := e.projectsNow()
@@ -191,6 +211,17 @@ func (e *engine) changeProjects(action string, change func(projectsDisk) (projec
 	e.mu.Lock()
 	s := e.s
 	e.mu.Unlock()
+	if gate.id != "" {
+		refused, err := e.saveUnused(s, *gate, next)
+		if refused != nil {
+			return disk, refused
+		}
+		if err != nil {
+			e.failProjects(s, err, action) // it takes e.mu, which is free again
+			return disk, err
+		}
+		return next, nil
+	}
 	if err = writeProjects(s, next); err != nil {
 		e.failProjects(s, err, action)
 		return disk, err
@@ -278,7 +309,8 @@ type projectRemoval struct {
 }
 
 // removeProject marks the project removed and keeps its entry, so that its
-// ID is never used again. The folder is not touched.
+// ID is never used again. The folder is not touched. A project that something
+// uses, or can use, stays.
 func (e *engine) removeProject(w http.ResponseWriter, r *http.Request, id string) {
 	if err := projectAddressID(id); err != nil {
 		respondError(w, r, err)
@@ -303,7 +335,8 @@ func (e *engine) removeProject(w http.ResponseWriter, r *http.Request, id string
 		return
 	}
 	var gone project
-	disk, err := e.changeProjects("remove", func(disk projectsDisk) (projectsDisk, error) {
+	gate := &projectGate{}
+	disk, err := e.changeUnused("remove", gate, func(disk projectsDisk) (projectsDisk, error) {
 		i := slices.IndexFunc(disk.Projects, func(p project) bool { return p.ID == id && p.State != projectStateRemoved })
 		switch {
 		case i < 0:
@@ -317,7 +350,7 @@ func (e *engine) removeProject(w http.ResponseWriter, r *http.Request, id string
 		case files == "trash":
 			return disk, newScheduleError(http.StatusConflict, "not_managed", "NightAgent did not make this folder, so it does not move it to the trash. Send files keep.").at("files")
 		}
-		gone = disk.Projects[i]
+		gone, gate.id = disk.Projects[i], id
 		next := slices.Clone(disk.Projects)
 		next[i].State = projectStateRemoved
 		disk.Projects = next

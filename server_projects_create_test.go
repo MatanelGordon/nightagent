@@ -68,6 +68,7 @@ func TestProjectsAPICreate(t *testing.T) {
 		t.Errorf("added %+v", added)
 	}
 	listed := projectsList(t, e)
+	listed.Items[0].Status.InUse = nil // an add does not say it
 	if len(listed.Items) != 1 || !reflect.DeepEqual(listed.Items[0], added.projectItem) || response.Header().Get("ETag") != projectTag(added.project) {
 		t.Fatalf("listed %+v, added %+v", listed.Items, added)
 	}

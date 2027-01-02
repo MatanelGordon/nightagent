@@ -147,4 +147,77 @@ describe('removing a project', () => {
     expect(screen.queryByText(/cannot read the projects/)).not.toBeInTheDocument();
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
+  describe('when something uses the project', () => {
+    const uses = (extra: Record<string, unknown> = {}) => ({ runs: [{ run: '2027-01-02_0100', step: '01a-shop.md' }], queue: [{ id: 'q1', name: 'shop.md' }], schedules: [{ id: 'nightly', name: 'Nightly', enabled: false }], unknown: [], ...extra });
+    const inUse = (list: unknown) => json({ error: 'Shop site is used, so it was not removed.', code: 'project_in_use', retryable: false, in_use: list }, 409);
+
+    it('lists the runs, prompts and schedules under the error, and allows another try', async () => {
+      const fetcher = answers(tagged(shop), inUse(uses()), json({ items: [] }));
+      const { onremoved } = show();
+      await waitFor(() => expect(remove()).toBeEnabled());
+      const user = userEvent.setup();
+      await user.click(remove());
+      const error = await screen.findByText('Not removed: something still uses this project.');
+      const list = screen.getByText('Prompts in the chain');
+      expect(error.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(screen.getByText('Remove them, or choose another project for them.')).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: '01a-shop.md in 2027-01-02_0100' })).toHaveAttribute('href', '#step/2027-01-02_0100/01a-shop.md');
+      expect(screen.getByText('shop.md')).toBeInTheDocument();
+      expect(screen.getByText('Nightly (off)')).toBeInTheDocument();
+      expect(remove()).toBeEnabled();
+      await user.click(remove());
+      await waitFor(() => expect(onremoved).toHaveBeenCalled());
+      expect(fetcher).toHaveBeenCalledTimes(3);
+      expect(screen.queryByText('Nightly (off)')).not.toBeInTheDocument();
+    });
+
+    it('says of a canceled step that it has not stopped yet', async () => {
+      answers(tagged(shop), inUse(uses({ runs: [{ run: '2027-01-02_0100', step: '01a-shop.md', stopping: true }] })));
+      show();
+      await waitFor(() => expect(remove()).toBeEnabled());
+      await userEvent.setup().click(remove());
+      expect(await screen.findByText('Canceled steps that still work')).toBeInTheDocument();
+      expect(screen.getByText('Wait until they have stopped. If one does not stop, restart NightAgent.')).toBeInTheDocument();
+      expect(screen.queryByText('Runs')).not.toBeInTheDocument();
+    });
+
+    it('shows at most five of each kind and counts the rest', async () => {
+      const many = Array.from({ length: 8 }, (_, index) => ({ id: `q${index}`, name: `prompt-${index}.md` }));
+      answers(tagged(shop), inUse(uses({ queue: many })));
+      show();
+      await waitFor(() => expect(remove()).toBeEnabled());
+      await userEvent.setup().click(remove());
+      expect(await screen.findByText('prompt-4.md')).toBeInTheDocument();
+      expect(screen.queryByText('prompt-5.md')).not.toBeInTheDocument();
+      expect(screen.getByText('and 3 more')).toBeInTheDocument();
+    });
+
+    it('does not block Remove when the read already shows a use', async () => {
+      answers(tagged({ ...shop, status: { folder: 'ok', in_use: uses() } }));
+      show();
+      await waitFor(() => expect(remove()).toBeEnabled());
+    });
+
+    it('shows only the sentence when the answer has no list', async () => {
+      answers(tagged(shop), json({ error: 'The schedules cannot be read.', code: 'project_in_use', retryable: true }, 409));
+      show();
+      await waitFor(() => expect(remove()).toBeEnabled());
+      await userEvent.setup().click(remove());
+      expect(await screen.findByText('Not removed: The schedules cannot be read.')).toBeInTheDocument();
+      expect(screen.queryByText('Schedules')).not.toBeInTheDocument();
+    });
+
+    it('says what else is not known beside the list, and the whole sentence without one', async () => {
+      const unknown = ['The folder of the schedules cannot be read.'];
+      answers(tagged(shop), inUse(uses({ unknown })), inUse({ runs: [], queue: [], schedules: [], unknown }));
+      show();
+      await waitFor(() => expect(remove()).toBeEnabled());
+      const user = userEvent.setup();
+      await user.click(remove());
+      expect(await screen.findByText('Not removed: something still uses this project. The folder of the schedules cannot be read.')).toBeInTheDocument();
+      await user.click(remove());
+      expect(await screen.findByText('Not removed: Shop site is used, so it was not removed.')).toBeInTheDocument();
+      expect(screen.queryByText('Schedules')).not.toBeInTheDocument();
+    });
+  });
 });

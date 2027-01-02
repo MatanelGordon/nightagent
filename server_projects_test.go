@@ -57,10 +57,30 @@ func projectTagOf(t *testing.T, e *engine, id string) string {
 	return response.Header().Get("ETag")
 }
 
+var startsForRemoval sync.Mutex
+
 // deleteProject removes a project with the tag that it has now.
+// sendRemoval sends DELETE to a service, which knows its schedules: without them a
+// project counts as in use.
+func sendRemoval(t *testing.T, e *engine, path, body string, header func(*http.Request)) *httptest.ResponseRecorder {
+	t.Helper()
+	func() {
+		// Removals at the same time must not start them twice.
+		startsForRemoval.Lock()
+		defer startsForRemoval.Unlock()
+		e.mu.Lock()
+		started := e.recurring != nil
+		e.mu.Unlock()
+		if !started {
+			must(t, e.startRecurring())
+		}
+	}()
+	return send(e, "DELETE", path, body, header)
+}
+
 func deleteProject(t *testing.T, e *engine, id, body string) *httptest.ResponseRecorder {
 	t.Helper()
-	return send(e, "DELETE", "/api/projects/"+id, body, ifMatch(projectTagOf(t, e, id)))
+	return sendRemoval(t, e, "/api/projects/"+id, body, ifMatch(projectTagOf(t, e, id)))
 }
 
 // restarted closes the engine and starts another one on the same settings.
@@ -173,6 +193,7 @@ func TestProjectsAPIAddListDelete(t *testing.T) {
 		t.Errorf("the item has the key folder: %s", response.Body)
 	}
 	listed := projectsList(t, e)
+	listed.Items[0].Status.InUse = nil // an add does not say it
 	if len(listed.Items) != 1 || !reflect.DeepEqual(listed.Items[0], added) || listed.ETag == first.ETag || response.Header().Get("ETag") != projectTag(added.project) || projectTagOf(t, e, "shop-site") != projectTag(added.project) {
 		t.Fatalf("listed %+v, added %+v with %s", listed, added, response.Header().Get("ETag"))
 	}

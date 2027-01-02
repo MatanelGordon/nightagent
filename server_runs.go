@@ -127,6 +127,13 @@ func (e *engine) startDirectRun(ctx context.Context, input runsPostInput, agree 
 		e.noteStartError(trigger, err)
 		return nil, err
 	}
+	options := make([]overrides, len(candidates))
+	for i, candidate := range candidates {
+		options[i] = candidate.options
+	}
+	e.mu.Lock()
+	usable := e.projectsUsable(options...)
+	e.mu.Unlock()
 	empty := &queueState{Revision: newQueueRevision(), Chains: []string{}, Entries: []queueEntry{}}
 	build, err := e.buildQueueAdditions(empty, queueInput, candidates)
 	if err != nil {
@@ -148,6 +155,9 @@ func (e *engine) startDirectRun(ctx context.Context, input runsPostInput, agree 
 	defer e.mu.Unlock()
 	behind := e.slotOwner()
 	err = e.queueCandidatesKept(s, candidates, build.entries, ran)
+	if err == nil {
+		err = e.projectsGone(usable)
+	}
 	if err == nil && agree != nil {
 		if err = agree(items); err != nil {
 			return nil, err

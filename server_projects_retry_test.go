@@ -59,7 +59,7 @@ func TestProjectsRetryRefusals(t *testing.T) {
 			wantProjectsCode(t, send(e, "POST", "/api/projects/"+c.id+"/retry", c.body, change), c.status, c.code)
 		})
 	}
-	wantProjectsCode(t, send(e, "DELETE", "/api/projects/busy", "{}", ifMatch(projectTagOf(t, e, "busy"))), 409, "not_ready")
+	wantProjectsCode(t, sendRemoval(t, e, "/api/projects/busy", "{}", ifMatch(projectTagOf(t, e, "busy"))), 409, "not_ready")
 	if projectsFile(t, s) != before {
 		t.Error("a refusal changed the file")
 	}
