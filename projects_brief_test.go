@@ -151,14 +151,14 @@ func TestProjectBrief(t *testing.T) {
 func TestProjectBriefContextLimits(t *testing.T) {
 	t.Run("64 KiB are given", func(t *testing.T) {
 		b := newBriefShop(t, nil)
-		b.put(t, "docs/a.md", strings.Repeat("a", briefContextBytes-10))
+		b.put(t, "docs/a.md", strings.Repeat("a", briefContextBytes-10-len("a.mdb.md")))
 		b.put(t, "docs/b.md", strings.Repeat("b", 10))
 		brief, _ := b.read(t)
 		wantContext(t, brief, 0, "a.md", "b.md")
 	})
 	t.Run("one byte more is left out", func(t *testing.T) {
 		b := newBriefShop(t, nil)
-		b.put(t, "docs/a.md", strings.Repeat("a", briefContextBytes-10))
+		b.put(t, "docs/a.md", strings.Repeat("a", briefContextBytes-10-len("a.mdb.md")))
 		b.put(t, "docs/b.md", strings.Repeat("b", 11))
 		brief, _ := b.read(t)
 		wantContext(t, brief, 1, "a.md")
@@ -178,11 +178,26 @@ func TestProjectBriefContextLimits(t *testing.T) {
 		t.Setenv("BRIEF_TEST_TOKEN", "hush-4711")
 		shrinks := strings.Repeat("hush-4711\n", 100) // each [hidden] is one byte shorter
 		b.put(t, "docs/a.md", shrinks)
-		b.put(t, "docs/b.md", strings.Repeat("b", briefContextBytes-len(shrinks)+100))
+		b.put(t, "docs/b.md", strings.Repeat("b", briefContextBytes-len(shrinks)+100-len("a.mdb.md")))
 		brief, _ := b.read(t)
 		wantContext(t, brief, 0, "a.md", "b.md")
 		if got := brief.Context.Files[0].Bytes; got != len(shrinks) {
 			t.Errorf("bytes is %d, want the size of the file, %d", got, len(shrinks))
+		}
+	})
+	t.Run("long paths of empty files count", func(t *testing.T) {
+		b := newBriefShop(t, nil)
+		deep := strings.Repeat(strings.Repeat("n", 200)+"/", 10)
+		for i := range 50 {
+			b.put(t, fmt.Sprintf("docs/%s%d.md", deep, i), "")
+		}
+		brief, _ := b.read(t)
+		size := 0
+		for _, path := range contextPaths(brief) {
+			size += len(path)
+		}
+		if given := len(brief.Context.Files); size > briefContextBytes || given < 30 || given+brief.Context.LeftOut != 50 {
+			t.Errorf("%d files with %d bytes of paths, %d left out", given, size, brief.Context.LeftOut)
 		}
 	})
 	t.Run("top files before deep ones", func(t *testing.T) {

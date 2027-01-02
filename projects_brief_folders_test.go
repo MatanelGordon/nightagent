@@ -109,6 +109,16 @@ func TestProjectBriefSilent(t *testing.T) {
 		wantNoContext(t, brief, body, "no_answer")
 		wantRest(t, brief)
 	})
+	t.Run("the links of a context with a full path", func(t *testing.T) {
+		context := elsewhereFilled(t)
+		b := fullBrief(t, func(_ *settings, p *project) { p.Context = context })
+		shortProjectLook(t, limit)
+		heldGate(t, "home "+context)
+		brief, body := b.quickRead(t)
+		wantNoContext(t, brief, body, "no_answer")
+		wantScope(t, brief)
+		wantRest(t, brief)
+	})
 	t.Run("a client that went away gets no answer", func(t *testing.T) {
 		b := fullBrief(t, nil)
 		shortProjectLook(t, 30*time.Second)
@@ -210,6 +220,25 @@ func TestProjectBriefOtherFolder(t *testing.T) {
 			target := elsewhereFilled(t)
 			write(t, filepath.Join(target, "rules.md"), "never-this-text")
 			swappedFor(t, b.context, target)
+			brief, body := b.read(t)
+			wantNoContext(t, brief, body, "moved")
+			wantOut(t, body, "never-this-text")
+		})
+	}
+	for name, links := range map[string]int{"one link above": 1, "two links above": 2} {
+		t.Run("a full path through "+name+", and the project is a link", func(t *testing.T) {
+			b := fullBrief(t, func(_ *settings, p *project) {
+				above := p.Path
+				for range links {
+					link := filepath.Join(t.TempDir(), "alias")
+					linkOrSkip(t, above, link)
+					above = link
+				}
+				p.Context = filepath.Join(above, "docs")
+			})
+			target := resolvedFolder(t.TempDir())
+			write(t, filepath.Join(filled(t, filepath.Join(target, "docs")), "rules.md"), "never-this-text")
+			swappedFor(t, b.folder, target)
 			brief, body := b.read(t)
 			wantNoContext(t, brief, body, "moved")
 			wantOut(t, body, "never-this-text")

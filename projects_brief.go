@@ -19,7 +19,7 @@ import (
 // folder. Agents write in these folders, so nothing in them is trusted.
 
 const (
-	briefContextBytes  = 64 << 10 // the texts of the context files together, as they are sent
+	briefContextBytes  = 64 << 10 // the paths and texts of the context files together, as they are sent
 	briefContextFiles  = 200
 	briefEntries       = 200      // the names of the top folder
 	briefReadmeBytes   = 4 << 10  // the README as it is sent
@@ -284,7 +284,7 @@ func briefContextHome(ctx context.Context, p project) (home, why string) {
 	// context itself lead out of it again.
 	err := projectBriefLooks.answer(ctx, "home "+p.Context, func() error {
 		for path := p.Context; path != "/"; path = filepath.Dir(path) {
-			if real, err := filepath.EvalSymlinks(path); err == nil && in(real) {
+			if real, err := filepath.EvalSymlinks(path); err == nil && in(real) || linkLeads(path, in) {
 				return nil
 			}
 		}
@@ -294,6 +294,26 @@ func briefContextHome(ctx context.Context, p project) (home, why string) {
 		return "", "no_answer"
 	}
 	return found, ""
+}
+
+// linkLeads says whether a link at path names a place that is in, at once or
+// through more links. It sees the folder of the project by its name, also when
+// that is a link itself by now, and does not look at that folder, which can be on
+// a share that does not answer.
+func linkLeads(path string, in func(string) bool) bool {
+	for range 40 { // as many links as the system follows
+		target, err := os.Readlink(path)
+		if err != nil {
+			return false
+		}
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(filepath.Dir(path), target)
+		}
+		if path = filepath.Clean(target); in(path) {
+			return true
+		}
+	}
+	return false
 }
 
 // leadsToPrivate says that links lead from the written context to a folder that

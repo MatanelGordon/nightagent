@@ -398,7 +398,7 @@ The lists are never `null`. `context.problem`, `scope.problem` and `answers_skip
 
 | Part | Limit |
 | --- | --- |
-| `context.files` | 64 KiB of text in all, measured after secrets are hidden, and 200 files. A file is given whole or not at all: one that does not fit is left out, and a smaller one after it can still come. The top files come first, then the deeper ones, each by path. `bytes` is the size of the file. |
+| `context.files` | 64 KiB of paths and texts in all, measured after secrets are hidden, and 200 files. A file is given whole or not at all: one that does not fit is left out, and a smaller one after it can still come. The top files come first, then the deeper ones, each by path. `bytes` is the size of the file. |
 | `scope.entries` | 200 names from the folder of the project itself, sorted, a folder with `/` at the end. `more` counts the names beyond them. |
 | `scope.readme` | The first 4 KiB of the README, cut at a whole character, with `…` at the end when it was cut. It is `""` when there is none or it is not text. |
 | `recent` | The 20 newest steps that recorded the project, by the time they finished, else started, newest first. Steps that wait come after them. `title` is the first line of the prompt copy, and `""` when the copy was removed or cannot be read. `at` is the time the step finished, else started, else `null`. |

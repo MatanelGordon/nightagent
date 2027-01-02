@@ -277,7 +277,7 @@ func (w *briefWalk) read(ctx context.Context, hide hideSecrets) (briefContext, e
 		}
 		if len(given.Files) < briefContextFiles {
 			if file, ok := briefFileOf(w.root, seen, room, hide); ok {
-				given.Files, room = append(given.Files, file), room-len(file.Text)
+				given.Files, room = append(given.Files, file), room-len(file.Path)-len(file.Text)
 				continue
 			}
 		}
@@ -287,7 +287,8 @@ func (w *briefWalk) read(ctx context.Context, hide hideSecrets) (briefContext, e
 }
 
 // briefFileOf is the whole file, or false when it is no text, cannot be read or
-// has more than room bytes, before or after its secrets are hidden.
+// has more than room bytes, before its secrets are hidden or after that with
+// its path, which can be long too.
 func briefFileOf(root *os.Root, seen briefPath, room int, hide hideSecrets) (briefFile, bool) {
 	if seen.info.Size() > int64(room) {
 		return briefFile{}, false
@@ -297,7 +298,7 @@ func briefFileOf(root *os.Root, seen briefPath, room int, hide hideSecrets) (bri
 		return briefFile{}, false
 	}
 	file := briefFile{Path: hide(seen.path), Bytes: len(b), Text: hide(string(b))}
-	return file, len(file.Text) <= room
+	return file, len(file.Path)+len(file.Text) <= room
 }
 
 var (
