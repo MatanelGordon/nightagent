@@ -60,7 +60,9 @@ describe('Settings › Folders & history', () => {
     for (const key of ['share', 'inbox', 'scheduled', 'context', 'results', 'responses', 'logs', 'archive']) expect(row(key)).toHaveTextContent('Ready');
     expect(row('projects')).toHaveTextContent(`${data}/projects`);
     expect(row('projects')).toHaveTextContent('Not made yet');
-    expect(row('projects')).toHaveTextContent('No effect until NightAgent can make project folders.');
+    expect(row('projects')).toHaveTextContent('Where NightAgent makes the folders of new projects.');
+    expect(row('projects')).toHaveTextContent('A project keeps its full path');
+    expect(row('projects')).not.toHaveTextContent('No effect');
     expect(within(row('projects')).queryByRole('button', { name: /^Create/ })).toBeNull();
     expect(await screen.findByText('Now: 42 prompts from 12 runs, 1.3 MB.')).toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: 'History' })).toBeNull();

@@ -123,7 +123,13 @@ func TestProjectsEmptyRefusals(t *testing.T) {
 		"a link with its name": {body: plain, prepare: in(func(t *testing.T, folder string) {
 			must(t, os.Symlink(folder+"-nothing", filepath.Join(folder, "shop")))
 		}), status: 409, code: "folder_taken", field: "id"},
-		"a folder with files":       {body: plain, prepare: before(func(t *testing.T, folder string) { write(t, filepath.Join(folder, "mine.txt"), "mine") }), status: 503, code: "root_unavailable", says: "not empty"},
+		"a folder with files": {body: plain, prepare: before(func(t *testing.T, folder string) { write(t, filepath.Join(folder, "mine.txt"), "mine") }), status: 503, code: "root_unavailable", says: "not empty"},
+		"an empty folder that can only be read": {body: plain, prepare: before(func(t *testing.T, folder string) {
+			if os.Geteuid() == 0 {
+				t.Skip("root writes everywhere")
+			}
+			must(t, os.Chmod(folder, 0500))
+		}), status: 503, code: "root_unavailable", says: "may not read and write the projects folder"},
 		"a folder of another list":  {body: plain, prepare: before(func(t *testing.T, folder string) { markAnd(t, folder, 1) }), status: 503, code: "root_unavailable", says: "another NightAgent"},
 		"a mark that is lost":       {body: plain, prepare: in(func(t *testing.T, folder string) { must(t, os.Remove(filepath.Join(folder, projectsMark))) }), status: 503, code: "root_unavailable", says: "no hidden file"},
 		"a file in place of it all": {body: plain, prepare: func(t *testing.T, _ *engine, s *settings) { write(t, s.folder("projects"), "mine") }, status: 503, code: "root_unavailable", says: "is a file"},

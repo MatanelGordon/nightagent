@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"maps"
 	"os"
 	"strings"
@@ -122,5 +123,34 @@ func TestProjectsRetryTogether(t *testing.T) {
 	if a, b := <-codes, <-codes; a+b != 200+409 {
 		t.Errorf("the answers are %d and %d, want 200 and 409", a, b)
 	}
+	wantMade(t, s, "shop")
+}
+
+// When the save after the box of a Retry fails, the log names the Retry, and the
+// next start finishes the project.
+func TestProjectsRetrySaveFailure(t *testing.T) {
+	s := quietSettings(t, nil)
+	e := idleEngine(t, s)
+	works := failAtBoxStep(t, "work")
+	send(e, "POST", "/api/projects", emptyBody("shop", "Shop", nil), nil)
+	works()
+	got := captureEvents(t)
+	previous, saves := writeProjects, 0
+	t.Cleanup(func() { writeProjects = previous })
+	writeProjects = func(s *settings, disk projectsDisk) error {
+		if saves++; saves == 2 {
+			return errors.New("disk full")
+		}
+		return previous(s, disk)
+	}
+	wantProjectsCode(t, retryOf(t, e, "shop"), 500, "internal_error")
+	if failed := got.named("project.save_failed"); len(failed) != 1 || !is(failed[0], "action", "retry") {
+		t.Errorf("events: %+v", failed)
+	}
+	writeProjects = previous
+	if p := savedProject(t, s, "shop"); p.State != "creating" {
+		t.Errorf("the file has %+v", p)
+	}
+	servedAgain(t, e, s)
 	wantMade(t, s, "shop")
 }

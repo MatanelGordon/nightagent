@@ -143,9 +143,28 @@ describe('a new project in a new empty folder', () => {
     await user.click(empty());
     await user.type(name(), ' Shop ');
     await user.click(create());
-    await waitFor(() => expect(onfailed).toHaveBeenCalledWith('Shop', 'The projects folder does not answer. Try again from the list.'));
+    await waitFor(() => expect(onfailed).toHaveBeenCalledWith('Shop', 'The projects folder does not answer. Try again from the list.', 'shop'));
     expect(onadded).not.toHaveBeenCalled();
     expect(screen.queryByText(/Not created/)).not.toBeInTheDocument();
+  });
+
+  it('stays busy while the failure is being handled', async () => {
+    answers(refused(503, 'create_failed', 'The projects folder does not answer.'));
+    const onadded = vi.fn();
+    const onclose = vi.fn();
+    let done: () => void = () => undefined;
+    const onfailed = vi.fn(() => new Promise<void>((resolve) => { done = resolve; }));
+    const user = userEvent.setup();
+    render(NewProject, { onadded, onclose, onfailed, managedRoot: root });
+    await screen.findByRole('dialog', { name: 'New project' });
+    await user.click(empty());
+    await user.type(name(), 'Shop');
+    await user.click(create());
+    await waitFor(() => expect(onfailed).toHaveBeenCalled());
+    expect(screen.getByRole('button', { name: 'Creating…' })).toBeInTheDocument();
+    expect(name()).toBeDisabled();
+    done();
+    await waitFor(() => expect(name()).toBeEnabled());
   });
 
   it('keeps every other error in the sheet', async () => {

@@ -16,7 +16,7 @@
   export let onadded: (created: CreatedProject) => void | Promise<void>;
   export let onclose: () => void;
   // The service made the project as failed: it is in the list as not made. The sheet has nothing more to say.
-  export let onfailed: (name: string, message: string) => void | Promise<void> = () => undefined;
+  export let onfailed: (name: string, message: string, id: string) => void | Promise<void> = () => undefined;
   // The projects folder of the list. It is empty where NightAgent cannot make a folder.
   export let managedRoot = '';
 
@@ -87,7 +87,6 @@
     return found;
   }
   async function refused(reason: unknown) {
-    if (reason instanceof ProjectError && reason.code === 'create_failed') { await onfailed(name.trim(), reason.message); return; }
     const found = reason instanceof ProjectError ? refusedFields(reason) : {};
     if (Object.keys(found).length) { await show(found); return; }
     alert = `Not created: ${sentence(reason instanceof Error ? reason.message : String(reason))}`;
@@ -105,6 +104,8 @@
       const created = await createProject({ name: name.trim(), id, from: kind === 'empty' ? { kind: 'empty' } : { kind: 'folder', path: path.trim() }, ...(text ? { description: text } : {}) });
       await onadded(created);
     } catch (reason) {
+      // A project that was not made is handled by the list while the sheet stays busy, as for a project that was made.
+      if (reason instanceof ProjectError && reason.code === 'create_failed') { await onfailed(name.trim(), reason.message, id); return; }
       // The fields must be enabled again before the focus can go to one of them.
       saving = false;
       await refused(reason);

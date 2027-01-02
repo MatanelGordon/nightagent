@@ -342,8 +342,10 @@ const folderReplaced = "replaced"
 // look whether it is still that one.
 func lookAtProject(p project) folderFacts {
 	facts := lookAtFolder(p.Path)
-	if p.Managed && p.State == projectActive && projectFolderStatus(facts.state) == "ok" && checkMadeFolder(p) != nil {
-		facts.state = folderReplaced
+	if p.Managed && p.State == projectActive && projectFolderStatus(facts.state) == "ok" {
+		if state, err := lookAtMadeFolder(p); err != nil {
+			facts.state = state
+		}
 	}
 	return facts
 }

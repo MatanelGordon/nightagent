@@ -75,7 +75,7 @@ func (e *engine) addEmptyProject(w http.ResponseWriter, r *http.Request, s, pend
 	case dryRun:
 		respond(w, projectAdded{projectItem{project: wanted, Status: projectStatus{Folder: projectFolderStatus(folderMissing)}}, []string{}})
 	default:
-		e.makeProject(w, r, s, disk, wanted, started, http.StatusCreated)
+		e.makeProject(w, r, "add", s, disk, wanted, started, http.StatusCreated)
 	}
 }
 
@@ -125,7 +125,7 @@ func (e *engine) retryProject(w http.ResponseWriter, r *http.Request, id string)
 		refuseMake(w, r, err)
 		return
 	}
-	e.makeProject(w, r, s, disk, again, started, http.StatusOK)
+	e.makeProject(w, r, "retry", s, disk, again, started, http.StatusOK)
 }
 
 // refuseMake answers a create that saved nothing. The answer leaves out why the
@@ -186,13 +186,14 @@ func boxPlaceFree(root *os.Root, id string) error {
 }
 
 // makeProject makes the box of a project that was saved as creating, saves how
-// that went and answers. A client that goes away does not stop it.
-func (e *engine) makeProject(w http.ResponseWriter, r *http.Request, s *settings, disk projectsDisk, p project, started time.Time, status int) {
+// that went and answers. action names the request in the log. A client that goes
+// away does not stop it.
+func (e *engine) makeProject(w http.ResponseWriter, r *http.Request, action string, s *settings, disk projectsDisk, p project, started time.Time, status int) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), boxTime)
 	defer cancel()
 	place, failed := boxInTime(ctx, s, p.ID, func() (boxPlace, error) { return makeBoxIn(s, disk, p) })
 	ended := p.made(place, failed) // a create that is late still reads p
-	_, err := e.changeProjects("add", func(disk projectsDisk) (projectsDisk, error) {
+	_, err := e.changeProjects(action, func(disk projectsDisk) (projectsDisk, error) {
 		i := slices.IndexFunc(disk.Projects, func(q project) bool {
 			return q.ID == p.ID && q.State == projectCreating && q.Box != nil && q.Box.Token == p.Box.Token
 		})
@@ -268,6 +269,9 @@ func finishBoxIn(s *settings, disk projectsDisk, p project) (boxPlace, error) {
 		return boxPlace{}, err
 	}
 	defer func() { _ = root.Close() }()
+	if err = boxStep("start"); err != nil {
+		return boxPlace{}, err
+	}
 	inode, err := takeBox(root, p.ID, p.Box.Token)
 	if err != nil {
 		return boxPlace{}, errors.Join(err, clearStaging(root, stagingOf(p.Box.Token)))
@@ -304,7 +308,8 @@ func (e *engine) finishProjects() {
 	if len(ended) == 0 {
 		return
 	}
-	disk, err = e.changeProjects("start", func(disk projectsDisk) (projectsDisk, error) {
+	// A look that is late still reads disk, so the result has a name of its own.
+	saved, err := e.changeProjects("start", func(disk projectsDisk) (projectsDisk, error) {
 		for i, p := range disk.Projects {
 			if next, ok := ended[p.ID]; ok {
 				disk.Projects[i] = next
@@ -315,7 +320,7 @@ func (e *engine) finishProjects() {
 	if err != nil {
 		return // project.save_failed says it, and the next start tries again
 	}
-	for _, p := range disk.Projects {
+	for _, p := range saved.Projects {
 		failed, ok := causes[p.ID]
 		switch {
 		case ok && failed != nil:

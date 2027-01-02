@@ -101,10 +101,10 @@ The token is also stored in `projects.json`. A step in the project checks that t
 
 ### States
 
-| State      | Meaning                                                                                      |
-| ---------- | -------------------------------------------------------------------------------------------- |
-| `creating` | NightAgent is making the box. The list says "Being made".                                    |
-| `active`   | The box is made. Steps can work in `work/`.                                                  |
+| State      | Meaning                                                                                          |
+| ---------- | ------------------------------------------------------------------------------------------------ |
+| `creating` | NightAgent is making the box. The list says "Being made".                                        |
+| `active`   | The box is made. Steps can work in `work/`.                                                      |
 | `failed`   | The box could not be made. The list says "Not made". Nothing is lost: the entry and its ID stay. |
 
 A project that failed has **Try again**, in the list and on its page. It makes the box with the same token. If an earlier try that was slow finished meanwhile, Try again takes that box as it is. **Remove** also works on a failed project, and nothing on the disk is touched.
@@ -115,7 +115,7 @@ Removing a managed project leaves its box and its files where they are. Delete t
 
 ### When a step says `replaced`
 
-A step in a managed project fails with `project.unavailable` and the reason `replaced` when `work/` is another folder than the one NightAgent made, or the token file is gone or holds another token. The same word shows as **Not the same folder** in the list and on the page of the project. It can happen after a restored backup or a copy, or on a network share that gives new inode numbers when it is mounted again. The project is not used until the right folder is back, and a saved session is not dropped.
+A step in a managed project fails with `project.unavailable` and the reason `replaced` when `work/` is another folder than the one NightAgent made, or when the token file beside it is gone or holds another token. The list and the page of the project then say **Not the same folder**. When NightAgent may not read the box, or the disk gives an error, the reason is `denied` with the cause, and the page says **Cannot be opened**: that is a problem of access, so correct the access and leave the folder where it is. It can happen after a restored backup or a copy, or on a network share that gives new inode numbers when it is mounted again. The project is not used until the right folder is back, and a saved session is not dropped.
 
 If it cannot be put back: move the files you need elsewhere, remove the project, and add that folder as an existing folder.
 

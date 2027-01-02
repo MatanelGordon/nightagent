@@ -22,7 +22,9 @@
   let closed = false;
 
   $: shown = current ?? project;
-  $: keeps = shown.state === 'failed' ? 'none' : shown.managed ? 'managed' : 'folder';
+  // A project that was not made may still have its folder on the disk, for a try can end after its time or at a later stage.
+  const nothing = (item: Project) => item.state === 'failed' && item.status.folder === 'missing';
+  $: keeps = nothing(shown) ? 'none' : shown.managed ? 'managed' : 'folder';
   const text = (reason: unknown) => reason instanceof Error ? reason.message : String(reason);
   const isMissing = (reason: unknown) => reason instanceof ProjectError && reason.status === 404;
 
@@ -44,9 +46,10 @@
   async function remove() {
     if (!current || busy) return;
     busy = true; error = '';
-    const { id, name, state } = current;
+    const { id, name } = current;
+    const made = !nothing(current);
     try {
-      onremoved(await removeProject(id, tag), state === 'failed' ? `${name} was removed.` : `${name} was removed. Its folder is still there.`);
+      onremoved(await removeProject(id, tag), made ? `${name} was removed. Its folder is still there.` : `${name} was removed.`);
     } catch (reason) {
       if (isMissing(reason)) onstale(`${name} was already removed.`, 'info');
       else if (reason instanceof ProjectError && reason.status === 412) onstale(`${name} was changed somewhere else, so it was not removed.`, 'warning');

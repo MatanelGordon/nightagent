@@ -272,6 +272,17 @@ func TestProjectManagedReplaced(t *testing.T) {
 		"a broken token":       {"replaced", "replaced", func(t *testing.T, n *limitedNight) { write(t, token(n.folder), "x") }},
 		"no box in the list":   {"replaced", "replaced", entry(func(p *project) { p.Box = nil })},
 		"no inode in the list": {"replaced", "replaced", entry(func(p *project) { p.Box = &projectBox{Token: p.Box.Token} })},
+		"a token on a broken disk": {"denied", "unreadable", func(t *testing.T, _ *limitedNight) {
+			before := readBoxToken
+			t.Cleanup(func() { readBoxToken = before })
+			readBoxToken = func(*os.Root) (string, error) { return "", errors.New("the cause: the disk broke") }
+		}},
+		"a token of another account": {"denied", "unreadable", func(t *testing.T, n *limitedNight) {
+			if os.Geteuid() == 0 {
+				t.Skip("root opens everything")
+			}
+			must(t, os.Chmod(token(n.folder), 0))
+		}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			n := managedNight(t, nil)
@@ -285,8 +296,13 @@ func TestProjectManagedReplaced(t *testing.T) {
 				t.Errorf("the step is %s with the session %q, want %q", p.Status, p.Session, n.session)
 			}
 			failed := oneAbout(t, n.got, "project.unavailable", limitedStep)
-			if !is(failed, "why", c.why) || c.why == "replaced" && !strings.Contains(fieldText(failed.Data["err"]), "is not the one that NightAgent made") {
+			says := map[string]string{"replaced": "is not the one that NightAgent made", "denied": "could not check"}[c.why]
+			text := fieldText(failed.Data["err"])
+			if !is(failed, "why", c.why) || !strings.Contains(text, says) {
 				t.Errorf("the event: %+v", failed)
+			}
+			if c.why == "denied" && !strings.Contains(text, "the cause: the disk broke") && !strings.Contains(text, "permission denied") {
+				t.Errorf("the event does not have the cause: %s", text)
 			}
 			if got := workedIn(t); !slices.Equal(got, []string{n.folder}) {
 				t.Errorf("the harness worked in %v", got)

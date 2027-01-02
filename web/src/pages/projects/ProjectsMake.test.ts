@@ -107,6 +107,65 @@ describe('Try again in the list', () => {
   });
 });
 
+describe('the note that a project was not made', () => {
+  it('goes when a later try worked, in the list', async () => {
+    answers(json({ items: [failed] }), tagged(failed), refused(503, 'create_failed', 'The disk is full.'), json({ items: [failed] }), tagged(failed), json(made('active', 'ok')), json({ items: [made('active', 'ok')] }));
+    render(ProjectsSettings, { workdir: '' });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Try again to make Shop site' }));
+    await waitFor(() => expect(texts()).toEqual(['Shop site was not made: The disk is full.']));
+    await user.click(await screen.findByRole('button', { name: 'Try again to make Shop site' }));
+    await waitFor(() => expect(texts()).toEqual(['Shop site was made.']));
+  });
+
+  it('goes when a later try worked, on the page', async () => {
+    window.location.hash = '#project/shop';
+    answers(tagged(failed), tagged(failed), refused(503, 'create_failed', 'The disk is full.'), tagged(failed), tagged(failed), json(made('active', 'ok')), tagged(made('active', 'ok')));
+    render(ProjectPage);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(texts()).toEqual(['Shop site was not made: The disk is full.']));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Try again' })).toHaveAttribute('aria-disabled', 'false'));
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(texts()).toEqual(['Shop site was made.']));
+  });
+
+  it('is kept for each project, so the failure of a second one does not replace it', async () => {
+    const other = { ...failed, id: 'docs', name: 'Docs site' };
+    answers(json({ items: [failed, other] }), tagged(failed), refused(503, 'create_failed', 'The disk is full.'), json({ items: [failed, other] }), tagged(other), refused(503, 'create_failed', 'No room.'), json({ items: [failed, other] }));
+    render(ProjectsSettings, { workdir: '' });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Try again to make Shop site' }));
+    await waitFor(() => expect(texts()).toHaveLength(1));
+    await user.click(await screen.findByRole('button', { name: 'Try again to make Docs site' }));
+    await waitFor(() => expect(texts()).toEqual(expect.arrayContaining(['Shop site was not made: The disk is full.', 'Docs site was not made: No room.'])));
+  });
+
+  it('goes when the project is removed', async () => {
+    answers(json({ items: [failed] }), tagged(failed), refused(503, 'create_failed', 'The disk is full.'), json({ items: [failed] }), tagged(failed), json({ items: [] }));
+    render(ProjectsSettings, { workdir: '' });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Try again to make Shop site' }));
+    await waitFor(() => expect(texts()).toEqual(['Shop site was not made: The disk is full.']));
+    await user.click(await screen.findByRole('button', { name: 'Remove Shop site' }));
+    await user.click(await screen.findByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(texts()).toEqual(['Shop site was removed.']));
+  });
+});
+
+describe('a project that is being made', () => {
+  beforeEach(() => { window.location.hash = '#project/shop'; });
+
+  it('can be looked at again on its page', async () => {
+    answers(tagged(made('creating')), tagged(made('active', 'ok')));
+    render(ProjectPage);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Look again' }));
+    expect(await screen.findByRole('button', { name: 'Edit' })).toBeInTheDocument();
+    expect(screen.queryByText('NightAgent is making the folder.')).not.toBeInTheDocument();
+  });
+});
+
 describe('creating a project that is not made', () => {
   it('closes the sheet, reads the list again and says that it was not made', async () => {
     const fetcher = answers(json({ items: [], managed_root: '/home/night/projects' }), refused(503, 'create_failed', 'The projects folder does not answer.'), json({ items: [failed] }));
@@ -163,6 +222,18 @@ describe('the page of a project that is not made', () => {
     expect(await screen.findByRole('button', { name: 'Edit' })).toBeInTheDocument();
   });
 
+  it('keeps Try again disabled until the project is read again', async () => {
+    let finish: (response: Response) => void = () => undefined;
+    const fetcher = answers(tagged(failed), tagged(failed), json(made('active', 'ok')), new Promise<Response>((resolve) => { finish = resolve; }));
+    render(ProjectPage);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(4));
+    expect(screen.getByRole('button', { name: /Trying/ })).toHaveAttribute('aria-disabled', 'true');
+    finish(tagged(made('active', 'ok')));
+    await waitFor(() => expect(screen.queryByText('NightAgent could not make the folder.')).not.toBeInTheDocument());
+  });
+
   it('keeps the page and the button when the retry fails, and says why', async () => {
     answers(tagged(failed), tagged(failed), refused(503, 'create_failed', 'The projects folder does not answer.'), tagged(failed));
     render(ProjectPage);
@@ -189,6 +260,14 @@ describe('the page of a project that is not made', () => {
 });
 
 describe('removing a project that NightAgent made', () => {
+  it('says in the note that the folder is still there when a project that was not made has one', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => init?.method === 'DELETE' ? json({ items: [] }) : tagged(made('failed', 'ok'))));
+    const onremoved = vi.fn();
+    render(RemoveProject, { project: failed, onclose: vi.fn(), onremoved, onstale: vi.fn() });
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(onremoved).toHaveBeenCalledWith({ items: [] }, 'Shop site was removed. Its folder is still there.'));
+  });
+
   const show = (given: Project) => {
     vi.stubGlobal('fetch', vi.fn(async () => tagged(given)));
     render(RemoveProject, { project: given, onclose: vi.fn(), onremoved: vi.fn(), onstale: vi.fn() });
@@ -199,6 +278,13 @@ describe('removing a project that NightAgent made', () => {
     const dialog = await screen.findByRole('alertdialog');
     expect(dialog).toHaveTextContent('NightAgent forgets the name, description and defaults. Nothing was made, so there is no folder to keep. Old runs keep the name.');
     expect(dialog).not.toHaveTextContent('stays');
+  });
+
+  it('says that the folder stays when a project that was not made has a folder on the disk', async () => {
+    show(made('failed', 'ok'));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent('/home/night/projects/shop/work stays in the projects folder, exactly as it is.');
+    expect(dialog).not.toHaveTextContent('Nothing was made');
   });
 
   it('says that the folder stays in the projects folder for an active one', async () => {

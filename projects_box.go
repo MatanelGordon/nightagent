@@ -45,8 +45,8 @@ type boxError struct {
 
 func (e *boxError) Unwrap() error { return e.error }
 
-// boxStep is called after each point of a create. Tests replace it to stop or
-// to fail there.
+// boxStep is called after each point of a create, and before the start of the
+// service takes a box. Tests replace it to stop or to fail there.
 var boxStep = func(stage string) error { return nil }
 
 // newToken is 16 random bytes as small hex digits.
@@ -92,6 +92,10 @@ func readToken(root *os.Root, name string) (string, error) {
 	}
 	return token, nil
 }
+
+// readBoxToken returns the token of an open box. Tests replace it, because root
+// can read every file.
+var readBoxToken = func(box *os.Root) (string, error) { return readToken(box, boxToken) }
 
 // writeToken makes a new file with the token. The whole file is on the disk
 // when it ends, or there is no file.
@@ -182,7 +186,7 @@ func boxInode(root *os.Root, id, token string) (uint64, error) {
 	if err != nil {
 		return 0, err
 	}
-	found, err := readToken(box, boxToken)
+	found, err := readBoxToken(box)
 	switch {
 	case errors.Is(err, errMarkMissing), errors.Is(err, errMarkDamaged):
 		return 0, errBoxOther
@@ -218,6 +222,20 @@ func checkMadeFolder(p project) error {
 		err = errBoxOther
 	}
 	return err
+}
+
+// lookAtMadeFolder is nil when the folder of a managed project is the one that
+// NightAgent made. Else it returns the state of the folder with the cause: it is
+// replaced only when that is sure, and not when the look itself failed.
+func lookAtMadeFolder(p project) (state string, err error) {
+	err = checkMadeFolder(p)
+	switch {
+	case err == nil:
+		return "", nil
+	case errors.Is(err, errBoxOther), errors.Is(err, errBoxMissing):
+		return folderReplaced, err
+	}
+	return folderDenied, err
 }
 
 // placeStaging gives the staged box its name. A rename would replace an empty

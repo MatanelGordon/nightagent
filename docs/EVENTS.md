@@ -851,7 +851,7 @@ What to do: Bring the folder back or change the project, then press Retry.
 | Field | Meaning |
 |---|---|
 | `project` | The ID of the project. |
-| `why` | list_unreadable, unknown, removed, trashed, not_ready, machine (its folder is on another machine), ssh (the harness runs on another machine through nightagent-ssh), no_answer, missing, not_folder, denied, moved (the path leads to another folder now), own_folder (NightAgent uses the folder itself), replaced (the folder is not the one that NightAgent made for the project) or outside (the workdir leads out of the project). |
+| `why` | list_unreadable, unknown, removed, trashed, not_ready, machine (its folder is on another machine), ssh (the harness runs on another machine through nightagent-ssh), no_answer, missing, not_folder, denied (NightAgent may not open the folder, or could not check that it is the one that it made), moved (the path leads to another folder now), own_folder (NightAgent uses the folder itself), replaced (the folder is not the one that NightAgent made for the project) or outside (the workdir leads out of the project). |
 | `path` (optional) | The folder of the project, or the workdir in it. |
 | `err` | The full error text, at most 2,000 characters. |
 

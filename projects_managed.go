@@ -268,7 +268,11 @@ func checkFirstRoot(s, pending *settings, disk projectsDisk) (string, error) {
 		return "", newRootRefused(path, err)
 	}
 	defer func() { _ = root.Close() }()
-	if _, err = lacksFirstMark(root); err != nil {
+	missing, err := lacksFirstMark(root)
+	if missing {
+		err = syscall.Access(real, mayWrite) // the mark is still to be written
+	}
+	if err != nil {
 		return "", newRootRefused(path, err)
 	}
 	return real, nil

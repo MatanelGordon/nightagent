@@ -238,8 +238,8 @@ func checkedProjectFolder(s *settings, p project, workdir string) (projectPlace,
 		return projectPlace{}, &projectProblem{why: "own_folder", path: path, text: "its folder " + path + " is not allowed: " + reason}
 	}
 	if p.Managed {
-		if err := checkMadeFolder(p); err != nil {
-			return projectPlace{}, &projectProblem{why: "replaced", path: path, text: "its folder " + path + " is not the one that NightAgent made: bring that one back, with the folder around it"}
+		if problem := madeFolderProblem(p); problem != nil {
+			return projectPlace{}, problem
 		}
 	}
 	place := projectPlace{folder: real, inode: folderInode(real)}
@@ -252,6 +252,19 @@ func checkedProjectFolder(s *settings, p project, workdir string) (projectPlace,
 	}
 	place.folder = folder
 	return place, nil
+}
+
+// madeFolderProblem is why the folder of a managed project is not surely the one
+// that NightAgent made, or nil.
+func madeFolderProblem(p project) *projectProblem {
+	state, err := lookAtMadeFolder(p)
+	switch {
+	case err == nil:
+		return nil
+	case state == folderReplaced:
+		return &projectProblem{why: state, path: p.Path, text: "its folder " + p.Path + " is not the one that NightAgent made: bring that one back, with the folder around it"}
+	}
+	return &projectProblem{why: state, path: p.Path, text: "NightAgent could not check that its folder " + p.Path + " is the one that it made: " + err.Error()}
 }
 
 // ownFolderReason says which folder of NightAgent is in the way of the folder

@@ -41,7 +41,7 @@
     } catch (reason) { if (turn === asked) throw reason; }
   }
 
-  // The list is read once when the section opens. It does not change by itself, so the section does not ask again.
+  // The list is read once when the section opens. A project that is being made changes by itself, but a reload of the section is enough to see it.
   async function load() {
     loading = true;
     error = '';
@@ -73,17 +73,21 @@
     await closeNew();
   }
   // The service kept the project as not made. It is in the list with Try again, so the list is read again.
-  async function notMade(name: string, message: string) {
+  async function notMade(name: string, message: string, id: string) {
     await readAgain();
-    notify({ tone: 'error', text: `${name} was not made: ${sentence(message)}`, key: 'error:projects' });
+    notify({ tone: 'error', text: `${name} was not made: ${sentence(message)}`, key: notMadeKey(id) });
     await closeNew();
   }
+  // One key for each project: its note is answered by a later try, or by its removal, and no other project replaces it.
+  const notMadeKey = (id: string) => `error:project:${id}`;
+
   async function closeNew() {
     adding = false;
     await settle();
   }
 
   async function removed(next: ProjectList, note: string) {
+    if (removing) resolve(notMadeKey(removing.id));
     removing = null;
     show(next);
     notify({ tone: 'success', text: note, key: 'success:projects' });
@@ -114,13 +118,15 @@
       note = { tone: 'error', text: `${item.name} was not made: ${sentence(errorText(reason))}` };
     }
     await readAgain();
-    notify({ ...note, key: note.tone === 'error' ? 'error:projects' : 'success:projects' });
+    if (note.tone === 'success') resolve(notMadeKey(item.id));
+    notify({ ...note, key: note.tone === 'error' ? notMadeKey(item.id) : 'success:projects' });
     retrying = '';
     await settle();
   }
 
   // The list on the page is out of date: it is read again, and the note says what became of the removal.
   async function stale(outcome: string, tone: 'info' | 'warning') {
+    if (removing && tone === 'info') resolve(notMadeKey(removing.id));
     removing = null;
     if (await readAgain(outcome)) notify({ tone, text: tone === 'warning' ? `${outcome} The list is up to date now.` : outcome, key: 'success:projects' });
     await settle();

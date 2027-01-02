@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { notify } from '../../lib/notices';
+  import { notify, resolve } from '../../lib/notices';
   import { parseHash } from '../../lib/router';
   import Empty from '../../lib/ui/Empty.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
@@ -82,9 +82,10 @@
     } catch (reason) {
       note = { tone: 'error', text: `${name} was not made: ${sentence(reason instanceof Error ? reason.message : String(reason))}` };
     }
-    notify({ ...note, key: note.tone === 'error' ? 'error:projects' : 'success:projects' });
-    retrying = false;
     await lookAgain();
+    retrying = false;
+    if (note.tone === 'success') resolve(`error:project:${id}`);
+    notify({ ...note, key: note.tone === 'error' ? `error:project:${id}` : 'success:projects' });
   }
 
   async function saved(answer: SavedProject) {
@@ -117,13 +118,14 @@
       <h1 class="page-title [overflow-wrap:anywhere]">{project.name}</h1>
       <p class="mt-1 inline-flex items-center gap-2"><i class={`dot ${folder.tone}`}></i>{folder.label}</p>
       <p class="mt-1 break-all font-mono text-sm text-muted">{project.path}</p>
-      {#if project.state !== 'active'}<p class="mt-1 text-muted">State: {project.state}</p>{/if}
+      {#if !['active', 'creating', 'failed'].includes(project.state)}<p class="mt-1 text-muted">State: {project.state}</p>{/if}
     </div>{#if project.state === 'active'}<button type="button" class="btn" bind:this={editButton} on:click={() => editing = {}}>Edit</button>{/if}</header>
     {#if lookError}<Notice class="mt-4 break-words"><p>{lookError}</p><button slot="actions" type="button" class="btn" aria-disabled={looking} on:click={lookAgain}>{looking ? 'Reading…' : 'Read again'}</button></Notice>{/if}
     {#if project.state === 'failed'}
       <Notice class="mt-4"><p>NightAgent could not make the folder.</p><button slot="actions" type="button" class="btn" aria-disabled={retrying} on:click={tryAgain}>{retrying ? 'Trying…' : 'Try again'}</button></Notice>
     {:else if project.state === 'creating'}
-      <Notice class="mt-4" role="status"><p>NightAgent is making the folder.</p></Notice>
+      <Notice class="mt-4" role="status"><p>NightAgent is making the folder.</p>
+        <button slot="actions" type="button" class="btn" aria-disabled={looking} on:click={lookAgain}>{looking ? 'Looking…' : 'Look again'}</button></Notice>
     {:else if project.status.folder === 'replaced'}
       <Notice class="mt-4"><p>This is not the folder that NightAgent made. Prompts here fail until the right folder is back.</p>{#if looked}<p class="mt-1">NightAgent looked again just now.</p>{/if}
         <button slot="actions" type="button" class="btn" aria-disabled={looking} on:click={lookAgain}>{looking ? 'Looking…' : 'Look again'}</button></Notice>

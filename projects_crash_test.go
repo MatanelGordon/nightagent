@@ -309,6 +309,27 @@ func TestProjectStartWithoutRoot(t *testing.T) {
 		servedAgain(t, e, s)
 		wantMade(t, s, "shop") // the box is whole, so the next start takes it
 	})
+	t.Run("a late look", func(t *testing.T) {
+		s := stopAt(t, "sync")
+		shortBoxTime(t, 50*time.Millisecond)
+		release := make(chan struct{})
+		atBoxStep(t, func(stage string) error {
+			if stage == "start" {
+				<-release
+			}
+			return nil
+		})
+		e := idleEngine(t, s)
+		e.finishProjects() // the race detector sees what the look shares with the rest
+		if p := savedProject(t, s, "shop"); p.State != "failed" {
+			t.Errorf("the project is %+v", p)
+		}
+		close(release)
+		boxFree(t, s, "shop")
+		shortBoxTime(t, 10*time.Second)
+		servedAgain(t, e, s)
+		wantMade(t, s, "shop")
+	})
 	t.Run("a fault", func(t *testing.T) {
 		s := stopAt(t, "sync")
 		e := idleEngine(t, s)
