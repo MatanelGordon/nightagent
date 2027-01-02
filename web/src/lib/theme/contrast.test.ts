@@ -106,6 +106,16 @@ describe('the contrast of the palette', () => {
     expect(ratio(text, colour(selection[1]))).toBeGreaterThanOrEqual(4.5);
   });
 
+  // The line numbers are text on the editor ground, which is worked out from the palette as editor-theme.ts says.
+  it('the line number of the editor is at least 4.5 on the editor background', () => {
+    const entry = (name: string) => new RegExp(`'${name}': \\[mix\\('([\\w-]+)', (\\d+), '([\\w-]+)'\\), '([0-9A-F]{6})'\\]`).exec(editor) ?? [];
+    const [, first, share, second, fallback] = entry('editorLineNumber\\.foreground');
+    const [, groundA, groundShare, groundB] = entry('editor\\.background');
+    const ground = mix(colour(groundA), Number(groundShare), colour(groundB));
+    expect(ratio(mix(colour(first), Number(share), colour(second)), ground), 'the mix of the line number').toBeGreaterThanOrEqual(4.5);
+    expect(ratio(rgb(`#${fallback}`), ground), 'the fallback of the line number').toBeGreaterThanOrEqual(4.5);
+  });
+
   // One colour per meaning: the states and the accent must not look alike. The limit is that of a shipped theme.
   const states = ['info', 'ok', 'bad', 'warn', 'accent'];
   it.each(states.flatMap((a, i) => states.slice(i + 1).map((b) => [a, b])))('%s and %s are at least 0.10 apart in Oklab', (a, b) => {
