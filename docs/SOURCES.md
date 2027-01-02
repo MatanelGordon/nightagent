@@ -449,7 +449,9 @@ When a run starts, the log names each file that this start moved to `replaced`
 (`prompt.kept` with `why` `set_aside`; its `err` has the folder). Only a start
 that saves a run writes this record. When nothing runs in that start, or the
 start fails, the file is still kept in `.nightagent/replaced` and no event
-names it, so look into `.nightagent/replaced` after a crash even when the log
+names it. The same holds when the connection is lost while the start settles the
+earlier claims, when the source does not answer in time, and for a file that the
+start itself had claimed and could not give back. So look into `.nightagent/replaced` after a crash even when the log
 says nothing.
 
 A claimed file that changes while it is read, or between the comparison and its
