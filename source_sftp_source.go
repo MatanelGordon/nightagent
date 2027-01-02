@@ -70,7 +70,8 @@ func (s *sftpSource) with(ctx context.Context, do func(*sftpConn) error) error {
 			return errSFTPPoolConn
 		}
 		defer conn.use(ctx)()
-		return conn.problem(do(conn))
+		// What the server said passed conn.problem inside the operation.
+		return conn.ended(do(conn))
 	})
 	if err != nil && s.isClosed() && !errors.Is(err, errSFTPPoolClosed) {
 		// The call lost its connection to Close: that is why it ended.
@@ -79,7 +80,7 @@ func (s *sftpSource) with(ctx context.Context, do func(*sftpConn) error) error {
 	return s.poolProblem(err)
 }
 
-// sftpShortError is an error of the source with its text cut to what
+// sftpShortError is an error of the source with its text made into what
 // sftpDetail shows. The server shapes these texts (a status message can be
 // 256 KiB), and they are kept per file in the waiting list, in last_error and
 // in log records. What the error is (errors.Is and errors.As) stays.
@@ -91,12 +92,17 @@ type sftpShortError struct {
 func (e *sftpShortError) Error() string { return e.text }
 func (e *sftpShortError) Unwrap() error { return e.err }
 
-// sftpShort cuts the text of an error that leaves the source.
+// sftpShort makes the text of an error that leaves the source one line without
+// control characters and cuts it. An error whose text is that already stays as it is.
 func sftpShort(err error) error {
-	if err == nil || len(err.Error()) <= sftpDetailLimit {
+	if err == nil {
+		return nil
+	}
+	text := sftpDetail(err)
+	if text == err.Error() {
 		return err
 	}
-	return &sftpShortError{text: sftpDetail(err), err: err}
+	return &sftpShortError{text: text, err: err}
 }
 
 func (s *sftpSource) List(ctx context.Context) ([]sourceEntry, error) {

@@ -266,3 +266,11 @@ func (s *sftpPoolFakeSetup) tick(t *testing.T) {
 }
 
 func sftpPoolFakeNothing(context.Context, sftpPoolConn) error { return nil }
+
+// sftpPoolFakeLimit is the limit of a class in a state, or -1 when the class is not limited.
+func sftpPoolFakeLimit(class sftpPoolClassState) int {
+	if class.LimitedTo == nil {
+		return -1
+	}
+	return *class.LimitedTo
+}

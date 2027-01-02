@@ -43,7 +43,7 @@ func TestSFTPPoolHealthGivesWayToACallWithNothingOpen(t *testing.T) {
 				t.Fatalf("the health connection stayed open, or %d dials", s.dial.count())
 			}
 			state := s.pool.State()
-			if state.State != "limited" || state.Health.LimitedTo != 1 || state.Health.Idle != 0 || state.Health.LastError == "" {
+			if state.State != "limited" || sftpPoolFakeLimit(state.Health) != 0 || state.Health.Idle != 0 || state.Health.LastError == "" {
 				t.Fatalf("state after the health connection gave way: %+v", state)
 			}
 			if want := s.clock.Now().Add(time.Minute); !state.Health.RetryAt.Equal(want) {
@@ -150,7 +150,7 @@ func TestSFTPPoolRefusedSignInWithAConnectionOpenIsASessionLimit(t *testing.T) {
 		t.Fatalf("the write past the limit: %v", err)
 	}
 	state := s.pool.State()
-	if want := s.clock.Now().Add(time.Minute); state.State != "limited" || state.Write.LimitedTo != 1 || !state.Write.RetryAt.Equal(want) {
+	if want := s.clock.Now().Add(time.Minute); state.State != "limited" || sftpPoolFakeLimit(state.Write) != 0 || !state.Write.RetryAt.Equal(want) {
 		t.Fatalf("a refused sign in beside an open connection: %+v", state)
 	}
 	if !state.Read.RetryAt.IsZero() {

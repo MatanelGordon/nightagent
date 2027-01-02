@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 
 	"golang.org/x/crypto/ssh"
 )
@@ -193,12 +192,9 @@ func (s *sftpSource) poolProblem(err error) error {
 	return &sftpShortError{text: fmt.Sprintf("sources.%s: %s", s.config.ID, sentence), err: err}
 }
 
-// sftpPoolScrub is the text of an error in the state of the pool: one line,
-// without what the log scrubs, and 300 bytes at most.
-func sftpPoolScrub(err error) string {
-	text := oneLine(events.scrubber().line(err.Error()))
-	if len(text) > sftpDetailLimit {
-		text = strings.ToValidUTF8(text[:sftpDetailLimit-len("…")], "") + "…"
-	}
-	return text
-}
+// sftpPoolScrub is the text of an error in the state of the pool: one line and
+// 300 bytes at most. The text of the server passed sftpHide by now. The scrubber
+// of the log is left out here: it would also mask the words of NightAgent that
+// are the same as a secret, such as the ID of the source, and so show what the
+// secret is. The log itself scrubs every record.
+func sftpPoolScrub(err error) string { return sftpDetail(err) }

@@ -45,6 +45,7 @@ type sftpTestServer struct {
 
 	mu        sync.Mutex
 	password  string // the one password that signs in; empty: none does
+	refusal   string // what the server says when it opens no session
 	conns     []net.Conn
 	handlers  sftp.Handlers
 	config    *ssh.ServerConfig
@@ -177,7 +178,7 @@ func startSFTPTestServer(t *testing.T, allowed ssh.PublicKey) *sftpTestServer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := &sftpTestServer{HostKey: hostSigner.PublicKey(), OtherHostKey: otherSigner.PublicKey(), handlers: sftp.InMemHandler()}
+	server := &sftpTestServer{HostKey: hostSigner.PublicKey(), OtherHostKey: otherSigner.PublicKey(), refusal: "no more sessions", handlers: sftp.InMemHandler()}
 	configOf := func(host ssh.Signer) *ssh.ServerConfig {
 		config := &ssh.ServerConfig{
 			PublicKeyCallback: func(_ ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
@@ -243,6 +244,13 @@ func (s *sftpTestServer) SetPassword(password string) {
 	s.password = password
 }
 
+// SetRefusal chooses what the server says when it opens no session.
+func (s *sftpTestServer) SetRefusal(text string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refusal = text
+}
+
 // Drop closes every connection from the side of the server.
 func (s *sftpTestServer) Drop() {
 	s.mu.Lock()
@@ -292,7 +300,10 @@ func (s *sftpTestServer) serve(raw net.Conn, number, open int32) {
 			continue
 		}
 		if sftpTestFrom(&s.RefuseSessionFrom, number) {
-			_ = offered.Reject(ssh.ResourceShortage, "no more sessions")
+			s.mu.Lock()
+			text := s.refusal
+			s.mu.Unlock()
+			_ = offered.Reject(ssh.ResourceShortage, text)
 			continue
 		}
 		channel, channelRequests, err := offered.Accept()

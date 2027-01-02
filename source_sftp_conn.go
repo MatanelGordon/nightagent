@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"regexp"
+	"slices"
 	syncatomic "sync/atomic"
 	"time"
 
@@ -85,7 +86,7 @@ type sftpConn struct {
 	answers   *sftpBudget
 	gone      chan struct{} // closed when the transport ended
 	// secret is the password of the sign-in. The server knows it and can send
-	// it back in the text of a failure, so no error of the connection repeats it.
+	// it back in the text of a failure, so problem and Close look for it there.
 	secret string
 }
 
@@ -106,9 +107,21 @@ func (c *sftpConn) Close() error {
 // allow says how many bytes the next operation may receive.
 func (c *sftpConn) allow(bytes int64) { c.answers.left.Store(bytes) }
 
-// problem names why an operation failed: the end of the time and the byte
-// limit count before what the closed connection says.
+// problem is the error of one question to the server: why it failed (ended),
+// or the text of the server without the password. Every error of the client
+// goes through it before NightAgent puts its own words around it.
 func (c *sftpConn) problem(err error) error {
+	named := c.ended(err)
+	if errors.Is(named, errSFTPTooMuch) || errors.Is(named, errSFTPLate) {
+		return named
+	}
+	return sftpHide(named, c.secret)
+}
+
+// ended names the end of the time and the byte limit as the reason why an
+// operation failed: they count before what the closed connection says. It
+// hides nothing, so it is also for an error that holds words of NightAgent.
+func (c *sftpConn) ended(err error) error {
 	switch {
 	case err == nil:
 		return nil
@@ -119,7 +132,7 @@ func (c *sftpConn) problem(err error) error {
 	case c.ctx.Err() != nil:
 		return fmt.Errorf("%w: %w", errSFTPLate, c.ctx.Err())
 	}
-	return sftpHide(err, c.secret)
+	return err
 }
 
 // sftpBudget counts what the server sends and closes the connection at the limit.
@@ -140,11 +153,18 @@ func (b *sftpBudget) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// sftpHostKey parses the saved host key: one public key line and nothing else.
+// sftpHostKey parses the saved host key: one public key line and nothing else,
+// of a type that the fetch of a host key asks for too. A certificate ends when
+// it is renewed, and no connect asks for the other types.
 func sftpHostKey(id, line string) (ssh.PublicKey, error) {
 	key, _, _, rest, err := ssh.ParseAuthorizedKey([]byte(line))
 	if err != nil || len(bytes.TrimSpace(rest)) > 0 {
 		return nil, fmt.Errorf("sources.%s.host_key must be one public key line, such as ssh-ed25519 AAAA…", id)
+	}
+	for _, algorithm := range sftpHostKeyAlgorithms(key) {
+		if !slices.Contains(sftpFetchHostKeyAlgorithms(), algorithm) {
+			return nil, fmt.Errorf("sources.%s.host_key must be a plain host key of type Ed25519, ECDSA or RSA, not a certificate", id)
+		}
 	}
 	return key, nil
 }
@@ -166,9 +186,11 @@ func sftpHostKeyAlgorithms(key ssh.PublicKey) []string {
 // limit of its own: the call that uses it sets one (use).
 func sftpOpen(ctx context.Context, target sftpTarget) (*sftpConn, error) {
 	failed := func(step string, err error) (*sftpConn, error) {
-		// The server has the password by now and words its own refusal.
-		return nil, sftpHide(&sftpConnectError{step: step, err: err}, target.Password)
+		return nil, &sftpConnectError{step: step, err: err}
 	}
+	// The server words its own refusal, and from the sign-in on it has the
+	// password. Only its text is searched, not the sentence around it.
+	said := func(err error) error { return sftpHide(err, target.Password) }
 	if target.HostKey == nil {
 		return failed(sftpStepKey, fmt.Errorf("sources.%s.host_key is required", target.ID))
 	}
@@ -218,16 +240,16 @@ func sftpOpen(ctx context.Context, target sftpTarget) (*sftpConn, error) {
 			// The server proved the saved key and then stopped answering.
 			return failed(sftpStepSignIn, late())
 		case accepted.Load():
-			return failed(sftpStepSignIn, fmt.Errorf("sources.%s: sign in failed: %w", target.ID, sftpSignInError{err}))
+			return failed(sftpStepSignIn, fmt.Errorf("sources.%s: sign in failed: %w", target.ID, sftpSignInError{said(err)}))
 		case opening.Err() != nil:
 			return failed(sftpStepConnect, late())
 		case !greeting.ssh.Load():
 			// Something answered on the port, and it is not an SSH server.
-			return failed(sftpStepConnect, fmt.Errorf("sources.%s: %w: %w", target.ID, errSFTPNotSSH, err))
+			return failed(sftpStepConnect, fmt.Errorf("sources.%s: %w: %w", target.ID, errSFTPNotSSH, said(err)))
 		}
 		// The handshake ended before the server proved the saved key, such as
 		// a server that has only a key of another type.
-		return failed(sftpStepHostKey, fmt.Errorf("sources.%s.host_key: %w: %w", target.ID, errSFTPNoHostKey, err))
+		return failed(sftpStepHostKey, fmt.Errorf("sources.%s.host_key: %w: %w", target.ID, errSFTPNoHostKey, said(err)))
 	}
 	transport := ssh.NewClient(conn, channels, requests)
 	opened, err := sftpStart(transport)
@@ -239,7 +261,7 @@ func sftpOpen(ctx context.Context, target sftpTarget) (*sftpConn, error) {
 		if opening.Err() != nil {
 			return failed(sftpStepStart, late())
 		}
-		return failed(sftpStepStart, fmt.Errorf("sources.%s: the server did not start SFTP: %w", target.ID, err))
+		return failed(sftpStepStart, fmt.Errorf("sources.%s: the server did not start SFTP: %w", target.ID, said(err)))
 	}
 	if !stopOpening() {
 		_ = opened.Close()

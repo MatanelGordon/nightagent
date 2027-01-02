@@ -345,7 +345,7 @@ func TestSFTPPoolSessionLimit(t *testing.T) {
 	go func() { third <- s.pool.Do(context.Background(), sftpClassRead, sftpPoolFakeNothing) }()
 	sftpPoolFakeWait(t, "the third call waits for an open connection", func() bool { return s.pool.State().Read.Waiting == 1 })
 	state := s.pool.State()
-	if state.State != "limited" || state.Read.LimitedTo != 2 || state.Read.InUse != 2 || state.Read.LastError == "" {
+	if state.State != "limited" || sftpPoolFakeLimit(state.Read) != 2 || state.Read.InUse != 2 || state.Read.LastError == "" {
 		t.Fatalf("state at the limit: %+v", state)
 	}
 	if want := s.clock.Now().Add(time.Minute); !state.Read.RetryAt.Equal(want) {
@@ -381,7 +381,7 @@ func TestSFTPPoolSessionLimit(t *testing.T) {
 	if err := s.pool.Do(context.Background(), sftpClassRead, sftpPoolFakeNothing); err != nil {
 		t.Fatal(err)
 	}
-	if state := s.pool.State(); s.dial.count() != dials+2 || state.Read.LimitedTo != 0 || state.State != "ok" || s.dial.openNow(sftpClassRead) != 3 {
+	if state := s.pool.State(); s.dial.count() != dials+2 || sftpPoolFakeLimit(state.Read) != -1 || state.State != "ok" || s.dial.openNow(sftpClassRead) != 3 {
 		t.Fatalf("after the growth: %d dials, %+v", s.dial.count()-dials, state)
 	}
 	close(one)

@@ -102,15 +102,18 @@ func (p *sftpPool) do(ctx context.Context, class sftpConnClass, first bool, fn f
 	defer cancel(nil)
 	call, stop := context.WithTimeout(base, p.callTimeout)
 	defer stop()
+	afterYield := false // the health connection gave way to the last dial of this call
 	for attempt := 0; ; attempt++ {
 		lease, err := p.acquire(call, c, cancel, first || attempt > 0)
 		if err != nil {
 			return err
 		}
 		if lease.conn == nil {
+			lease.afterYield = afterYield
 			conn, err := p.dial(call, class)
 			again, err := p.dialled(call, lease, conn, err)
 			if err != nil {
+				afterYield = lease.gaveWay
 				if again && attempt < sftpPoolRequeues {
 					continue // the server allows no further connection: wait for an open one
 				}
@@ -143,13 +146,11 @@ func (p *sftpPool) leave() {
 	}
 }
 
-// staleLocked says whether a dial that just connected began before the host key changed or before
-// a refused sign in shut the gate. Such a connection is closed: it is no proof that the server is
-// the saved one, and only the one dial after the wait of the gate may open the gate again.
-func (p *sftpPool) staleLocked(lease *sftpPoolLease) bool {
-	shut := !p.gate.until.IsZero() && p.gate.lastRefused
-	return lease.epoch != p.epoch || (shut && lease.gateSeq != p.gate.seq)
-}
+// staleLocked says whether a dial that just connected began before the host key changed. Such a
+// connection is closed: it is no proof that the server is the saved one, and only the one dial after
+// the wait of the gate may open the gate again. A sign-in that another one refused meanwhile does not
+// make it stale: the same account signed in here, so the refusal was about places, and the wait ends.
+func (p *sftpPool) staleLocked(lease *sftpPoolLease) bool { return lease.epoch != p.epoch }
 
 // run calls fn and gives the slot back. A call that ended late has its connection closed under it.
 func (p *sftpPool) run(ctx context.Context, lease *sftpPoolLease, fn func(ctx context.Context, conn sftpPoolConn) error) (err error) {
@@ -227,7 +228,8 @@ func (p *sftpPool) classStateLocked(c *sftpPoolClass) sftpPoolClassState {
 		LastErrorAt:  c.lastErrorAt,
 	}
 	if c.limited {
-		state.LimitedTo = max(c.limit, 1)
+		limit := c.limit // a copy: the field is guarded by the mutex, the state is not
+		state.LimitedTo = &limit
 		state.RetryAt = c.growAt
 	}
 	if !p.gate.until.IsZero() {
