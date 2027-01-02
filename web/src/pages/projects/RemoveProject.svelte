@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import Dialog from '../../lib/ui/Dialog.svelte';
+  import Empty from '../../lib/ui/Empty.svelte';
   import { sentence } from './project-form';
   import { ProjectError, readProject, removeProject, type Project, type ProjectList } from './api';
 
@@ -56,7 +57,7 @@
 
 <Dialog title={`Remove ${shown.name} from NightAgent?`} {error} onclose={close}>
   <p class="mt-2 text-muted">NightAgent forgets the name, description and defaults. <span class="break-all font-mono">{shown.path}</span> stays exactly as it is. Old runs keep the name.</p>
-  {#if reading}<p class="mt-3 text-muted" role="status">Reading the project…</p>
+  {#if reading}<Empty title="Reading the project…" state="loading" />
   {:else if readError}<div class="mt-3 rounded-panel border border-bad/40 bg-bad/10 p-3" role="alert"><p class="break-words text-bad">{readError}</p><button type="button" class="btn mt-3" on:click={read}>Try again</button></div>{/if}
   <svelte:fragment slot="actions"><button type="button" class="btn" data-autofocus disabled={busy} on:click={close}>Keep the project</button><button type="button" class="btn-danger" disabled={busy || reading || !current} on:click={remove}>{busy ? 'Removing…' : 'Remove'}</button></svelte:fragment>
 </Dialog>
