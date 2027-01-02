@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { chosenInterface, interfaceAddress, interfaceKey, rememberInterface, storedInterface, switchInterface } from './index';
+import { chosenInterface, interfaceAddress, interfaceKey, mountedInterface, rememberInterface, showInterface, storedInterface, switchInterface } from './index';
 
 describe('chosenInterface', () => {
   it('is classic with nothing said', () => {
@@ -90,13 +90,50 @@ describe('interfaceAddress', () => {
 });
 
 describe('switchInterface', () => {
-  it('remembers, then loads the other address', () => {
+  // A window that writes down what happens to it. Its events are real, its page never goes by itself.
+  function fakeWindow() {
     const order: string[] = [];
-    const browser = {
+    const browser = Object.assign(new EventTarget(), {
       localStorage: { setItem: (k: string, v: string) => order.push(`set ${k}=${v}`) },
-      location: { pathname: '/', search: '?ui=classic', hash: '#prompts', assign: vi.fn((to: string) => order.push(`go ${to}`)) }
-    } as unknown as Window;
+      location: { pathname: '/', search: '?ui=classic', hash: '#prompts', assign: vi.fn((to: string) => { order.push(`go ${to}`); browser.dispatchEvent(new Event('beforeunload')); }) }
+    });
+    return { browser: browser as unknown as Window, order, send: (name: string) => browser.dispatchEvent(new Event(name)) };
+  }
+
+  it('loads the other address, and remembers the choice when the page goes', () => {
+    const { browser, order, send } = fakeWindow();
     switchInterface('moon', browser);
-    expect(order).toEqual([`set ${interfaceKey}=moon`, 'go /?ui=moon#prompts']);
+    expect(order).toEqual(['go /?ui=moon#prompts']);
+    send('pagehide');
+    expect(order).toEqual(['go /?ui=moon#prompts', `set ${interfaceKey}=moon`]);
+    send('pagehide'); // the page came back from the cache of the browser and goes again
+    expect(order).toHaveLength(2);
+  });
+
+  it('does not remember a cancelled switch, also not when the page goes later for another reason', () => {
+    const { browser, order, send } = fakeWindow();
+    switchInterface('moon', browser); // the person chose to stay
+    send('beforeunload'); // later: a reload, or the tab is closed
+    send('pagehide');
+    expect(order).toEqual(['go /?ui=moon#prompts']);
+  });
+
+  it('remembers only the last of several attempts', () => {
+    const { browser, order, send } = fakeWindow();
+    switchInterface('moon', browser);
+    switchInterface('classic', browser);
+    send('pagehide');
+    expect(order.filter((entry) => entry.startsWith('set'))).toEqual([`set ${interfaceKey}=classic`]);
+  });
+});
+
+describe('mountedInterface', () => {
+  it('is classic until the page shows Moon mode, whatever is stored', () => {
+    rememberInterface('moon');
+    expect(mountedInterface()).toBe('classic');
+    showInterface('moon');
+    expect(mountedInterface()).toBe('moon');
+    showInterface('classic');
+    window.localStorage.clear();
   });
 });
