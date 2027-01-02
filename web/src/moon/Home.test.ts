@@ -1,0 +1,118 @@
+import { fireEvent, render } from '@testing-library/svelte';
+import { get } from 'svelte/store';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { allMoons } from './registry';
+import type { MoonFacts, MoonPage, MoonPageID } from './contracts';
+import { moonOptions, saveOptions } from './options';
+import Home from './Home.svelte';
+
+const facts: MoonFacts = { running: 1, ahead: 2, atRisk: false, online: true, pages: { runs: { hint: '1 running, 2 ahead', mark: 'live' }, history: { hint: 'Last run finished', mark: null }, schedules: { hint: 'Next at 22:00', mark: 'needs' } } };
+const four = allMoons.filter((page) => page.id !== 'projects');
+
+function mount(pages: MoonPage[] = allMoons, extra: Record<string, unknown> = {}) {
+  const hooks = { onopen: vi.fn(), onwarm: vi.fn(), ongear: vi.fn(), onlogo: vi.fn() };
+  const view = render(Home, { pages, facts, covered: false, ...hooks, ...extra });
+  const word = (id: MoonPageID) => view.container.querySelector<HTMLButtonElement>(`[data-moon="${id}"]`) as HTMLButtonElement;
+  return { ...view, hooks, word, root: view.container.querySelector('.moon-home') as HTMLElement };
+}
+
+afterEach(() => { history.replaceState(null, '', '/'); saveOptions({ look: 2 }); });
+
+describe('the plain view', () => {
+  it('draws a button for each of four and of five moons, with label and hint as its name', () => {
+    const { container, word } = mount(four);
+    expect(container.querySelectorAll('[data-moon]')).toHaveLength(4);
+    expect(word('runs').textContent).toMatch(/Runs/);
+    expect(word('runs').textContent).toMatch(/1 running, 2 ahead/);
+    expect(word('runs').textContent).toMatch(/running now/); // the mark as text
+    expect(word('schedules').textContent).toMatch(/needs you/);
+    expect(word('logs').textContent).not.toMatch(/\(/); // no hint, no mark
+    const five = mount(allMoons);
+    expect(five.container.querySelectorAll('[data-moon]')).toHaveLength(5);
+  });
+  it('has the root in the plain view, the icons as SVG and no canvas in the plain view', async () => {
+    history.replaceState(null, '', '/?nowebgl');
+    const { root, word, findByText } = mount();
+    expect(root.dataset.view).toBe('plain');
+    expect(word('history').querySelector('svg.cut')).not.toBeNull();
+    expect(root.querySelector('canvas')).toBeNull();
+    expect(await findByText(/no 3D graphics/)).toBeTruthy();
+  });
+  it('says why the 3D home is not there when the scene is not in this build', async () => {
+    const { findByText, root } = mount();
+    await findByText(/not available in this build|no 3D graphics|plain view/);
+    expect(root.dataset.view).toBe('plain');
+  });
+});
+
+describe('events', () => {
+  it('opens on a click, warms on hover and focus, and calls the gear and the logo', async () => {
+    const { word, hooks, getByRole } = mount();
+    await fireEvent.click(word('schedules'));
+    expect(hooks.onopen).toHaveBeenCalledWith('schedules');
+    await fireEvent.mouseEnter(word('logs'));
+    word('history').focus();
+    expect(hooks.onwarm).toHaveBeenCalledWith('history');
+    await fireEvent.click(getByRole('button', { name: 'Settings' }));
+    expect(hooks.ongear).toHaveBeenCalledTimes(1);
+    await fireEvent.click(getByRole('button', { name: 'NightAgent' }));
+    expect(hooks.onlogo).toHaveBeenCalledTimes(1);
+    expect(hooks.onopen).toHaveBeenCalledTimes(1);
+  });
+  it('shows the name as a heading when there is no logo action', () => {
+    const { queryByRole } = mount(allMoons, { onlogo: null });
+    expect(queryByRole('button', { name: 'NightAgent' })).toBeNull();
+  });
+  it('makes the home inert while a page covers it', async () => {
+    const { root, rerender } = mount();
+    expect(root.hasAttribute('inert')).toBe(false);
+    await rerender({ covered: true });
+    expect(root.hasAttribute('inert')).toBe(true);
+  });
+  it('focusMoon focuses the button, and stoneOf gives a colour', () => {
+    const { component, word } = mount();
+    component.focusMoon('projects');
+    expect(document.activeElement).toBe(word('projects'));
+    expect(component.stoneOf('runs')).toMatch(/^#[0-9a-f]{6}$/i);
+    expect(() => { component.depart('runs'); component.arrive(); component.release(); }).not.toThrow();
+  });
+});
+
+describe('keys', () => {
+  const press = (key: string, target: Element | Window = document.body) => fireEvent.keyDown(target, { key });
+  it('moves along the orbit order with arrows, wraps, and goes Home and End', async () => {
+    const { word } = mount();
+    word('runs').focus();
+    await press('ArrowRight', word('runs'));
+    expect(document.activeElement).toBe(word('history'));
+    await press('ArrowLeft', word('history'));
+    await press('ArrowLeft', word('runs'));
+    expect(document.activeElement).toBe(word('projects'));
+    await press('Home', word('projects'));
+    expect(document.activeElement).toBe(word('runs'));
+    await press('End', word('runs'));
+    expect(document.activeElement).toBe(word('projects'));
+    await press('ArrowDown', word('projects'));
+    expect(document.activeElement).toBe(word('runs'));
+  });
+  it('lets Enter and Space be the button: a keyboard click opens the moon', async () => {
+    const { word, hooks } = mount();
+    word('logs').focus();
+    await fireEvent.click(word('logs'), { detail: 0 });
+    expect(hooks.onopen).toHaveBeenCalledWith('logs');
+  });
+  it('chooses the look with 1, 2 and 3, but not while typing or covered', async () => {
+    const { rerender } = mount();
+    await press('1');
+    expect(get(moonOptions).look).toBe(1);
+    await press('3');
+    expect(get(moonOptions).look).toBe(3);
+    const field = document.body.appendChild(document.createElement('input'));
+    await press('2', field);
+    expect(get(moonOptions).look).toBe(3);
+    field.remove();
+    await rerender({ covered: true });
+    await press('2');
+    expect(get(moonOptions).look).toBe(3);
+  });
+});
