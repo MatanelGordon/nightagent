@@ -55,10 +55,13 @@ func TestSFTPE2EQuiet(t *testing.T) {
 	restFor(t, 10*time.Minute)
 	ctx := context.Background()
 	const name = "quiet.md"
+	// fresh starts on an empty server, and empties it when the subtest ends: each
+	// one leaves a claim on purpose, which the next start would settle and report.
 	fresh := func(t *testing.T) (*sftpSource, *sftpConn) {
 		t.Helper()
 		src := sftpE2EQuietSource(t, host, port, keys)
 		sftpE2EClean(t, src)
+		t.Cleanup(func() { sftpE2EClean(t, src) })
 		return src, sftpE2EConn(t, src)
 	}
 	// take begins a start and claims what it lists.
