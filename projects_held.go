@@ -1,0 +1,264 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"sync"
+	"syscall"
+	"time"
+)
+
+// What keeps the folder of a project where it is. Nothing here moves, changes or
+// writes anything in the projects folder, and every doubt is a reason to stay.
+
+// The words of the reasons. They are stored and written as project.held, so none may
+// get another meaning.
+const (
+	heldNotManaged   = "not_managed"   // NightAgent did not make its folder
+	heldNotTemporary = "not_temporary" // it does not end by itself, and nobody asked
+	heldMachine      = "machine"       // its folder is on another machine
+	heldNotActive    = "not_active"
+	heldMark         = "mark" // the projects folder cannot be used
+	// These three are the words of measureWhy.
+	heldReplaced   = "replaced"
+	heldUnreadable = "unreadable"
+	heldSlow       = "time"
+
+	heldMounted = "mounted" // another disk or folder is mounted in its box
+	heldGit     = "git"     // there is a git repository, which nothing checks yet
+	heldInUse   = "in_use"
+	heldUnknown = "unknown" // what uses it cannot be known
+	heldBusy    = "busy"    // a download, push or clone works on its folder
+)
+
+// heldOrder is the order of the words in a check.
+var heldOrder = []string{
+	heldNotManaged, heldNotTemporary, heldMachine, heldNotActive, heldMark, heldReplaced, heldUnreadable, heldSlow,
+	heldMounted, heldGit, heldInUse, heldUnknown, heldBusy,
+}
+
+var (
+	errNotLooked    = errors.New("the folder of this project is not one that NightAgent looks at")
+	errBoxElsewhere = errors.New("the folder of the project is not in the projects folder of the settings")
+	errNoMounts     = errors.New("the list of mounted disks cannot be read")
+	errMayNotMove   = errors.New("NightAgent is stopping, or it cannot be sure of its queue, schedules, projects or runs")
+)
+
+// projectHold is one reason why the folder of a project must stay.
+type projectHold struct {
+	word  string
+	cause error // what could not be read or is not as it must be, for the log, or nil
+}
+
+// projectCheck is what one look found. Without holds nothing was in the way at that
+// moment.
+type projectCheck struct {
+	holds []projectHold // each word once, in heldOrder
+	size  projectSize
+	print string // of the files, see projectWalk; empty after an error
+	err   error  // why the walk gave no size
+}
+
+func newProjectCheck(holds []projectHold, walk boxWalk) projectCheck {
+	check := projectCheck{size: walk.size, print: walk.print, err: walk.err}
+	for _, word := range heldOrder {
+		if i := slices.IndexFunc(holds, func(h projectHold) bool { return h.word == word }); i >= 0 {
+			check.holds = append(check.holds, holds[i])
+		}
+	}
+	return check
+}
+
+// words are the words of the holds, or nil.
+func (c projectCheck) words() []string {
+	var words []string
+	for _, hold := range c.holds {
+		words = append(words, hold.word)
+	}
+	return words
+}
+
+// notIn are the holds whose words are not among these.
+func (c projectCheck) notIn(words []string) []projectHold {
+	return slices.DeleteFunc(slices.Clone(c.holds), func(h projectHold) bool { return slices.Contains(words, h.word) })
+}
+
+// projectHeld returns every reason why the folder of a project must stay, and what
+// the walk of its box found. asked: the user wants it gone, so it need not be
+// temporary. The answer is true only for the moment of the look: whoever moves the
+// folder asks again under the locks. The caller holds no lock, because this reads
+// disks, and it takes recurring.files and then e.mu by itself. What uses the project
+// is looked at last, because that changes fastest.
+func (e *engine) projectHeld(p project, asked bool, clock func() time.Time) projectCheck {
+	holds, walk := p.heldByEntry(asked), boxWalk{err: errNotLooked}
+	if p.Managed && p.Box != nil && p.Box.Token != "" && p.Machine == "" {
+		var found []projectHold
+		found, walk = e.heldByDisk(p, clock)
+		holds = append(holds, found...)
+	}
+	return newProjectCheck(append(holds, e.heldByUse(p.ID)...), walk)
+}
+
+// heldByEntry are the reasons that the entry of the project gives by itself.
+func (p project) heldByEntry(asked bool) []projectHold {
+	var holds []projectHold
+	for _, reason := range []struct {
+		word  string
+		holds bool
+	}{
+		{heldNotManaged, !p.Managed || p.Box == nil || p.Box.Token == ""},
+		{heldNotTemporary, !asked && (p.Temporary == nil || checkTemporaryDays(p.Temporary) != nil)},
+		{heldMachine, p.Machine != ""},
+		{heldNotActive, p.State != projectActive},
+	} {
+		if reason.holds {
+			holds = append(holds, projectHold{word: reason.word})
+		}
+	}
+	return holds
+}
+
+// heldByDisk looks at the projects folder and at the box of the project, not longer
+// than a measurement may take.
+func (e *engine) heldByDisk(p project, clock func() time.Time) ([]projectHold, boxWalk) {
+	disk, err := e.projectsNow()
+	if err != nil {
+		return []projectHold{{heldUnknown, err}}, boxWalk{err: err}
+	}
+	e.mu.Lock()
+	s := e.s
+	e.mu.Unlock()
+	mounted := heldByMounts(filepath.Dir(p.Path)) // also when the walk hangs, as in a share that is gone
+	var place []projectHold
+	var walk boxWalk
+	if err = e.inMeasureTime(p, func(ctx context.Context) { place, walk = walkManaged(ctx, s, disk, p, clock) }); err != nil {
+		failed := boxWalk{err: err} // place and walk belong to the look, which can still run
+		return append(mounted, failed.holds()...), failed
+	}
+	return slices.Concat(mounted, place, walk.holds()), walk
+}
+
+// walkManaged walks the box in the projects folder of the settings, when that has the
+// mark of the list. Else that is a reason, and the box is walked where projects.json
+// says it is, as a measurement does.
+func walkManaged(ctx context.Context, s *settings, disk projectsDisk, p project, clock func() time.Time) ([]projectHold, boxWalk) {
+	root, err := openManagedRoot(s, disk)
+	if err != nil {
+		return []projectHold{{heldMark, err}}, walkPlaced(ctx, p, clock)
+	}
+	defer func() { _ = root.Close() }() // it was only read
+	if p.Path != filepath.Join(root.Name(), p.ID, boxWork) {
+		return []projectHold{{heldReplaced, errBoxElsewhere}}, walkPlaced(ctx, p, clock)
+	}
+	return nil, walkIn(ctx, root, p, clock)
+}
+
+// heldByMounts looks for a mount at the box or below it. The walk does not see each
+// one: a folder that is mounted from the same disk has the same device.
+func heldByMounts(box string) []projectHold {
+	mounts := mountPoints()
+	switch {
+	case len(mounts) == 0 && runtime.GOOS == "linux": // other systems have no such list
+		return []projectHold{{heldUnreadable, errNoMounts}}
+	case slices.ContainsFunc(mounts, func(m mountPoint) bool { return contains(box, m.Path) }):
+		return []projectHold{{word: heldMounted}}
+	}
+	return nil
+}
+
+// holds are the reasons that a walk found. What it saw before an error counts.
+func (w boxWalk) holds() []projectHold {
+	var holds []projectHold
+	switch {
+	case errors.Is(w.err, context.Canceled): // the service stops, which says nothing about the folder
+		holds = append(holds, projectHold{heldUnknown, w.err})
+	case w.err != nil:
+		holds = append(holds, projectHold{measureWhy(w.err), w.err})
+	}
+	if w.otherDisk {
+		holds = append(holds, projectHold{word: heldMounted})
+	}
+	if w.repository {
+		holds = append(holds, projectHold{word: heldGit})
+	}
+	return holds
+}
+
+// heldByUse looks at what uses the project, as surely as saveUnused does. The caller
+// does not hold e.mu.
+func (e *engine) heldByUse(id string) []projectHold {
+	schedules := e.holdSchedules()
+	defer schedules.release()
+	found := e.readProjectTexts()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.heldNow(id, found, schedules)
+}
+
+// heldNow are the reasons that can come at any moment: what uses the project, a
+// gate that is closed, and work on its folder. The caller holds the files of the
+// schedules and e.mu. Whoever moves the folder saves that in the same hold of e.mu.
+func (e *engine) heldNow(id string, found map[string]foundText, schedules heldSchedules) []projectHold {
+	uses := &projectUses{byID: map[string]*projectUse{}}
+	e.addAllUsers(uses, found, schedules)
+	var holds []projectHold
+	use := uses.of(id)
+	if len(use.Runs)+len(use.Queue)+len(use.Schedules) > 0 {
+		holds = append(holds, projectHold{word: heldInUse})
+	}
+	if len(use.Unknown) > 0 {
+		holds = append(holds, projectHold{heldUnknown, errors.New(firstThree(use.Unknown, " ", " There are %d more reasons."))})
+	}
+	if !e.projectsMayMove() {
+		holds = append(holds, projectHold{heldUnknown, errMayNotMove})
+	}
+	if e.busy[id] > 0 {
+		holds = append(holds, projectHold{word: heldBusy})
+	}
+	return holds
+}
+
+// projectWorks notes that a download, a push or a clone works on the folder of a
+// project, until done is called. Nothing does yet: each will register here. The
+// caller holds e.mu, and has checked in the same hold that the project may be used.
+// done takes e.mu itself, and a second call does nothing.
+func (e *engine) projectWorks(id string) (done func()) {
+	if e.busy == nil {
+		e.busy = map[string]int{}
+	}
+	e.busy[id]++
+	return sync.OnceFunc(func() {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		if e.busy[id]--; e.busy[id] == 0 {
+			delete(e.busy, id)
+		}
+	})
+}
+
+// walkDevice is the device that a name in a box is on, or 0 when the system does
+// not say. Tests replace it.
+var walkDevice = func(_ string, info fs.FileInfo) uint64 {
+	if stat, ok := info.Sys().(*syscall.Stat_t); ok {
+		return uint64(stat.Dev)
+	}
+	return 0
+}
+
+// checkBox is nil when the folder name in root is the box that NightAgent made: it
+// has the token, and the folder work in it has the inode.
+func checkBox(root *os.Root, name string, made *projectBox) error {
+	if made == nil || made.Inode == 0 {
+		return errBoxOther
+	}
+	inode, err := boxInode(root, name, made.Token)
+	if err == nil && inode != made.Inode {
+		err = errBoxOther
+	}
+	return err
+}

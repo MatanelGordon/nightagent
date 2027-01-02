@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
@@ -59,6 +60,9 @@ func (p project) countdown(now time.Time, warnDays int) projectCountdown {
 		if clock.failed() {
 			count.Held = append(count.Held, p.failedHeld())
 		}
+		if p.ended(now, warnDays) {
+			count.Held = append(count.Held, p.storedHeld()...)
+		}
 	}
 	if looked := p.lookedAt(); now.Sub(looked) > 2*clockDay {
 		count.Held = append(count.Held, "NightAgent has not looked at this project since "+heldTime(looked)+", so no new warning begins. Look in the service log for an error of the queue or the schedules, correct it, and restart NightAgent.")
@@ -88,7 +92,54 @@ func (p project) failedHeld() string {
 	case "replaced":
 		what, then = "The folder "+box+" was gone at "+at+", or it was not the one that NightAgent made for this project", "Bring the right folder back."
 	}
-	return what + ", so no new warning begins. " + then + " NightAgent tries again once a day."
+	return what + ", so no new warning begins. " + then + " NightAgent tries again at least once a day."
+}
+
+// storedHeld has a sentence for each word of the last look for what holds the
+// project. A word that failedHeld tells already, or that only a later release knows,
+// has none.
+func (p project) storedHeld() []string {
+	told := ""
+	if p.Clock.failed() {
+		told = cmp.Or(p.Clock.Why, heldUnreadable) // as failedHeld reads it
+	}
+	var sentences []string
+	for _, word := range p.Clock.Held {
+		if sentence := p.heldSentence(word); sentence != "" && word != told {
+			sentences = append(sentences, sentence)
+		}
+	}
+	return sentences
+}
+
+// heldSentence says what held the project at the last look, and what to do, or ""
+// for a word that no sweep stores. It is read some time after that look.
+func (p project) heldSentence(word string) string {
+	box := filepath.Dir(p.Path)
+	what, then := "", ""
+	switch word {
+	case heldMark:
+		what, then = "it could not be sure that the folder "+filepath.Dir(box)+" is its own projects folder", "Check that its disk is mounted and that the setting folders.projects names the right folder. If you moved the folder, move the hidden file "+projectsMark+" with it."
+	case heldReplaced:
+		what, then = "the folder "+box+" was gone, was not the one that NightAgent made for this project, or was not in the projects folder of the settings", "Bring the right folder back. If you cannot, move the files that you need elsewhere and remove the project."
+	case heldUnreadable:
+		what, then = "it could not read all that it must know about the folder "+box, "Activity has the error. Check that NightAgent may read everything in the folder."
+	case heldSlow:
+		what, then = "the look at the folder "+box+" took too long", "Check that its disk answers, or move files that the project does not need out of it."
+	case heldMounted:
+		what, then = "another disk or folder was mounted in "+box, "Unmount it if the project is to end."
+	case heldGit:
+		what, then = "there was a git repository in the folder "+box, "NightAgent cannot check yet whether all work in it was pushed. If you do not need the project any more, save what you need, remove the project and delete the folder yourself."
+	case heldInUse:
+		what, then = "an unfinished run, a prompt in the Queue or a schedule used this project", "A schedule that is off counts too. Wait until the run ends, and choose another project for the prompts and schedules that name this one."
+	case heldUnknown:
+		what, then = "it could not tell whether something uses this project", "Activity has the cause. Correct it, and restart NightAgent if the cause says so."
+	case heldBusy:
+		what, then = "a download, a push or a clone worked in the folder of this project", "Wait until it has ended."
+	default:
+		return ""
+	}
+	return "When NightAgent last looked, " + what + ", so the project stays. " + then
 }
 
 func heldTime(at time.Time) string { return at.UTC().Format("2006-01-02 15:04 UTC") }
@@ -481,4 +532,14 @@ func emitProjectExpiring(p project, at time.Time, warnDays int) {
 func emitProjectMeasureFailed(p project, err error) {
 	events.emit(projectMeasureFailed, where{}, "The files of the temporary project "+p.Name+" could not be measured, so no new warning begins",
 		fields{"project": p.ID, "why": p.Clock.Why, "err": err})
+}
+
+// emitProjectHeld logs a reason that keeps a project whose time is over, and that was
+// saved.
+func emitProjectHeld(p project, hold projectHold) {
+	data := fields{"project": p.ID, "why": hold.word}
+	if hold.cause != nil {
+		data["problem"] = hold.cause.Error()
+	}
+	events.emit(projectHeldBy, where{}, "The time of the temporary project "+p.Name+" is over, and something keeps it. "+p.heldSentence(hold.word), data)
 }

@@ -165,6 +165,9 @@ type engine struct {
 	// projectTexts has the project that the text of a waiting step or prompt names,
 	// or "", so that a poll does not read the text again (projects_use.go); under mu.
 	projectTexts map[string]string
+	// busy counts the downloads, pushes and clones that work on the folder of a
+	// project, by its ID (projectWorks); under mu.
+	busy map[string]int
 
 	mu      sync.Mutex
 	s       *settings

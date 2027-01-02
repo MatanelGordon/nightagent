@@ -271,6 +271,16 @@ func TestProjectLifecycle(t *testing.T) {
 				c.e.mu.Unlock()
 			}, begun: 2, warned: true, trash: 7*day + time.Hour},
 		}},
+		"a start that is not zero, without a last activity": {steps: []clockStep{
+			{at: 5 * day, begun: 1, warned: true},
+			{at: 5*day + time.Hour, before: func(c *clockTest) {
+				c.warning(func(w *projectWarning) { w.At, w.Last = time.Unix(0, 0).UTC(), time.Time{} })
+				c.e.mu.Lock()
+				p := &c.e.projects.Projects[0]
+				p.Created, p.Edited, p.Clock.Newest = time.Time{}, time.Time{}, nil
+				c.e.mu.Unlock()
+			}, begun: 2, warned: true, trash: 7*day + time.Hour},
+		}},
 		"a start at the first limit": {steps: []clockStep{
 			{at: 5 * day, begun: 1, warned: true},
 			{at: 5*day + time.Hour, before: func(c *clockTest) {
@@ -514,8 +524,13 @@ func TestProjectSweepTouchesNothing(t *testing.T) {
 	addTestProject(t, c.e, "own", "Own", projectFolderIn(t, c.s, "own"))
 	before, tag := exactTree(t, c.s.folder("projects")), projectTagOf(t, c.e, "shop")
 	docs, own := savedProject(t, c.s, "docs"), savedProject(t, c.s, "own")
-	for _, at := range []time.Duration{0, 5 * day, 9 * day, 40 * day} {
-		c.sweep(at)
+	queuedOne(t, c.e, "cart.md", inShop, `"new_chain":true`)
+	c.sweep(0)
+	c.hours(5*day, 7*day+time.Hour) // the time is over at the end
+	c.sweep(9 * day)
+	c.sweep(40 * day)
+	if held := c.got.named("project.held"); len(held) == 0 || !is(held[0], "why", "in_use") {
+		t.Errorf("no sweep found a reason: %+v", held)
 	}
 	if !maps.Equal(before, exactTree(t, c.s.folder("projects"))) {
 		t.Error("a sweep changed the folders")
