@@ -17,6 +17,8 @@ regexes = [
   '''^keyed-secret-12345678$''',
   # logssecrets_test.go: a made-up secret of the service account's settings.
   '''^claude-env-secret-3141$''',
+  # projects_brief_safety_test.go (in the history): a made-up value of a variable whose name says secret.
+  '''^brief-env-secret-4711$''',
   # logssecrets_test.go: a made-up GitHub token, spelled out to prove that the log hides it.
   '''^ghp_LogSecretsTest0123456789abcdefABCDEF$''',
   # logsread_keystate_test.go: a made-up line of a key body, "…qwertyuiopzxcvbnm1234567890" in base64.
