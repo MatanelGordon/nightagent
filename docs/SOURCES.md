@@ -262,8 +262,10 @@ them. A name that starts with a dot is never listed as a prompt, so
   character or a backslash) stays. When the server does not list a file that
   was just copied, such as a server that stores names differently, nothing is
   removed in that folder and the copy reports it.
-- **A repeated copy** does not send a file again that is there with the same
-  size and is not older than the local one.
+- **A repeated copy** sends every file of the step again, also those that
+  arrived before. The 15-minute limit of a copy (see
+  [Published outputs](#published-outputs)) is fixed, so a very large step on a
+  slow link, which needs longer than that, is never copied completely.
 - **Deleting or renaming a prompt from the app** checks the prompt first; a new
   version that another program writes in the very instant between that check
   and the change can be lost or moved. Upload new versions under another name

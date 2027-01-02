@@ -12,18 +12,12 @@ import (
 	"io"
 	"io/fs"
 	"net"
-	"os"
 	"path"
-	"slices"
 	"strings"
 	"time"
 
 	"github.com/pkg/sftp"
 )
-
-// sftpCopiedBatch is how many files one call of the pool looks at, to find the
-// ones that an earlier try copied already.
-const sftpCopiedBatch = 50
 
 // sftpPublishFile is one file to copy: the folders below the answers folder
 // and then the name, each one path element.
@@ -36,8 +30,9 @@ type sftpPublishFile struct {
 // Publish copies the files of one step below the answers folder. Nothing
 // happens without an answers folder. A file that cannot be copied does not
 // stop the others; a lost connection, the end of the time or a closed source
-// stops the rest. The copy is safe to repeat, and a repeat does not send again
-// what has arrived.
+// stops the rest. The copy is safe to repeat, and a repeat sends every file
+// again. A file on the server with the same size and a later time can still have
+// an older text, since the two clocks can differ.
 func (s *sftpSource) Publish(ctx context.Context, out outputSet) error {
 	if s.outputs == "" || s.config.ReadOnly || (len(out.Files) == 0 && out.Folder == "") {
 		return nil
@@ -69,70 +64,20 @@ func (s *sftpSource) Publish(ctx context.Context, out outputSet) error {
 // copyFiles copies the files and notes in copied which of them are there. An
 // error ends the copy; what only one file has goes to problems.
 func (s *sftpSource) copyFiles(ctx context.Context, files []sftpPublishFile, copied map[string]bool, problems *sftpProblems) error {
-	for batch := range slices.Chunk(files, sftpCopiedBatch) {
-		if err := s.withWrite(ctx, func(conn *sftpConn) error { return sftpFindCopied(conn, s.outputs, batch, copied) }); err != nil {
+	for _, file := range files {
+		if err := ctx.Err(); err != nil {
 			return err
 		}
-		for _, file := range batch {
-			name := strings.Join(file.parts, "/")
-			if copied[name] {
-				continue
-			}
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			err := s.publishFile(ctx, file)
-			if err != nil {
-				err = fmt.Errorf("%s: %w", file.rel, err)
-				if sftpPublishStops(err) {
-					return err
-				}
-				problems.add(err)
-				continue
-			}
-			copied[name] = true
-		}
-	}
-	return nil
-}
-
-// sftpFindCopied notes which files are on the server already: a regular file of
-// the same size that is not older than the local one. A large step that did not
-// end within its time goes on from there at the next try, instead of sending
-// its first files again for ever. Whatever cannot be told is copied.
-func sftpFindCopied(conn *sftpConn, root string, files []sftpPublishFile, copied map[string]bool) error {
-	above, usable := "", false
-	for _, file := range files {
-		local, err := os.Lstat(file.local)
-		if err != nil || !local.Mode().IsRegular() {
-			continue // the copy says what is wrong with it
-		}
-		full, err := sftpBelow(root, file.parts...)
+		err := s.publishFile(ctx, file)
 		if err != nil {
-			continue
-		}
-		parent := file.parts[:len(file.parts)-1]
-		if joined := "/" + strings.Join(parent, "/"); joined != above {
-			err := sftpCheckFolders(conn, root, parent...)
-			if err != nil && sftpPublishStops(err) {
-				return err
-			}
-			above, usable = joined, err == nil
-		}
-		if !usable {
-			continue
-		}
-		conn.allow(sftpAnswerBytes)
-		info, err := conn.Lstat(full)
-		if err = conn.problem(err); err != nil {
+			err = fmt.Errorf("%s: %w", file.rel, err)
 			if sftpPublishStops(err) {
 				return err
 			}
+			problems.add(err)
 			continue
 		}
-		if info.Mode().IsRegular() && info.Size() == local.Size() && !info.ModTime().Before(local.ModTime()) {
-			copied[strings.Join(file.parts, "/")] = true
-		}
+		copied[strings.Join(file.parts, "/")] = true
 	}
 	return nil
 }
