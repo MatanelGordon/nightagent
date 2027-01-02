@@ -41,11 +41,13 @@ var feedKinds = map[string]feedKind{
 	"run.not_started":  {"start_failed", "error"},
 	"report.ready":     {"report_ready", "ready"},
 	// These only say that a run looks different now, for those who watch it.
-	"step.started":  {feedRunChanged, "running"},
-	"step.retrying": {feedRunChanged, "retrying"},
-	"step.requeued": {feedRunChanged, "queued"},
-	"run.paused":    {feedRunChanged, "paused"},
-	"run.resumed":   {feedRunChanged, "resumed"},
+	"step.started":         {feedRunChanged, "running"},
+	"step.folder_waiting":  {feedRunChanged, "running"},
+	"step.folder_answered": {feedRunChanged, "running"},
+	"step.retrying":        {feedRunChanged, "retrying"},
+	"step.requeued":        {feedRunChanged, "queued"},
+	"run.paused":           {feedRunChanged, "paused"},
+	"run.resumed":          {feedRunChanged, "resumed"},
 }
 
 // stepFailures are the ends of a step that leave its prompt without an answer.
