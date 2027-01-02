@@ -129,6 +129,7 @@ describe('ChainTab', () => {
   });
 
   it('keeps the buttons of the prompt sheet in sight on a phone, as a bar that a message box must stay above', async () => {
+    const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(121);
     const user = userEvent.setup();
     render(ChainTab, { props: { queue, next: closed } });
     await user.click(details());
@@ -144,7 +145,9 @@ describe('ChainTab', () => {
     expect(classes.filter((name) => /^(sticky|fixed|inset-|bottom-|z-)/.test(name))).toEqual([]);
     // What has the focus or is typed stops above the bar.
     expect(dialog).toHaveClass('max-tab:scroll-pb-[var(--bar)]');
-    expect(dialog.style.getPropertyValue('--bar')).toMatch(/^\d+px$/);
+    expect(dialog.style.getPropertyValue('--bar')).toBe('121px');
+    expect(row.previousElementSibling).toHaveStyle({ height: '121px' });
+    height.mockRestore();
   });
 
   it('counts every step it draws up to three, keeps the first view while the queue grows, and keeps a stored List', async () => {
