@@ -28,7 +28,7 @@ func (f *sftpPooledFake) Close(context.Context) error    { return nil }
 // and it blames the step that the health connection failed at.
 func TestSFTPCheckReadsTheLastTimedHealthRun(t *testing.T) {
 	fake := &sftpPooledFake{at: time.Now()}
-	src := &sftpSource{config: sourceConfig{ID: "drop"}, target: sftpTarget{ID: "drop", Timeout: time.Second}, pool: fake}
+	src := &sftpSource{config: sourceConfig{ID: "drop", ReadOnly: true}, target: sftpTarget{ID: "drop", Timeout: time.Second}, pool: fake}
 	ctx := context.Background()
 	if health := src.Check(ctx); !health.OK || len(health.Checks) != 4 || fake.ran != 0 {
 		t.Fatalf("Check = %+v after %d runs", health, fake.ran)
