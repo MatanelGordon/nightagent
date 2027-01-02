@@ -298,6 +298,29 @@ func TestProjectsSaveFailure(t *testing.T) {
 	}
 }
 
+// When only the sync after the rename failed, the file has the change already.
+// The request fails and the projects stop, and the next start reads the file.
+func TestProjectsSaveUnsynced(t *testing.T) {
+	s := quietSettings(t, nil)
+	e := idleEngine(t, s)
+	addTestProject(t, e, "shop", "Shop", projectFolderIn(t, s, "shop"))
+	previous := writeProjects
+	t.Cleanup(func() { writeProjects = previous })
+	writeProjects = func(s *settings, disk projectsDisk) error { return errors.Join(previous(s, disk), errUnsynced) }
+	got := captureEvents(t)
+	wantProjectsCode(t, send(e, "DELETE", "/api/projects/shop", "{}", ifMatch(projectTagOf(t, e, "shop"))), 500, "internal_error")
+	wantProjectsCode(t, send(e, "GET", "/api/projects/shop", "", nil), 503, "projects_unavailable")
+	failed := got.named("project.save_failed")
+	if len(failed) != 1 || !strings.Contains(fmt.Sprint(failed[0].Data["err"]), "the file was replaced") || len(got.named("project.removed")) != 0 {
+		t.Errorf("project.save_failed: %+v", failed)
+	}
+	writeProjects = previous
+	e = restarted(t, e, s)
+	if list := projectsList(t, e); len(list.Items) != 0 {
+		t.Errorf("after the restart: %+v", list.Items)
+	}
+}
+
 // Adds, removals and lists at the same time lose nothing.
 func TestProjectsConcurrentChanges(t *testing.T) {
 	s := quietSettings(t, nil)

@@ -249,8 +249,14 @@ func projectFolder(s, pending *settings, sent string) (string, string, error) {
 // unsafeOutputRune, but a brace is a letter of a folder name here.
 func unsafeProjectRune(r rune) bool { return r != '{' && r != '}' && unsafeOutputRune(r) }
 
-// projectLooks lets at most 32 folders of projects be looked at at a time, so
-// that the list never goes over the 64 keys of folderChecks.
+// projectChecks bounds the looks at folders of projects. It is not
+// folderChecks: a look that does not come back keeps its key there, so many
+// projects on a dead share would use up its 64 keys, and no folder of
+// Settings could be looked at. It has no limit of its own, because a folder
+// that is stuck is not looked at twice and the list has an end.
+var projectChecks = &folderGate{}
+
+// projectLooks lets at most 32 folders of projects be waited for at a time.
 var projectLooks = make(chan struct{}, 32)
 
 // lookAtProjectFolders looks at each folder by itself, for no longer than
@@ -263,14 +269,7 @@ func lookAtProjectFolders(ctx context.Context, paths []string) map[string]folder
 		wait.Add(1)
 		go func() {
 			defer wait.Done()
-			select {
-			case projectLooks <- struct{}{}:
-				defer func() { <-projectLooks }()
-			case <-ctx.Done():
-				found[i] = folderFacts{path: path, real: path, state: folderNoAnswer}
-				return
-			}
-			found[i] = lookAtFolders(ctx, []string{path})[path]
+			found[i] = lookAtProjectFolder(ctx, path)
 		}()
 	}
 	wait.Wait()
@@ -279,6 +278,23 @@ func lookAtProjectFolders(ctx context.Context, paths []string) map[string]folder
 		result[facts.path] = facts
 	}
 	return result
+}
+
+func lookAtProjectFolder(ctx context.Context, path string) folderFacts {
+	none := folderFacts{path: path, real: path, state: folderNoAnswer}
+	select {
+	case projectLooks <- struct{}{}:
+		defer func() { <-projectLooks }()
+	case <-ctx.Done():
+		return none
+	}
+	ctx, cancel := context.WithTimeout(ctx, folderCheckTime)
+	defer cancel()
+	var facts folderFacts
+	if projectChecks.answer(ctx, path, func() error { facts = lookAtFolder(path); return nil }) != nil {
+		return none // facts belongs to the look, which can still run
+	}
+	return facts
 }
 
 // overlapsOwn says which of NightAgent's own folders the folder real overlaps

@@ -356,7 +356,7 @@ func TestProjectsAPIOneDeadFolderAmongMany(t *testing.T) {
 	release, blocked := make(chan struct{}), make(chan struct{})
 	defer close(release)
 	go func() {
-		_ = folderChecks.answer(context.Background(), "check "+dead, func() error { close(blocked); <-release; return nil })
+		_ = projectChecks.answer(context.Background(), dead, func() error { close(blocked); <-release; return nil })
 	}()
 	<-blocked
 	for _, item := range projectsList(t, e).Items {
@@ -370,6 +370,43 @@ func TestProjectsAPIOneDeadFolderAmongMany(t *testing.T) {
 		if item.Status.Folder != want {
 			t.Errorf("%s has the folder %q, want %q", item.ID, item.Status.Folder, want)
 		}
+	}
+}
+
+// More folders that do not answer than folderChecks has keys leave the other
+// projects, an add and the folders of Settings as they are.
+func TestProjectsAPIManyDeadFolders(t *testing.T) {
+	const dead = 70
+	s := quietSettings(t, nil)
+	full, now := projectsDisk{Version: projectsVersion}, time.Now().UTC()
+	release := make(chan struct{})
+	defer close(release)
+	root := resolvedFolder(t.TempDir())
+	for i := range dead {
+		path, blocked := filepath.Join(root, fmt.Sprintf("dead%d", i)), make(chan struct{})
+		full.Projects = append(full.Projects, newProject(fmt.Sprintf("dead%d", i), "Dead", path, now))
+		go func() {
+			_ = projectChecks.answer(context.Background(), path, func() error { close(blocked); <-release; return nil })
+		}()
+		<-blocked
+	}
+	full.Projects = append(full.Projects, newProject("live", "Live", projectFolderIn(t, s, "live"), now))
+	must(t, writeProjects(s, full))
+	e := idleEngine(t, s)
+	limit := folderCheckTime
+	t.Cleanup(func() { folderCheckTime = limit })
+	folderCheckTime = 50 * time.Millisecond
+	for range 2 { // the second list meets the looks that the first left behind
+		items := projectsList(t, e).Items
+		if len(items) != dead+1 || items[0].Status.Folder != "unchecked" || items[dead].Status.Folder != "ok" {
+			t.Fatalf("%d items, the first %+v, the last %+v", len(items), items[0].Status, items[len(items)-1].Status)
+		}
+	}
+	folderCheckTime = limit
+	addTestProject(t, e, "more", "More", projectFolderIn(t, s, "more"))
+	share := folderPath(s, "share")
+	if facts := lookAtFolders(t.Context(), []string{share})[share]; facts.state == folderNoAnswer {
+		t.Error("the folders of projects used up the looks of Settings")
 	}
 }
 
@@ -410,7 +447,7 @@ func TestProjectsAPIAddBesideFolderWithoutAnswer(t *testing.T) {
 	release, blocked := make(chan struct{}), make(chan struct{})
 	defer close(release)
 	go func() {
-		_ = folderChecks.answer(context.Background(), "check "+shop, func() error { close(blocked); <-release; return nil })
+		_ = projectChecks.answer(context.Background(), shop, func() error { close(blocked); <-release; return nil })
 	}()
 	<-blocked
 	response := send(e, "POST", "/api/projects", projectBody("shop", "Shop", shop), nil)
