@@ -55,11 +55,13 @@ func TestSFTPYoungCopiedPromptThatChangesInTheReadStaysClaimed(t *testing.T) {
 			if err != nil || len(lost) != 0 || !changed {
 				t.Fatalf("Claim lost %+v, %v (changed: %t)", lost, err, changed)
 			}
-			wantLeft(t, src.Finish(ctx, lease, test.committed, entries))
+			left := src.Finish(ctx, lease, test.committed, entries)
 			if !test.committed {
+				wantLeft(t, left)
 				server.wantFiles(t, test.want...)
 				return
 			}
+			wantLeft(t, left, "1a-x.md claim_kept")
 			server.wantFiles(t, claim+"=the text")
 			if test.late != "" {
 				server.upload(t, claim, test.late)
@@ -73,20 +75,23 @@ func TestSFTPYoungCopiedPromptThatChangesInTheReadStaysClaimed(t *testing.T) {
 
 // An upload can have a claimed file open whose text ran already. What it writes
 // after a delete would be lost, so Begin leaves a file from just now alone. A
-// time that says nothing about the age would keep it for ever.
+// time that says nothing about the age would keep it for ever, so the age of the
+// run decides about that one.
 func TestSFTPYoungClaimIsNotDeletedByBegin(t *testing.T) {
-	quietFor(t, 30*time.Minute)
+	restFor(t, 30*time.Minute)
 	ctx := context.Background()
 	claim := sftpClaimPath("one", "night", "drop", sftpYoungName)
 	for _, test := range []struct {
 		what  string
 		shown time.Time
+		ran   time.Duration // the age of the run
 		stays bool
 	}{
-		{"from just now", time.Now().Add(-5 * time.Second), true},
-		{"old", time.Now().Add(-time.Hour), false},
-		{"in the future", time.Now().Add(48 * time.Hour), false},
-		{"without a time", time.Unix(0, 0), false},
+		{"from just now", time.Now().Add(-5 * time.Second), time.Hour, true},
+		{"old", time.Now().Add(-time.Hour), 0, false},
+		{"in the future", time.Now().Add(48 * time.Hour), time.Hour, false},
+		{"in the future, and the run is new", time.Now().Add(48 * time.Hour), 0, true},
+		{"without a time", time.Unix(0, 0), time.Hour, false},
 	} {
 		t.Run(test.what, func(t *testing.T) {
 			server := startSFTPClaimServer(t)
@@ -94,15 +99,15 @@ func TestSFTPYoungClaimIsNotDeletedByBegin(t *testing.T) {
 			sftpClaimStart(t, server.source(t, nil), "night", "one")
 			server.showTime(claim, test.shown)
 			src := server.source(t, nil)
-			lease, err := src.Begin(ctx, sftpClaimRan("next", "one", "night", "1a-x.md=the text"))
+			lease, err := src.Begin(ctx, sftpClaimRanAt(test.ran, "next", "one", "night", "1a-x.md=the text"))
 			must(t, err)
 			wantLeft(t, src.Finish(ctx, lease, false, nil))
 			if !test.stays {
 				server.wantFiles(t)
 				return
 			}
-			server.wantFiles(t, claim+"=the text")
-			server.showTime(claim, time.Now().Add(-time.Hour))
+			server.wantFiles(t, sftpMarkedFile+"=the text")
+			server.showTime(sftpMarkedFile, time.Now().Add(-time.Hour))
 			_, err = server.source(t, nil).Begin(ctx, sftpClaimRan("third", "one", "night", "1a-x.md=the text"))
 			must(t, err)
 			server.wantFiles(t)
@@ -132,106 +137,56 @@ func TestSFTPYoungClaimIsNotDeletedByBegin(t *testing.T) {
 	})
 }
 
-// The original of a copy is looked at again after the quiet time, so it normally
-// ends with its start. Whatever this second look meets, the start goes on.
-func TestSFTPYoungCopiedPromptIsLookedAtAgain(t *testing.T) {
+// The original of a copy from just now is claimed without a wait, so an upload can
+// still have it open when its start ends. Its text decides then as well.
+func TestSFTPYoungCopiedPromptAtFinish(t *testing.T) {
+	ctx := context.Background()
 	claim := sftpClaimPath("one", "night", "drop", sftpYoungName)
+	onOpen := func(do func(server *sftpClaimServer) error) func(*testing.T, *sftpClaimServer) {
+		return func(_ *testing.T, server *sftpClaimServer) {
+			server.onLook(func(method, name string) error {
+				if method == "Open" && name == claim {
+					return do(server)
+				}
+				return nil
+			})
+		}
+	}
 	for _, test := range []struct {
-		what string
-		// meanwhile comes in the wait, when the start holds no connection.
-		meanwhile func(t *testing.T, server *sftpClaimServer, cancel func())
-		lost      string
-		want      []string
+		what      string
+		meanwhile func(t *testing.T, server *sftpClaimServer)
+		left      []string
+		want      string
 	}{
-		{"nothing changes", nil, "", nil},
-		{"the rest comes", func(t *testing.T, server *sftpClaimServer, _ func()) {
+		{"nothing changes", func(*testing.T, *sftpClaimServer) {}, nil, sftpMarkedFile + "=the text"},
+		{"the rest comes", func(t *testing.T, server *sftpClaimServer) {
 			server.upload(t, claim, "the text and the rest")
-		}, sftpYoungName, []string{"/prompts/1a-x.md=the text and the rest"}},
-		{"only the time changes", func(_ *testing.T, server *sftpClaimServer, _ func()) {
+		}, []string{"1a-x.md changed"}, "/prompts/1a-x.md=the text and the rest"},
+		{"only the time changes", func(_ *testing.T, server *sftpClaimServer) {
 			server.showTime(claim, time.Now().Add(5*time.Second))
-		}, "", []string{claim + "=the text"}},
-		{"the read is refused", func(_ *testing.T, server *sftpClaimServer, _ func()) {
-			server.onLook(func(method, name string) error {
-				if method == "Open" && name == claim {
-					return sftp.ErrSSHFxPermissionDenied
-				}
-				return nil
-			})
-		}, "", []string{claim + "=the text"}},
-		{"the connection ends", func(_ *testing.T, server *sftpClaimServer, _ func()) {
-			server.onLook(func(method, name string) error {
-				if method == "Open" && name == claim {
-					server.Drop()
-				}
-				return nil
-			})
-		}, "", []string{claim + "=the text"}},
-		{"the start is stopped", func(_ *testing.T, _ *sftpClaimServer, cancel func()) { cancel() }, "", []string{claim + "=the text"}},
+		}, nil, sftpMarkedFile + "=the text"},
+		{"the read is refused", onOpen(func(*sftpClaimServer) error { return sftp.ErrSSHFxPermissionDenied }),
+			[]string{"1a-x.md changed"}, "/prompts/.nightagent/replaced/night/1a-x.md=the text"},
+		{"the connection ends", onOpen(func(server *sftpClaimServer) error { server.Drop(); return nil }),
+			[]string{"1a-x.md claim_kept"}, claim + "=the text"},
 	} {
 		t.Run(test.what, func(t *testing.T) {
-			quietFor(t, 1500*time.Millisecond)
+			quietFor(t, 10*time.Second)
+			restFor(t, 10*time.Minute)
 			server := startSFTPClaimServer(t)
 			src, lease, entries := sftpYoungCopied(t, server)
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
-			moved := make(chan struct{})
-			server.hook(nil, func(method, _, _ string) error {
-				if method == "PosixRename" {
-					server.before, server.after = nil, nil
-					close(moved)
-				}
-				return nil
-			})
-			type result struct {
-				lost []sourceEntry
-				err  error
+			began := time.Now()
+			lost, err := src.Claim(ctx, lease, entries)
+			if err != nil || len(lost) != 0 || time.Since(began) > 5*time.Second {
+				t.Fatalf("Claim lost %+v, %v after %s", lost, err, time.Since(began))
 			}
-			claimed := make(chan result, 1)
-			go func() {
-				lost, err := src.Claim(ctx, lease, entries)
-				claimed <- result{lost, err}
-			}()
-			<-moved
-			for src.PoolState().Write.InUse > 0 {
-				time.Sleep(time.Millisecond)
-			}
-			if test.meanwhile != nil {
-				test.meanwhile(t, server, cancel)
-			}
-			got := <-claimed
+			test.meanwhile(t, server)
+			left := src.Finish(ctx, lease, true, entries)
 			server.onLook(nil)
-			if names := sftpClaimNames(got.lost); got.err != nil || names != test.lost {
-				t.Fatalf("Claim lost %q, %v, want %q", names, got.err, test.lost)
-			}
-			taken := entries
-			if test.lost != "" {
-				taken = nil
-			}
-			wantLeft(t, src.Finish(context.Background(), lease, true, taken))
-			server.wantFiles(t, test.want...)
+			wantLeft(t, left, test.left...)
+			server.wantFiles(t, test.want)
 		})
 	}
-}
-
-// The start ends in the wait, which is also for a fresh prompt. That one stays in
-// the folder, and the original of the copy stays claimed.
-func TestSFTPYoungCopiedPromptStaysClaimedWhenTheWaitEnds(t *testing.T) {
-	quietFor(t, 20*time.Second)
-	server := startSFTPClaimServer(t)
-	server.put(t, sftpYoungName, "the text", "1b-new.md", "new")
-	server.fresh(sftpYoungName)
-	server.fresh("1b-new.md")
-	src, lease, entries := sftpQuietBegin(t, server)
-	for i := range entries {
-		entries[i].Copied = entries[i].Name == sftpYoungName
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer time.AfterFunc(500*time.Millisecond, cancel).Stop()
-	lost, err := src.Claim(ctx, lease, entries)
-	if names := sftpClaimNames(lost); err != nil || names != "1b-new.md" {
-		t.Fatalf("Claim lost %q, %v", names, err)
-	}
-	server.wantFiles(t, "/prompts/1b-new.md=new", sftpClaimPath("one", "night", "drop", sftpYoungName)+"=the text")
 }
 
 // Somebody saves another version between the read of a prompt and its claim. It

@@ -90,6 +90,7 @@ func TestSFTPClaimCopiedPromptRunsOnce(t *testing.T) {
 	}
 	t.Run("it is from just now, and the time limit is short", func(t *testing.T) {
 		quietFor(t, 10*time.Second)
+		restFor(t, 10*time.Minute)
 		server := startSFTPClaimServer(t)
 		server.put(t, "1a-x.md", "the text")
 		begin := sftpCopiedStarts(t, server, "1a-x.md", 5*time.Second)
@@ -129,9 +130,9 @@ func TestSFTPClaimCopiedPromptRunsOnce(t *testing.T) {
 	})
 }
 
-// An original from just now can still be open in an upload. Without the time to
-// look at it again it is not deleted at the end of its start, which is no
-// failure, and a later start compares it.
+// An original from just now can still be open in an upload. It has not rested, so
+// it is not deleted at the end of its start, which is no failure, and a later
+// start compares it.
 func TestSFTPClaimCopiedPromptFromJustNowWaitsClaimed(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second) // never the quiet time
 	defer cancel()
@@ -142,6 +143,7 @@ func TestSFTPClaimCopiedPromptFromJustNowWaitsClaimed(t *testing.T) {
 	} {
 		t.Run(test.what, func(t *testing.T) {
 			quietFor(t, 30*time.Minute)
+			restFor(t, 30*time.Minute)
 			server := startSFTPClaimServer(t)
 			server.put(t, "1a-x.md", "the text", "2a-old.md", "old")
 			server.fresh("1a-x.md")
@@ -154,11 +156,11 @@ func TestSFTPClaimCopiedPromptFromJustNowWaitsClaimed(t *testing.T) {
 			if left := src.Finish(ctx, lease, true, entries); len(left) != 0 {
 				t.Fatalf("Finish left %+v", left)
 			}
-			server.wantFiles(t, claim+"=the text")
+			server.wantFiles(t, claim+".ran=the text")
 			if test.late != "" {
-				server.upload(t, claim, test.late)
+				server.upload(t, claim+".ran", test.late)
 			} else {
-				server.showTime(claim, time.Now().Add(-time.Hour))
+				server.showTime(claim+".ran", time.Now().Add(-time.Hour))
 			}
 			_, err = server.source(t, nil).Begin(ctx, sftpClaimRan("next", "one", "night", "1a-x.md=the text", "2a-old.md=old"))
 			must(t, err)

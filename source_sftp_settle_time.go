@@ -18,13 +18,18 @@ var errSFTPUnsettled = errors.New("the time of the start was not enough to end t
 // errSFTPNoClock is a claimed file whose text ran, and whose age is not known.
 var errSFTPNoClock = errors.New("the time of the server is not known, so the file stays claimed and the next start looks at it again")
 
+// errSFTPTextUnknown is the original of a copy that was claimed unread.
+var errSFTPTextUnknown = errors.New("its text was not known when it was claimed, so it stays claimed and the next start compares it with the one that ran")
+
 // beginClock gives the time of the server, which is that of the claim folder of
 // the new start, made just now as Claim does it. It is asked for once, and only
-// when a file needs it. Claim uses the folder, and a later Begin drops one that
-// stayed empty. An empty folder from before would show an older time, so that
-// one goes first.
+// when a file needs it. From then on it goes on by our own clock, because a file
+// that is looked at later can be written to meanwhile. An empty folder from before
+// would show an older time, so that one goes first, and this one goes after the
+// look: Claim makes it anew, with the time of then.
 func (s *sftpSource) beginClock(conn *sftpConn, names []string) func() (time.Time, error) {
-	return sync.OnceValues(func() (time.Time, error) {
+	var asked time.Time
+	ask := sync.OnceValues(func() (time.Time, error) {
 		full, err := sftpBelow(s.folder, names...)
 		if err != nil {
 			return time.Time{}, err
@@ -33,6 +38,8 @@ func (s *sftpSource) beginClock(conn *sftpConn, names []string) func() (time.Tim
 		if _, err = sftpMakeFolders(conn, s.folder, names...); err == nil {
 			conn.allow(sftpAnswerBytes)
 			info, lookErr := conn.Lstat(full)
+			asked = time.Now()
+			sftpDropFolder(conn, full)
 			if lookErr == nil {
 				return info.ModTime(), nil
 			}
@@ -43,6 +50,22 @@ func (s *sftpSource) beginClock(conn *sftpConn, names []string) func() (time.Tim
 		}
 		return time.Time{}, fmt.Errorf("%w: %w", errSFTPNoClock, err)
 	})
+	return func() (time.Time, error) {
+		made, err := ask()
+		if err != nil {
+			return time.Time{}, err
+		}
+		return made.Add(time.Since(asked)), nil
+	}
+}
+
+// sftpRunAge is how long ago a run started, by our own clock. Without a time it is
+// not known, and then it counts as new.
+func sftpRunAge(started time.Time) time.Duration {
+	if started.IsZero() {
+		return 0
+	}
+	return time.Since(started)
 }
 
 // sftpKeptAtBegin says what of the files that stay claimed is for the report. An

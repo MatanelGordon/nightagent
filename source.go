@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"sync"
 	"time"
 )
@@ -64,7 +63,10 @@ type sourceStart struct {
 	// token and by its name in the source. One run can have two: one from the
 	// chain and one from the source. A step that does not know its text, of a run
 	// from before it was recorded, has an empty digest here.
-	Texts   map[string]map[string][]string
+	Texts map[string]map[string][]string
+	// Saved is when the latest run of each of these tokens started, by our own
+	// clock. A token without a run has no time here.
+	Saved   map[string]time.Time
 	Trigger string
 }
 
@@ -75,15 +77,24 @@ func (s sourceStart) ran(token, name string) bool {
 	return s.Committed[token] && (s.Took == nil || s.Took[token][name])
 }
 
-// ranText says whether the run of a claim has this text of the prompt. Without
-// known that cannot be said: a step of that name did not record its text.
-func (s sourceStart) ranText(token, name, digest string) (same, known bool) {
-	texts := s.Texts[token][name]
-	known = len(texts) > 0 && !slices.Contains(texts, "")
-	if digest != "" && slices.Contains(texts, digest) {
-		return true, true
+// textsOf are the digests that the run of a claim has of this prompt: none when
+// it did not run, and an empty one for a text that was not recorded.
+func (s sourceStart) textsOf(token, name string) []string {
+	if !s.ran(token, name) {
+		return nil
 	}
-	return false, known
+	if texts := s.Texts[token][name]; len(texts) > 0 {
+		return texts
+	}
+	return []string{""}
+}
+
+// claimEnd is what becomes of a claimed prompt that now has this text.
+func (s sourceStart) claimEnd(token, name string, now claimText) claimEnd {
+	if s.Took == nil && s.Committed[token] {
+		return claimDelete // without Took, every claim of a committed token counts
+	}
+	return claimEndOf(s.textsOf(token, name), now)
 }
 
 type sourceLease struct {

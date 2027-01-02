@@ -220,3 +220,31 @@ func TestSourceCollectNamesAClaimThatStays(t *testing.T) {
 	}
 	server.wantFiles(t)
 }
+
+// Begin sets a file aside, and then an invalid prompt skips the source. The chain
+// still makes its run, and that run names the file.
+func TestSourceCollectSkippedSourceNamesWhatBeginSetAside(t *testing.T) {
+	server := startSFTPClaimServer(t)
+	server.put(t, "1a-x.md", "the text")
+	e, start := sftpWritingEngine(t, server)
+	sftpQueueCopy(t, e, "1a-x.md")
+	instance, err := sourceInstance(e.s)
+	must(t, err)
+	server.do(t, func(conn *sftpConn) { // Its text ran, and the run is not known any more.
+		_, err := sftpMakeFolders(conn, "/prompts", sftpClaimFolder(instance, "gone", "drop")...)
+		must(t, err)
+		sftpTestPut(t, conn, sftpClaimPath(instance, "gone", "drop", "1z-old.md"+sftpRanMark), "old")
+	})
+	server.put(t, "1b-invalid.md", "---\nmodel: [\n---\ntext")
+	log := captureEvents(t)
+	ran, err := start()
+	if err != nil || !slices.Equal(ran, []string{"the text"}) || len(log.named("source.skipped")) != 1 {
+		t.Fatalf("the run has %q, %v, skipped = %+v", ran, err, log.named("source.skipped"))
+	}
+	if files := strings.Join(server.files(t, "/prompts"), " "); !strings.Contains(files, "/"+sftpReplacedFolder+"/gone/1z-old.md=old") {
+		t.Fatalf("files on the server = %s, want the old one set aside", files)
+	}
+	if text := keptReports(log); !strings.Contains(text, "1z-old.md") || !strings.Contains(text, "set_aside") {
+		t.Fatalf("1z-old.md is not reported:\n%s", text)
+	}
+}
