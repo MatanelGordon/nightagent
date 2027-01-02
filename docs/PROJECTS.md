@@ -37,10 +37,10 @@ Any other value must be the ID of a project, such as `web-shop`. A list, a map o
 A step that names a project works in that folder, or it fails with `project.unavailable` and is not tried again. It never works in another folder. The step fails, without a retry, for one of these reasons:
 
 - The ID is unknown, the project was removed, or it is being trashed, deleted or made, so it is not active.
-- The folder is missing, is not a folder, cannot be opened, or does not answer in a few seconds (a share that is gone, a disk that sleeps).
+- The folder is missing, is not a folder, cannot be opened, or does not answer in a few seconds (a share that is gone, a disk that sleeps). The folder is compared with NightAgent's own folders, so one of those that does not answer gives the same reason.
 - The folder is not the one that was stored: a link was put in its place or above it, so the path now leads to another folder. Also refused is a folder that is one of NightAgent's own.
 - The `workdir` of the prompt leads out of the project through a link, or is missing, is not a folder or cannot be opened.
-- The list of projects cannot be read. Then only the steps that name a project fail. Other steps run.
+- The list of projects cannot be read, or a change of it could not be saved. Then only the steps that name a project fail, until NightAgent is restarted. Other steps run.
 - The harness runs behind `nightagent-ssh`, as in the Docker image. It works in a folder of another machine, so the folder of the project would not be used. NightAgent recognises only the name `nightagent-ssh` in `harness.command` and `harness.resume_command`. Another program that sends the harness to another machine, such as `ssh` or a script of your own, starts in the folder of the project, but where its agent works is up to that program.
 - The project is on another machine.
 
@@ -52,6 +52,8 @@ A prompt in a project has no output note, and its `output_dir` has no effect. `{
 
 - A step does not record its project yet. It looks the project up again at each attempt. When the path of a project was changed meanwhile, the new path counts from the next attempt on. A saved session then goes on in the new folder or starts over.
 - A step that goes on with a saved session waits for an [output folder](CONFIG.md#the-output-folder-check) that does not answer, but not yet for the folder of a project: it fails after 4 seconds, and Retry starts the prompt over.
+- Front matter that is typed on a phone is not read yet when the keyboard turns `---` into a long dash. NightAgent does not notice it, so the prompt runs without its project, like any other text. Check the first line, or switch smart punctuation off.
+- When a line `---` with a space behind it ends the front matter, NightAgent does not end it there yet, and a part of the text can be lost.
 - History and Reports do not show the project yet.
 - The Add a prompt dialog, the schedule editor and the queue API have no choice of a project yet. An ID that does not exist is first seen when the step runs.
 - The defaults of a project and one at a time change nothing yet.
