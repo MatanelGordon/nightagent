@@ -78,7 +78,7 @@
     <p class="mt-2 text-muted">This project was removed. Its folder was left as it is.</p>
     <p class="mt-4"><a class="btn" href="#settings/projects">Back to projects</a></p>
   {:else if project && folder}
-    <a class="link inline-flex items-center gap-1" href="#settings/projects"><Icon name="back" />Projects</a>
+    <a class="link inline-flex items-center gap-1 max-tab:min-h-11" href="#settings/projects"><Icon name="back" />Projects</a>
     <header class="mt-3 flex flex-wrap items-start gap-3"><div class="min-w-0 flex-1">
       <h1 class="page-title [overflow-wrap:anywhere]">{project.name}</h1>
       <p class="mt-1 inline-flex items-center gap-2"><i class={`dot ${folder.tone}`}></i>{folder.label}</p>

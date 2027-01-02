@@ -49,7 +49,9 @@ function editable(project) {
 // What a finger presses at 390 px: the controls of the sheet when it is open, else of the page.
 const smallTargets = (page) =>
   page.evaluate(() => {
-    const scope = document.querySelector('[role="dialog"][aria-label="Edit project"]') || document;
+    const scope =
+      document.querySelector('[role="dialog"][aria-label="Edit project"]') ||
+      document.querySelector('[data-route="project"]');
     const inText = (element) =>
       [...element.parentElement.childNodes].some(
         (node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim() !== '',
