@@ -496,6 +496,112 @@ func TestSFTPClaimSetAsideReportHidesThePassword(t *testing.T) {
 	}
 }
 
+// What Finish could not end goes into an event too, whatever made it fail. The
+// name is hidden only there: what becomes of a claim goes by the real one.
+func TestSFTPClaimLeftReportsHideThePassword(t *testing.T) {
+	ctx := context.Background()
+	server := startSFTPClaimServer(t)
+	password := sftpTestPassword(t)
+	server.SetPassword(password)
+	src := server.source(t, func(config *sourceConfig) {
+		config.Fields["auth"], config.Fields["password"], config.Fields["key_file"] = "password", password, ""
+	})
+	secret := "1b-" + password + ".md"
+	refuse := func(methods ...string) {
+		no := func(method, name string) error {
+			if slices.Contains(methods, method) && strings.Contains(name, "/claims/") {
+				return sftp.ErrSSHFxPermissionDenied
+			}
+			return nil
+		}
+		server.hook(func(method, from, _ string) error { return no(method, from) }, nil)
+		server.onLook(no)
+	}
+	seen := captureEvents(t)
+	check := func(what string, left []sourceLeft, want map[string]string) {
+		t.Helper()
+		found := map[string]string{}
+		for _, item := range left {
+			found[item.Name] = item.Why
+			if item.Err == nil || sftpHolds(item.Err.Error(), password) {
+				t.Errorf("%s: the error of a report: %v", what, item.Err)
+			}
+		}
+		if len(left) != len(want) || !maps.Equal(found, want) {
+			t.Errorf("%s: Finish reports %q, want %q", what, found, want)
+		}
+		seen.mu.Lock()
+		before := len(seen.records)
+		seen.mu.Unlock()
+		noteSourceLeft("run", map[string][]sourceLeft{"drop": left})
+		seen.mu.Lock()
+		defer seen.mu.Unlock()
+		if len(seen.records) != before+len(want) {
+			t.Errorf("%s: %d events, want %d", what, len(seen.records)-before, len(want))
+		}
+		for _, event := range seen.records[before:] {
+			if text := fmt.Sprint(event.Message, event.Data); sftpHolds(text, password) {
+				t.Errorf("%s: the event holds the password: %s", what, text)
+			}
+		}
+	}
+
+	// The server adds a file to the claim folder that no start claimed.
+	server.put(t, "1a-one.md", "1")
+	lease, entries := sftpClaimStart(t, src, "night", "one")
+	server.do(t, func(conn *sftpConn) { sftpTestPut(t, conn, sftpClaimPath("one", "night", "drop", secret), "x") })
+	refuse("Rename", "Remove")
+	check("a file of the server", src.Finish(ctx, lease, true, entries), map[string]string{"1a-one.md": "not_removed", "an entry": "claim_kept"})
+	refuse()
+	_, err := src.Begin(ctx, sourceStart{Token: "between", Instance: "one"}) // gives both back
+	must(t, err)
+
+	// The run itself has a prompt of that name.
+	lease, entries = sftpClaimStart(t, src, "later", "one")
+	refuse("List")
+	check("nothing is known", src.Finish(ctx, lease, true, entries), map[string]string{"1a-one.md": "not_removed", "an entry": "not_removed"})
+	check("an unknown claim", src.Finish(ctx, lease, false, nil), map[string]string{"1a-one.md": "claim_unknown", "an entry": "claim_unknown"})
+	refuse()
+	server.upload(t, sftpClaimPath("one", "later", "drop", secret), "another text")
+	refuse("Rename")
+	check("changed and stuck", src.Finish(ctx, lease, true, entries), map[string]string{"1a-one.md": "not_removed", "an entry": "not_removed"})
+	refuse()
+	check("changed", src.Finish(ctx, lease, true, entries), map[string]string{"an entry": "changed"})
+	server.wantFiles(t, "/prompts/"+secret+"=another text")
+}
+
+// The time of the call can end while the text of a claimed prompt is read.
+func TestSFTPClaimLateReadHidesThePassword(t *testing.T) {
+	server := startSFTPClaimServer(t)
+	password := sftpTestPassword(t)
+	server.SetPassword(password)
+	name := "1a-" + password + ".md"
+	server.put(t, name, "1")
+	src := server.source(t, func(config *sourceConfig) {
+		config.Fields["auth"], config.Fields["password"], config.Fields["key_file"] = "password", password, ""
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	server.onLook(func(method, _ string) error {
+		if method == "Open" {
+			cancel()
+		}
+		return nil
+	})
+	var late error
+	_ = src.withWrite(ctx, func(conn *sftpConn) error {
+		file, err := conn.Lstat("/prompts/" + name)
+		if err != nil {
+			return err
+		}
+		_, late = sftpTextRan(conn, "/prompts", file, sourceEntry{Name: name, Version: "older", Size: file.Size(), Digest: "other"})
+		return late
+	})
+	if !errors.Is(late, errSFTPLate) || sftpHolds(late.Error(), password) {
+		t.Errorf("sftpTextRan = %v", late)
+	}
+}
+
 // A claim that could not be ended may be of a prompt that is not in the run. The
 // record must not say that it will not run again.
 func TestSourceLeftSaysWhatRunsAgain(t *testing.T) {

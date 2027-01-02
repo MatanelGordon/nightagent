@@ -159,8 +159,11 @@ func sftpCheckFolders(conn *sftpConn, root string, names ...string) error {
 // named is a name for an error text. A server that got the password at the
 // sign-in can list a file with that name, and the text would carry it into the
 // record of a run: such a name is left out.
-func (c *sftpConn) named(name string) string {
-	if c.secret != "" && sftpHolds(name, c.secret) {
+func (c *sftpConn) named(name string) string { return sftpNamed(name, c.secret) }
+
+// sftpNamed is named for a caller without a connection.
+func sftpNamed(name, password string) string {
+	if password != "" && sftpHolds(name, password) {
 		return "an entry"
 	}
 	return name

@@ -261,15 +261,21 @@ func (s *sftpSource) moveAside(conn *sftpConn, token, from, name string) (replac
 // gave up before and could not release, and a file that has another text now.
 //
 // It also names what Begin set aside, because Begin has no report of its own.
+// The reports go into events, so a name with the password is hidden here, where
+// nothing looks for a claim by its name any more.
 func (s *sftpSource) Finish(ctx context.Context, lease sourceLease, committed bool, taken []sourceEntry) []sourceLeft {
 	state, _ := lease.state.(*sftpLease)
 	if s.config.ReadOnly || state == nil {
 		return nil
 	}
-	if !state.claimed {
-		return slices.Clone(state.aside)
+	left := slices.Clone(state.aside)
+	if state.claimed {
+		left = append(s.finishClaims(ctx, lease, state, committed, taken), state.aside...)
 	}
-	return append(s.finishClaims(ctx, lease, state, committed, taken), state.aside...)
+	for i := range left {
+		left[i].Name = sftpNamed(left[i].Name, s.target.Password)
+	}
+	return left
 }
 
 // finishClaims is Finish for a start that claimed something.
@@ -375,7 +381,8 @@ func sftpTextRan(conn *sftpConn, folder string, file os.FileInfo, entry sourceEn
 	if errors.Is(err, errPromptGone) {
 		return true, nil
 	}
-	return err == nil && current.Digest == entry.Digest, conn.problem(err) // It may name the file.
+	// It may name the file, which problem leaves in when the time is over.
+	return err == nil && current.Digest == entry.Digest, sftpHide(conn.problem(err), conn.secret)
 }
 
 // releasePart gives back these claims of a start. The others stay until Finish.
