@@ -50,7 +50,7 @@ func manual(t *testing.T, s *settings) *manualScheduler {
 // stop closes the log and releases the folder lock, as the end of the process
 // would. A second call does nothing.
 func (m *manualScheduler) stop() {
-	m.folder.Close()
+	_ = m.folder.Close()
 	m.e.shutdown("finished", nil)
 }
 

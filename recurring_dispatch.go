@@ -113,7 +113,7 @@ func (e *engine) startRecurring() error {
 	go func() {
 		defer e.tasks.Done()
 		defer lock.Close()
-		defer r.folder.Close()
+		defer func() { _ = r.folder.Close() }()
 		defer cancel()
 		r.loop()
 	}()
@@ -196,7 +196,7 @@ func newRecurring(e *engine, root string) (*recurring, error) {
 	r := &recurring{e: e, root: root, folder: folder, store: newScheduleStore(e.s), scripts: newScriptRunner(), ctx: context.Background(), changed: make(chan struct{}, 1), items: map[string]*scheduleItem{}}
 	records, damaged, err := r.store.load()
 	if err != nil {
-		folder.Close()
+		_ = folder.Close()
 		return nil, err
 	}
 	for id, record := range records {
