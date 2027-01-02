@@ -558,7 +558,9 @@ func (e *engine) writeRunWithToken(id string, now time.Time, items []prompt, sou
 		if source != nil || p.RerunOf != nil {
 			s.Digest = digest(p.Raw)
 		}
-		if canonicalWaitingSource(p.Source) != "" {
+		// A run with a token has prompts of a source. The default inbox is one too,
+		// and has no name in the step.
+		if token != "" || canonicalWaitingSource(p.Source) != "" {
 			s.SourceDigest = digest(p.Raw)
 		}
 		r.Steps = append(r.Steps, s)

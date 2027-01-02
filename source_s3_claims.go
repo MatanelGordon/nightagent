@@ -94,7 +94,12 @@ func (s *s3Source) Begin(ctx context.Context, start sourceStart) (sourceLease, e
 			}
 			continue
 		}
-		if start.ran(claim.Token, claim.Name) {
+		end, err := s.claimedEnd(ctx, start, claim)
+		if err != nil {
+			held[claim.id(s)] = ""
+			continue
+		}
+		if end != claimBack {
 			// One that changed has lost its claim, so what is there now is free.
 			if left := s.finishClaim(ctx, owned); left != nil && left.Why != "changed" {
 				held[claim.id(s)] = ""
@@ -109,6 +114,29 @@ func (s *s3Source) Begin(ctx context.Context, start sourceStart) (sourceLease, e
 	s.held = held
 	s.mu.Unlock()
 	return sourceLease{Start: start, state: state}, nil
+}
+
+// claimedEnd says what becomes of the prompt of an earlier claim of this
+// instance: claimBack when its run does not have the text that is there now. A
+// prompt that is gone or was replaced is no reason to read more, since
+// finishClaim looks at both itself. A run of an earlier release did not record
+// its texts (claimAside): then the ETag of the claim has to do, or it would be
+// held for ever.
+func (s *s3Source) claimedEnd(ctx context.Context, start sourceStart, claim s3Claim) (claimEnd, error) {
+	if !start.ran(claim.Token, claim.Name) {
+		return claimBack, nil
+	}
+	if start.Took == nil { // Every claim of a committed token counts.
+		return claimDelete, nil
+	}
+	body, object, err := s.client.Get(ctx, s.inbox+claim.Name, s3MaxPromptBytes)
+	if s3Status(err) == http.StatusNotFound || err == nil && !claim.names(object) {
+		return claimDelete, nil
+	}
+	if err != nil {
+		return claimStays, err
+	}
+	return start.claimEnd(claim.Token, claim.Name, claimText{digest: digest(body), rested: true}), nil
 }
 
 // readClaim reads a claim and gives its own ETag.
