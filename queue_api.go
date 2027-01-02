@@ -554,10 +554,18 @@ func (e *engine) queuePut(w http.ResponseWriter, r *http.Request, id string) (an
 		if err != nil {
 			return nil, 0, err
 		}
+		e.mu.Lock()
+		err = e.projectsListed(candidate)
+		usable := e.projectsUsable(candidate.options)
+		e.mu.Unlock()
+		if err != nil {
+			return nil, 0, err
+		}
 		staged, stageErr := queueStageExisting(s, raw, entry)
 		if stageErr != nil {
 			return nil, 0, stageErr
 		}
+		queueFilesStaged()
 		e.mu.Lock()
 		if e.queueFault != nil {
 			fault := e.queueFault
@@ -593,7 +601,7 @@ func (e *engine) queuePut(w http.ResponseWriter, r *http.Request, id string) (an
 			}
 		}
 		next.Revision = newQueueRevision()
-		if err = e.projectsListed(candidate); err == nil {
+		if err = e.projectsGone(usable); err == nil {
 			err = e.queueReplace(next, id, staged)
 		}
 		q := cloneQueue(e.queue)

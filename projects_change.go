@@ -1,10 +1,18 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"maps"
 	"net/http"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -156,7 +164,8 @@ func (e *engine) changeProject(w http.ResponseWriter, r *http.Request, s, pendin
 	}
 	var edited project
 	var changes, warnings []string
-	_, err = e.changeProjects("change", func(disk projectsDisk) (projectsDisk, error) {
+	gate := &projectGate{}
+	_, err = e.changeUnused("change", gate, func(disk projectsDisk) (projectsDisk, error) {
 		i := slices.IndexFunc(disk.Projects, func(p project) bool { return p.ID == id && p.State != projectStateRemoved })
 		if i < 0 {
 			return disk, projectNotFound()
@@ -183,6 +192,9 @@ func (e *engine) changeProject(w http.ResponseWriter, r *http.Request, s, pendin
 			edited = old
 			return disk, errNotSaved
 		}
+		if edited.Path != old.Path { // a run must not go on in another folder
+			*gate = projectGate{id: id, path: true}
+		}
 		edited.Edited = projectNow().UTC().Truncate(time.Second)
 		list := slices.Clone(disk.Projects)
 		list[i] = edited
@@ -198,5 +210,214 @@ func (e *engine) changeProject(w http.ResponseWriter, r *http.Request, s, pendin
 	}
 	// The folder is looked at after the save, so that the lock is not held for it.
 	w.Header().Set("ETag", projectTag(edited))
-	respond(w, projectAdded{projectItems(r.Context(), []project{edited})[0], warnings})
+	respond(w, projectAdded{e.withUse(projectItems(r.Context(), []project{edited}))[0], warnings})
+}
+
+// heldSchedules are the schedules on the disk. Until release nobody saves one.
+type heldSchedules struct {
+	found   map[string]definition
+	unknown string // why there can be more, or ""
+	release func()
+}
+
+// holdSchedules reads the schedules while it holds the lock of their files. It
+// waits no longer than twice folderCheckTime, because a dead share never answers:
+// a look that is late gives the lock back by itself. The caller does not hold e.mu,
+// which comes after that lock.
+func (e *engine) holdSchedules() heldSchedules {
+	e.mu.Lock()
+	r := e.recurring
+	e.mu.Unlock()
+	if r == nil {
+		return heldSchedules{unknown: schedulesOff, release: func() {}}
+	}
+	limit, answer := 2*folderCheckTime, make(chan heldSchedules, 1)
+	go func() {
+		r.files.Lock()
+		held := r.onDisk()
+		held.release = r.files.Unlock
+		answer <- held
+	}()
+	timer := time.NewTimer(limit)
+	defer timer.Stop()
+	select {
+	case held := <-answer:
+		return held
+	case <-timer.C:
+		go func() { (<-answer).release() }()
+		return heldSchedules{unknown: fmt.Sprintf("The folder of the schedules did not answer within %s. Check that the disk or the network share is there.", limit), release: func() {}}
+	}
+}
+
+// onDisk reads the folder of the schedules, after it finished the saves that were
+// cut short there. The folder is compared before and after, because a share can go
+// away meanwhile. The caller holds r.files.
+func (r *recurring) onDisk() heldSchedules {
+	if !r.opened() {
+		return heldSchedules{unknown: schedulesElsewhere}
+	}
+	if recoverTransactions(r.root) != nil {
+		return heldSchedules{unknown: schedulesUnreadable}
+	}
+	found, _, err := scanSchedules(r.root)
+	if err != nil {
+		return heldSchedules{unknown: schedulesUnreadable}
+	}
+	schedulesScanned()
+	held, transactions := heldSchedules{found: found}, filepath.Join(r.root, transactionsFolder)
+	saves, err := os.ReadDir(transactions)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		held.unknown = schedulesUnreadable
+	}
+	for _, save := range saves {
+		if id, old := strings.CutSuffix(save.Name(), replacedSuffix); old {
+			held.unknown = "An earlier save of the schedule " + id + " is unfinished. Keep what you need from its folders in " + transactions + ", then remove them."
+		}
+	}
+	switch {
+	case !r.opened():
+		held.unknown = schedulesElsewhere
+	case r.away:
+		held.unknown = schedulesAway
+	}
+	return held
+}
+
+// schedulesScanned is a test hook: a look at the disk has read the schedules.
+var schedulesScanned = func() {}
+
+// opened says that root is still the folder whose lock file was opened at the start.
+// A share that is not mounted leaves another one, which can have a lock file of its
+// own.
+func (r *recurring) opened() bool {
+	if r.lock == nil {
+		return false
+	}
+	held, err := r.lock.Stat()
+	if err != nil {
+		return false
+	}
+	there, err := os.Lstat(filepath.Join(r.root, ".nightagent.lock"))
+	return err == nil && os.SameFile(held, there)
+}
+
+// projectGate names a project that nothing may use when its change is saved. An
+// empty ID is no gate.
+type projectGate struct {
+	id   string
+	path bool // only its folder changes, so only unfinished runs are in the way
+}
+
+// projectTextsRead is a test hook: a change has read the texts of the users and has
+// not taken e.mu yet.
+var projectTextsRead = func() {}
+
+// keepKnownPrompts puts the prompt of the last scan in place of one that is missing
+// or empty on the disk: an editor can be saving it just now, and the new text can
+// name another project. The next scans accept the change when it stays. The caller
+// holds e.mu.
+func (e *engine) keepKnownPrompts(uses *projectUses, found map[string]definition) {
+	if e.recurring == nil {
+		return
+	}
+	for _, id := range slices.Sorted(maps.Keys(found)) {
+		d, item := found[id], e.recurring.items[id]
+		if d.unsafe() || item == nil || len(bytes.TrimSpace(d.Files.Prompt)) > 0 || len(bytes.TrimSpace(item.definition.Files.Prompt)) == 0 {
+			continue
+		}
+		d.Files.Prompt = item.definition.Files.Prompt
+		found[id] = d
+		uses.doubt("The prompt of the schedule " + id + " is being changed. Try again in a moment.")
+	}
+}
+
+// saveUnused saves next, unless something uses the project of the gate. If that
+// cannot be known for sure, the project counts as in use. The look and the save are
+// one step under e.mu, so that no user is added between them. The locks are taken
+// in the order projectSaves (the caller), recurring.files, e.mu.
+func (e *engine) saveUnused(s *settings, gate projectGate, next projectsDisk) (refused *scheduleError, err error) {
+	var held heldSchedules
+	if !gate.path {
+		held = e.holdSchedules()
+		defer held.release()
+	}
+	uses, found := &projectUses{byID: map[string]*projectUse{}}, e.readProjectTexts()
+	projectTextsRead()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.addRuns(uses, found)
+	if !gate.path {
+		e.addQueue(uses, found)
+		e.keepKnownPrompts(uses, held.found)
+		uses.addSchedules(held.found)
+		uses.doubt(held.unknown)
+	}
+	if use := uses.of(gate.id); use.used() {
+		return projectInUse(use, gate.path), nil
+	}
+	if err = writeProjects(s, next); err == nil {
+		e.projects = next
+	}
+	return nil, err
+}
+
+// projectInUse is the refusal, whose sentence is enough without the list.
+func projectInUse(use *projectUse, path bool) *scheduleError {
+	nothing, kept := "nothing uses this project", "it was not removed"
+	if path {
+		nothing, kept = "no unfinished run uses this project", "its folder was not changed"
+	}
+	var runs, stopping, prompts, schedules []string
+	for _, r := range use.Runs {
+		switch {
+		case r.Stopping:
+			stopping = append(stopping, r.Step+" of run "+r.Run)
+		case !slices.Contains(runs, r.Run):
+			runs = append(runs, r.Run)
+		}
+	}
+	for _, q := range use.Queue {
+		prompts = append(prompts, q.Name)
+	}
+	for _, s := range use.Schedules {
+		if !s.Enabled {
+			s.Name += " (off)"
+		}
+		schedules = append(schedules, s.Name)
+	}
+	var says []string
+	say := func(names []string, one, many string) {
+		switch {
+		case len(names) == 1:
+			says = append(says, fmt.Sprintf(one, names[0]))
+		case len(names) > 1:
+			says = append(says, fmt.Sprintf(many, firstThree(names, ", ", " and %d more")))
+		}
+	}
+	say(runs, "An unfinished run uses it: %s. Wait until it ends, or cancel it.", "Unfinished runs use it: %s. Wait until they end, or cancel them.")
+	say(stopping, "A canceled step still works in it: %s. Wait until its harness has stopped. If it does not stop, restart NightAgent.", "Canceled steps still work in it: %s. Wait until their harnesses have stopped. If they do not stop, restart NightAgent.")
+	say(prompts, "A prompt of the chain uses it: %s. Remove it or choose another project for it.", "Prompts of the chain use it: %s. Remove them or choose another project for them.")
+	say(schedules, "A schedule uses it: %s. Change its prompt.", "Schedules use it: %s. Change their prompts.")
+	message := "This project is in use, so " + kept + ". " + strings.Join(says, " ")
+	unknown := firstThree(use.Unknown, " ", " There are %d more reasons.")
+	switch {
+	case len(says) == 0:
+		message = "NightAgent cannot be sure that " + nothing + ", so " + kept + ": " + unknown
+	case unknown != "":
+		message += " NightAgent also cannot be sure that nothing else uses it: " + unknown
+	}
+	refused := newScheduleError(http.StatusConflict, "project_in_use", message)
+	if path {
+		refused = refused.at("path")
+	}
+	refused.InUse = use
+	return refused
+}
+
+// firstThree joins up to three texts. more says how many are left out.
+func firstThree(texts []string, between, more string) string {
+	if len(texts) <= 3 {
+		return strings.Join(texts, between)
+	}
+	return strings.Join(texts[:3], between) + fmt.Sprintf(more, len(texts)-3)
 }

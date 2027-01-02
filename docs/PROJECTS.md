@@ -86,7 +86,21 @@ The inode is the number that the disk gives a folder, and it does not tell every
 - When a line `---` with a space behind it ends the front matter, NightAgent does not end it there yet, and a part of the text can be lost.
 - Reports do not show the project yet.
 - A prompt that is in the chain already gets another project only through the API ([Choose a project](API.md#choose-a-project-for-a-queued-prompt)) or by its text: its sheet in the Queue does not show the choice yet. Where an ID that does not exist is refused, and where it is first seen when the step runs, is in [Choosing a project for a queued prompt](#choosing-a-project-for-a-queued-prompt).
-- Nothing stops you yet from removing a project that a waiting prompt names. Its step then fails with `project.unavailable`.
+- A prompt that waits in the inbox or in another source does not hold the project, and neither does a schedule that is edited by hand after the project was removed. Their steps then fail with `project.unavailable`. See [What uses a project](#what-uses-a-project).
+
+## What uses a project
+
+A project cannot be removed while something uses it. Three things do:
+
+- a step of a run that is not finished, also a step of it that ended, and a canceled step until its harness has stopped;
+- a prompt in the chain that names it, by its own choice or by its front matter;
+- a schedule that names it, also one that is off.
+
+**Remove** then says "Not removed" and lists what uses the project (at most five of each kind, then "and N more"). Change or finish those, then remove the project again. The same happens when NightAgent cannot be sure, for example when the chain or the schedules cannot be read: it then refuses, and the sentence says why. That is also so when the folder of the schedules had none of the schedules that NightAgent knew when it started, for example because a share was not mounted yet. Mount the share, then restart NightAgent. It remembers this until a start finds a schedule in the folder, so if you removed all schedules yourself while NightAgent was off, add one and restart it.
+
+A new folder (`path`) for the project is refused only while a run that is not finished uses it, while a canceled step still works in it, or when NightAgent cannot be sure about the runs. Prompts in the chain and schedules do not stop that, and the other properties can always be changed.
+
+A prompt that waits in the inbox or another source does not hold the project, and nobody can stop an edit by hand of a schedule that names it after its removal. Their steps then fail when they run, with the reason. **Remove** reads the folder of the schedules again, so an edit by hand before it counts.
 
 ## Defaults
 
@@ -209,4 +223,20 @@ Not in this release.
 
 ## Grill step
 
-Not in this release.
+The grill step will ask about 5 to 12 ranked questions before a prompt is stored or sent, and put the answers on top of the prompt. Nothing asks questions or writes answers yet. This release only gives it what it will read.
+
+The brief is `GET /api/projects/{id}/brief`: the description of the project, the texts of its context folder, the names in its folder and its README, its latest steps and its past answers, with secrets hidden. See [the brief of a project](API.md#the-brief-of-a-project) for the limits.
+
+`decisions` says how much the step may assume. `strict` asks about everything that is not certain. `normal` asks what changes the result. `loose` asks only what cannot be undone.
+
+### Past answers
+
+The answers are kept in `results/.projects/answers/<id>.jsonl`, apart from the prompt copies, which go after `history.keep_days`. A line is one JSON object:
+
+```text
+{"question":"Which database?","answer":"PostgreSQL","by":"you","run":"2027-01-02_1700","at":"2027-01-02T03:04:05Z"}
+```
+
+`by` is `you` when you typed or picked the answer, `default` when the suggestion was left as it was, and `decided` for "decide for me". `run` is `""` when the prompt was only stored. A key that is not listed is ignored, because a later release may add one.
+
+The reader takes the last 1 MiB of the file and gives the newest answers first. A bad line is skipped and counted in `answers_skipped`, and never stops the read. A line is bad when it is not one JSON object, has a value of the wrong type, has an empty or blank `question` or `answer`, has a `by` that is not one of the three, has no `at`, is not UTF-8 or is longer than 64 KiB. An empty line is passed over and not counted. The last line may lack its newline. A file that is a link or not a regular file, or that cannot be read, is an error. A missing file is no answers, and nothing makes it. The file stays when the project is removed.

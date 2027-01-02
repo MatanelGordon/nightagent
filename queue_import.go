@@ -103,6 +103,13 @@ func (e *engine) queueImport(ctx context.Context, sourceID, from string, require
 		}
 		return nil, left, issue
 	}
+	options := make([]overrides, len(runnable))
+	for i, item := range runnable {
+		options[i] = item.Options
+	}
+	e.mu.Lock()
+	usable := e.projectsUsable(options...)
+	e.mu.Unlock()
 
 	for {
 		e.mu.Lock()
@@ -205,6 +212,9 @@ func (e *engine) queueImport(ctx context.Context, sourceID, from string, require
 			return nil, left, err
 		}
 		if err = e.checkQueueRun(requireRun); err == nil {
+			err = e.projectsGone(usable)
+		}
+		if err == nil {
 			err = e.queueCommit(next, staged)
 		}
 		e.mu.Unlock()

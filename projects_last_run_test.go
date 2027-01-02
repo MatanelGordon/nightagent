@@ -230,7 +230,10 @@ func TestProjectLastRunEndOfRemoved(t *testing.T) {
 		t.Fatal(err)
 	}
 	began := lastRunIn(t, projectsPath(p.s))
-	deleteProject(t, p.e, "shop", "{}")
+	locked(p.e, p.j.run, func(r *run) { r.Finished = time.Now() }) // an unfinished run would keep the project
+	if response := deleteProject(t, p.e, "shop", "{}"); response.Code != 200 {
+		t.Fatalf("remove: %d %s", response.Code, response.Body)
+	}
 	p.e.projectRan(p.in.options)
 	if got := lastRunIn(t, projectsPath(p.s)); began == "" || got != began {
 		t.Errorf("last_run_at of a removed project went from %q to %q", began, got)

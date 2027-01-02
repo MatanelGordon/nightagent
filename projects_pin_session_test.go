@@ -124,9 +124,7 @@ func (n *limitedNight) attemptLines(t *testing.T) []string {
 func TestProjectPinSessionPathChanged(t *testing.T) {
 	n := startLimitedNight(t, nil)
 	moved := projectFolderIn(t, n.s, "moved")
-	if response := putProject(t, n.e, "shop", changeBody("Web shop", moved, nil)); response.Code != 200 {
-		t.Fatalf("PUT: %d %s", response.Code, response.Body)
-	}
+	listedAs(n.e, shopAt(moved)) // as an edit by hand does: PUT refuses it while the run is unfinished
 	p := n.limitedAgain(t)
 	if p.Session == "" || p.Session == n.session || movedNotes(p) != 1 {
 		t.Errorf("the session is %q, before it was %q, and the notes are %+v", p.Session, n.session, p.Events)
