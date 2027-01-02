@@ -97,7 +97,9 @@
   }
 
   // A lost context is often a driver that restarted or a computer that woke up: one more chance a minute.
+  // With ?force slow graphics are accepted, so only a lost context counts.
   function onslow(why: string, lost = false): void {
+    if (!lost && new URLSearchParams(location.search).has('force')) return;
     if (lost && performance.now() - lostAt > 60_000) lostAt = performance.now(); else reason = why;
     void build(`slow${building}`);
   }
