@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	syncatomic "sync/atomic"
 	"testing"
@@ -124,6 +125,19 @@ func (c *clockTest) measures(works bool) {
 	}
 }
 
+// warning changes the saved warning of the project, as a file that was edited by hand.
+func (c *clockTest) warning(change func(*projectWarning)) {
+	c.Helper()
+	c.e.mu.Lock()
+	defer c.e.mu.Unlock()
+	c.e.projects.Projects = slices.Clone(c.e.projects.Projects)
+	clock := *c.e.projects.Projects[0].Clock
+	w := *clock.Warning
+	change(&w)
+	clock.Warning = &w
+	c.e.projects.Projects[0].Clock = &clock
+}
+
 // clockStep is one sweep, and what it has to leave.
 type clockStep struct {
 	at     time.Duration    // after the start
@@ -232,6 +246,34 @@ func TestProjectLifecycle(t *testing.T) {
 			{at: 6 * day, begun: 1, warned: true, trash: 8 * day},
 			{at: 6*day - time.Hour, begun: 1, warned: true, trash: 8 * day},
 			{at: 6*day - time.Hour - time.Second, begun: 2, warned: true, trash: 8*day - time.Hour - time.Second}, // now it began more than an hour ahead
+		}},
+		"a warning without its start": {steps: []clockStep{
+			{at: 5 * day, begun: 1, warned: true, trash: 7 * day},
+			{at: 8 * day, on: true, before: func(c *clockTest) {
+				c.warning(func(w *projectWarning) { w.At = time.Time{} })
+				if status := c.status(); *status.Warned || status.TrashAt.Before(c.now) {
+					c.Errorf("a warning without its start counts: warned %t, trash_at %s", *status.Warned, status.TrashAt)
+				}
+			}, begun: 2, warned: true, ends: 7 * day, trash: 10 * day},
+		}},
+		"a warning that begins long after it was seen": {steps: []clockStep{
+			{at: 5 * day, begun: 1, warned: true, trash: 7 * day},
+			{at: 5*day + 3*time.Hour, before: func(c *clockTest) {
+				c.warning(func(w *projectWarning) { w.At = c.now })
+			}, begun: 2, warned: true, trash: 7*day + 3*time.Hour},
+		}},
+		// A sweep itself saves a warning that begins an hour after it was seen.
+		"a clock that goes back by an hour, then a stop": {steps: []clockStep{
+			{at: 6 * day, begun: 1, warned: true, trash: 8 * day},
+			{at: 6*day - time.Hour, begun: 1, warned: true, trash: 8 * day},
+			{at: 6*day + 2*time.Hour, begun: 1, warned: true, trash: 8*day + 3*time.Hour},
+			{at: 6*day + 3*time.Hour, begun: 1, warned: true, trash: 8*day + 3*time.Hour},
+		}},
+		// The time of the stop is rounded up to the second.
+		"a stop that ends between two seconds": {steps: []clockStep{
+			{at: 6 * day, begun: 1, warned: true, trash: 8 * day},
+			{at: 6*day + 3*time.Hour + 500*time.Millisecond, begun: 1, warned: true, trash: 8*day + 3*time.Hour + time.Second},
+			{at: 6*day + 4*time.Hour + 500*time.Millisecond, begun: 1, warned: true, trash: 8*day + 3*time.Hour + time.Second},
 		}},
 		"warn_days made shorter": {warn: 5, steps: []clockStep{
 			{at: 4 * day, begun: 1, warned: true, trash: 9 * day},
@@ -440,6 +482,7 @@ func TestProjectsMayMove(t *testing.T) {
 		open   bool
 	}{
 		"all is well":                {func(*engine) {}, true},
+		"a stop of the service":      {stopNow, false},
 		"run-now":                    {func(e *engine) { e.mode = "run-now" }, false},
 		"before the schedules":       {func(e *engine) { e.recurring = nil }, false},
 		"a faulted queue":            {func(e *engine) { e.queueFault = errors.New("broken") }, false},
