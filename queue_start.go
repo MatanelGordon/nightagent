@@ -44,7 +44,7 @@ func (e *engine) queuePrompts() ([]prompt, error) {
 		for _, parent := range entry.After {
 			parsed.After = append(parsed.After, byID[parent].Name)
 		}
-		items = append(items, parsed)
+		items = append(items, parsed.withProject(entry.Project))
 	}
 	return items, nil
 }

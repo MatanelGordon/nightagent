@@ -302,6 +302,7 @@ func (e *engine) queueCommit(next *queueState, staged map[string]string) error {
 		for _, ref := range entry.AfterSteps {
 			data["after_steps"] = appendField(data["after_steps"], ref.Run+"/"+ref.Step)
 		}
+		entry.Project.note(data)
 		events.emit(queueAdded, where{}, entry.Name+" was added to the chain", data)
 	}
 	return nil
@@ -375,6 +376,7 @@ func (e *engine) queueReplace(next *queueState, id, staged string) error {
 	if before.RequiresSuccess != after.RequiresSuccess {
 		data["requires_success"] = after.RequiresSuccess
 	}
+	noteProjectChange(before.Project, after.Project, data)
 	events.emit(queueChanged, where{}, after.Name+" changed in the chain", data)
 	return nil
 }

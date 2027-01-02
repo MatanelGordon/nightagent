@@ -51,6 +51,9 @@ type queueEntry struct {
 	// RequiresSuccess says that it runs only if every step it waits for
 	// succeeded (requires_success.go). Without it, it also runs after a failure.
 	RequiresSuccess bool `json:"requires_success"`
+	// Project is the project chosen beside the text (projects_choice.go). Without
+	// one the front matter decides.
+	Project *projectChoice `json:"project,omitempty"`
 }
 
 type queueState struct {
@@ -68,10 +71,11 @@ var (
 			field("from", "upload, source, history, import, upgrade, or run for a step that went on in the chain"),
 			field("source?", "The waiting-file source; absent for folders.inbox"), field("join", "Whether the entry waits for several parents"),
 			field("requires_success", "Whether it runs only if every step it waits for succeeded"),
+			field("project_use?", "none or project, when that was chosen beside the text; absent when the front matter decides"), field("project?", "The ID of the project chosen beside the text"),
 		}})
 	queueChanged = define(eventDef{Name: "queue.changed", Level: "info",
-		Meaning: "The name or copied text of a prompt in the chain changed, or the steps of runs it waits for, or whether it requires their success",
-		Fields:  []fieldDef{field("entry", "The chain entry ID"), field("file", "The current prompt name"), field("bytes", "The current prompt size"), field("was?", "The earlier name, when it changed"), field("after_steps?", "How many steps of runs it waits for now, when that changed"), field("requires_success?", "Whether it runs only if every step it waits for succeeded, when that changed")}})
+		Meaning: "The name or copied text of a prompt in the chain changed, or the steps of runs it waits for, or whether it requires their success, or the project chosen beside its text",
+		Fields:  []fieldDef{field("entry", "The chain entry ID"), field("file", "The current prompt name"), field("bytes", "The current prompt size"), field("was?", "The earlier name, when it changed"), field("after_steps?", "How many steps of runs it waits for now, when that changed"), field("requires_success?", "Whether it runs only if every step it waits for succeeded, when that changed"), field("project_use?", "none, project, or prompt when the front matter decides now, when that changed"), field("project?", "The ID of the project chosen beside the text, when that changed")}})
 	queueRemoved = define(eventDef{Name: "queue.removed", Level: "info",
 		Meaning: "A prompt was removed from the chain and its successors were spliced to its parents",
 		Fields:  []fieldDef{field("entry", "The removed chain entry ID"), field("file", "The removed prompt name"), field("spliced", "How many parent links it had to hand on to its successors")}})
@@ -160,6 +164,9 @@ func queueCheck(q *queueState) error {
 		}
 		if entry.Line != nil && !safeName(entry.Line.Run) {
 			return fmt.Errorf("entry %s carries on a line of an invalid run", entry.ID)
+		}
+		if err := entry.Project.check(); err != nil {
+			return fmt.Errorf("entry %s: %w", entry.ID, err)
 		}
 	}
 	return queueCheckLinks(q)

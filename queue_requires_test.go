@@ -95,7 +95,7 @@ func TestQueueRequire(t *testing.T) {
 	queueWant(t, queuePutTagged(t, e, "0123456789abcdef", next, `{"requires_success":false}`), http.StatusNotFound, "not_found")
 	for _, body := range []string{`{"requires_success":false,"name":"other.md"}`, `{"requires_success":false,"content":"Other"}`, `{"requires_success":false,"after_steps":[]}`, `{}`} {
 		answer := queueWant(t, queuePutTagged(t, e, childID, next, body), http.StatusBadRequest, "invalid_request")
-		if answer["error"] != "Send content, name, or both, or after_steps by itself, or requires_success by itself." {
+		if answer["error"] != "Send content, name and project in any combination, or after_steps by itself, or requires_success by itself." {
 			t.Fatalf("%s answered %v", body, answer)
 		}
 	}

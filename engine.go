@@ -83,6 +83,8 @@ type step struct {
 	// Project is the project that the prompt names, and the folder of it that the
 	// saved session worked in (projects_pin.go). A change replaces the pointer.
 	Project *stepProject `json:"project,omitempty"`
+	// ProjectChoice is the project chosen beside the text (projects_choice.go).
+	ProjectChoice *projectChoice `json:"project_choice,omitempty"`
 }
 
 // rerunOf names the step of an earlier run whose archived prompt a step runs
