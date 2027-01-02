@@ -27,6 +27,29 @@ type scheduleView struct {
 	LastRun       *runReference  `json:"last_run"`
 	BlockingRunID string         `json:"blocking_run_id,omitempty"`
 	Issue         *scheduleError `json:"issue"`
+	// Project is the project that the front matter of prompt.md names. A schedule without one has no key.
+	Project *scheduleProject `json:"project,omitempty"`
+}
+
+type scheduleProject struct {
+	ID      string `json:"id"`
+	Name    string `json:"name,omitempty"`
+	Problem string `json:"problem,omitempty"`
+}
+
+// projectOf says which project the prompt names and what the list alone says against using it. It looks at no
+// disk. The caller holds e.mu.
+func (r *recurring) projectOf(o overrides) *scheduleProject {
+	id, err := o.projectID()
+	if err != nil || id == "" {
+		return nil
+	}
+	p, problem := listedProject(r.e.s, r.e.projects.Projects, r.e.projectsFault, o)
+	shown := &scheduleProject{ID: id, Name: p.Name}
+	if problem != nil {
+		shown.Problem = "The project cannot be used: " + strings.TrimSuffix(problem.text, ".") + "."
+	}
+	return shown
 }
 
 type runReference struct {
@@ -100,6 +123,7 @@ func (r *recurring) view(item *scheduleItem, latest map[string]scheduleRuns, now
 		view.Name = d.ID
 	}
 	view.Schedule = shownRule(d.Settings.Schedule)
+	view.Project = r.projectOf(d.Options)
 	if owner := r.e.slotOwner(); state == "waiting" && owner != nil && owner != runs.active {
 		view.BlockingRunID = owner.ID
 	}
