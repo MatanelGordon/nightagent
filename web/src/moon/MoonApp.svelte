@@ -109,6 +109,13 @@
     window.location.hash = hash;
   }
 
+  // Not every browser gives a pressed button the focus, so the panel may not know where to return it.
+  async function closeGear() {
+    gearOpen = false;
+    await tick();
+    if (phase === 'home') home?.focusMoon(null);
+  }
+
   async function enter(next: Place) {
     const mine = ++turn;
     seen = next;
@@ -351,4 +358,4 @@
   {/if}
   <TransmissionFrame />
 </div>
-<GearPanel open={gearOpen} onclose={() => { gearOpen = false; }} onall={() => open('#settings')} />
+<GearPanel open={gearOpen} onclose={closeGear} onall={() => open('#settings')} />

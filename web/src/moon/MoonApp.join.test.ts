@@ -109,7 +109,7 @@ describe('the gear', () => {
   it('opens its panel over the home, closes with Escape and has the focus again', async () => {
     show();
     const gear = screen.getByRole('button', { name: 'Settings' });
-    gear.focus();
+    moon('logs').focus(); // Safari leaves the focus there when the gear is pressed
     await fireEvent.click(gear);
     expect(await screen.findByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
     expect(phase()).toBe('home');
