@@ -31,9 +31,11 @@ import (
 // sftpLease is what a start has in the claims folder of a source that may write.
 // One start uses it from one goroutine at a time.
 type sftpLease struct {
-	folder  []string        // the claim folder of the start, below the folder of the source
-	claimed bool            // Claim has begun, so there may be something to settle
-	sent    map[string]bool // the prompts whose rename was sent: true while one may be claimed
+	folder  []string          // the claim folder of the start, below the folder of the source
+	claimed bool              // Claim has begun, so there may be something to settle
+	sent    map[string]bool   // the prompts whose rename was sent: true while one may be claimed
+	digests map[string]string // the text of each claimed prompt, as it was read in the claim folder
+	aside   []sourceLeft      // what Begin moved to replaced, for the report of Finish
 }
 
 var errSFTPLease = errors.New("invalid SFTP source lease")
@@ -64,8 +66,11 @@ func (s *sftpSource) Begin(ctx context.Context, start sourceStart) (sourceLease,
 	if instanceName(start.Token) != start.Token {
 		return sourceLease{}, errors.New("the token of the start is not a file name")
 	}
+	var aside []sourceLeft
 	err := s.withWrite(ctx, func(conn *sftpConn) error {
-		if err := s.settleInstance(conn, start, instance); err != nil {
+		moved, err := s.settleInstance(conn, start, instance)
+		aside = append(aside, moved...)
+		if err != nil {
 			return fmt.Errorf("the earlier claims cannot be settled: %w", err)
 		}
 		// What a broken write left behind only takes room, and the next start
@@ -76,7 +81,7 @@ func (s *sftpSource) Begin(ctx context.Context, start sourceStart) (sourceLease,
 	if err != nil {
 		return sourceLease{}, err
 	}
-	state := &sftpLease{folder: sftpClaimFolder(instance, start.Token, s.config.ID), sent: map[string]bool{}}
+	state := &sftpLease{folder: sftpClaimFolder(instance, start.Token, s.config.ID), sent: map[string]bool{}, digests: map[string]string{}, aside: aside}
 	return sourceLease{Start: start, state: state}, nil
 }
 
@@ -115,7 +120,7 @@ func (s *sftpSource) Claim(ctx context.Context, lease sourceLease, entries []sou
 			if !lostChains[chain] {
 				taken, err := s.takePrompt(conn, lease.Start.Token, state, folder, entry)
 				if err != nil {
-					return fmt.Errorf("%s cannot be claimed: %w", entry.Name, err)
+					return fmt.Errorf("%s cannot be claimed: %w", sftpClaimLabel(conn, entry.Name), err)
 				}
 				if taken {
 					continue
@@ -170,11 +175,12 @@ func (s *sftpSource) takePrompt(conn *sftpConn, token string, state *sftpLease, 
 		return false, nil
 	}
 	if err == nil && current.Version == entry.Version && (entry.Digest == "" || current.Digest == entry.Digest) {
+		state.digests[entry.Name] = current.Digest
 		return true, nil
 	}
 	// It is another prompt, or cannot be read, or the connection is lost. In the
 	// last case this fails as well, and Finish or the next Begin does it.
-	err = s.giveBack(conn, token, folder, entry.Name)
+	_, err = s.giveBack(conn, token, folder, entry.Name)
 	state.sent[entry.Name] = err != nil
 	return false, err
 }

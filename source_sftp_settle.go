@@ -34,17 +34,19 @@ import (
 // runs nothing. What SFTP does not show here: a change that came before the last
 // claim of the same start or before another file left the folder, and one whose
 // writer set an older time afterwards.
-func (s *sftpSource) settleInstance(conn *sftpConn, start sourceStart, instance string) error {
+//
+// What was moved to replaced is in aside, also when an error ends the work.
+func (s *sftpSource) settleInstance(conn *sftpConn, start sourceStart, instance string) (aside []sourceLeft, err error) {
 	folder, err := sftpLookFolders(conn, s.folder, sftpOwnFolder, sftpClaimsFolder, instance)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil
+		return nil, nil
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
 	infos, err := sftpClaimListing(conn, folder)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, info := range infos {
 		token, source, ok := sftpClaimOf(info)
@@ -56,10 +58,10 @@ func (s *sftpSource) settleInstance(conn *sftpConn, start sourceStart, instance 
 			continue
 		}
 		if err != nil {
-			return err
+			return aside, err
 		}
 		claimed := info.ModTime() // from before anything is moved or deleted here
-		left, err := s.settleFolder(conn, token, below, func(file os.FileInfo) sftpClaimEnd {
+		moved, left, err := s.settleFolder(conn, token, below, func(file os.FileInfo) sftpClaimEnd {
 			switch {
 			case !start.ran(token, file.Name()):
 				return sftpClaimBack
@@ -68,19 +70,20 @@ func (s *sftpSource) settleInstance(conn *sftpConn, start sourceStart, instance 
 			}
 			return sftpClaimAside
 		})
+		aside = append(aside, moved...)
 		if err != nil {
-			return err
+			return aside, err
 		}
 		for _, item := range left {
 			// A prompt that ran and cannot be deleted stays claimed: it is held and
 			// does not run again. One that did not run, or has a new text, must not
 			// wait unseen.
 			if item.Why != "not_removed" {
-				return item.Err
+				return aside, item.Err
 			}
 		}
 	}
-	return nil
+	return aside, nil
 }
 
 // sftpClaimEnd is what becomes of a claimed file.
@@ -96,18 +99,18 @@ const (
 // settleFolder ends the claims in the folder of one start, each as end says. It
 // goes by what is on the server and not by what Claim remembers, so a claim
 // whose answer was lost is settled too. What fails is in left, and stays claimed
-// until the next Begin.
+// until the next Begin. What was moved to replaced is in aside, with its folder.
 //
 // A file that changed after its run goes first, and when it cannot be moved
 // nothing else is done here: every move and delete sets the time of the folder,
 // and that time is how the next Begin knows a changed file (settleInstance).
-func (s *sftpSource) settleFolder(conn *sftpConn, token, folder string, end func(os.FileInfo) sftpClaimEnd) (left []sourceLeft, err error) {
+func (s *sftpSource) settleFolder(conn *sftpConn, token, folder string, end func(os.FileInfo) sftpClaimEnd) (aside, left []sourceLeft, err error) {
 	infos, err := sftpClaimListing(conn, folder)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+		return nil, nil, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	names := map[sftpClaimEnd][]string{}
 	for _, info := range infos {
@@ -118,31 +121,35 @@ func (s *sftpSource) settleFolder(conn *sftpConn, token, folder string, end func
 		}
 	}
 	kept := len(infos)
-	settle := func(why string, names []string, do func(name string) error) {
+	settle := func(why string, names []string, do func(name string) (replaced string, err error)) {
 		for _, name := range names {
-			if err := do(name); err != nil {
+			replaced, err := do(name)
+			if err != nil {
 				left = append(left, sourceLeft{Name: name, Why: why, Err: sftpShort(err)})
 				continue
+			}
+			if replaced != "" {
+				aside = append(aside, sourceLeft{Name: name, Why: "set_aside", Err: sftpShort(fmt.Errorf("the claimed file of an earlier start is kept in %s/%s/%s", sftpOwnFolder, sftpReplacedFolder, replaced))})
 			}
 			kept--
 		}
 	}
-	remove := func(name string) error {
+	remove := func(name string) (string, error) {
 		full, err := sftpBelow(folder, name)
 		if err == nil {
 			err = sftpRemoveFile(conn, full)
 		}
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("%s cannot be deleted from %s: %w", name, folder, err)
+			return "", fmt.Errorf("%s cannot be deleted from %s: %w", sftpClaimLabel(conn, name), folder, sftpHide(err, conn.secret))
 		}
-		return nil
+		return "", nil
 	}
-	back := func(name string) error { return s.giveBack(conn, token, folder, name) }
+	back := func(name string) (string, error) { return s.giveBack(conn, token, folder, name) }
 	settle("claim_kept", names[sftpClaimNew], back)
-	settle("claim_kept", names[sftpClaimAside], func(name string) error { return s.keepAside(conn, token, folder, name) })
+	settle("claim_kept", names[sftpClaimAside], func(name string) (string, error) { return s.keepAside(conn, token, folder, name) })
 	if len(left) > 0 {
-		waits := func(name string) error {
-			return fmt.Errorf("%s stays in %s: a changed prompt beside it must be moved first", name, folder)
+		waits := func(name string) (string, error) {
+			return "", fmt.Errorf("%s stays in %s: a changed prompt beside it must be moved first", sftpClaimLabel(conn, name), folder)
 		}
 		remove, back = waits, waits
 	}
@@ -152,7 +159,16 @@ func (s *sftpSource) settleFolder(conn *sftpConn, token, folder string, end func
 	if kept == 0 {
 		sftpDropFolder(conn, folder)
 	}
-	return left, nil
+	return aside, left, nil
+}
+
+// sftpClaimLabel is the name of a claimed file for an error text. The server
+// knows the password and can list a file of that name, which no text repeats.
+func sftpClaimLabel(conn *sftpConn, name string) string {
+	if conn.secret != "" && sftpHolds(name, conn.secret) {
+		return "an entry"
+	}
+	return name
 }
 
 // sftpDropFolder removes a folder that was seen to be empty. It may fail: an
@@ -164,31 +180,31 @@ func sftpDropFolder(conn *sftpConn, folder string) {
 
 // giveBack moves a prompt that did not run from its claim folder back to the
 // folder of the source. When a new prompt has the name by now, the new one wins,
-// and the old one is kept aside.
-func (s *sftpSource) giveBack(conn *sftpConn, token, folder, name string) error {
-	return s.moveClaim(conn, folder, name, func(from string) error {
+// and the old one is kept aside: then replaced names its folder.
+func (s *sftpSource) giveBack(conn *sftpConn, token, folder, name string) (replaced string, err error) {
+	return s.moveClaim(conn, folder, name, func(from string) (string, error) {
 		to, err := sftpRemotePath(s.folder, name)
 		if err != nil {
-			return err
+			return "", err
 		}
 		err = sftpMoveNew(conn, from, to)
 		if errors.Is(err, fs.ErrExist) {
 			return s.moveAside(conn, token, from, name)
 		}
-		return err
+		return "", err
 	})
 }
 
-// keepAside moves a claimed file to .nightagent/replaced.
-func (s *sftpSource) keepAside(conn *sftpConn, token, folder, name string) error {
-	return s.moveClaim(conn, folder, name, func(from string) error { return s.moveAside(conn, token, from, name) })
+// keepAside moves a claimed file to .nightagent/replaced, into the folder replaced.
+func (s *sftpSource) keepAside(conn *sftpConn, token, folder, name string) (replaced string, err error) {
+	return s.moveClaim(conn, folder, name, func(from string) (string, error) { return s.moveAside(conn, token, from, name) })
 }
 
 // moveClaim moves a file out of its claim folder. One that is gone is done.
-func (s *sftpSource) moveClaim(conn *sftpConn, folder, name string, move func(from string) error) error {
+func (s *sftpSource) moveClaim(conn *sftpConn, folder, name string, move func(from string) (string, error)) (replaced string, err error) {
 	from, err := sftpBelow(folder, name)
 	if err == nil {
-		err = move(from)
+		replaced, err = move(from)
 	}
 	if errors.Is(err, fs.ErrNotExist) {
 		// The claimed file is gone, which is done. A server says the same when the
@@ -197,13 +213,13 @@ func (s *sftpSource) moveClaim(conn *sftpConn, folder, name string, move func(fr
 		if lookErr != nil {
 			err = lookErr
 		} else if !there {
-			return nil
+			return "", nil
 		}
 	}
 	if err != nil {
-		return fmt.Errorf("%s cannot be given back from %s: %w", name, folder, err)
+		return "", fmt.Errorf("%s cannot be given back from %s: %w", sftpClaimLabel(conn, name), folder, sftpHide(err, conn.secret))
 	}
-	return nil
+	return replaced, nil
 }
 
 // sftpAsideMost is how many folders of one start .nightagent/replaced can have.
@@ -213,8 +229,8 @@ const sftpAsideMost = 10
 // the person and never runs by itself. The name can be there already, such as
 // after a server that stopped in the middle of this very move. Then a folder
 // <token>-2 takes the file, and so on: a name that is taken for good would
-// otherwise fail every start of the source.
-func (s *sftpSource) moveAside(conn *sftpConn, token, from, name string) error {
+// otherwise fail every start of the source. It returns the name of the folder.
+func (s *sftpSource) moveAside(conn *sftpConn, token, from, name string) (replaced string, err error) {
 	for number := 1; ; number++ {
 		folder := token
 		if number > 1 {
@@ -222,15 +238,18 @@ func (s *sftpSource) moveAside(conn *sftpConn, token, from, name string) error {
 		}
 		aside, err := sftpMakeFolders(conn, s.folder, sftpOwnFolder, sftpReplacedFolder, folder)
 		if err != nil {
-			return err
+			return "", err
 		}
 		to, err := sftpBelow(aside, name)
 		if err != nil {
-			return err
+			return "", err
 		}
 		err = sftpMoveNew(conn, from, to)
+		if err == nil {
+			return folder, nil
+		}
 		if !errors.Is(err, fs.ErrExist) || number == sftpAsideMost {
-			return err
+			return "", err
 		}
 	}
 }
@@ -239,14 +258,27 @@ func (s *sftpSource) moveAside(conn *sftpConn, token, from, name string) error {
 // its prompts away, those in taken are deleted. Everything else in the claim
 // folder goes back, because it did not run: that is also a claim which the start
 // gave up before and could not release, and a file that has another text now.
+//
+// It also names what Begin set aside, because Begin has no report of its own.
 func (s *sftpSource) Finish(ctx context.Context, lease sourceLease, committed bool, taken []sourceEntry) []sourceLeft {
 	state, _ := lease.state.(*sftpLease)
-	if s.config.ReadOnly || state == nil || !state.claimed {
+	if s.config.ReadOnly || state == nil {
 		return nil
 	}
+	if !state.claimed {
+		return slices.Clone(state.aside)
+	}
+	return append(s.finishClaims(ctx, lease, state, committed, taken), state.aside...)
+}
+
+// finishClaims is Finish for a start that claimed something.
+func (s *sftpSource) finishClaims(ctx context.Context, lease sourceLease, state *sftpLease, committed bool, taken []sourceEntry) []sourceLeft {
 	ran := map[string]sourceEntry{}
 	if committed && s.snapshot() == "move" {
 		for _, entry := range taken {
+			if entry.Digest == "" { // The claim read the file, so it knows the text.
+				entry.Digest = state.digests[entry.Name]
+			}
 			ran[entry.Name] = entry
 		}
 	}
@@ -260,7 +292,7 @@ func (s *sftpSource) Finish(ctx context.Context, lease sourceLease, committed bo
 		if err != nil {
 			return err
 		}
-		left, err = s.settleFolder(conn, lease.Start.Token, folder, func(file os.FileInfo) sftpClaimEnd {
+		_, left, err = s.settleFolder(conn, lease.Start.Token, folder, func(file os.FileInfo) sftpClaimEnd {
 			entry, took := ran[file.Name()]
 			if !took {
 				return sftpClaimBack
@@ -342,7 +374,7 @@ func sftpTextRan(conn *sftpConn, folder string, file os.FileInfo, entry sourceEn
 	if errors.Is(err, errPromptGone) {
 		return true, nil
 	}
-	return err == nil && current.Digest == entry.Digest, err
+	return err == nil && current.Digest == entry.Digest, conn.problem(err) // It may name the file.
 }
 
 // releasePart gives back these claims of a start. The others stay until Finish.
@@ -361,7 +393,7 @@ func (s *sftpSource) releasePart(ctx context.Context, lease sourceLease, entries
 			return err
 		}
 		for _, entry := range entries {
-			if err := s.giveBack(conn, lease.Start.Token, folder, entry.Name); err != nil {
+			if _, err := s.giveBack(conn, lease.Start.Token, folder, entry.Name); err != nil {
 				left = append(left, sourceLeft{Name: entry.Name, Why: "claim_kept", Err: sftpShort(err)})
 				continue
 			}
