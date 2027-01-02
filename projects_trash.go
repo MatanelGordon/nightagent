@@ -36,6 +36,7 @@ var (
 	errTrashOther  = errors.New("the name " + trashFolder + " in the projects folder is not a folder")
 	errNoTrash     = errors.New("the folder " + trashFolder + " in the projects folder cannot be used")
 	errNameTaken   = errors.New("something else has the name that the folder is to get")
+	errGoneAfter   = errors.New("the folder was not in the trash after the move, so somebody took it away")
 	errPrintOther  = errors.New("something in the folder changed while it was moved")
 )
 
@@ -114,6 +115,9 @@ func (e *engine) trashProject(p project, wish trashWish, clock func() time.Time)
 	}
 	trashStep("trashing")
 	failed := e.moveBox(root, begun, begun.ID, filepath.Join(trashFolder, begun.Trash.Name))
+	if failed == nil {
+		failed = errGoneAfter // it counts only when the box is not in the trash
+	}
 	trashStep("renamed")
 	return e.endTrash(root, begun, clock, failed)
 }
