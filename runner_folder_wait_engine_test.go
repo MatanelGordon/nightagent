@@ -81,7 +81,7 @@ func (n *silentNight) look(t *testing.T, path string) map[string]any {
 }
 
 // waitsOf are the steps of a run or of the queue that say what they wait for,
-// each as "waits_for/status".
+// each as "waits_for/status". night_look calls the status "state".
 func waitsOf(t *testing.T, view any) map[string]string {
 	t.Helper()
 	waits := map[string]string{}
@@ -92,7 +92,11 @@ func waitsOf(t *testing.T, view any) map[string]string {
 			name = step["step"].(string)
 		}
 		if word, given := step["waits_for"]; given {
-			waits[name] = word.(string) + "/" + step["status"].(string)
+			status, api := step["status"]
+			if !api {
+				status = step["state"]
+			}
+			waits[name] = fieldText(word) + "/" + fieldText(status)
 		}
 	}
 	return waits
@@ -154,7 +158,7 @@ func TestFolderWaitGoesOn(t *testing.T) {
 		}
 	}
 	lookStep, err := n.e.lookStep(n.id, waitingStep)
-	if view := looked(t, lookStep, err); view["waits_for"] != "folder" || !strings.Contains(fieldText(view["why"]), "Waiting for the output folder") {
+	if view := looked(t, lookStep, err); view["waits_for"] != "folder" || view["state"] != "running" {
 		t.Errorf("night_look what=step: %v", view)
 	}
 	saved, err := os.ReadFile(n.e.statePath(n.id))
@@ -186,13 +190,21 @@ func TestFolderWaitGoesOn(t *testing.T) {
 }
 
 // The limit ends the wait: the step fails for good and keeps what a person
-// needs, and the other step gets the lane.
+// needs. The other step gets the lane then, and as a new session it does not
+// wait for the same silent folder.
 func TestFolderWaitLimit(t *testing.T) {
 	n := startSilentNight(t, 300*time.Millisecond, map[string]string{"1b-other.md": "Other"})
 	r := finish(t, n.e, n.id, ended)
 	p := r.getStep(waitingStep)
-	if p.Status != "failed" || p.Attempts != 2 || r.getStep("1b-other.md").Status != "done" {
-		t.Errorf("the step is %s after %d attempts, the other one %s", p.Status, p.Attempts, r.getStep("1b-other.md").Status)
+	if p.Status != "failed" || p.Attempts != 2 {
+		t.Errorf("the step is %s after %d attempts", p.Status, p.Attempts)
+	}
+	other := r.getStep("1b-other.md")
+	if note := other.Events[len(other.Events)-1].Note; other.Status != "failed" || other.Attempts != 1 || !strings.HasPrefix(note, "the prompt was not started, because its output folder (harness.output_dir) did not answer within ") {
+		t.Errorf("the other step is %s after %d attempts: %s", other.Status, other.Attempts, note)
+	}
+	if other.Started.Before(p.Finished) {
+		t.Errorf("the other step started at %s, before the wait ended at %s", other.Started, p.Finished)
 	}
 	n.keeps(t, &r)
 	n.free(t, &r)
