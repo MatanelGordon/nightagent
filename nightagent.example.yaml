@@ -78,7 +78,11 @@ harness:
   workdir: .
   # Where a prompt without a workdir of its own puts new files: a note before the
   # prompt names this folder. Empty adds no note. Not a folder NightAgent uses itself.
+  # A prompt can name its own folder with output_dir in its front matter.
   # output_dir: /tmp
+  # The file with that note, with {output_dir} for the folder. A missing file gives
+  # the built-in text.
+  output_note: templates/output.txt
   # Optional model passed via --model.
   model: ''
   # Maximum time for each attempt.
