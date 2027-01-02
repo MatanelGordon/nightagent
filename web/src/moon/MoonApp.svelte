@@ -97,7 +97,7 @@
   // a listener of its own or the router hears of the change (added before any page is mounted, and capturing).
   function hashChanged() {
     const next = placeOfHash(window.location.hash);
-    write(next, window.location.hash, marking && next ? { nightagentMoon: true } : {});
+    write(next, window.location.hash, marking && next ? { nightagentMoon: { hash: window.location.hash, length: window.history.length } } : {});
     marking = false;
     goingHome = false;
     place = next;
@@ -219,10 +219,18 @@
     if (!active || active === document.body || active === layer.element()) layer.focusTitle();
   }
 
+  // Whether the entry before this one is the home. A page may add an entry and copy the state into it, as Settings does
+  // on a phone, so the mark counts only for the entry it was written for: that one still has its address, or a page has
+  // replaced the address and the history is as long as it was.
+  function fromHome(): boolean {
+    const mark = window.history.state?.nightagentMoon as { hash: string; length: number } | undefined;
+    return !!mark && (mark.hash === window.location.hash || mark.length === window.history.length);
+  }
+
   // The button, Escape and the browser's Back all end in the same change of the address.
   function goHome() {
     if (goingHome || phase === 'home' || phase === 'closing') return;
-    if (window.history.state?.nightagentMoon === true) {
+    if (fromHome()) {
       // A second press before the browser has gone back would leave the app.
       goingHome = true;
       window.history.back();

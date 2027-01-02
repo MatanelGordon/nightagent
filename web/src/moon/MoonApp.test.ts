@@ -80,7 +80,7 @@ describe('in from the home', () => {
     expect(layer()!.style.getPropertyValue('--stone')).toBe('stone-runs');
     expect(window.location.hash).toBe('#prompts');
     expect([query().get('page'), query().get('tab')]).toEqual(['runs', 'queue']);
-    expect(window.history.state).toMatchObject({ nightagentMoon: true, nightagentEntry: expect.any(Number) });
+    expect(window.history.state).toMatchObject({ nightagentMoon: { hash: '#prompts' }, nightagentEntry: expect.any(Number) });
     expect(document.title).toBe('Prompts · NightAgent');
     expect(log).toContain('depart runs');
     expect(document.querySelector<HTMLElement>('.moon-behind')!.inert).toBe(true);
@@ -104,7 +104,7 @@ describe('in from the home', () => {
     await onPage();
     expect(named()).toBe('Settings');
     expect(window.location.hash).toBe('#settings');
-    expect(window.history.state).toMatchObject({ nightagentMoon: true });
+    expect(window.history.state).toMatchObject({ nightagentMoon: { hash: '#settings' } });
     await press(window);
     await atHome();
     expect(log).toContain('focus null');
@@ -152,6 +152,47 @@ describe('back to the moon', () => {
     await goBack();
     await onPage();
     expect(named()).toBe('Schedules');
+  });
+
+  // As the sections of Settings do: on a phone with an entry of their own, else in place of the address.
+  const section = '/?ui=moon&page=settings#settings/appearance';
+  async function openSettings() {
+    show();
+    await fireEvent.click(screen.getByRole('button', { name: 'Gear' }));
+    await fireEvent.click(await screen.findByRole('link', { name: 'All settings' }));
+    await onPage();
+    await settled();
+  }
+
+  it('goes home at once from an entry that the page has added with a copy of the state', async () => {
+    await openSettings();
+    window.history.pushState(window.history.state, '', section);
+    await press(document.body);
+    await atHome();
+    expect(window.location.href).toMatch(/\/\?ui=moon$/);
+  });
+
+  it('goes back, and adds no entry, when the page has only replaced its address', async () => {
+    await openSettings();
+    const length = window.history.length, place = window.history.state.nightagentEntry;
+    window.history.replaceState(window.history.state, '', section);
+    await press(document.body);
+    await atHome();
+    expect(window.history.length).toBe(length);
+    expect(window.history.state.nightagentEntry).toBe(place - 1);
+  });
+
+  it('goes back from the entry of the moon after a walk inside the page', async () => {
+    await openRuns();
+    await settled();
+    const place = window.history.state.nightagentEntry;
+    window.location.hash = '#prompts/waiting';
+    await settled();
+    await goBack();
+    await settled();
+    await press(document.body);
+    await atHome();
+    expect(window.history.state.nightagentEntry).toBe(place - 1);
   });
 
   it('turns around when a page is asked for while another one closes', async () => {
