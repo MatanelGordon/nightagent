@@ -107,7 +107,8 @@ func (s *sftpSource) Begin(ctx context.Context, start sourceStart) (sourceLease,
 //
 // The original of a copy in the chain is a chain of its own: no other prompt
 // decides about it, and it decides about none. One from just now is claimed at
-// once, because its copy runs in any case.
+// once, because its copy runs in any case. The same holds for one that an earlier
+// run left (Left), but only the very file that was read is that one.
 //
 // On an error some prompts may be claimed, also one whose answer was lost. The
 // caller then ends the lease with Finish, which gives them all back.
@@ -284,7 +285,8 @@ func (s *sftpSource) takePrompt(conn *sftpConn, token string, state *sftpLease, 
 	}
 	changed := errors.Is(readErr, errSFTPReadChanged)
 	refusedRead := readErr != nil && !changed && !conn.Dead() && conn.ctx.Err() == nil && !sftpIsFolder(conn, to)
-	if entry.Copied && (entry.Digest == "" || changed || refusedRead) {
+	copied := entry.Copied && !entry.Left // No copy of an original that a run left runs now.
+	if copied && (entry.Digest == "" || changed || refusedRead) {
 		// Its copy runs, so the original must not run again from the folder. Whether
 		// it has the text of the copy is not known, also when the server refuses to
 		// read it, so it must not be deleted either: Finish names it, and the next
@@ -293,7 +295,7 @@ func (s *sftpSource) takePrompt(conn *sftpConn, token string, state *sftpLease, 
 		return true, nil, nil
 	}
 	same := current.Version == entry.Version && (entry.Digest == "" || current.Digest == entry.Digest)
-	if entry.Copied { // Its text runs from the chain, whatever its time is now.
+	if copied { // Its text runs from the chain, whatever its time is now.
 		same = current.Digest == entry.Digest
 	}
 	if readErr == nil && same {
@@ -309,7 +311,7 @@ func (s *sftpSource) takePrompt(conn *sftpConn, token string, state *sftpLease, 
 		return false, nil, err
 	case readErr != nil && !changed:
 		return false, sftpReadRefused(conn, entry.Name, replaced, readErr), nil
-	case !entry.Copied:
+	case !copied:
 		why = errSFTPBeingWritten
 	}
 	return false, why, nil

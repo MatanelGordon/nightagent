@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -67,5 +68,68 @@ func TestSourceCollectInvalidPromptHidesThePassword(t *testing.T) {
 				t.Fatal("the state of the source has the password")
 			}
 		})
+	}
+}
+
+// The same holds for a prompt that the server does not let NightAgent read, and its
+// error can have the name too.
+func TestSourceCollectRefusedReadHidesThePassword(t *testing.T) {
+	server := startSFTPClaimServer(t)
+	password := sftpTestPassword(t)
+	server.SetPassword(password)
+	name := "1b-" + password + ".md"
+	server.put(t, name, "text")
+	src := server.source(t, func(config *sourceConfig) {
+		config.Fields["auth"], config.Fields["password"], config.Fields["key_file"] = "password", password, ""
+		config.ScheduleByName, config.Timeout = true, 10*time.Second
+	})
+	s := quietSettings(t, func(c config) { c["folders"]["schedule_by_name"] = false })
+	src.settings = s
+	e := withSources(t, s, src)
+	server.onLook(func(method, path string) error {
+		if method == "Open" && strings.HasSuffix(path, name) {
+			return os.ErrPermission
+		}
+		return nil
+	})
+	log := captureEvents(t)
+	_, err := triggered(e, "manual")
+	if err == nil || nothingToStart(err) || sftpHolds(err.Error(), password) {
+		t.Fatal("the start did not fail, or the error has the password")
+	}
+	seen := append(log.named("source.skipped"), log.named("run.not_started")...)
+	if len(seen) != 2 || sftpHolds(fmt.Sprintf("%+v", seen), password) {
+		t.Fatalf("%d reports, or one has the password", len(seen))
+	}
+	if state := e.sourceStates["drop"]; state.LastStart == nil || state.LastError == "" || sftpHolds(fmt.Sprintf("%+v %+v", *state.LastStart, state), password) {
+		t.Fatal("the state of the source has the password, or no error")
+	}
+}
+
+// slowFinish is an SFTP source that does not answer at the end of a lease.
+type slowFinish struct {
+	*sftpSource
+	wait chan struct{}
+}
+
+func (s slowFinish) underlyingSource() source { return s.sftpSource }
+
+func (s slowFinish) Finish(context.Context, sourceLease, bool, []sourceEntry) []sourceLeft {
+	<-s.wait
+	return nil
+}
+
+func TestSourceFinishOutOfTimeHidesThePassword(t *testing.T) {
+	least, grace := finishLeast, collectGrace
+	finishLeast, collectGrace = time.Millisecond, time.Millisecond
+	t.Cleanup(func() { finishLeast, collectGrace = least, grace })
+	password := sftpTestPassword(t)
+	wait := make(chan struct{})
+	defer close(wait)
+	src := &sftpSource{config: sourceConfig{ID: "drop", Kind: "sftp"}, target: sftpTarget{Password: password}}
+	item := &sourceCollection{source: slowFinish{src, wait}, taken: []sourceEntry{{Name: "1b-" + password + ".md"}}}
+	left := finishSource(item, true, true, nil)
+	if len(left) != 1 || left[0].Why != "unreachable" || sftpHolds(left[0].Name, password) {
+		t.Fatal("no report of the prompt, or it has the password")
 	}
 }

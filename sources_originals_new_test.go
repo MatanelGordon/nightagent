@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -165,26 +166,56 @@ func TestSourceOriginalsNewAfterAFailedSave(t *testing.T) {
 	server.wantFiles(t)
 }
 
-// Files that somebody puts beside an original later are of no run.
-func TestSourceOriginalsNewFilesStay(t *testing.T) {
-	root, inbox := sharedInbox(t, map[string]string{"1a-x.md": "the text", "1b-q.md": ""})
-	e, _ := folderClaimEngine(t, root)
-	ageFile(t, filepath.Join(inbox, "1a-x.md"), time.Hour)
-	queueCopyOf(t, e, "shared", "1a-x.md")
-	originalsStart(t, e, "the text")
-	must(t, os.Remove(filepath.Join(inbox, "1b-q.md")))
-	files := filepath.Join(inbox, "1a-x.files")
-	must(t, os.Mkdir(files, 0750))
-	write(t, filepath.Join(files, "data.txt"), "data")
-	for range 2 {
-		originalsNothing(t, e)
-		if text := fileText(t, filepath.Join(files, "data.txt")); text != "data" {
-			t.Fatalf("the file has %q", text)
+// Files that came or changed beside an original since its run are of no run. So the
+// prompt is a new one, and it runs with them.
+func TestSourceOriginalsNewFilesRun(t *testing.T) {
+	for what, before := range map[string]string{"the files came": "", "a file changed": "old data"} {
+		t.Run(what, func(t *testing.T) {
+			root, inbox := oldInbox(t)
+			data := filepath.Join(inbox, "1a-x.files", "data.txt")
+			put := func(text string) {
+				must(t, os.MkdirAll(filepath.Dir(data), 0750))
+				write(t, data, text)
+			}
+			if before != "" {
+				put(before)
+			}
+			e, _ := folderClaimEngine(t, root)
+			leaveInFolder(t, e, "shared", inbox)
+			put("new data")
+			originalsNewFiles(t, e)
+			if files := e.runs[0].Steps[0].Files; files == nil || files.Count != 1 {
+				t.Fatalf("the run has the files %+v", files)
+			}
+			if names := inboxNames(t, inbox); len(names) != 0 {
+				t.Fatalf("the inbox has %q", names)
+			}
+			originalsNothing(t, e)
+		})
+	}
+	t.Run("in a bucket", func(t *testing.T) {
+		fake := newFakeS3(t)
+		fake.putAt("team/inbox/1a-x.md", "the text", time.Now().Add(-time.Hour))
+		fake.putAt("team/inbox/1b-q.md", "", time.Now().Add(-time.Hour))
+		s := quietSettings(t, func(c config) { c["folders"]["schedule_by_name"] = false })
+		e := withSources(t, s, nightS3(t, s, fake, "bucket"))
+		queueCopyOf(t, e, "bucket", "1a-x.md")
+		originalsStart(t, e, "the text")
+		fake.drop("team/inbox/1b-q.md")
+		fake.putAt("team/inbox/1a-x.files/data.txt", "data", time.Now())
+		originalsNewFiles(t, e)
+		if left := fake.keys("team/inbox/"); len(left) != 0 {
+			t.Fatalf("the bucket has %q", left)
 		}
+	})
+}
+
+// originalsNewFiles makes the start that finds other files beside the original, and
+// the next one, which runs the prompt.
+func originalsNewFiles(t *testing.T, e *engine) {
+	t.Helper()
+	if ran, err := startedTexts(t, e, 0); err == nil || !strings.Contains(err.Error(), "1a-x.md") {
+		t.Fatalf("the start ran %q, %v, want an error that names the prompt", ran, err)
 	}
-	must(t, os.RemoveAll(files))
-	originalsNothing(t, e)
-	if names := inboxNames(t, inbox); len(names) != 0 {
-		t.Fatalf("the inbox has %q", names)
-	}
+	originalsStart(t, e, "the text")
 }

@@ -415,13 +415,15 @@ func (s *sftpSource) Finish(ctx context.Context, lease sourceLease, committed bo
 // finishClaims is Finish for a start that claimed something.
 func (s *sftpSource) finishClaims(ctx context.Context, lease sourceLease, state *sftpLease, committed bool, taken []sourceEntry) []sourceLeft {
 	ran := map[string]string{} // the digest of each prompt that ran
+	earlier := map[string]bool{}
 	if committed && s.snapshot() == "move" {
 		for _, entry := range taken { // The claim read the file, so it knows the text as well.
 			ran[entry.Name] = cmp.Or(entry.Digest, state.digests[entry.Name])
+			earlier[entry.Name] = entry.Left
 		}
 	}
 	var left []sourceLeft
-	changed := map[string]error{}
+	changed, young := map[string]error{}, map[string]bool{}
 	err := s.withWrite(ctx, func(conn *sftpConn) error {
 		folder, err := sftpLookFolders(conn, s.folder, state.folder...)
 		if errors.Is(err, fs.ErrNotExist) {
@@ -441,6 +443,10 @@ func (s *sftpSource) finishClaims(ctx context.Context, lease sourceLease, state 
 			fate := sftpTextFate(conn, folder, file.Name(), []string{ran[name]}, func(changed time.Time) (bool, error) {
 				return sftpRested(changed, state.made, 0), nil // The run is new, so its age says nothing.
 			})
+			if fate.ran && earlier[name] {
+				young[name] = true
+				return sftpClaimFate{end: claimBack}
+			}
 			switch fate.end {
 			case claimBack:
 				changed[name] = errTakenChanged
@@ -471,8 +477,12 @@ func (s *sftpSource) finishClaims(ctx context.Context, lease sourceLease, state 
 	}
 	for _, item := range left { // It is still claimed, so nothing of it is in the folder yet.
 		delete(changed, item.Name)
+		delete(young, item.Name)
 	}
 	for _, entry := range taken {
+		if young[entry.Name] {
+			left = append(left, sourceLeft{Name: entry.Name, Why: "not_removed", Err: errSFTPNotRested})
+		}
 		if err := changed[entry.Name]; err != nil {
 			left = append(left, sourceLeft{Name: entry.Name, Why: "changed", Err: err})
 		}

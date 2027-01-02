@@ -41,6 +41,8 @@ type sourceCollection struct {
 	reason   string
 	file     string
 	err      error
+	place    string   // where its originals are (originalPlace)
+	ended    []string // the originals of earlier runs that are new prompts now
 	staging  string
 	finished bool
 	dropped  bool
@@ -131,6 +133,7 @@ func (e *engine) collectStart(by string, releaseLock, kept bool) (*collectedStar
 
 	for _, item := range result.items {
 		config := item.source.Config()
+		item.place = originalPlace(config, s)
 		current, configured := currentSources.byID[config.ID]
 		if !configured || !collectionSourceCompatible(config, s, current.Config(), e.s) {
 			item.dropped = true
@@ -142,7 +145,7 @@ func (e *engine) collectStart(by string, releaseLock, kept bool) (*collectedStar
 		}
 		legacyDefault := config.ID == defaultSourceID && len(currentSources.list) == 1
 		if configured {
-			if item.reason != "invalid_prompt" && !item.dropped && (item.reason == "" || item.reason == "too_many" || sourceUseCounts(item.err)) && !errors.Is(item.err, errSourceClaimKept) {
+			if item.reason != "invalid_prompt" && !item.dropped && (item.reason == "" || item.reason == "too_many" || sourceUseCounts(item.err)) && !errors.Is(item.err, errSourceClaimKept) && !errors.Is(item.err, errOriginalChanged) {
 				var healthErr error
 				if item.reason == "unavailable" || item.reason == "timeout" {
 					healthErr = item.err
@@ -345,7 +348,7 @@ func (e *engine) collectSource(src source, start sourceStart, holds sourceHolds,
 	}, src)
 	if err != nil {
 		item.release()
-		item.skip(sourceFailureReason(err), "", err)
+		item.skip(sourceFailureReason(err), "", item.reportError(err)) // It can have the name of the prompt.
 		return item
 	}
 	entryByName := map[string]sourceEntry{}
@@ -690,7 +693,7 @@ func finishSource(item *sourceCollection, committed, patience bool, stop <-chan 
 	case <-timer.C:
 		left := make([]sourceLeft, 0, len(item.taken))
 		for _, entry := range item.taken {
-			left = append(left, sourceLeft{Name: entry.Name, Why: "unreachable", Err: context.DeadlineExceeded})
+			left = append(left, sourceLeft{Name: item.reportName(entry.Name), Why: "unreachable", Err: context.DeadlineExceeded})
 		}
 		return left
 	}

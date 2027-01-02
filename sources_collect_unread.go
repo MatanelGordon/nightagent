@@ -49,6 +49,14 @@ func (item *sourceCollection) reportText(text string) string {
 	return text
 }
 
+// reportError is reportName for an error that can repeat a name.
+func (item *sourceCollection) reportError(err error) error {
+	if src, ok := baseSource(item.source).(*sftpSource); ok {
+		return sftpHide(err, src.target.Password)
+	}
+	return err
+}
+
 // refuseFiles skips the source for a prompt whose files cannot be used.
 func (item *sourceCollection) refuseFiles(p *prompt, issue *filesError) {
 	file := item.reportName(p.File)
@@ -75,9 +83,10 @@ func (item *sourceCollection) leftProblem() error {
 
 // takeQueued takes the original of a prompt whose copy runs instead, or ran in an
 // earlier run that left it. Files that came beside one of these since are of no run.
-// With a list that no files match, a source that has them leaves all of it alone.
+// With a list that no files match, a source that has them leaves all of it alone, and
+// it is a new prompt then (endedOriginals).
 func (item *sourceCollection) takeQueued(entry sourceEntry, hold sourceHoldState, hasFiles bool) {
-	entry.Files, entry.Copied = hold.files, true
+	entry.Files, entry.Copied, entry.Left = hold.files, true, hold.left
 	if hold.left && hold.files == nil && hasFiles {
 		entry.Files = &filesManifest{}
 	}

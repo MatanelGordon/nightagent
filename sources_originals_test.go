@@ -58,7 +58,7 @@ func originalsMarks(t *testing.T, e *engine) int {
 	for _, r := range e.runs {
 		raw, err := os.ReadFile(e.statePath(r.ID))
 		must(t, err)
-		marks += strings.Count(string(raw), `"original_left": true`)
+		marks += strings.Count(string(raw), `"original_left": `)
 	}
 	return marks
 }
@@ -398,21 +398,10 @@ func TestSourceOriginalsLeftInABucket(t *testing.T) {
 	originalsStart(t, e, "the text")
 }
 
-// switchSource switches a source on or off, as a save of the settings does.
+// switchSource switches a source on or off.
 func switchSource(t *testing.T, e *engine, id string, on bool) {
 	t.Helper()
-	config := e.currentSources().byID[id].Config()
-	config.Enabled = on
-	kind, ok := sourceKindNamed(config.Kind)
-	if !ok {
-		t.Fatalf("no kind %s", config.Kind)
-	}
-	src, err := kind.Open(config, sourceEnv{Settings: e.s, StateDir: filepath.Join(e.s.folder("results"), ".sources", id)})
-	must(t, err)
-	if remote, ok := src.(*sftpSource); ok {
-		sftpTestEnds(t, remote)
-	}
-	e.sources.Store(replaceTestSource(e.currentSources(), src))
+	changeSource(t, e, id, func(config *sourceConfig) { config.Enabled = on })
 }
 
 // The copy runs while its source is switched off for a while.
@@ -503,16 +492,16 @@ func TestSourceOriginalsLeftByAStepThatWentBack(t *testing.T) {
 	e := &engine{
 		queue: &queueState{Entries: []queueEntry{{From: "run", Source: "drop", File: "1a-x.md", Digest: text}}},
 		runs: []*run{
-			{Started: now.Add(-time.Minute), Steps: []*step{{Name: "1a-x.md", Source: "drop", SourceDigest: text, OriginalLeft: true}}},
+			{Started: now.Add(-time.Minute), Steps: []*step{{Name: "1a-x.md", Source: "drop", SourceDigest: text, OriginalLeft: "here"}}},
 			{Started: now.Add(-time.Hour), Steps: []*step{
-				{Name: "x.md", File: "1a-x.md", Source: "drop", SourceDigest: text, OriginalLeft: true},
-				{Name: "1b-gone.md", Source: "drop", SourceDigest: text, OriginalLeft: true, Detached: true},
-				{Name: "1c-old.md", Source: "drop", OriginalLeft: true},
+				{Name: "x.md", File: "1a-x.md", Source: "drop", SourceDigest: text, OriginalLeft: "here"},
+				{Name: "1b-there.md", Source: "drop", SourceDigest: text, OriginalLeft: "there"},
+				{Name: "1c-old.md", Source: "drop", OriginalLeft: "here"},
 				{Name: "1d-taken.md", Source: "drop", SourceDigest: text},
 			}},
 		},
 	}
-	holds := e.sourceHolds()
+	holds := sourceHolds{queue: sourceQueueHolds(e.queue), left: leftOriginals(e.runs, map[string]string{"drop": "here"})}
 	for what, test := range map[string]struct {
 		entry        sourceEntry
 		held, remove bool
@@ -521,7 +510,7 @@ func TestSourceOriginalsLeftByAStepThatWentBack(t *testing.T) {
 		"from between the runs":  {sourceEntry{Name: "1a-x.md", Digest: text, Changed: now.Add(-30 * time.Minute)}, true, true},
 		"from after both runs":   {sourceEntry{Name: "1a-x.md", Digest: text, Changed: now}, true, false}, // the queue has it
 		"not read":               {sourceEntry{Name: "1a-x.md", Changed: now.Add(-2 * time.Hour)}, false, false},
-		"its source was removed": {sourceEntry{Name: "1b-gone.md", Digest: text, Changed: now.Add(-2 * time.Hour)}, false, false},
+		"left in another folder": {sourceEntry{Name: "1b-there.md", Digest: text, Changed: now.Add(-2 * time.Hour)}, false, false},
 		"its text is not known":  {sourceEntry{Name: "1c-old.md", Digest: text, Changed: now.Add(-2 * time.Hour)}, false, false},
 		"the start took it":      {sourceEntry{Name: "1d-taken.md", Digest: text, Changed: now.Add(-2 * time.Hour)}, false, false},
 	} {
