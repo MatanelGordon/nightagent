@@ -411,6 +411,10 @@ func (n askStep) given(fits []string) map[string]any {
 			given[name] = value
 		}
 	}
+	// The model says requires_success as a string; the plan takes a boolean.
+	if slices.Contains(fits, "requires_success") && (n.RequiresSuccess == "true" || n.RequiresSuccess == "false") {
+		given["requires_success"] = n.RequiresSuccess == "true"
+	}
 	return given
 }
 
