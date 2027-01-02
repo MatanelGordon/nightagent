@@ -26,6 +26,7 @@ import (
 //     goes back to the folder;
 //   - after the run is saved: the prompt ran, so the claimed file is deleted, but
 //     only when it has the text that the run has and has rested (settleInstance).
+//     Until it has rested it only gets a mark (source_sftp_mark.go).
 //
 // Nobody else touches a claim, and no clock ends one.
 
@@ -271,7 +272,7 @@ func (s *sftpSource) takePrompt(conn *sftpConn, token string, state *sftpLease, 
 	if entry.Copied && (entry.Digest == "" || errors.Is(err, errSFTPReadChanged)) {
 		// Its copy runs, so the original must not run again from the folder. Whether
 		// it has the text of the copy is not known, so it must not be deleted either:
-		// the next Begin compares it with the run.
+		// Finish names it, and the next Begin compares it with the run.
 		state.digests[entry.Name] = ""
 		return true, false, nil
 	}

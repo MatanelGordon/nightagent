@@ -55,11 +55,13 @@ func TestSFTPYoungCopiedPromptThatChangesInTheReadStaysClaimed(t *testing.T) {
 			if err != nil || len(lost) != 0 || !changed {
 				t.Fatalf("Claim lost %+v, %v (changed: %t)", lost, err, changed)
 			}
-			wantLeft(t, src.Finish(ctx, lease, test.committed, entries))
+			left := src.Finish(ctx, lease, test.committed, entries)
 			if !test.committed {
+				wantLeft(t, left)
 				server.wantFiles(t, test.want...)
 				return
 			}
+			wantLeft(t, left, "1a-x.md claim_kept")
 			server.wantFiles(t, claim+"=the text")
 			if test.late != "" {
 				server.upload(t, claim, test.late)
@@ -104,8 +106,8 @@ func TestSFTPYoungClaimIsNotDeletedByBegin(t *testing.T) {
 				server.wantFiles(t)
 				return
 			}
-			server.wantFiles(t, claim+"=the text")
-			server.showTime(claim, time.Now().Add(-time.Hour))
+			server.wantFiles(t, sftpMarkedFile+"=the text")
+			server.showTime(sftpMarkedFile, time.Now().Add(-time.Hour))
 			_, err = server.source(t, nil).Begin(ctx, sftpClaimRan("third", "one", "night", "1a-x.md=the text"))
 			must(t, err)
 			server.wantFiles(t)
@@ -156,13 +158,13 @@ func TestSFTPYoungCopiedPromptAtFinish(t *testing.T) {
 		left      []string
 		want      string
 	}{
-		{"nothing changes", func(*testing.T, *sftpClaimServer) {}, nil, claim + "=the text"},
+		{"nothing changes", func(*testing.T, *sftpClaimServer) {}, nil, sftpMarkedFile + "=the text"},
 		{"the rest comes", func(t *testing.T, server *sftpClaimServer) {
 			server.upload(t, claim, "the text and the rest")
 		}, []string{"1a-x.md changed"}, "/prompts/1a-x.md=the text and the rest"},
 		{"only the time changes", func(_ *testing.T, server *sftpClaimServer) {
 			server.showTime(claim, time.Now().Add(5*time.Second))
-		}, nil, claim + "=the text"},
+		}, nil, sftpMarkedFile + "=the text"},
 		{"the read is refused", onOpen(func(*sftpClaimServer) error { return sftp.ErrSSHFxPermissionDenied }),
 			[]string{"1a-x.md changed"}, "/prompts/.nightagent/replaced/night/1a-x.md=the text"},
 		{"the connection ends", onOpen(func(server *sftpClaimServer) error { server.Drop(); return nil }),

@@ -191,20 +191,17 @@ func (s *sftpSource) readClaimed(conn *sftpConn, folder, name string) ([]byte, s
 // is not there or is no folder of NightAgent is left out. Claims that are there
 // and cannot all be read give errSFTPClaimsUnread, never a part of them.
 //
-// A file that the last Begin kept only for its rest is left out too: its text ran,
-// so neither its chain nor a new prompt of its name has to wait for it.
+// A file with the mark of a text that ran (sftpRanMark) is left out too: neither
+// its chain nor a new prompt of its name has to wait for it.
 func (s *sftpSource) claimsOn(conn *sftpConn) (map[string]sftpClaimed, error) {
-	s.mu.Lock()
-	rests := s.rests
-	s.mu.Unlock()
-	found, err := sftpFindClaims(conn, s.folder, rests)
+	found, err := sftpFindClaims(conn, s.folder)
 	if errors.Is(err, fs.ErrPermission) || errors.Is(err, errSFTPTooMuch) || errors.Is(err, errSFTPManyClaims) || errors.Is(err, errSFTPManyFolders) {
 		return nil, fmt.Errorf("%w (%w), so nothing is started from this source", errSFTPClaimsUnread, err)
 	}
 	return found, err
 }
 
-func sftpFindClaims(conn *sftpConn, root string, rests map[string]bool) (map[string]sftpClaimed, error) {
+func sftpFindClaims(conn *sftpConn, root string) (map[string]sftpClaimed, error) {
 	found := map[string]sftpClaimed{}
 	base, err := sftpLookFolders(conn, root, sftpOwnFolder, sftpClaimsFolder)
 	if sftpClaimsHidden(err) {
@@ -264,7 +261,7 @@ func sftpFindClaims(conn *sftpConn, root string, rests map[string]bool) (map[str
 			}
 			for _, info := range infos {
 				prompt := info.Name()
-				if sftpName(prompt) != nil || !strings.HasSuffix(prompt, ".md") || !info.Mode().IsRegular() || rests[path.Join(folder, prompt)] {
+				if sftpName(prompt) != nil || !strings.HasSuffix(prompt, ".md") || !info.Mode().IsRegular() {
 					continue
 				}
 				if _, twice := found[prompt]; !twice {

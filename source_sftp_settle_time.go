@@ -18,6 +18,9 @@ var errSFTPUnsettled = errors.New("the time of the start was not enough to end t
 // errSFTPNoClock is a claimed file whose text ran, and whose age is not known.
 var errSFTPNoClock = errors.New("the time of the server is not known, so the file stays claimed and the next start looks at it again")
 
+// errSFTPTextUnknown is the original of a copy that was claimed unread.
+var errSFTPTextUnknown = errors.New("its text was not known when it was claimed, so it stays claimed and the next start compares it with the one that ran")
+
 // beginClock gives the time of the server, which is that of the claim folder of
 // the new start, made just now as Claim does it. It is asked for once, and only
 // when a file needs it. From then on it goes on by our own clock, because a file
