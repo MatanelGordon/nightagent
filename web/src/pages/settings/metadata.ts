@@ -22,7 +22,7 @@ export const sections: Section[] = [
 
 const labels: Record<string, string> = {
   'schedule.windows': 'Hours by day', 'schedule.days': 'Weekdays', 'schedule.start': 'Start', 'schedule.stop_after': 'End', 'schedule.timezone': 'Time zone',
-  'budget.patterns': 'Usage-limit messages', 'budget.exit_codes': 'Usage-limit exit codes', 'harness.dir_args': 'Folder args', 'harness.files_note': 'Files note', 'report.temperature': 'Temperature',
+  'budget.patterns': 'Usage-limit messages', 'budget.exit_codes': 'Usage-limit exit codes', 'harness.dir_args': 'Folder args', 'harness.files_note': 'Files note', 'harness.output_note': 'Output note', 'report.temperature': 'Temperature',
   'budget.retry_minutes': 'Try again after', 'budget.cutoff': 'Cutoff', 'budget.max_retries': 'Max retries', 'budget.backoff': 'First retry after', 'budget.lost_session_pattern': 'Lost session message',
   'chains.max_parallel_chains': 'Prompts at once', 'chains.branch_pattern': 'Branch name', 'chains.pattern': 'Prompt file names',
   'harness.command': 'Command', 'harness.extra_args': 'Extra args', 'harness.resume_command': 'Resume command', 'harness.resume_args': 'Resume args', 'harness.model': 'Model', 'harness.timeout': 'Time per attempt', 'harness.workdir': 'Working folder', 'harness.output_dir': 'Output folder', 'harness.night_note': 'Night note', 'harness.continue_prompt': 'Continue message',
@@ -74,6 +74,7 @@ const help: Record<string, string> = {
   'harness.output_dir': 'Where a prompt without a project puts new files. Empty adds no note.',
   'harness.night_note': 'The file with the text that {night_note} becomes.',
   'harness.continue_prompt': 'The file with the prompt that a saved session gets when it resumes.',
+  'harness.output_note': 'The file with the note that names the output folder, with {output_dir} for the folder. A missing file gives the built-in text.',
   'harness.files_note': 'The file with the note put before a prompt that has files or shared context and names neither. Empty adds none.',
   'claude.settings_wanted': 'A JSON file with the Claude Code settings NightAgent wants. nightagent claude-setup merges it into the settings of Claude Code.',
   'claude.settings_prompt': 'The file with the instructions for that merge session, with {target}, {current} and {wanted}.',
@@ -117,7 +118,7 @@ const forms: Record<string, 'lines' | 'numbers'> = {
 // The settings behind the closed Advanced disclosure of their section.
 const advanced = new Set([
   ...Object.keys(forms), 'budget.lost_session_pattern', 'chains.pattern', 'budget.backoff', 'chains.branch_pattern',
-  'harness.night_note', 'harness.continue_prompt', 'harness.join_note', 'harness.files_note', 'claude.settings_wanted', 'claude.settings_prompt',
+  'harness.night_note', 'harness.continue_prompt', 'harness.join_note', 'harness.files_note', 'harness.output_note', 'claude.settings_wanted', 'claude.settings_prompt',
   'report.retry_interval', 'report.map_template', 'report.reduce_template', 'report.final_template', 'report.html_template',
   'logs.chat_context', 'logs.chat_rounds', 'logs.chat_template', 'folders.run_id_format', 'assistant.template', 'server.base_path'
 ]);
@@ -164,7 +165,7 @@ const modelKeys = new Set([
 const order: Partial<Record<SectionID, string[]>> = {
   schedule: ['schedule.windows', 'schedule.days', 'schedule.start', 'schedule.stop_after', 'schedule.timezone', 'folders.schedule_by_name'],
   budget: ['budget.max_retries', 'budget.backoff', 'budget.retry_minutes', 'budget.cutoff', 'budget.exit_codes', 'budget.lost_session_pattern'],
-  harness: ['harness.command', 'harness.extra_args', 'harness.model', 'harness.timeout', 'harness.workdir', 'harness.output_dir', 'chains.max_parallel_chains', 'chains.branch_pattern', 'harness.resume_command', 'harness.resume_args', 'harness.dir_args', 'harness.night_note', 'harness.continue_prompt', 'harness.join_note', 'harness.files_note', 'claude.settings_wanted', 'claude.settings_prompt'],
+  harness: ['harness.command', 'harness.extra_args', 'harness.model', 'harness.timeout', 'harness.workdir', 'harness.output_dir', 'chains.max_parallel_chains', 'chains.branch_pattern', 'harness.resume_command', 'harness.resume_args', 'harness.dir_args', 'harness.night_note', 'harness.continue_prompt', 'harness.join_note', 'harness.files_note', 'harness.output_note', 'claude.settings_wanted', 'claude.settings_prompt'],
   models: ['report.parallel', 'report.retry_interval', 'report.map_template', 'report.reduce_template', 'report.final_template', 'report.html_template'],
   logs: ['logs.level', 'logs.file_mb', 'logs.keep_days', 'logs.total_mb', 'logs.step_max_mb', 'logs.step_keep_days', 'logs.chat_context', 'logs.chat_rounds', 'logs.chat_template'],
   recurring: ['recurring.enabled', 'recurring.scripts_enabled', 'recurring.scan_interval'],

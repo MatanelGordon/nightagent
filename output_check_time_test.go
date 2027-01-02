@@ -15,13 +15,19 @@ import (
 // for one look.
 func blockedOutputCheck(t *testing.T, s *settings, limit time.Duration) (answers func()) {
 	t.Helper()
+	return blockedFolderCheck(t, s, outputDir(s), limit)
+}
+
+// blockedFolderCheck is blockedOutputCheck for any folder that an attempt looks at.
+func blockedFolderCheck(t *testing.T, s *settings, dir string, limit time.Duration) (answers func()) {
+	t.Helper()
 	before, pause := folderCheckTime, outputCheckPause
 	folderCheckTime, outputCheckPause = limit, 5*time.Millisecond
 	release, blocked := make(chan struct{}), make(chan struct{})
 	answers = sync.OnceFunc(func() { close(release) })
 	t.Cleanup(func() { answers(); folderCheckTime, outputCheckPause = before, pause })
 	go func() {
-		_ = folderChecks.answer(context.Background(), outputCheckKey(s, outputDir(s)), func() error { close(blocked); <-release; return nil })
+		_ = folderChecks.answer(context.Background(), outputCheckKey(s, dir), func() error { close(blocked); <-release; return nil })
 	}()
 	<-blocked
 	return answers

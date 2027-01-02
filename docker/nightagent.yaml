@@ -27,6 +27,10 @@ harness:
   join_note: /opt/nightagent/templates/join.txt
   # Prompt-files and context paths are local to this container, not the SSH machine.
   files_note: ''
+  # The note that names the output folder, if you set one. Change it here: /config/templates
+  # is a link into the image, so an edit there could not be saved. Until this file
+  # exists, the built-in text is used.
+  output_note: /config/output-note.txt
 
 claude:
   settings_wanted: /opt/nightagent/templates/claude-settings.json

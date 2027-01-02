@@ -247,7 +247,9 @@ func archivedPrompt(s *settings, j job, in attemptInput) (prompt, error) {
 	}
 	input := parsePrompt(snapshotPattern, "0"+j.step, raw)
 	input.Name = j.step
+	archived := input.Options.OutputDir // run.json does not hold it
 	input.Options = in.options
+	input.Options.OutputDir = archived
 	input.Branch, input.InRun = in.branch, true
 	return input, nil
 }

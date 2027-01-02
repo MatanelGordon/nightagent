@@ -43,6 +43,13 @@ func shortFolderWait(t *testing.T, every, limit time.Duration) {
 // more are further prompts.
 func startSilentNight(t *testing.T, limit time.Duration, more map[string]string) *silentNight {
 	t.Helper()
+	return startSilentNightOf(t, limit, "[BUDGET:1] Work", more, "")
+}
+
+// startSilentNightOf is startSilentNight with the text of the first prompt, and
+// the folder that stops answering: harness.output_dir when it is "".
+func startSilentNightOf(t *testing.T, limit time.Duration, first string, more map[string]string, silent string) *silentNight {
+	t.Helper()
 	shortFolderWait(t, 20*time.Millisecond, limit)
 	got := captureEvents(t)
 	s := quietSettings(t, func(c config) {
@@ -50,7 +57,7 @@ func startSilentNight(t *testing.T, limit time.Duration, more map[string]string)
 		c["budget"]["retry_minutes"] = 60.0
 		c["chains"]["max_parallel_chains"] = 1
 	})
-	files := map[string]string{waitingStep: "[BUDGET:1] Work"}
+	files := map[string]string{waitingStep: first}
 	for name, body := range more {
 		files[name] = body
 	}
@@ -60,7 +67,10 @@ func startSilentNight(t *testing.T, limit time.Duration, more map[string]string)
 	if n.session == "" {
 		t.Fatal("the step has no session to go on with")
 	}
-	n.answers = blockedOutputCheck(t, s, 50*time.Millisecond)
+	if silent == "" {
+		silent = outputDir(s)
+	}
+	n.answers = blockedFolderCheck(t, s, silent, 50*time.Millisecond)
 	locked(e, id, func(r *run) { r.getStep(waitingStep).Next = time.Now() }) // the limit is over
 	e.notify()
 	return n
