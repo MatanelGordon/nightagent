@@ -339,7 +339,7 @@ func (e *engine) collectSource(src source, start sourceStart, holds map[sourceHo
 		}
 		if hold, held := holds[sourceHold{source: sourceID, file: p.Name, digest: entry.Digest}]; held {
 			if hold.remove {
-				entry.Files = hold.files
+				entry.Files, entry.Copied = hold.files, true
 				item.taken = append(item.taken, entry)
 				item.chains = append(item.chains, "")
 				if item.queued == nil {
@@ -437,7 +437,9 @@ func (item *sourceCollection) revalidateHolds(holds map[sourceHold]sourceHoldSta
 	dropped := map[string]bool{}
 	for _, p := range item.prompts {
 		key := sourceHold{source: p.Source, file: p.File, digest: digest(p.Raw)}
-		if hold, held := holds[key]; held && !hold.remove {
+		// The claim lists the files that this start read. When the copy has others,
+		// those would be removed although no run has them.
+		if hold, held := holds[key]; held && (!hold.remove || !sameFilesManifest(p.Files, hold.files)) {
 			return true
 		}
 	}
@@ -465,7 +467,7 @@ func (item *sourceCollection) revalidateHolds(holds map[sourceHold]sourceHoldSta
 			continue
 		}
 		if hold.remove {
-			entry.Files = hold.files
+			entry.Files, entry.Copied = hold.files, true
 			keptEntries = append(keptEntries, entry)
 			keptChains = append(keptChains, "")
 		}
