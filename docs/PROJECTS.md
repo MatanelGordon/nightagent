@@ -215,4 +215,20 @@ Not in this release.
 
 ## Grill step
 
-Not in this release.
+The grill step will ask about 5 to 12 ranked questions before a prompt is stored or sent, and put the answers on top of the prompt. Nothing asks questions or writes answers yet. This release only gives it what it will read.
+
+The brief is `GET /api/projects/{id}/brief`: the description of the project, the texts of its context folder, the names in its folder and its README, its latest steps and its past answers, with secrets hidden. See [the brief of a project](API.md#the-brief-of-a-project) for the limits.
+
+`decisions` says how much the step may assume. `strict` asks about everything that is not certain. `normal` asks what changes the result. `loose` asks only what cannot be undone.
+
+### Past answers
+
+The answers are kept in `results/.projects/answers/<id>.jsonl`, apart from the prompt copies, which go after `history.keep_days`. A line is one JSON object:
+
+```text
+{"question":"Which database?","answer":"PostgreSQL","by":"you","run":"2027-01-02_1700","at":"2027-01-02T03:04:05Z"}
+```
+
+`by` is `you` when you typed or picked the answer, `default` when the suggestion was left as it was, and `decided` for "decide for me". `run` is `""` when the prompt was only stored. A key that is not listed is ignored, because a later release may add one.
+
+The reader takes the last 1 MiB of the file and gives the newest answers first. A bad line is skipped and counted in `answers_skipped`, and never stops the read. A line is bad when it is not one JSON object, has a value of the wrong type, has an empty or blank `question` or `answer`, has a `by` that is not one of the three, has no `at`, is not UTF-8 or is longer than 64 KiB. An empty line is passed over and not counted. The last line may lack its newline. A file that is a link or not a regular file, or that cannot be read, is an error. A missing file is no answers, and nothing makes it. The file stays when the project is removed.

@@ -58,6 +58,7 @@ Prepend `server.base_path` to API, UI and file routes. `GET /healthz` is also av
 | PUT /api/projects/{id} | Send the name, the path and the other properties that can be edited, with the project's `If-Match`. It replaces them and answers 200 with the item, its new `ETag` and `warnings`. See [Projects](#projects). |
 | DELETE /api/projects/{id} | Send `{}` with the project's `If-Match`. Marks the project `removed` and answers with the list. The folder and its files are not touched. Answers 409 `project_in_use` while anything uses the project, see [What uses a project](#what-uses-a-project). |
 | GET /api/projects/{id}/runs | The steps that recorded this project, also after it was removed. Accepts `limit` (1 to 200, default 50) and `cursor`. Returns `items` and `next_cursor`. See [the runs of a project](#the-runs-of-a-project). |
+| GET /api/projects/{id}/brief | What the grill step reads about a project: its description, a part of its context folder, the names in its folder, its README, its latest steps and its past answers. Secrets are hidden. See [the brief of a project](#the-brief-of-a-project). |
 | POST /api/test/harness | Send `{}`. Runs a tiny prompt with the saved settings. Returns the harness name, its answer and latency. `/api/test/claude` still works. |
 | POST /api/test/vllm | Send `{}`. Returns model name, connection result, and latency. |
 | GET /results/{run}/{file}.md | Serves the harness's final output as plain text. The same route also serves the `.diff` files that runs of earlier releases saved. |
@@ -395,6 +396,41 @@ DELETE answers 409 `project_in_use` when anything uses the project, or when Nigh
 `GET /api/projects/{id}/runs` lists every step whose record names the project, newest run first and the steps of a run in their order, as History does. An item has `run`, `step`, `chain`, `trigger`, `schedule`, `status`, `attempts`, `started`, `finished`, `run_finished`, `report`, `page`, `links` and `project`. It has no `prompt`, `bytes`, `title` or `removes_at`, because it reads no prompt copy. So, unlike History, it also lists the steps of runs whose prompt copies were removed. Steps that still wait, were skipped, or failed because the project could not be used are in the list: `status` and `project.problem` say so. The list is read from memory and needs no project list, so it answers for a removed project and while `projects.json` cannot be read. `next_cursor` is `null` on the last page.
 
 When no step has the ID, a project that is in the list, in any state, gives `"items": []`; an ID that is not in the list answers 404 `not_found`; and when the list of projects cannot be read, the answer is its 503. A bad ID, `limit` or `cursor` answers 400 `invalid_request`, a cursor whose step is not in the list any more 409 `list_changed` (load the list again from the start), and another method 404.
+
+### The brief of a project
+
+`GET /api/projects/{id}/brief` is what the grill step of a later release reads before it asks its questions, and that text is meant for a model. Nothing asks questions yet. The answer:
+
+```json
+{
+  "project": {"id": "web-shop", "name": "Web shop", "decisions": "normal", "machine": ""},
+  "description": "…",
+  "context": {"files": [{"path": "rules.md", "bytes": 812, "text": "…"}], "left_out": 0},
+  "scope": {"entries": ["README.md", "cart/", "docs/"], "more": 0, "readme": "…", "readable": true},
+  "recent": [{"run": "2027-01-02_1700", "step": "1a-cart.md", "title": "…", "status": "done", "at": "2027-01-02T18:00:00Z"}],
+  "answers": [{"question": "…", "answer": "…", "by": "you", "at": "2027-01-02T03:04:05Z"}]
+}
+```
+
+The lists are never `null`. `context.problem`, `scope.problem` and `answers_skipped` are left out when they are empty or 0.
+
+| Part | Limit |
+| --- | --- |
+| `context.files` | 64 KiB of paths and texts in all, measured after secrets are hidden, and 200 files. A file is given whole or not at all: one that does not fit is left out, and a smaller one after it can still come. The top files come first, then the deeper ones, each by path. `bytes` is the size of the file. |
+| `scope.entries` | 200 names from the folder of the project itself, sorted, a folder with `/` at the end. `more` counts the names beyond them. |
+| `scope.readme` | The first 4 KiB of the README, cut at a whole character, with `…` at the end when it was cut. It is `""` when there is none or it is not text. |
+| `recent` | The 20 newest steps that recorded the project, by the time they finished, else started, newest first. Steps that wait come after them. `title` is the first line of the prompt copy, and `""` when the copy was removed or cannot be read. `at` is the time the step finished, else started, else `null`. |
+| `answers` | The 50 newest [past answers](PROJECTS.md#past-answers), newest first. A question is cut at 1,000 characters and an answer at 4,000. `by` is `you`, `default` or `decided`. `answers_skipped` counts the lines of the answers file that are no answer. |
+
+`context.left_out` counts every visible file of the context folder that is not given, for whatever reason: no room, not text, a link, a special file, a name that is never read, no permission, or no time left. A folder that is not entered counts as one. Names that begin with a dot are passed over and not counted. At most 10,000 names are looked at in the whole context folder, and as many in the folder of the project. What is beyond them is not counted one by one, and a README among them is not found.
+
+What is never read: a link is not followed (in the folder of the project it is only a name, and in the context folder it is left out); a name such as `.env`, `id_rsa`, a key file (`.pem`, `.key`, `.p12`, `.kdbx` and others), `terraform.tfstate`, `client_secret…`, `service-account…` or `credentials`, `secrets`, `passwords` and `tokens` with any ending is neither read nor named, and a folder with such a name is not entered; hidden names; and a file that is not text (binary, not UTF-8, or with a NUL byte). NightAgent does not run git and does not look into `.git`.
+
+`scope.readable` is `true` when the folder of the project could be read. When it is `false`, `entries` is `[]` and `scope.problem` says why: `removed`, `trashed`, `not_ready`, `machine` (the folder is on another machine), `ssh` (the harness runs through `nightagent-ssh`), `missing`, `not_folder`, `denied`, `moved`, `replaced` (not the folder that NightAgent made), `own_folder` or `no_answer`. `context.problem` has the same codes, and is there only when the project has a context folder. It can also be `outside` (the folder leads out of the project), `bad_path` (a brace, a control character or an invisible character in its path) or `private` (a link leads to a hidden folder or one whose name is never read, or the folder is in `.git`). A context in the folder of the project is not read when that folder has a problem, also when it is written as a full path. A context folder that is only empty is no problem. A folder that does not answer is waited for at most about 4 seconds, and the two folders are read side by side. When the time is nearly over, the context has the files that were read until then, and the others count in `left_out`. `no_answer` says that nothing of the folder is in the answer; the description, `recent` and `answers` still come. Only the code is given, never a path of this machine, except what the texts themselves say.
+
+Everything that NightAgent did not make is passed through the same filter as the log before it is put in the answer, so that a known kind of secret is hidden: the name and description, the paths and texts of files, the names in the folder, the README, the titles, and the questions and answers. The text is cut only after it. This cannot find every secret, and a model sees the rest, so keep secrets out of the context folder.
+
+A removed or trashed project has a brief: its description, steps and answers come, and no folder of it is looked at. An ID that is not in the list answers 404 `not_found`, a bad ID 400, another method 404, and when the list of projects cannot be read the answer is its 503. A file of past answers that cannot be read is a 500, and the log has the cause.
 
 ## Connect an AI
 
