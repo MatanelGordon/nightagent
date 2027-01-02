@@ -138,6 +138,32 @@ func TestSFTPIdentityMarkAtBegin(t *testing.T) {
 	}
 }
 
+// The mark says that a text of the file ran, also when the history of that run is
+// gone. So the file never goes back to the folder, where it would run again. One
+// without the mark has no such sign, and goes back as before.
+func TestSFTPIdentityMarkWithoutItsRun(t *testing.T) {
+	ctx := context.Background()
+	const aside = "/prompts/.nightagent/replaced/night/" + sftpYoungName
+	for what, text := range map[string]string{"small": "1", "large": strings.Repeat("1", sftpSettleSmall+1)} {
+		t.Run(what, func(t *testing.T) {
+			server, _ := sftpMarkFinished(t)
+			server.upload(t, sftpMarkedFile, text)
+			server.put(t, strings.TrimPrefix(sftpClaimPath("one", "night", "drop", sftpMarkNext), "/prompts/"), "2")
+			src := server.source(t, nil)
+			lease, entries := sftpClaimStart(t, src, "next", "one")
+			if names := sftpClaimNames(entries); names != sftpMarkNext {
+				t.Errorf("took %q", names)
+			}
+			left := src.Finish(ctx, lease, true, entries)
+			wantLeft(t, left, sftpYoungName+" set_aside")
+			if len(left) == 1 && !strings.Contains(left[0].Err.Error(), ".nightagent/replaced/night") {
+				t.Errorf("the report says %q", left[0].Err)
+			}
+			server.wantFiles(t, aside+"="+text)
+		})
+	}
+}
+
 // After a crash between the save of the run and its Finish, Begin gives the mark.
 func TestSFTPIdentityMarkAfterACrash(t *testing.T) {
 	ctx := context.Background()
