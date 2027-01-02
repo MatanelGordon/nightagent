@@ -205,6 +205,9 @@ func TestS3ClaimQueuedCopyUnderALowerLimit(t *testing.T) {
 		lease, err := src.Begin(ctx, sourceStart{Token: "one", Instance: "instance"})
 		must(t, err)
 		src.limits = filesLimits{MaxCount: 1, MaxBytes: 4}
+		fake.mu.Lock()
+		fake.requests = nil
+		fake.mu.Unlock()
 		if lost, err := src.claimCollected(ctx, lease, entries); err != nil || len(lost) != 0 {
 			t.Fatalf("claim = %+v, %v", lost, err)
 		}
@@ -234,6 +237,8 @@ func TestS3ClaimQueuedCopyUnderALowerLimit(t *testing.T) {
 		"one more file":        {func(f *fakeS3) { f.put(added, "new") }, same, []string{one, two, added, prompt}},
 		"a larger file":        {func(f *fakeS3) { f.put(two, "twoo") }, same, []string{one, two, prompt}},
 		"a copy without files": {func(*fakeS3) {}, func(m *filesManifest) { *m = filesManifest{} }, []string{one, two, prompt}},
+		"a large file in the place of an empty one": {func(f *fakeS3) { f.drop(two); f.put(one, "large") },
+			func(m *filesManifest) { m.Count, m.Bytes = 1, 0 }, []string{one, prompt}},
 	}
 	for name, test := range changed {
 		t.Run(name, func(t *testing.T) {
@@ -244,6 +249,11 @@ func TestS3ClaimQueuedCopyUnderALowerLimit(t *testing.T) {
 			}
 			if keys := fake.keys("team/"); !slices.Equal(keys, test.stay) {
 				t.Errorf("objects = %q, want %q", keys, test.stay)
+			}
+			for _, request := range fake.requests { // What is over the copy is refused by its size.
+				if strings.HasPrefix(request, "GET ") && strings.Contains(request, "1a-one.files/") {
+					t.Errorf("the start read a file that is not of the copy: %s", request)
+				}
 			}
 		})
 	}

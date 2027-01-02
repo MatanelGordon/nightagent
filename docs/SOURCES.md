@@ -348,7 +348,8 @@ left: it is removed by the rule of **After a start** (`prompt.deleted` names
 it), is not listed as one that will run, and never runs. Another text, a newer time or
 none, a change while it is read, or new or changed files beside a folder or S3 prompt
 make a new prompt, and it runs. A limit for files that was lowered below those of the
-copy does not make them new. The mark ends when a complete list lacks the original,
+copy does not make them new; an S3 source reads them once more, up to the size that the
+copy has, and a folder source keeps them until the limit allows them. The mark ends when a complete list lacks the original,
 the file there is not it, or a start removed it, so the same file uploaded again runs. Do
 not touch a prompt that is in the chain.
 
@@ -518,6 +519,10 @@ remain:
   seen the folder without it, counts as the original once. A folder that is empty
   for a moment (a share not mounted) ends the mark. Another NightAgent on the folder
   does not know the mark and can take the original by its name and run it.
+- **An S3 original that lost all its files.** When its copy had files and every one of
+  them was deleted from the bucket, the next start still takes the prompt for the
+  original and removes it. When only some are gone or changed, it is a new prompt. A
+  folder source takes it for a new prompt in both cases.
 - **A slow link.** Removing needs about 9 round trips per prompt: half a second each
   is enough at 50 ms, and on a slower link the next start settles the rest. A later
   step of the same chain waits for it.
