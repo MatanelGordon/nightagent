@@ -129,12 +129,12 @@ func deadOutputSettings(t *testing.T) *settings {
 func startWithDeadOutputDir(t *testing.T, got *capturedEvents) {
 	s := deadOutputSettings(t)
 	idleEngine(t, s).started("", "started")
-	found := got.named("settings.output_dir_unchecked")
+	found := got.named("settings.output_dir")
 	if len(found) != 1 || found[0].Level != "warn" || !is(found[0], "path", outputDir(s)) || !strings.Contains(fieldText(found[0].Data["err"]), "harness.output_dir") || !strings.Contains(found[0].Message, "NightAgent started") {
 		t.Fatalf("with a dead link: %+v", found)
 	}
 	idleEngine(t, quietSettings(t, func(c config) { c["harness"]["output_dir"] = "out" })).started("", "started")
-	if found = got.named("settings.output_dir_unchecked"); len(found) != 1 {
+	if found = got.named("settings.output_dir"); len(found) != 1 {
 		t.Fatalf("with a good folder: %+v", found[1:])
 	}
 }
@@ -147,7 +147,7 @@ func TestOutputDirDeadLinkService(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	service := startService(t, ctx, s, nil)
-	if _, ok := got.waitFor("settings.output_dir_unchecked", 5*time.Second); !ok || len(got.named("service.started")) != 1 {
+	if _, ok := got.waitFor("settings.output_dir", 5*time.Second); !ok || len(got.named("service.started")) != 1 {
 		t.Fatal("the service did not start with the warning")
 	}
 	cancel()

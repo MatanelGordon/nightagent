@@ -19,7 +19,7 @@ import (
 // requests, settings, prompts and the connection tests. The schedules are in
 // recurring_events_test.go.
 
-var _ = registerEventLines("settings.file_missing warn path", "settings.url_secret warn settings", "settings.output_dir_unchecked warn path")
+var _ = registerEventLines("settings.file_missing warn path", "settings.url_secret warn settings", "settings.output_dir warn path")
 
 var _ = addEventCases(
 	eventCase{event: "service.started", variant: "serve", cause: startServe},
@@ -33,7 +33,7 @@ var _ = addEventCases(
 	eventCase{event: "server.problem", cause: serverPanics},
 	eventCase{event: "settings.file_missing", cause: startWithoutSettingsFile},
 	eventCase{event: "settings.url_secret", cause: startWithURLSecret},
-	eventCase{event: "settings.output_dir_unchecked", cause: startWithDeadOutputDir},
+	eventCase{event: "settings.output_dir", cause: startWithDeadOutputDir},
 	eventCase{event: "schedule.unavailable", cause: recurringUnavailable},
 )
 

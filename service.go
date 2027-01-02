@@ -94,7 +94,7 @@ func (e *engine) noteMissingSettings() {
 // disk may come later, so the start goes on.
 func (e *engine) noteUncheckedOutputDir() {
 	if problem := e.s.outputProblem; problem != nil {
-		events.emit(settingsOutputDirUnchecked, where{}, "NightAgent started, but prompts that are told its output folder fail until it is repaired: "+problem.Error(), fields{"path": outputDir(e.s), "err": problem})
+		events.emit(settingsOutputDir, where{}, "NightAgent started, but prompts that are told its output folder fail until it is repaired: "+problem.Error(), fields{"path": outputDir(e.s), "err": problem})
 	}
 }
 

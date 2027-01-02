@@ -119,7 +119,7 @@ What to do: On a new installation, save the settings once. Otherwise check that 
 | `path` | Where the settings file should be. |
 | `err` | The full error text, at most 2,000 characters. |
 
-### `settings.output_dir_unchecked`
+### `settings.output_dir`
 
 **warn**. NightAgent started, but harness.output_dir could not be checked: a symbolic link cannot be followed, or the disk did not answer. Prompts that are told this folder fail until it is repaired.
 
