@@ -80,7 +80,17 @@ func (e *engine) queueDrafts(w http.ResponseWriter, r *http.Request, _ string) (
 		removeQueueAPIPath(s, folder, ids[i])
 	}
 	queueSetTag(w, next)
-	return map[string]any{"drafts": drafts, "queue": e.queueView(s, next)}, 0, nil
+	answer := map[string]any{"drafts": drafts, "queue": e.queueView(s, next)}
+	var lost []string
+	for i, entry := range q.Entries {
+		if chosen := entry.Project.words(); chosen != "" {
+			lost = append(lost, "The prompt "+entry.Name+" was set to work "+chosen+". The draft "+drafts[i].Name+" does not have that choice, so its front matter decides.")
+		}
+	}
+	if len(lost) > 0 {
+		answer["warnings"] = lost
+	}
+	return answer, 0, nil
 }
 
 func waitingChanged() error {

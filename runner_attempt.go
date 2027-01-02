@@ -82,7 +82,7 @@ func (e *engine) launch(r *run, p *step, now time.Time) {
 			lanes[ref.Step] = earlier.getStep(ref.Step).Chain
 		}
 	}
-	in := attemptInput{session: session, branch: stepBranch(e.s, r, p), digest: p.Digest, source: p.Source, options: p.Options, defaults: defaults, files: p.Files, parents: parents, failed: e.failedParents(parents), lanes: lanes, at: now, cancel: stop, told: p.toldOutputDir(e.s)}
+	in := attemptInput{session: session, branch: stepBranch(e.s, r, p), digest: p.Digest, source: p.Source, options: p.Options, defaults: defaults, files: p.Files, parents: parents, failed: e.failedParents(parents), lanes: lanes, at: now, cancel: stop, told: p.toldOutputDir(e.s), choice: p.ProjectChoice}
 	s := e.s
 	e.tasks.Add(1)
 	go func() {
@@ -111,6 +111,8 @@ type attemptInput struct {
 	failed []parentEnd
 	// told is the output folder that the saved session was told, or nil.
 	told *toldOutput
+	// choice is the project chosen beside the text, or nil.
+	choice *projectChoice
 }
 
 var makeJoinNote = joinNote
@@ -273,7 +275,7 @@ func archivedPrompt(s *settings, j job, in attemptInput) (prompt, error) {
 	input.Options = in.options
 	input.Options.OutputDir, input.Options.Project = archived.OutputDir, archived.Project
 	input.Branch, input.InRun = in.branch, true
-	return input, nil
+	return input.withProject(in.choice), nil
 }
 
 // runHarness runs the harness, and once more with a new session when the saved
