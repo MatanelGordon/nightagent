@@ -100,16 +100,19 @@ function stripOf(anchorMs: number, seconds: number, offsetMs: number): number[] 
 }
 
 // The times of an interval that are the same every day: all of them when they are few, or the first one.
-// now: 'now ' in a zone whose clock changes, because the change moves these times.
+// now: 'now ' in a zone whose clock changes, when the change moves these times.
 function stripWords(strip: number[], now: string): string {
   const times = strip.map((minute) => clock(Math.floor(minute / 60), minute % 60));
   return times.length <= 4 ? `, ${now}at ${joinList(times)}` : `, ${now}first at ${times[0]} each day`;
 }
 
-// Whether the zone has another offset half a year later, which is so where the clock changes twice a year.
-function clockChanges(zone: string | undefined, at: number, offsetMs: number): boolean {
-  const later = wallClock(zone, at + 182 * DAY_SECONDS * 1000);
-  return !!later && later.offsetMs !== offsetMs;
+// Whether a clock change of the coming year moves the times. An hour more or less does not move those of every hour.
+// Three dates, because summer time is longer than half a year: one of them has the other offset.
+function timesMove(zone: string | undefined, at: number, offsetMs: number, seconds: number): boolean {
+  return [91, 182, 273].some((days) => {
+    const later = wallClock(zone, at + days * DAY_SECONDS * 1000);
+    return !!later && ((later.offsetMs - offsetMs) / 1000) % seconds !== 0;
+  });
 }
 
 function countedFrom(zone: string, anchorMs: number): string {
@@ -133,7 +136,7 @@ function intervalView(rule: Rule, zone: string | undefined, at: number, summary:
   const strip = stripOf(anchorMs, seconds, wall.offsetMs);
   // An interval of a day is no daily rule: after a clock change it runs at another time.
   const length = seconds === DAY_SECONDS ? 'Every 24 hours' : words;
-  return { ...view, sentence: length + stripWords(strip, clockChanges(zone, at, wall.offsetMs) ? 'now ' : ''), strip };
+  return { ...view, sentence: length + stripWords(strip, timesMove(zone, at, wall.offsetMs, seconds) ? 'now ' : ''), strip };
 }
 
 function ruleView(rule: Rule, zone: string | undefined, at: number, summary: string): WhenView {

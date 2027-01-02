@@ -640,16 +640,46 @@ describe('the When column', () => {
     vi.mocked(window.setInterval).mockRestore();
   });
 
-  it('polls again after a while when a poll hangs', async () => {
+  it('polls again after a request that hung', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     let asked = 0;
-    vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) => !String(input).includes('/api/schedules?') ? Promise.resolve(json({})) : ++asked === 1 ? Promise.resolve(json({ capabilities, items: [schedule], next_cursor: '' })) : new Promise<Response>(() => undefined));
+    vi.mocked(fetch).mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      if (!String(input).includes('/api/schedules?')) return Promise.resolve(json({}));
+      if (++asked === 1) return Promise.resolve(json({ capabilities, items: [schedule], next_cursor: '' }));
+      return new Promise<Response>((_, reject) => init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true }));
+    });
     render(SchedulesPage);
     await screen.findAllByRole('link', { name: /Build check/ });
-    await vi.advanceTimersByTimeAsync(20_000);
+    await vi.advanceTimersByTimeAsync(16_000);
     expect(asked).toBe(2);
-    await vi.advanceTimersByTimeAsync(20_000);
+    await vi.advanceTimersByTimeAsync(12_000);
     expect(asked).toBe(3);
+  });
+
+  it('does not ask for a search that is still being typed, so a failed filter shows its error', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const urls: string[] = [];
+    let fail: (reason: Error) => void = () => undefined;
+    vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (!url.includes('/api/schedules?')) return Promise.resolve(json({}));
+      urls.push(url);
+      if (urls.length === 1) return Promise.resolve(json({ capabilities, items: [schedule], next_cursor: '' }));
+      if (urls.length === 2) return new Promise<Response>((_, reject) => { fail = reject; });
+      return Promise.reject(new Error('the poll failed'));
+    });
+    render(SchedulesPage);
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await user.click(await screen.findByRole('button', { name: 'Problems' }));
+    await user.type(screen.getByRole('searchbox', { name: 'Search by name or ID' }), 'x');
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(urls).toHaveLength(3);
+    expect(urls[2]).toContain('q=&state=problem');
+    expect(screen.getByText('Loading schedules…')).toBeVisible();
+    fail(new Error('offline'));
+    expect(await screen.findByText('offline')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeVisible();
+    expect(screen.queryByText('Loading schedules…')).toBeNull();
   });
 
   it('keeps the filters when a chip finds nothing', async () => {

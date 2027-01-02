@@ -1,4 +1,4 @@
-import { APIError, requestJSON, requestResponse } from '../../lib/api';
+import { APIError, READ_TIMEOUT, requestJSON, requestResponse } from '../../lib/api';
 import { actionErrorDetail } from '../../lib/notices';
 import { availableZones } from '../../lib/ui/zones';
 
@@ -36,7 +36,7 @@ async function readPages(query: Record<string, string>): Promise<ScheduleList> {
   const seen = new Set<string>();
   let cursor = '';
   do {
-    const page = await requestJSON<ScheduleList>(`schedules?${new URLSearchParams({ ...query, limit: PAGE_SIZE, ...(cursor ? { cursor } : {}) })}`);
+    const page = await requestJSON<ScheduleList>(`schedules?${new URLSearchParams({ ...query, limit: PAGE_SIZE, ...(cursor ? { cursor } : {}) })}`, { timeout: READ_TIMEOUT });
     first ??= page;
     for (const item of page.items ?? []) {
       // A schedule that started between two pages moved to a later place: the later copy is the newer one.

@@ -61,6 +61,16 @@ describe('describeWhen: interval', () => {
     expect(every('1d', '2027-01-02T08:00:00Z', { timezone: 'Asia/Kolkata' }).sentence).toBe('Every 24 hours, at 13:30');
   });
 
+  it('knows a clock change that is weeks or months away, and one that does not move the times', () => {
+    const sentence = (value: string, timezone: string, at: string) =>
+      describeWhen(item({ type: 'interval', every: value, anchor: '2027-01-02T00:00:00Z' }, { timezone }), { at }).sentence;
+    for (const [zone, at] of [['Europe/Berlin', '2027-04-10T12:00:00Z'], ['Europe/Berlin', '2027-10-20T12:00:00Z'], ['America/New_York', '2027-03-20T12:00:00Z'], ['America/Santiago', '2027-10-01T12:00:00Z']]) {
+      expect(sentence('12h', zone, at), `${zone} ${at}`).toContain(', now at ');
+    }
+    expect(sentence('1h', 'Europe/Berlin', '2027-04-10T12:00:00Z')).toBe('Every hour, first at 00:00 each day');
+    expect(sentence('12h', 'UTC', '2027-04-10T12:00:00Z')).toBe('Every 12 hours, at 00:00 and 12:00');
+  });
+
   it('starts the marks at the time of the anchor', () => {
     expect(every('6h', '2027-01-02T09:20:00Z').strip).toEqual(minutes('03:20', '09:20', '15:20', '21:20'));
   });

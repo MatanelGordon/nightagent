@@ -33,24 +33,25 @@
   $: first = !applied && !!data && data.items.length === 0;
 
   // Reading all pages takes time. Only an answer for the filters that were asked for last is shown, and not
-  // over a newer one.
-  let question = '';
+  // over a newer one. A poll asks for the same filters again: what is being typed is not asked for yet.
+  let filters = { q, state, type };
+  let question = JSON.stringify(filters);
   let answered = '';
   let asking = 0;
   let shown = 0;
-  // A poll waits for the one before it, but not for ever: a request that hangs must not stop the list.
-  const POLL_PATIENCE_MS = 30_000;
-  let pollingSince = 0;
+  let polling = false;
   const whenOf = (item: ScheduleSummary, zone: string) => describeWhen(item, { serviceZone: zone, at: item.next_at || undefined });
   const errorId = (kind: string, index: number) => `schedule-error-${kind}-${index}`;
 
   async function load(background = false) {
-    if (!background) loading = true;
+    if (!background) {
+      loading = true;
+      filters = { q, state, type };
+      question = JSON.stringify(filters);
+    }
     const mine = ++asking;
-    const filters = { q, state, type };
-    const asked = !!(q || state || type);
-    const key = JSON.stringify(filters);
-    question = key;
+    const key = question;
+    const asked = !!(filters.q || filters.state || filters.type);
     let ended = true;
     const outdated = () => !pageActive() || key !== question || mine < shown;
     try {
@@ -72,11 +73,10 @@
   }
 
   async function pollList() {
-    const now = Date.now();
-    if (pollingSince && now - pollingSince < POLL_PATIENCE_MS) return;
-    pollingSince = now;
+    if (polling) return;
+    polling = true;
     await load(true);
-    if (pollingSince === now) pollingSince = 0;
+    polling = false;
   }
 
   function openToggle(item: ScheduleSummary) {
