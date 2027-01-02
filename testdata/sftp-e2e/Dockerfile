@@ -1,6 +1,8 @@
 # The SFTP server of the end-to-end test of the SFTP source (see README.md):
 # OpenSSH with internal-sftp, the account night and two ports. Never use it for real.
 FROM alpine:3.24
+# The next RUN has a pipe: with pipefail a failing chpasswd fails the build.
+SHELL ["/bin/ash", "-o", "pipefail", "-c"]
 # The version of the package is whatever the base image offers: this image is built again for each run.
 # hadolint ignore=DL3018
 RUN apk add --no-cache openssh-server \
