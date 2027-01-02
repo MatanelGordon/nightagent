@@ -8,14 +8,27 @@
 const assert = require('node:assert/strict');
 const {until} = require('./e2e-locator.cjs');
 const {limit} = require('./e2e-time.cjs');
-const {layer, moon, onMoon, pause, phone, desktop, sideways, small, titleFocused, visit, where} = require('./e2e-moon-support.cjs');
+const {
+  layer,
+  moon,
+  onMoon,
+  pause,
+  phone,
+  desktop,
+  sideways,
+  small,
+  titleFocused,
+  visit,
+  where,
+} = require('./e2e-moon-support.cjs');
 
 const MOONS = ['runs', 'history', 'schedules', 'logs'];
 // Says which step of a flow a failure belongs to.
-const step = (label, done) => Promise.resolve(done).catch((error) => {
-  error.message = `${label}: ${error.message}`;
-  throw error;
-});
+const step = (label, done) =>
+  Promise.resolve(done).catch((error) => {
+    error.message = `${label}: ${error.message}`;
+    throw error;
+  });
 const role = (scope, kind, name) => scope.getByRole(kind, {name, exact: true});
 // A tab may carry a count after its name ("Drafts 2").
 const tabNamed = (scope, name) => scope.getByRole('tab', {name: new RegExp(`^${name}\\b`)});
@@ -51,51 +64,69 @@ async function home(service, page) {
 }
 
 async function checkHome({check}, service, page, reason) {
-  await check('the plain view: one button per page, with a name and a hint, and no Projects', async () => {
-    await home(service, page);
-    assert.equal(await page.locator('[data-view]').first().getAttribute('data-view'), 'plain');
-    const ids = await page.locator('[data-moon]').evaluateAll((all) => all.map((one) => one.dataset.moon));
-    assert.deepEqual(ids, MOONS);
-    for (const id of MOONS) {
-      assert.ok((await moon(page, id).locator('.word-name').innerText()).trim(), `${id} has no name`);
-      // A hint says something true of the night; Schedules has none while no schedule is on.
-      if (id === 'runs' || id === 'history')
-        assert.ok((await moon(page, id).locator('.word-hint').count()) > 0, `${id} has no hint`);
-    }
-  });
+  await check(
+    'the plain view: one button per page, with a name and a hint, and no Projects',
+    async () => {
+      await home(service, page);
+      assert.equal(await page.locator('[data-view]').first().getAttribute('data-view'), 'plain');
+      const ids = await page
+        .locator('[data-moon]')
+        .evaluateAll((all) => all.map((one) => one.dataset.moon));
+      assert.deepEqual(ids, MOONS);
+      for (const id of MOONS) {
+        assert.ok(
+          (await moon(page, id).locator('.word-name').innerText()).trim(),
+          `${id} has no name`,
+        );
+        // A hint says something true of the night; Schedules has none while no schedule is on.
+        if (id === 'runs' || id === 'history')
+          assert.ok((await moon(page, id).locator('.word-hint').count()) > 0, `${id} has no hint`);
+      }
+    },
+  );
   await check('the plain view says why it is plain', async () => {
     await home(service, page);
     const text = (await page.locator('.moon-help').innerText()).trim();
     assert.match(text, reason);
-    assert.equal(await page.evaluate(() => typeof window.nightagentMoon), 'undefined', 'the test hook is there without ?force');
+    assert.equal(
+      await page.evaluate(() => typeof window.nightagentMoon),
+      'undefined',
+      'the test hook is there without ?force',
+    );
   });
 }
 
 async function checkKeyboard({check}, service, page) {
-  await check('keyboard only: Tab to a moon, arrows, Enter opens the real page, the title has the focus, Esc returns', async () => {
-    await home(service, page);
-    await tabTo(page, 'runs');
-    await page.keyboard.press('ArrowRight');
-    assert.ok(await onMoon(page, 'history'), 'ArrowRight did not move to History');
-    await page.keyboard.press('ArrowLeft');
-    assert.ok(await onMoon(page, 'runs'), 'ArrowLeft did not move back to Runs');
-    await page.keyboard.press('Enter');
-    await opens(page, 'runs');
-    // The real Prompts page, with the prompts of the fixtures, stands in the layer.
-    await layer(page, 'runs').locator('[data-route="prompts"]').waitFor();
-    await tabNamed(layer(page, 'runs'), 'Queue').waitFor();
-    assert.match(await page.title(), /NightAgent/);
-    await page.keyboard.press('Escape');
-    await homeAgain(page, 'runs');
-  });
-  await check('the header button "Back to the moon" goes home and gives the focus to the moon', async () => {
-    await home(service, page);
-    await moon(page, 'schedules').click();
-    await opens(page, 'schedules');
-    await role(page, 'button', 'Back to the moon').click();
-    await homeAgain(page, 'schedules');
-  });
-  await check('the browser\'s Back closes the page and Forward opens it again', async () => {
+  await check(
+    'keyboard only: Tab to a moon, arrows, Enter opens the real page, the title has the focus, Esc returns',
+    async () => {
+      await home(service, page);
+      await tabTo(page, 'runs');
+      await page.keyboard.press('ArrowRight');
+      assert.ok(await onMoon(page, 'history'), 'ArrowRight did not move to History');
+      await page.keyboard.press('ArrowLeft');
+      assert.ok(await onMoon(page, 'runs'), 'ArrowLeft did not move back to Runs');
+      await page.keyboard.press('Enter');
+      await opens(page, 'runs');
+      // The real Prompts page, with the prompts of the fixtures, stands in the layer.
+      await layer(page, 'runs').locator('[data-route="prompts"]').waitFor();
+      await tabNamed(layer(page, 'runs'), 'Queue').waitFor();
+      assert.match(await page.title(), /NightAgent/);
+      await page.keyboard.press('Escape');
+      await homeAgain(page, 'runs');
+    },
+  );
+  await check(
+    'the header button "Back to the moon" goes home and gives the focus to the moon',
+    async () => {
+      await home(service, page);
+      await moon(page, 'schedules').click();
+      await opens(page, 'schedules');
+      await role(page, 'button', 'Back to the moon').click();
+      await homeAgain(page, 'schedules');
+    },
+  );
+  await check("the browser's Back closes the page and Forward opens it again", async () => {
     await home(service, page);
     await moon(page, 'logs').click();
     await opens(page, 'logs');
@@ -104,17 +135,23 @@ async function checkKeyboard({check}, service, page) {
     await page.goForward();
     await layer(page, 'logs').waitFor();
   });
-  await check('every page opens from its moon and leaves by Esc, with the real page inside', async () => {
-    for (const id of MOONS) {
-      await home(service, page);
-      await moon(page, id).focus();
-      await page.keyboard.press('Enter');
-      await opens(page, id);
-      assert.ok((await layer(page, id).locator('main h1, main [data-route]').count()) > 0, `${id} shows no page`);
-      await page.keyboard.press('Escape');
-      await homeAgain(page, id);
-    }
-  });
+  await check(
+    'every page opens from its moon and leaves by Esc, with the real page inside',
+    async () => {
+      for (const id of MOONS) {
+        await home(service, page);
+        await moon(page, id).focus();
+        await page.keyboard.press('Enter');
+        await opens(page, id);
+        assert.ok(
+          (await layer(page, id).locator('main h1, main [data-route]').count()) > 0,
+          `${id} shows no page`,
+        );
+        await page.keyboard.press('Escape');
+        await homeAgain(page, id);
+      }
+    },
+  );
 }
 
 async function checkAddresses({check}, service, page) {
@@ -129,38 +166,55 @@ async function checkAddresses({check}, service, page) {
     ['&page=activity', 'logs', '#activity', ''],
     ['&page=schedules', 'schedules', '#schedules', ''],
   ];
-  await check('direct addresses and their aliases open the page, the tab and write both names', async () => {
-    const wrong = [];
-    for (const [query, id, hash, tab] of table) {
-      await visit(page, service.app, query);
-      await layer(page, id).waitFor();
-      const got = await where(page);
-      if (got.hash !== hash || (got.params.tab || '') !== tab || got.params.page !== id)
-        wrong.push(`${query} gave page=${got.params.page} tab=${got.params.tab || ''} ${got.hash}`);
-    }
-    assert.deepEqual(wrong, []);
-  });
-  await check('an unknown page name opens the home, and an unknown hash says "Page not found"', async () => {
-    await visit(page, service.app, '&page=nonsense');
-    await moon(page, 'runs').waitFor();
-    assert.equal(await layer(page).count(), 0);
-    await visit(page, service.app, '', '#no/such/page');
-    await layer(page).waitFor();
-    await page.getByText('Page not found').first().waitFor();
-  });
+  await check(
+    'direct addresses and their aliases open the page, the tab and write both names',
+    async () => {
+      const wrong = [];
+      for (const [query, id, hash, tab] of table) {
+        await visit(page, service.app, query);
+        await layer(page, id).waitFor();
+        const got = await where(page);
+        if (got.hash !== hash || (got.params.tab || '') !== tab || got.params.page !== id)
+          wrong.push(
+            `${query} gave page=${got.params.page} tab=${got.params.tab || ''} ${got.hash}`,
+          );
+      }
+      assert.deepEqual(wrong, []);
+    },
+  );
+  await check(
+    'an unknown page name opens the home, and an unknown hash says "Page not found"',
+    async () => {
+      await visit(page, service.app, '&page=nonsense');
+      await moon(page, 'runs').waitFor();
+      assert.equal(await layer(page).count(), 0);
+      await visit(page, service.app, '', '#no/such/page');
+      await layer(page).waitFor();
+      await page.getByText('Page not found').first().waitFor();
+    },
+  );
   await check('the query follows the hash when the person moves inside a page', async () => {
     await visit(page, service.app, '&page=runs&tab=queue');
     await tabNamed(layer(page, 'runs'), 'Drafts').click();
-    await until('page and tab to follow', async () => (await place(page)) === 'runs/drafts#prompts/waiting');
+    await until(
+      'page and tab to follow',
+      async () => (await place(page)) === 'runs/drafts#prompts/waiting',
+    );
     await tabNamed(layer(page, 'runs'), 'Queue').click();
-    await until('page and tab to follow back', async () => (await place(page)) === 'runs/queue#prompts');
+    await until(
+      'page and tab to follow back',
+      async () => (await place(page)) === 'runs/queue#prompts',
+    );
   });
   await check('History has the tabs Runs and Reports, and a tab changes at once', async () => {
     await visit(page, service.app, '&page=history');
     const tabs = role(layer(page, 'history'), 'tablist', 'History views');
     await tabs.waitFor();
     await role(tabs, 'tab', 'Reports').click();
-    await until('Reports in the address', async () => (await place(page)) === 'history/reports#reports');
+    await until(
+      'Reports in the address',
+      async () => (await place(page)) === 'history/reports#reports',
+    );
     assert.equal(await role(tabs, 'tab', 'Reports').getAttribute('aria-selected'), 'true');
     await role(tabs, 'tab', 'Runs').click();
     await until('Runs in the address', async () => (await place(page)) === 'history/runs#runs');
@@ -168,35 +222,44 @@ async function checkAddresses({check}, service, page) {
 }
 
 async function checkWalk({check}, service, page, seeded) {
-  await check('a run, its step and its report open inside History, and Back walks the same way', async () => {
-    await home(service, page);
-    await moon(page, 'history').click();
-    await opens(page, 'history');
-    const runs = layer(page, 'history').locator(`a[href="#run/${seeded.run}"]`).first();
-    await runs.click();
-    await until('the run page', async () => (await where(page)).hash.startsWith('#run/'));
-    assert.equal(await layer(page).count(), 1);
-    assert.equal(await page.locator('[data-moon-page]').getAttribute('data-moon-page'), 'history');
-    // The run page links to the report of each step whose report is ready, and to the step itself.
-    const report = layer(page, 'history').locator('a[href$="/report"]').first();
-    await report.waitFor();
-    await report.click();
-    await until('a report address', async () => /\/report$/.test((await where(page)).hash));
-    assert.equal(await page.locator('[data-moon-page]').getAttribute('data-moon-page'), 'history');
-    await page.goBack();
-    await until('the run again', async () => (await where(page)).hash.startsWith('#run/'));
-    const step = layer(page, 'history').locator('a[href^="#step/"]').first();
-    await step.waitFor();
-    await step.click();
-    await until('the step page', async () => (await where(page)).hash.startsWith('#step/'));
-    assert.equal((await where(page)).params.page, 'history');
-    await page.goBack();
-    await until('the run once more', async () => (await where(page)).hash.startsWith('#run/'));
-    await page.goBack();
-    await until('the list of runs', async () => (await where(page)).hash === '#runs');
-    await page.goBack();
-    await layer(page).waitFor({state: 'detached'});
-  });
+  await check(
+    'a run, its step and its report open inside History, and Back walks the same way',
+    async () => {
+      await home(service, page);
+      await moon(page, 'history').click();
+      await opens(page, 'history');
+      const runs = layer(page, 'history').locator(`a[href="#run/${seeded.run}"]`).first();
+      await runs.click();
+      await until('the run page', async () => (await where(page)).hash.startsWith('#run/'));
+      assert.equal(await layer(page).count(), 1);
+      assert.equal(
+        await page.locator('[data-moon-page]').getAttribute('data-moon-page'),
+        'history',
+      );
+      // The run page links to the report of each step whose report is ready, and to the step itself.
+      const report = layer(page, 'history').locator('a[href$="/report"]').first();
+      await report.waitFor();
+      await report.click();
+      await until('a report address', async () => /\/report$/.test((await where(page)).hash));
+      assert.equal(
+        await page.locator('[data-moon-page]').getAttribute('data-moon-page'),
+        'history',
+      );
+      await page.goBack();
+      await until('the run again', async () => (await where(page)).hash.startsWith('#run/'));
+      const step = layer(page, 'history').locator('a[href^="#step/"]').first();
+      await step.waitFor();
+      await step.click();
+      await until('the step page', async () => (await where(page)).hash.startsWith('#step/'));
+      assert.equal((await where(page)).params.page, 'history');
+      await page.goBack();
+      await until('the run once more', async () => (await where(page)).hash.startsWith('#run/'));
+      await page.goBack();
+      await until('the list of runs', async () => (await where(page)).hash === '#runs');
+      await page.goBack();
+      await layer(page).waitFor({state: 'detached'});
+    },
+  );
 }
 
 async function checkGuardsAndMenus({check}, service, page) {
@@ -211,156 +274,229 @@ async function checkGuardsAndMenus({check}, service, page) {
   const asks = () => page.getByText('Discard unsaved prompt changes?').first();
   // Esc in the page "Add a prompt" is the page's own: it asks, and "Discard and leave" cancels the adding and goes
   // to the Queue. A second Esc there goes home.
-  await check('a dirty draft in Runs, then Esc: the question appears, "Keep editing" keeps the text, "Discard and leave" leaves the draft, and Esc goes home', async () => {
-    const field = await dirtyDraft();
-    await page.locator('[data-moon-page]').focus();
-    await page.keyboard.press('Escape');
-    await step('the question after Esc', asks().waitFor());
-    await pause(400); // the layer must not have left under the question
-    assert.equal(await layer(page, 'runs').count(), 1, 'the page left while the question was open');
-    await step('Keep editing', role(page, 'button', 'Keep editing').click());
-    await step('the question to go', asks().waitFor({state: 'detached'}));
-    assert.equal(await field.inputValue(), '# Keep this');
-    await page.locator('[data-moon-page]').focus();
-    await page.keyboard.press('Escape');
-    await step('the question after the second Esc', asks().waitFor());
-    await step('Discard and leave', role(page, 'button', 'Discard and leave').click());
-    await step('the draft to be left', until('the draft to be left', async () => !(await where(page)).hash.includes('/add')));
-    assert.equal(await layer(page).count(), 1, 'Discard and leave ended in a page other than Runs: ' + (await where(page)).hash);
-    await page.locator('[data-moon-page]').focus();
-    await page.keyboard.press('Escape');
-    await step('home after the last Esc', layer(page).waitFor({state: 'detached'}));
-    await moon(page, 'runs').waitFor();
-  });
-  await check('a dirty draft and the header button: the same question, and Back does not lose the text', async () => {
-    const field = await dirtyDraft();
-    await role(page, 'button', 'Back to the moon').click();
-    await asks().waitFor();
-    await role(page, 'button', 'Keep editing').click();
-    assert.equal(await field.inputValue(), '# Keep this');
-    await role(page, 'button', 'Back to the moon').click();
-    await asks().waitFor();
-    await role(page, 'button', 'Discard and leave').click();
-    await layer(page).waitFor({state: 'detached'});
-  });
-  await check('a menu inside a page: Esc closes the menu only, a second Esc goes home', async () => {
-    await visit(page, service.app, '&page=history&tab=runs');
-    const open = layer(page, 'history').getByRole('button', {name: /Run again/}).first();
-    await open.waitFor();
-    await open.click();
-    const menu = page.locator('[role=menu]').first();
-    await menu.waitFor();
-    await page.keyboard.press('Escape');
-    await menu.waitFor({state: 'detached'});
-    await pause(400);
-    assert.equal(await layer(page, 'history').count(), 1, 'Esc closed the menu and the page');
-    await page.locator('[data-moon-page]').focus();
-    await page.keyboard.press('Escape');
-    await layer(page).waitFor({state: 'detached'});
-  });
+  await check(
+    'a dirty draft in Runs, then Esc: the question appears, "Keep editing" keeps the text, "Discard and leave" leaves the draft, and Esc goes home',
+    async () => {
+      const field = await dirtyDraft();
+      await page.locator('[data-moon-page]').focus();
+      await page.keyboard.press('Escape');
+      await step('the question after Esc', asks().waitFor());
+      await pause(400); // the layer must not have left under the question
+      assert.equal(
+        await layer(page, 'runs').count(),
+        1,
+        'the page left while the question was open',
+      );
+      await step('Keep editing', role(page, 'button', 'Keep editing').click());
+      await step('the question to go', asks().waitFor({state: 'detached'}));
+      assert.equal(await field.inputValue(), '# Keep this');
+      await page.locator('[data-moon-page]').focus();
+      await page.keyboard.press('Escape');
+      await step('the question after the second Esc', asks().waitFor());
+      await step('Discard and leave', role(page, 'button', 'Discard and leave').click());
+      await step(
+        'the draft to be left',
+        until('the draft to be left', async () => !(await where(page)).hash.includes('/add')),
+      );
+      assert.equal(
+        await layer(page).count(),
+        1,
+        'Discard and leave ended in a page other than Runs: ' + (await where(page)).hash,
+      );
+      await page.locator('[data-moon-page]').focus();
+      await page.keyboard.press('Escape');
+      await step('home after the last Esc', layer(page).waitFor({state: 'detached'}));
+      await moon(page, 'runs').waitFor();
+    },
+  );
+  await check(
+    'a dirty draft and the header button: the same question, and Back does not lose the text',
+    async () => {
+      const field = await dirtyDraft();
+      await role(page, 'button', 'Back to the moon').click();
+      await asks().waitFor();
+      await role(page, 'button', 'Keep editing').click();
+      assert.equal(await field.inputValue(), '# Keep this');
+      await role(page, 'button', 'Back to the moon').click();
+      await asks().waitFor();
+      await role(page, 'button', 'Discard and leave').click();
+      await layer(page).waitFor({state: 'detached'});
+    },
+  );
+  await check(
+    'a menu inside a page: Esc closes the menu only, a second Esc goes home',
+    async () => {
+      await visit(page, service.app, '&page=history&tab=runs');
+      const open = layer(page, 'history')
+        .getByRole('button', {name: /Run again/})
+        .first();
+      await open.waitFor();
+      await open.click();
+      const menu = page.locator('[role=menu]').first();
+      await menu.waitFor();
+      await page.keyboard.press('Escape');
+      await menu.waitFor({state: 'detached'});
+      await pause(400);
+      assert.equal(await layer(page, 'history').count(), 1, 'Esc closed the menu and the page');
+      await page.locator('[data-moon-page]').focus();
+      await page.keyboard.press('Escape');
+      await layer(page).waitFor({state: 'detached'});
+    },
+  );
 }
 
 async function checkSettings({check}, service, page) {
-  await check('Settings opens from the gear ("All settings" when there is a panel) and saves inside the layer', async () => {
-    await home(service, page);
-    await role(page, 'button', 'Settings').click();
-    const panel = page.locator('[data-gear]');
-    if (await panel.count()) await page.getByRole('link', {name: 'All settings'}).click();
-    await layer(page, 'settings').waitFor();
-    const appearance = role(layer(page, 'settings'), 'tab', 'Appearance');
-    await appearance.click();
-    const group = role(layer(page, 'settings'), 'radiogroup', 'Theme');
-    await group.waitFor();
-    const radios = group.getByRole('radio');
-    const count = await radios.count();
-    let chosen = -1;
-    for (let at = 0; at < count; at += 1) if (!(await radios.nth(at).isChecked())) chosen = at;
-    assert.ok(chosen >= 0, 'no theme to choose');
-    await radios.nth(chosen).check({force: true});
-    const bar = role(page, 'region', 'Unsaved changes');
-    await bar.waitFor();
-    const box = await bar.boundingBox();
-    assert.ok(box && box.y + box.height <= desktop.height + 1, 'the save bar is not in the window');
-    await bar.getByRole('button', {name: /^Save/}).click();
-    await bar.waitFor({state: 'detached'});
-    assert.equal(await layer(page, 'settings').count(), 1, 'saving left the layer');
-  });
+  await check(
+    'Settings opens from the gear ("All settings" when there is a panel) and saves inside the layer',
+    async () => {
+      await home(service, page);
+      await role(page, 'button', 'Settings').click();
+      const panel = page.locator('[data-gear]');
+      if (await panel.count()) await page.getByRole('link', {name: 'All settings'}).click();
+      await layer(page, 'settings').waitFor();
+      const appearance = role(layer(page, 'settings'), 'tab', 'Appearance');
+      await appearance.click();
+      const group = role(layer(page, 'settings'), 'radiogroup', 'Theme');
+      await group.waitFor();
+      const radios = group.getByRole('radio');
+      const count = await radios.count();
+      let chosen = -1;
+      for (let at = 0; at < count; at += 1) if (!(await radios.nth(at).isChecked())) chosen = at;
+      assert.ok(chosen >= 0, 'no theme to choose');
+      await radios.nth(chosen).check({force: true});
+      const bar = role(page, 'region', 'Unsaved changes');
+      await bar.waitFor();
+      const box = await bar.boundingBox();
+      assert.ok(
+        box && box.y + box.height <= desktop.height + 1,
+        'the save bar is not in the window',
+      );
+      await bar.getByRole('button', {name: /^Save/}).click();
+      await bar.waitFor({state: 'detached'});
+      assert.equal(await layer(page, 'settings').count(), 1, 'saving left the layer');
+    },
+  );
 }
 
 async function checkInterface({check}, service, page) {
-  await check('the switch in classic Settings stores the choice, survives a reload, and ?ui=classic wins for one visit', async () => {
-    await page.goto(service.app + '?ui=classic#settings');
-    await role(page, 'tab', 'Appearance').click();
-    await page.locator('[data-interface-switch]').waitFor();
-    await page.locator('[data-interface-switch]').getByText('Moon', {exact: true}).click();
-    await page.locator('.moon-home, [data-moon-page]').first().waitFor({state: 'attached'});
-    assert.equal(await page.evaluate(() => localStorage.getItem('nightagent.interface')), 'moon');
-    await page.goto(service.app);
-    await moon(page, 'runs').waitFor();
-    await page.reload();
-    await moon(page, 'runs').waitFor();
-    await page.goto(service.app + '?ui=classic');
-    await page.locator('nav').first().waitFor();
-    assert.equal(await page.locator('.moon-home').count(), 0, '?ui=classic did not win');
-    assert.equal(await page.evaluate(() => localStorage.getItem('nightagent.interface')), 'moon', '?ui=classic was stored');
-    await page.goto(service.app);
-    await moon(page, 'runs').waitFor();
-    // Back to classic for the rest of the run.
-    await page.evaluate(() => localStorage.setItem('nightagent.interface', 'classic'));
-    await page.goto(service.app);
-    await page.locator('nav').first().waitFor();
-    assert.equal(await page.locator('.moon-home').count(), 0);
-  });
-  await check('the switch in the gear panel stores Classic and opens the classic interface', async () => {
-    await home(service, page);
-    await role(page, 'button', 'Settings').click();
-    const panel = page.locator('[data-gear]');
-    assert.ok(await panel.count(), 'the gear opens no panel');
-    await panel.locator('[data-interface-switch]').getByText('Classic', {exact: true}).click();
-    await page.locator('nav').first().waitFor();
-    await until('the choice to be stored', async () => (await page.evaluate(() => localStorage.getItem('nightagent.interface'))) === 'classic');
-    assert.equal(await page.locator('.moon-home').count(), 0);
-  });
+  await check(
+    'the switch in classic Settings stores the choice, survives a reload, and ?ui=classic wins for one visit',
+    async () => {
+      await page.goto(service.app + '?ui=classic#settings');
+      await role(page, 'tab', 'Appearance').click();
+      await page.locator('[data-interface-switch]').waitFor();
+      await page.locator('[data-interface-switch]').getByText('Moon', {exact: true}).click();
+      await page.locator('.moon-home, [data-moon-page]').first().waitFor({state: 'attached'});
+      assert.equal(await page.evaluate(() => localStorage.getItem('nightagent.interface')), 'moon');
+      await page.goto(service.app);
+      await moon(page, 'runs').waitFor();
+      await page.reload();
+      await moon(page, 'runs').waitFor();
+      await page.goto(service.app + '?ui=classic');
+      await page.locator('nav').first().waitFor();
+      assert.equal(await page.locator('.moon-home').count(), 0, '?ui=classic did not win');
+      assert.equal(
+        await page.evaluate(() => localStorage.getItem('nightagent.interface')),
+        'moon',
+        '?ui=classic was stored',
+      );
+      await page.goto(service.app);
+      await moon(page, 'runs').waitFor();
+      // Back to classic for the rest of the run.
+      await page.evaluate(() => localStorage.setItem('nightagent.interface', 'classic'));
+      await page.goto(service.app);
+      await page.locator('nav').first().waitFor();
+      assert.equal(await page.locator('.moon-home').count(), 0);
+    },
+  );
+  await check(
+    'the switch in the gear panel stores Classic and opens the classic interface',
+    async () => {
+      await home(service, page);
+      await role(page, 'button', 'Settings').click();
+      const panel = page.locator('[data-gear]');
+      assert.ok(await panel.count(), 'the gear opens no panel');
+      await panel.locator('[data-interface-switch]').getByText('Classic', {exact: true}).click();
+      await page.locator('nav').first().waitFor();
+      await until(
+        'the choice to be stored',
+        async () =>
+          (await page.evaluate(() => localStorage.getItem('nightagent.interface'))) === 'classic',
+      );
+      assert.equal(await page.locator('.moon-home').count(), 0);
+    },
+  );
 }
 
 async function checkPhone({check}, service, page) {
-  await check('390 x 844: no sideways scrolling and targets of 44 px at the home and in each page', async () => {
-    await page.setViewportSize(phone);
-    const bad = [];
-    await home(service, page);
-    if (await sideways(page)) bad.push('home scrolls sideways');
-    bad.push(...(await small(page, '[data-moon], .moon-gear')).map((one) => 'home ' + one));
-    for (const id of MOONS) {
-      await moon(page, id).click();
-      await opens(page, id);
-      await pause(300);
-      if (await sideways(page)) bad.push(`${id} scrolls sideways`);
-      bad.push(...(await small(page, '.moon-page-head button, .moon-page-head [role=tab]')).map((one) => `${id} ${one}`));
-      await page.goBack();
-      await layer(page).waitFor({state: 'detached'});
-    }
-    await page.setViewportSize(desktop);
-    assert.deepEqual(bad, []);
-  });
+  await check(
+    '390 x 844: no sideways scrolling and targets of 44 px at the home and in each page',
+    async () => {
+      await page.setViewportSize(phone);
+      const bad = [];
+      await home(service, page);
+      if (await sideways(page)) bad.push('home scrolls sideways');
+      bad.push(...(await small(page, '[data-moon], .moon-gear')).map((one) => 'home ' + one));
+      for (const id of MOONS) {
+        await moon(page, id).click();
+        await opens(page, id);
+        await pause(300);
+        if (await sideways(page)) bad.push(`${id} scrolls sideways`);
+        bad.push(
+          ...(await small(page, '.moon-page-head button, .moon-page-head [role=tab]')).map(
+            (one) => `${id} ${one}`,
+          ),
+        );
+        await page.goBack();
+        await layer(page).waitFor({state: 'detached'});
+      }
+      await page.setViewportSize(desktop);
+      assert.deepEqual(bad, []);
+    },
+  );
 }
 
 async function checkMotion({check}, service, browser) {
-  await check('reduced motion: the home is still, nothing animates, and the page just fades in', async () => {
-    const context = await browser.newContext({locale: 'en-US', viewport: desktop, reducedMotion: 'reduce'});
-    const page = await context.newPage();
-    try {
-      await home(service, page);
-      assert.equal(await page.locator('.moon-home').getAttribute('data-motion'), 'still');
-      await moon(page, 'runs').click();
-      await opens(page, 'runs');
-      await pause(limit(500));
-      const running = await page.evaluate(() => document.getAnimations().filter((one) => one.playState === 'running').length);
-      assert.equal(running, 0, `${running} animations still run`);
-      assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('[data-moon-page]')).opacity), '1');
-    } finally {
-      await context.close();
-    }
-  });
+  await check(
+    'reduced motion: the home is still, nothing animates, and the page just fades in',
+    async () => {
+      const context = await browser.newContext({
+        locale: 'en-US',
+        viewport: desktop,
+        reducedMotion: 'reduce',
+      });
+      const page = await context.newPage();
+      try {
+        await home(service, page);
+        assert.equal(await page.locator('.moon-home').getAttribute('data-motion'), 'still');
+        await moon(page, 'runs').click();
+        await opens(page, 'runs');
+        await pause(limit(500));
+        const running = await page.evaluate(
+          () => document.getAnimations().filter((one) => one.playState === 'running').length,
+        );
+        assert.equal(running, 0, `${running} animations still run`);
+        assert.equal(
+          await page.evaluate(
+            () => getComputedStyle(document.querySelector('[data-moon-page]')).opacity,
+          ),
+          '1',
+        );
+      } finally {
+        await context.close();
+      }
+    },
+  );
 }
 
-module.exports = {checkAddresses, checkGuardsAndMenus, checkHome, checkInterface, checkKeyboard, checkMotion, checkPhone, checkSettings, checkWalk};
+module.exports = {
+  checkAddresses,
+  checkGuardsAndMenus,
+  checkHome,
+  checkInterface,
+  checkKeyboard,
+  checkMotion,
+  checkPhone,
+  checkSettings,
+  checkWalk,
+};

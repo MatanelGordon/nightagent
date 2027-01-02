@@ -9,7 +9,8 @@ const {until} = require('./e2e-locator.cjs');
 const {limit} = require('./e2e-time.cjs');
 const {layer, moon, pause, visit} = require('./e2e-moon-support.cjs');
 
-const stage = (page, code) => page.evaluate(`(() => { const s = window.nightagentMoon.stage; return ${code}; })()`);
+const stage = (page, code) =>
+  page.evaluate(`(() => { const s = window.nightagentMoon.stage; return ${code}; })()`);
 
 async function orbit(page, app) {
   await visit(page, app, '&force');
@@ -18,12 +19,23 @@ async function orbit(page, app) {
     'the 3D view',
     async () => {
       const now = await view.getAttribute('data-view');
-      if (now === 'plain') assert.fail('the home is plain with ?force: ' + (await page.locator('.moon-help').innerText().catch(() => 'no reason given')));
+      if (now === 'plain')
+        assert.fail(
+          'the home is plain with ?force: ' +
+            (await page
+              .locator('.moon-help')
+              .innerText()
+              .catch(() => 'no reason given')),
+        );
       return now === 'orbit';
     },
     limit(60000),
   );
-  await until('the test hook', () => page.evaluate(() => Boolean(window.nightagentMoon && window.nightagentMoon.stage)), limit(10000));
+  await until(
+    'the test hook',
+    () => page.evaluate(() => Boolean(window.nightagentMoon && window.nightagentMoon.stage)),
+    limit(10000),
+  );
 }
 
 async function checkOrbit({check}, service, page) {
@@ -33,16 +45,30 @@ async function checkOrbit({check}, service, page) {
     assert.equal(await page.locator('[data-view]').first().getAttribute('data-view'), 'plain');
     assert.ok((await page.locator('.moon-help').innerText()).trim(), 'no reason is given');
   });
-  await check('?force draws the orbit: the canvas has drawn, and there are four moons', async () => {
-    await orbit(page, service.app);
-    await until('a drawn frame', async () => (await stage(page, 's.stats().calls')) > 0, limit(30000));
-    const stats = await stage(page, 's.stats()');
-    assert.ok(stats.calls > 0 && stats.triangles > 0, `calls ${stats.calls}, triangles ${stats.triangles}`);
-    const moons = await stage(page, 's.moons()');
-    assert.equal(moons.length, 4);
-    for (const one of moons) assert.ok(Number.isFinite(one.x) && Number.isFinite(one.y) && one.r > 0, JSON.stringify(one));
-    assert.equal(await page.locator('[data-moon]').count(), 4);
-  });
+  await check(
+    '?force draws the orbit: the canvas has drawn, and there are four moons',
+    async () => {
+      await orbit(page, service.app);
+      await until(
+        'a drawn frame',
+        async () => (await stage(page, 's.stats().calls')) > 0,
+        limit(30000),
+      );
+      const stats = await stage(page, 's.stats()');
+      assert.ok(
+        stats.calls > 0 && stats.triangles > 0,
+        `calls ${stats.calls}, triangles ${stats.triangles}`,
+      );
+      const moons = await stage(page, 's.moons()');
+      assert.equal(moons.length, 4);
+      for (const one of moons)
+        assert.ok(
+          Number.isFinite(one.x) && Number.isFinite(one.y) && one.r > 0,
+          JSON.stringify(one),
+        );
+      assert.equal(await page.locator('[data-moon]').count(), 4);
+    },
+  );
   await check('a wheel turn changes the front moon, and an arrow key moves the focus', async () => {
     await orbit(page, service.app);
     const first = await stage(page, 's.front()');
@@ -65,9 +91,15 @@ async function checkOrbit({check}, service, page) {
     await page.locator('body').click({position: {x: 5, y: 5}, force: true});
     for (const look of ['1', '3', '2']) {
       await page.keyboard.press(look);
-      await until(`look ${look}`, async () => (await page.locator('.moon-home').getAttribute('data-look')) === look);
+      await until(
+        `look ${look}`,
+        async () => (await page.locator('.moon-home').getAttribute('data-look')) === look,
+      );
     }
-    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('nightagent.moon')).look), 2);
+    assert.equal(
+      await page.evaluate(() => JSON.parse(localStorage.getItem('nightagent.moon')).look),
+      2,
+    );
   });
   await check('a hidden tab draws nothing and a shown one goes on', async () => {
     await orbit(page, service.app);
@@ -87,7 +119,10 @@ async function checkOrbit({check}, service, page) {
     await orbit(page, service.app);
     await moon(page, 'logs').click();
     await layer(page, 'logs').waitFor();
-    await until('the loop to rest behind the page', async () => !(await stage(page, 's.running()')));
+    await until(
+      'the loop to rest behind the page',
+      async () => !(await stage(page, 's.running()')),
+    );
     await page.keyboard.press('Escape');
     await layer(page).waitFor({state: 'detached'});
     await until('the loop to run again', () => stage(page, 's.running()'));
@@ -114,14 +149,17 @@ async function checkOrbit({check}, service, page) {
       page.off('pageerror', note);
     }
   });
-  await check('leaving for the classic interface frees the scene: 0 geometries and 0 textures are left', async () => {
-    await orbit(page, service.app);
-    const left = await page.evaluate(() => window.nightagentMoon.stage.dispose());
-    assert.deepEqual(left, {geometries: 0, textures: 0});
-    await page.goto(service.app + '?ui=classic');
-    await page.locator('nav').first().waitFor();
-    assert.equal(await page.locator('.moon-home').count(), 0);
-  });
+  await check(
+    'leaving for the classic interface frees the scene: 0 geometries and 0 textures are left',
+    async () => {
+      await orbit(page, service.app);
+      const left = await page.evaluate(() => window.nightagentMoon.stage.dispose());
+      assert.deepEqual(left, {geometries: 0, textures: 0});
+      await page.goto(service.app + '?ui=classic');
+      await page.locator('nav').first().waitFor();
+      assert.equal(await page.locator('.moon-home').count(), 0);
+    },
+  );
 }
 
 module.exports = {checkOrbit};

@@ -26,7 +26,10 @@ const graphics = (page) =>
   page.evaluate(() => {
     const context = document.createElement('canvas').getContext('webgl2');
     const info = context && context.getExtension('WEBGL_debug_renderer_info');
-    return {webgl2: Boolean(context), renderer: info ? String(context.getParameter(info.UNMASKED_RENDERER_WEBGL)) : ''};
+    return {
+      webgl2: Boolean(context),
+      renderer: info ? String(context.getParameter(info.UNMASKED_RENDERER_WEBGL)) : '',
+    };
   });
 
 async function newPage(browser, service) {
@@ -48,15 +51,20 @@ async function exercise(browsers, service, {check, summary}) {
     await soft.page.goto(service.app + '?ui=classic');
 
     console.log('\nThe browsers');
-    await check('the flags: "off" has no WebGL 2, "software" has it, drawn by the CPU', async () => {
-      const off = await graphics(bare.page);
-      const software = await graphics(soft.page);
-      const by = await graphics(auto.page);
-      console.log(`        off ${JSON.stringify(off)}, default ${JSON.stringify(by)}, software ${JSON.stringify(software)}`);
-      assert.equal(off.webgl2, false, 'WebGL 2 starts with webgl: off');
-      assert.equal(software.webgl2, true, 'WebGL 2 does not start with webgl: software');
-      assert.match(software.renderer, /swiftshader|llvmpipe|software/i, software.renderer);
-    });
+    await check(
+      'the flags: "off" has no WebGL 2, "software" has it, drawn by the CPU',
+      async () => {
+        const off = await graphics(bare.page);
+        const software = await graphics(soft.page);
+        const by = await graphics(auto.page);
+        console.log(
+          `        off ${JSON.stringify(off)}, default ${JSON.stringify(by)}, software ${JSON.stringify(software)}`,
+        );
+        assert.equal(off.webgl2, false, 'WebGL 2 starts with webgl: off');
+        assert.equal(software.webgl2, true, 'WebGL 2 does not start with webgl: software');
+        assert.match(software.renderer, /swiftshader|llvmpipe|software/i, software.renderer);
+      },
+    );
 
     console.log('\nNo WebGL: the plain view');
     await plain.checkHome({check}, service, bare.page, /no 3D graphics/);
@@ -70,31 +78,40 @@ async function exercise(browsers, service, {check, summary}) {
     await plain.checkMotion({check}, service, browsers.off);
 
     console.log('\nWhat is loaded');
-    await check('the classic interface requests no script or style of Moon mode, or of three.js', () =>
-      loads.classicLoadsNothingOfMoon(service, bare.context));
+    await check(
+      'the classic interface requests no script or style of Moon mode, or of three.js',
+      () => loads.classicLoadsNothingOfMoon(service, bare.context),
+    );
     await check('the textures answer 200 as image/webp and may be kept for good', () =>
-      loads.texturesAreImages(service, bare.context));
+      loads.texturesAreImages(service, bare.context),
+    );
 
     console.log('\nThe default browser');
-    await check('the home works with what the browser has: a moon opens the real page and Esc comes back', async () => {
-      await visit(auto.page, service.app);
-      await auto.page.locator('[data-view]').first().waitFor();
-      await moon(auto.page, 'schedules').waitFor();
-      const view = await auto.page.locator('.moon-home').getAttribute('data-view');
-      assert.ok(['plain', 'orbit'].includes(view), `the home is ${view}`);
-      await moon(auto.page, 'schedules').focus();
-      await auto.page.keyboard.press('Enter');
-      await auto.page.locator('[data-moon-page="schedules"]').waitFor();
-      await auto.page.keyboard.press('Escape');
-      await auto.page.locator('[data-moon-page]').waitFor({state: 'detached'});
-    });
+    await check(
+      'the home works with what the browser has: a moon opens the real page and Esc comes back',
+      async () => {
+        await visit(auto.page, service.app);
+        await auto.page.locator('[data-view]').first().waitFor();
+        await moon(auto.page, 'schedules').waitFor();
+        const view = await auto.page.locator('.moon-home').getAttribute('data-view');
+        assert.ok(['plain', 'orbit'].includes(view), `the home is ${view}`);
+        await moon(auto.page, 'schedules').focus();
+        await auto.page.keyboard.press('Enter');
+        await auto.page.locator('[data-moon-page="schedules"]').waitFor();
+        await auto.page.keyboard.press('Escape');
+        await auto.page.locator('[data-moon-page]').waitFor({state: 'detached'});
+      },
+    );
 
     console.log('\nSoftware WebGL');
     await checkOrbit({check}, service, soft.page);
 
-    await check('no page error, no console error and no request outside the service in any browser', async () => {
-      for (const one of all) one.verify();
-    });
+    await check(
+      'no page error, no console error and no request outside the service in any browser',
+      async () => {
+        for (const one of all) one.verify();
+      },
+    );
   } finally {
     for (const one of all) await one.context.close();
   }
@@ -102,12 +119,18 @@ async function exercise(browsers, service, {check, summary}) {
 }
 
 async function main() {
-  const browsers = {off: await launch({webgl: 'off'}), default: await launch(), software: await launch({webgl: 'software'})};
+  const browsers = {
+    off: await launch({webgl: 'off'}),
+    default: await launch(),
+    software: await launch({webgl: 'software'}),
+  };
   let passed = false;
   try {
     const results = checks();
     const options = {basePath: '', port, schedule: dailySchedule(), viewport: desktop};
-    await withService(browsers.off, options, (service) => exercise(browsers, service, results).then((ok) => (passed = ok)));
+    await withService(browsers.off, options, (service) =>
+      exercise(browsers, service, results).then((ok) => (passed = ok)),
+    );
   } finally {
     for (const browser of Object.values(browsers)) await browser.close();
   }
