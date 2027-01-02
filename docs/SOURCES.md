@@ -332,6 +332,10 @@ The copy runs in any case, so its text can run once more from the folder when th
 start cannot take the original away. That happens when the original itself
 changes, or only its time, while the start reads the folder, when a prompt
 disappears from the folder in that moment, and when the connection is lost there.
+It also happens when the claim of the source fails, for example because the server
+refuses to move one other prompt of the folder: then every original goes back, at
+each such start. And while another prompt of its name chain is held, the original
+is not taken away at all.
 Do not touch a prompt that is in the chain. A claimed file that gets another text
 of the same length together with its old time before the run ends can be deleted
 without a run.
@@ -684,8 +688,8 @@ right after a try that failed. Time in which nothing is tried (the source is off
 or the service is stopped) does not count, and a try cut short by a stop counts
 nothing. The time of the first failure is moved on by that time (also by **Copy now**), so
 it is not the time the failure happened. A copy that was running when the
-service ended without a stop loses that time: how long it was off is not known,
-and its tries still bound it. A restart gives a copy that gave up one more try (one more try
+service ended without a stop loses that time, because how long it was off is not
+known, and that try counts as a failed one. A restart gives a copy that gave up one more try (one more try
 at each start of the service), which is the way to use a password that was put
 right in the environment; one more failure ends it again.
 
@@ -720,8 +724,10 @@ are in the chain, you choose:
 - **Drop them:** they leave the chain. The waiting originals stay in the source.
 
 Copies that were still waiting, and copies that gave up, are skipped for good.
-To let them finish, wait until `copies_waiting` and `copies_failed` are 0 (or
-use **Copy now** on the failed ones) before you remove the source.
+So is a copy that is running. To let them finish, wait until `publishing`,
+`copies_waiting` and `copies_failed` are 0 (or use **Copy now** on the failed ones)
+before you remove the source. Emptying **Answers folder**, which **Read only** asks
+for on SFTP, skips the copies that wait or gave up in the same way.
 
 ## Keep your sources when the VM is rebuilt
 
