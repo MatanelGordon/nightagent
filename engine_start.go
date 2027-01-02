@@ -520,6 +520,7 @@ var saveNewRun = func(e *engine, r *run) error { return e.persist(r) }
 // writeRunWithToken writes the folders and state of a new run. The archive
 // keeps each prompt's bytes exactly, and recurring runs and reruns pin them
 // with their digest. token is non-empty only for the run made by a collection.
+// The caller holds e.mu.
 func (e *engine) writeRunWithToken(id string, now time.Time, items []prompt, source *origin, audit map[string][]byte, by, token string) (*run, error) {
 	stop, cutoff := e.runDeadlines(now, by, source != nil)
 	r := &run{ID: id, Origin: source, Trigger: by, Token: token, Started: now, Stop: stop, Cutoff: cutoff}
@@ -547,7 +548,7 @@ func (e *engine) writeRunWithToken(id string, now time.Time, items []prompt, sou
 				return nil, err
 			}
 		}
-		s := &step{Name: p.Name, Chain: p.Chain, Slug: p.Slug, Options: p.Options, Source: p.Source, File: p.File, RerunOf: p.RerunOf, After: slices.Clone(p.After), AfterSteps: slices.Clone(p.AfterSteps), Number: p.Number, Line: p.Line, Entry: p.Entry, Files: p.Files, RequiresSuccess: boolRef(p.RequiresSuccess), Detached: e.queueEntryDetached(p.Entry) || e.historyPromptDetached(p), Status: "queued", Events: []event{{At: now, Status: "queued"}}}
+		s := &step{Name: p.Name, Chain: p.Chain, Slug: p.Slug, Options: p.Options, Source: p.Source, File: p.File, RerunOf: p.RerunOf, After: slices.Clone(p.After), AfterSteps: slices.Clone(p.AfterSteps), Number: p.Number, Line: p.Line, Entry: p.Entry, Files: p.Files, RequiresSuccess: boolRef(p.RequiresSuccess), Detached: e.queueEntryDetached(p.Entry) || e.historyPromptDetached(p), Project: e.pinAtStart(p.Options), Status: "queued", Events: []event{{At: now, Status: "queued"}}}
 		if source != nil || p.RerunOf != nil {
 			s.Digest = digest(p.Raw)
 		}

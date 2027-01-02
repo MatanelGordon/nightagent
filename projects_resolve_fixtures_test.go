@@ -120,7 +120,7 @@ func blockedProjectLook(t *testing.T) (asked <-chan struct{}, answers func()) {
 	begun, release := make(chan struct{}, 64), make(chan struct{})
 	answers = sync.OnceFunc(func() { close(release) })
 	before := projectLook
-	projectLook = func(s *settings, path, workdir string) (string, *projectProblem) {
+	projectLook = func(s *settings, path, workdir string) (projectPlace, *projectProblem) {
 		begun <- struct{}{}
 		<-release
 		return checkedProjectFolder(s, path, workdir)

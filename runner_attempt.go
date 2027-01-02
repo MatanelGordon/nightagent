@@ -30,6 +30,10 @@ func (e *engine) launch(r *run, p *step, now time.Time) {
 		note = fmt.Sprintf("Harness changed from %s to %s, so a new session starts", p.Harness, name)
 		p.Session = ""
 	}
+	if p.Session != "" && e.projectMoved(p) {
+		note = projectMovedNote
+		p.Session = ""
+	}
 	if p.Session != "" && !canResume(e.s) {
 		note = "This harness command cannot resume a session, so the prompt starts over"
 		p.Session = ""
@@ -125,9 +129,10 @@ func (e *engine) attempt(ctx context.Context, j job, s *settings, in attemptInpu
 	if input.Issue != "" { // it may name a project that cannot be read
 		return outcome{err: errors.New("the prompt was not started, because its archived text cannot be used: " + input.Issue), final: true}, end
 	}
-	if input.WorkFolder, err = e.attemptWorkdir(ctx, s, where{Run: j.run, Step: j.step}, input.Options); err != nil {
+	if input.WorkFolder, err = e.attemptWorkdir(ctx, s, j, &in, input.Options); err != nil {
 		return outcome{err: err, final: ctx.Err() == nil}, end
 	}
+	defer e.projectRan(input.Options)
 	if input.FilesPath, err = availablePromptFiles(s, j, in.files); err != nil {
 		return outcome{err: err}, end
 	}
@@ -254,7 +259,7 @@ func archivedPrompt(s *settings, j job, in attemptInput) (prompt, error) {
 	}
 	input := parsePrompt(snapshotPattern, "0"+j.step, raw)
 	input.Name = j.step
-	archived := input.Options // run.json does not hold its output_dir and project
+	archived := input.Options // run.json does not hold these two keys
 	input.Options = in.options
 	input.Options.OutputDir, input.Options.Project = archived.OutputDir, archived.Project
 	input.Branch, input.InRun = in.branch, true
@@ -285,9 +290,10 @@ func (e *engine) runHarness(ctx context.Context, s *settings, j job, input promp
 		write("[NightAgent] Previous session is unavailable. Starting fresh.")
 		events.emit(stepSessionLost, where{Run: j.run, Step: j.step}, outputName(j.step, "")+" lost its saved session and starts over", withSource(fields{"harness": harnessName(s), "err": attemptError(o)}, in.source))
 		save("")
+		in.session, in.told = "", nil
 		// The lost session can have taken hours, so the project is looked up again.
 		var err error
-		if input.WorkFolder, err = e.attemptWorkdir(ctx, s, where{Run: j.run, Step: j.step}, input.Options); err != nil {
+		if input.WorkFolder, err = e.attemptWorkdir(ctx, s, j, &in, input.Options); err != nil {
 			return outcome{err: err, final: ctx.Err() == nil}
 		}
 		if err = checkedOutputDir(ctx, s, attemptOutputPlace(s, input, "", nil)); err != nil {

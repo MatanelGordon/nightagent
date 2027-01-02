@@ -299,6 +299,7 @@ What to do: Reports and answers are not affected. Check the share.
 | `model` (optional) | The model asked for, if one is set. |
 | `resuming` | Whether the attempt continues the saved session. |
 | `note` (optional) | Why a new session was needed. |
+| `project` (optional) | The ID of the project that the prompt names, if it names one. |
 | `source` (optional) | The source the prompt came from. Left out for NightAgent's own inbox. |
 
 ### `step.done`
@@ -475,13 +476,13 @@ What to do: Nothing to do. The step continues after the start.
 
 ### `step.session_lost`
 
-**warn**. The saved session is gone, so the step starts over.
+**warn**. The saved session is gone, or it worked in another folder than the project has now, so the step starts over.
 
 What to do: Nothing to do. What the earlier session had in mind is gone, its files are still there.
 
 | Field | Meaning |
 |---|---|
-| `harness` | The harness that lost it. |
+| `harness` | The harness that lost the session, or that gets a new one because the folder is another one. |
 | `source` (optional) | The source the prompt came from. Left out for NightAgent's own inbox. |
 | `err` | The full error text, at most 2,000 characters. |
 
@@ -850,7 +851,7 @@ What to do: Check the free space and permissions of the results folder, then res
 | Field | Meaning |
 |---|---|
 | `file` | The projects.json file. |
-| `action` | add, change or remove. |
+| `action` | add, change, remove, or run when the time of the last run of a project was to be saved. |
 | `err` | The full error text, at most 2,000 characters. |
 
 ### `project.state_failed`

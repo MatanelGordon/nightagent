@@ -195,13 +195,15 @@ func TestProjectFrontMatter(t *testing.T) {
 	}
 }
 
-// The options of a step come from run.json, which has no project, so that an
-// old queue and an old run keep their bytes. The archived prompt has it.
+// The options of a step come from run.json, which has no project there, so that
+// an old queue and an old run keep their bytes. The archived prompt says which
+// project it is, and not the pin of the step.
 func TestProjectFrontMatterAfterRestart(t *testing.T) {
 	p := newPlaceRun(t, promptWith("project: shop", "Work"), nil)
-	if state := savedStep(t, p.s, p.j); strings.Contains(state, "shop") {
-		t.Errorf("run.json names the project: %s", state)
+	if state := savedStep(t, p.s, p.j); !strings.Contains(state, `"options": {},`) {
+		t.Errorf("the options in run.json name the project: %s", state)
 	}
+	locked(p.e, p.j.run, func(r *run) { r.Steps[0].Project = &stepProject{ID: "other"} })
 	p.in.options = overrides{}
 	harnessGiven(t, p.attempt(t.Context()))
 	if got := workedIn(t); !reflect.DeepEqual(got, []string{p.folder}) {

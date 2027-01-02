@@ -69,19 +69,32 @@ type projectProblem struct {
 
 // attemptWorkdir is the folder that an attempt works in. Without a project it
 // is stepWorkdir, without a look at the disk. With one it is the folder of the
-// project, or the workdir in it, as it was checked just now. It looks at the
+// project, or the workdir in it, as it was checked just now, and both the
+// project and the step have a record of it by then (projects_pin.go). When the
+// session of in worked in another folder, in has none any more. It looks at the
 // disk, so it runs outside the lock of the engine.
-func (e *engine) attemptWorkdir(ctx context.Context, s *settings, at where, o overrides) (string, error) {
+func (e *engine) attemptWorkdir(ctx context.Context, s *settings, j job, in *attemptInput, o overrides) (string, error) {
 	if !o.hasProject() {
 		return stepWorkdir(s, o), nil
 	}
-	folder, problem := e.projectWorkdir(ctx, s, o)
-	switch {
-	case ctx.Err() != nil: // canceled, or NightAgent stops: that says nothing about the project
-		return "", ctx.Err()
-	case problem == nil:
-		return folder, nil
+	for {
+		p, place, problem := e.projectWorkdir(ctx, s, o)
+		switch {
+		case ctx.Err() != nil: // canceled, or NightAgent stops: that says nothing about the project
+			return "", ctx.Err()
+		case problem != nil:
+			return "", e.projectRefused(j, o, p, problem)
+		}
+		if e.projectStarts(p) != nil {
+			continue // the list changed since, or cannot be saved: the next look says which
+		}
+		return place.folder, e.pinProject(ctx, s, j, in, pinOf(p.ID, p, place.inode, nil))
 	}
+}
+
+// projectRefused is the reason of an attempt whose project cannot be used, in
+// the log and on the step too.
+func (e *engine) projectRefused(j job, o overrides, p project, problem *projectProblem) error {
 	id, _ := o.projectID()
 	reason := "was not started, because its project " + id + " cannot be used: " + problem.text
 	err := errors.New("the prompt " + reason)
@@ -89,46 +102,57 @@ func (e *engine) attemptWorkdir(ctx context.Context, s *settings, at where, o ov
 	if problem.path != "" {
 		f["path"] = problem.path
 	}
-	events.emit(projectUnavailable, at, outputName(at.Step, "")+" "+reason, f)
-	return "", err
+	e.pinProblem(j, pinOf(id, p, 0, problem))
+	events.emit(projectUnavailable, where{Run: j.run, Step: j.step}, outputName(j.step, "")+" "+reason, f)
+	return err
 }
 
-func (e *engine) projectWorkdir(ctx context.Context, s *settings, o overrides) (string, *projectProblem) {
-	p, problem := e.activeProject(o)
-	switch {
-	case problem != nil:
-		return "", problem
-	case p.Machine != "":
-		return "", &projectProblem{why: "machine", text: "its folder is on another machine, where this release cannot work"}
-	case throughSSH(s):
-		return "", &projectProblem{why: "ssh", text: "the harness runs on another machine through nightagent-ssh, and the folder is on this one"}
+func (e *engine) projectWorkdir(ctx context.Context, s *settings, o overrides) (project, projectPlace, *projectProblem) {
+	disk, fault := e.projectsNow()
+	p, problem := listedProject(s, disk.Projects, fault, o)
+	if problem != nil {
+		return p, projectPlace{}, problem
 	}
-	return lookedUpProject(ctx, s, p.Path, o.Workdir)
+	place, problem := lookedUpProject(ctx, s, p.Path, o.Workdir)
+	return p, place, problem
 }
 
-// activeProject is the project that the prompt names, when it can be used.
-func (e *engine) activeProject(o overrides) (project, *projectProblem) {
+// listedProject is the project that the prompt names, with what the list knows
+// of it, and why it cannot be used, or nil. fault is why there is no list. It
+// does not look at the disk and takes no lock, so the start uses it too.
+func listedProject(s *settings, list []project, fault error, o overrides) (project, *projectProblem) {
 	id, err := o.projectID()
-	if err != nil {
+	switch {
+	case err != nil:
 		return project{}, &projectProblem{why: "unknown", text: err.Error()}
+	case fault != nil:
+		return project{}, &projectProblem{why: "list_unreadable", text: fault.Error()}
 	}
-	disk, err := e.projectsNow()
-	if err != nil {
-		return project{}, &projectProblem{why: "list_unreadable", text: err.Error()}
-	}
-	i := slices.IndexFunc(disk.Projects, func(p project) bool { return p.ID == id })
+	i := slices.IndexFunc(list, func(p project) bool { return p.ID == id })
 	if i < 0 {
 		return project{}, &projectProblem{why: "unknown", text: "there is no project with this ID"}
 	}
-	switch disk.Projects[i].State {
-	case projectActive:
-		return disk.Projects[i], nil
-	case projectStateRemoved:
-		return project{}, &projectProblem{why: "removed", text: "it was removed"}
-	case "trashing", projectStateTrashed, "deleting":
-		return project{}, &projectProblem{why: "trashed", text: "it is in the trash"}
+	p := list[i]
+	switch {
+	case p.State != projectActive:
+		return p, projectStateProblem(p.State)
+	case p.Machine != "":
+		return p, &projectProblem{why: "machine", text: "its folder is on another machine, where this release cannot work"}
+	case throughSSH(s):
+		return p, &projectProblem{why: "ssh", text: "the harness runs on another machine through nightagent-ssh, and the folder is on this one"}
 	}
-	return project{}, &projectProblem{why: "not_ready", text: "it is not ready"}
+	return p, nil
+}
+
+// projectStateProblem is why a project that is not active cannot be used.
+func projectStateProblem(state string) *projectProblem {
+	switch state {
+	case projectStateRemoved:
+		return &projectProblem{why: "removed", text: "it was removed"}
+	case "trashing", projectStateTrashed, "deleting":
+		return &projectProblem{why: "trashed", text: "it is in the trash"}
+	}
+	return &projectProblem{why: "not_ready", text: "it is not ready"}
 }
 
 // throughSSH says that the harness runs on another machine, in a folder that
@@ -138,6 +162,12 @@ func throughSSH(s *settings) bool {
 	return slices.ContainsFunc(slices.Concat(s.list("harness", "command"), s.list("harness", "resume_command")), func(arg string) bool {
 		return strings.Contains(arg, "nightagent-ssh")
 	})
+}
+
+// projectPlace is what a look at a project found.
+type projectPlace struct {
+	folder string // to work in: that of the project, or the workdir in it
+	inode  uint64 // of the folder of the project, or 0 when it has none
 }
 
 // projectLook looks at the folder of a step. Tests replace it.
@@ -152,7 +182,7 @@ var overdueLooks sync.Map
 // step has a look of its own, so that two steps cannot use up each other's time.
 // But no look starts while an overdue one still hangs at the same folder: each
 // would keep one more thread of the service.
-func lookedUpProject(ctx context.Context, s *settings, path, workdir string) (string, *projectProblem) {
+func lookedUpProject(ctx context.Context, s *settings, path, workdir string) (projectPlace, *projectProblem) {
 	limit := 2 * folderCheckTime
 	silent := &projectProblem{why: "no_answer", path: path, text: fmt.Sprintf("its folder %s did not answer within %s: check that the disk or the network share is there", path, limit)}
 	ctx, cancel := context.WithTimeout(ctx, limit)
@@ -163,52 +193,59 @@ func lookedUpProject(ctx context.Context, s *settings, path, workdir string) (st
 		case <-overdue.(chan struct{}):
 			overdueLooks.CompareAndDelete(key, overdue)
 		case <-ctx.Done():
-			return "", silent
+			return projectPlace{}, silent
 		}
 	}
 	// The look can go on after this function, so it reads a copy of s and writes
 	// only variables that are read when it ended.
 	look, own, ended := projectLook, &settings{file: s.file, values: cloneConfig(s.values)}, make(chan struct{})
-	var folder string
+	var place projectPlace
 	var problem *projectProblem
 	go func() {
 		defer close(ended)
-		folder, problem = look(own, path, workdir)
+		place, problem = look(own, path, workdir)
 	}()
 	select {
 	case <-ended:
-		return folder, problem
+		return place, problem
 	case <-ctx.Done():
 		overdueLooks.Store(key, ended)
-		return "", silent
+		return projectPlace{}, silent
 	}
 }
 
 // checkedProjectFolder is the folder to work in, with its links resolved: that
-// of the project, or the workdir in it. The stored path had its links resolved
-// when it was saved, so one that leads elsewhere now is another folder.
-func checkedProjectFolder(s *settings, path, workdir string) (string, *projectProblem) {
+// of the project, or the workdir in it, and the inode of the first. The stored
+// path had its links resolved when it was saved, so one that leads elsewhere
+// now is another folder.
+func checkedProjectFolder(s *settings, path, workdir string) (projectPlace, *projectProblem) {
 	if !filepath.IsAbs(path) { // projects.json is read without a check of the path
-		return "", &projectProblem{why: "moved", path: path, text: fmt.Sprintf("it has no full path of a folder, only %q", path)}
+		return projectPlace{}, &projectProblem{why: "moved", path: path, text: fmt.Sprintf("it has no full path of a folder, only %q", path)}
 	}
 	if problem := projectPlaceProblem("its folder", path); problem != nil {
-		return "", problem
+		return projectPlace{}, problem
 	}
 	real, err := filepath.EvalSymlinks(path)
 	switch {
 	case err != nil:
-		return "", &projectProblem{why: "moved", path: path, text: "its folder " + path + " cannot be followed to its place: " + err.Error()}
+		return projectPlace{}, &projectProblem{why: "moved", path: path, text: "its folder " + path + " cannot be followed to its place: " + err.Error()}
 	case real != filepath.Clean(path):
-		return "", &projectProblem{why: "moved", path: path, text: "its folder " + path + " now leads to " + real + ", which is another folder"}
+		return projectPlace{}, &projectProblem{why: "moved", path: path, text: "its folder " + path + " now leads to " + real + ", which is another folder"}
 	}
 	if message := overlapsOwn(ownFolders(s), real); message != "" {
 		reason := strings.TrimSuffix(strings.Replace(message, "This folder", "it", 1), ".")
-		return "", &projectProblem{why: "own_folder", path: path, text: "its folder " + path + " is not allowed: " + reason}
+		return projectPlace{}, &projectProblem{why: "own_folder", path: path, text: "its folder " + path + " is not allowed: " + reason}
 	}
+	place := projectPlace{folder: real, inode: folderInode(real)}
 	if workdir == "" {
-		return real, nil
+		return place, nil
 	}
-	return checkedProjectWorkdir(real, workdir)
+	folder, problem := checkedProjectWorkdir(real, workdir)
+	if problem != nil {
+		return projectPlace{}, problem
+	}
+	place.folder = folder
+	return place, nil
 }
 
 // checkedProjectWorkdir is the folder that workdir names in the project, whose

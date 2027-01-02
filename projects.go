@@ -36,6 +36,8 @@ type project struct {
 	State       string            `json:"state"`     // of the project, not of its folder
 	Created     time.Time         `json:"created"`
 	Edited      time.Time         `json:"edited"`
+	// LastRunAt is when an attempt in the project last began or ended.
+	LastRunAt *time.Time `json:"last_run_at,omitempty"`
 }
 
 // projectDefaults are the front matter keys of the same names. An empty value
