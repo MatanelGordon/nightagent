@@ -91,11 +91,11 @@ describe('interfaceAddress', () => {
 
 describe('switchInterface', () => {
   // A window that writes down what happens to it. Its events are real, its page never goes by itself.
-  function fakeWindow() {
+  function fakeWindow(search = '?ui=classic', hash = '#prompts') {
     const order: string[] = [];
     const browser = Object.assign(new EventTarget(), {
       localStorage: { setItem: (k: string, v: string) => order.push(`set ${k}=${v}`) },
-      location: { pathname: '/', search: '?ui=classic', hash: '#prompts', assign: vi.fn((to: string) => { order.push(`go ${to}`); browser.dispatchEvent(new Event('beforeunload')); }) }
+      location: { pathname: '/', search, hash, reload: () => { order.push('reload'); }, assign: vi.fn((to: string) => { order.push(`go ${to}`); browser.dispatchEvent(new Event('beforeunload')); }) }
     });
     return { browser: browser as unknown as Window, order, send: (name: string) => browser.dispatchEvent(new Event(name)) };
   }
@@ -108,6 +108,14 @@ describe('switchInterface', () => {
     expect(order).toEqual(['go /?ui=moon#prompts', `set ${interfaceKey}=moon`]);
     send('pagehide'); // the page came back from the cache of the browser and goes again
     expect(order).toHaveLength(2);
+  });
+
+  it('loads the page again when the address is the same already, as after a Moon mode that could not load', () => {
+    const { browser, order, send } = fakeWindow('?ui=moon', '#settings/appearance');
+    switchInterface('moon', browser);
+    expect(order).toEqual(['reload']);
+    send('pagehide');
+    expect(order).toEqual(['reload', `set ${interfaceKey}=moon`]);
   });
 
   it('does not remember a cancelled switch, also not when the page goes later for another reason', () => {
