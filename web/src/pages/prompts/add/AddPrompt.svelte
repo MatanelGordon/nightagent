@@ -113,7 +113,7 @@
   };
   $: own = ownProject(origin, texts);
   $: outputDir = namesOutputDir(knownText(origin, texts));
-  $: takesTurns = !!project || !!worksIn(projectChoice, own);
+  $: takesTurns = project ? project.one_at_a_time : !!worksIn(projectChoice, own);
   $: answers = answerPlaces(origin, source, historySteps, stepSources, sources);
   $: if (initialFile && initialFile !== initializedFile) { initializedFile = initialFile; void chooseUpload(initialFile); }
   $: device = origin === 'upload' ? deviceChoice(name, uploadContent) : null;
@@ -324,7 +324,6 @@
   }
 
   async function chooseWaiting(item: WaitingItem, pickedSource: string) {
-    if (item.name !== file || pickedSource !== source) projectChoice = undefined;
     source = pickedSource;
     file = item.name;
     name = item.name;
@@ -377,6 +376,7 @@
   // A project changes what NightAgent answers, such as a refusal of a project that is gone, so it is asked again.
   function pickProject(choice: ProjectChoice | undefined) {
     projectChoice = choice;
+    warnings = [];
     valid = false;
     void validateChoice();
   }

@@ -119,6 +119,14 @@ describe('the project beside a prompt', () => {
     expect(ownProject('history', { ...none, detail: detail('# Go', 'shop'), edited: '---\nproject: shop\n---\n# Go' })).toEqual({ id: 'shop', from: 'prompt' });
   });
 
+  it.each([
+    ['an empty key was added', '# Go', '---\nproject:\n---\n# Go'],
+    ['an empty key was taken out', '---\nproject:\n---\n# Go', '# Go'],
+    ['null stands for the empty key', '---\nproject: null\n---\n# Go', '---\nproject:\n---\n# Go']
+  ])('keeps the project of the run when %s, as the service does', (_name, before, edited) => {
+    expect(ownProject('history', { ...none, detail: detail(before, 'shop'), edited })).toEqual({ id: 'shop', from: 'run' });
+  });
+
   it('does not know the project of several steps', () => {
     expect(ownProject('history_steps', { ...none, detail: detail('# Go', 'shop') })).toEqual({ id: null, from: 'run' });
   });

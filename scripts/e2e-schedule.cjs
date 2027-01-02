@@ -295,7 +295,10 @@ async function runPickers(browser, port) {
           await sheet.waitFor({state: 'detached'});
           await where.selectOption({label: 'Web shop'});
         }
-        await until('the project to be picked', async () => (await where.inputValue()) === 'id:web-shop');
+        await until(
+          'the project to be picked',
+          async () => (await where.inputValue()) === 'id:web-shop',
+        );
         await page.getByText('has no effect with a project').waitFor();
         await page.getByText(/Save draft and Put back do not keep it/).waitFor();
         await fits('Add a prompt at ' + size);
@@ -310,22 +313,40 @@ async function runPickers(browser, port) {
         await picture('picker-warning-' + size);
         await rename(shop + '-away', shop);
         await where.selectOption('none');
+        // The warning goes as soon as something is picked, so the answer itself is what says that there is none.
+        const checked = page.waitForResponse((response) => {
+          const sent = response.request();
+          if (sent.method() !== 'POST' || !response.url().endsWith('/api/queue')) return false;
+          const body = sent.postDataJSON();
+          return body.dry_run === true && body.project?.id === 'web-shop';
+        });
         await where.selectOption('id:web-shop');
-        await page.getByText(/The project web-shop cannot be used now/).waitFor({state: 'detached'});
+        assert.deepEqual((await (await checked).json()).warnings ?? [], []);
+        await page
+          .getByText(/The project web-shop cannot be used now/)
+          .waitFor({state: 'detached'});
 
         const add = page.getByRole('button', {name: 'Add to queue', exact: true});
         await until('the prompt to be ready', () => add.isEnabled());
         await add.click();
-        await page.getByRole('region', {name: 'Notices'}).getByText(size + '.md was added.').waitFor();
+        await page
+          .getByRole('region', {name: 'Notices'})
+          .getByText(size + '.md was added.')
+          .waitFor();
         const entry = (await read('/queue')).entries.find((item) => item.name === size + '.md');
         assert.deepEqual(entry.project, {use: 'project', id: 'web-shop'});
-        assert.equal((await read('/queue/' + entry.id)).content, text, 'the choice changed the text');
+        assert.equal(
+          (await read('/queue/' + entry.id)).content,
+          text,
+          'the choice changed the text',
+        );
 
         // The schedule: only the one line of the front matter is new.
         const name = 'Shop ' + size;
         await page.goto(app + '#schedules/new');
         await page.getByLabel('Name', {exact: true}).fill(name);
-        const plain = '---\n# who: the night team\nmodel:   opus # the big one\n---\nCheck the shop.';
+        const plain =
+          '---\n# who: the night team\nmodel:   opus # the big one\n---\nCheck the shop.';
         const prompt = page.getByLabel('Prompt', {exact: true});
         await prompt.fill(plain);
         await where.selectOption({label: 'Web shop'});
@@ -339,7 +360,10 @@ async function runPickers(browser, port) {
         await page.waitForURL(new RegExp('#schedules/' + id + '$'));
         const saved = await read('/schedules/' + id);
         assert.equal(saved.prompt, named);
-        assert.ok(!JSON.stringify(saved.settings).includes('project'), 'the settings name the project');
+        assert.ok(
+          !JSON.stringify(saved.settings).includes('project'),
+          'the settings name the project',
+        );
 
         await page.goto(app + '#schedules');
         await page.getByRole('link', {name: 'Web shop'}).first().waitFor();
@@ -347,7 +371,10 @@ async function runPickers(browser, port) {
         await picture('picker-schedules-' + size);
 
         await page.goto(app + '#schedules/' + id + '/edit');
-        await until('the schedule to name its project', async () => (await where.inputValue()) === 'id:web-shop');
+        await until(
+          'the schedule to name its project',
+          async () => (await where.inputValue()) === 'id:web-shop',
+        );
         await where.selectOption('none');
         assert.equal(await prompt.inputValue(), plain);
         await page.getByRole('button', {name: 'Save', exact: true}).click();
@@ -367,7 +394,9 @@ async function main() {
     await runPickers(browser, firstPort + 2);
     await runCase(browser, '', firstPort);
     await runCase(browser, '/night', firstPort + 1);
-    console.log('Adding prompts, with and without a project, passed in the browser under / and /night/.');
+    console.log(
+      'Adding prompts, with and without a project, passed in the browser under / and /night/.',
+    );
   } finally {
     await browser.close();
   }

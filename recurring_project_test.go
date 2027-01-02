@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -25,8 +26,10 @@ func TestScheduleViewProject(t *testing.T) {
 	c := apiFor(t, nil)
 	gone := newProject("old", "Old one", "/srv/old", time.Now())
 	gone.State = projectStateRemoved
+	half := newProject("half", "Half made", "/srv/half", time.Now())
+	half.State = "creating"
 	c.e.mu.Lock()
-	c.e.projects.Projects = []project{newProject("shop", "Web shop", "/srv/shop", time.Now()), gone}
+	c.e.projects.Projects = []project{newProject("shop", "Web shop", "/srv/shop", time.Now()), gone, half}
 	c.e.mu.Unlock()
 
 	cases := []struct {
@@ -37,6 +40,7 @@ func TestScheduleViewProject(t *testing.T) {
 		{"empty", "---\nproject:\n---\nWork", nil},
 		{"listed", "---\nproject: shop\n---\nWork", map[string]any{"id": "shop", "name": "Web shop"}},
 		{"removed", "---\nproject: old\n---\nWork", map[string]any{"id": "old", "name": "Old one", "problem": "The project cannot be used: it was removed."}},
+		{"not ready", "---\nproject: half\n---\nWork", map[string]any{"id": "half", "name": "Half made", "problem": "The project cannot be used: it is not ready."}},
 		{"unknown", "---\nproject: nope\n---\nWork", map[string]any{"id": "nope", "problem": "The project cannot be used: there is no project with this ID."}},
 	}
 	for _, tc := range cases {
@@ -64,4 +68,16 @@ func jsonEqual(a, b any) bool {
 	x, _ := json.Marshal(a)
 	y, _ := json.Marshal(b)
 	return string(x) == string(y)
+}
+
+// A list that cannot be read is said too, and the page still shows the schedule.
+func TestScheduleViewProjectListDamaged(t *testing.T) {
+	c := apiFor(t, nil)
+	c.e.mu.Lock()
+	c.e.projectsFault = errors.New("the list is damaged")
+	c.e.mu.Unlock()
+	got := projectSchedule(t, c, "one", "---\nproject: shop\n---\nWork")["project"]
+	if want := map[string]any{"id": "shop", "problem": "The project cannot be used: the list is damaged."}; !jsonEqual(got, want) {
+		t.Errorf("project = %v, want %v", got, want)
+	}
 }

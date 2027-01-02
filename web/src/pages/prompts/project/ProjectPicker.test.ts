@@ -52,18 +52,19 @@ describe('ProjectPicker', () => {
     await waitFor(() => expect(optionNames()).toEqual(['None: plain folder', 'Web shop (shop)', 'Blog', 'Web shop (shop-2)']));
   });
 
-  it('picks a project and shows its folder and defaults', async () => {
-    answers(list({ ...shop, defaults: { model: 'fast', timeout: '30m', max_retries: 2, extra_args: [] } }));
+  it('tells which project was picked', async () => {
+    answers(list(shop));
     const { onpick } = await show();
     await screen.findByRole('option', { name: 'Web shop' });
     await userEvent.setup().selectOptions(select(), 'Web shop');
     expect(onpick).toHaveBeenCalledWith({ use: 'project', id: 'shop' });
   });
 
-  it('shows the folder of the chosen project', async () => {
-    answers(list(shop));
+  it('shows the folder and the defaults of the chosen project', async () => {
+    answers(list({ ...shop, defaults: { model: 'fast', timeout: '30m', max_retries: 2, extra_args: [] } }));
     await show({ value: { use: 'project', id: 'shop' } });
     expect(await screen.findByText('/srv/work/shop')).toBeVisible();
+    expect(screen.getByText(/^Its defaults: .*fast.*30m.*2/)).toBeVisible();
     expect(select()).toHaveValue('id:shop');
   });
 

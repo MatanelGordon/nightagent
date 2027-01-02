@@ -126,7 +126,8 @@ export const namesOutputDir = (text: string | null): boolean => {
   return key?.state === 'set' && key.value !== '';
 };
 
-const sameKey = (one: KeyValue, other: KeyValue) => JSON.stringify(one) === JSON.stringify(other);
+// A key without a value names no project, the same as no key.
+const named = (key: KeyValue) => key.state === 'missing' ? '' : key.state === 'set' ? key.value : null;
 
 // ownProject is what decides where the prompt works while nothing is picked. For a step of an old run that is the
 // project it ran in, unless the edited text names another one: then the text decides, as the service does.
@@ -135,6 +136,6 @@ export function ownProject(origin: PromptOrigin, texts: PromptTexts): Own {
   if (origin === 'waiting') return texts.waiting === undefined ? { id: null, from: 'prompt' } : ownOf(readKey(texts.waiting, 'project'));
   if (origin !== 'history' || !texts.detail) return { id: null, from: 'run' };
   const edited = texts.edited === null ? undefined : readKey(texts.edited, 'project');
-  if (edited && !sameKey(edited, readKey(texts.detail.content ?? '', 'project'))) return ownOf(edited);
+  if (edited && named(edited) !== named(readKey(texts.detail.content ?? '', 'project'))) return ownOf(edited);
   return { id: texts.detail.project?.id ?? '', from: 'run' };
 }

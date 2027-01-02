@@ -40,7 +40,19 @@ describe('a key of the front matter', () => {
     ['a space behind the first line', '--- \nproject: shop\n---\nWork', unclear],
     ['a key behind a ?', front('? project', ': shop'), unclear],
     ['keys that are all indented', front('  model: opus', '  project: shop'), unclear],
-    ['a second document', front('model: opus', '...', 'project: shop'), unclear]
+    ['a second document', front('model: opus', '...', 'project: shop'), unclear],
+    ['a first line of more than three dashes', '----\nproject: shop\n---\nWork', missing],
+    ['a first line with words behind the dashes', '--- title\nproject: shop\n---\nWork', missing],
+    ['a key inside quotes of an earlier line', front('model: "a', 'project: shop', 'b"'), unclear],
+    ['a key inside brackets of an earlier line', front('extra_args: [a,', 'project: shop', ']'), unclear],
+    ['brackets that nothing closes', front('extra_args: [a,'), unclear],
+    ['a key behind brackets that were closed', front('extra_args: [', "  'it''s ]', # [", ']', 'project: shop'), set('shop')],
+    ['a key behind quotes inside a block', front('model: |', '  "a [', 'project: shop'), set('shop')],
+    ['a key behind a word with a quote in it', front("model: it's", 'project: shop'), set('shop')],
+    ['a lone carriage return', front('model: a\rproject: shop'), unclear],
+    ['a next line sign', front('model: a\u0085project: shop'), unclear],
+    ['a line separator', front('model: a\u2028project: shop'), unclear],
+    ['a paragraph separator', front('model: a\u2029project: shop'), unclear]
   ])('reads %s', (_name, text, value) => expect(readKey(text, 'project')).toEqual(value));
 
   it.each([

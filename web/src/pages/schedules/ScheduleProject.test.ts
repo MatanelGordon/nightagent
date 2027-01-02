@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { project } from '../projects/project-test-data';
+import { browseView } from '../settings/folders/folder-test-data';
 import EditSchedulePage from './EditSchedulePage.svelte';
 import NewSchedulePage from './NewSchedulePage.svelte';
 
@@ -23,6 +24,8 @@ beforeEach(() => {
     const url = String(input);
     if (url.includes('/api/schedules?')) return json({ capabilities, items: [], next_cursor: '' });
     if (url.endsWith('/api/schedules/preview')) return json({ occurrences: [], warnings: [] });
+    if (url.endsWith('/api/fs/dirs') && init?.method === 'POST') return json({ path: '/srv/fresh' }, 201);
+    if (url.includes('/api/fs/dirs')) return json(browseView('/srv', ['shop']));
     if (url.endsWith('/api/projects')) return json({ items: projects, managed_root: '' });
     if (url.endsWith('/api/schedules/review') && init?.method === 'PUT') return json({}, 200);
     if (url.endsWith('/api/schedules/review')) return json({ id: 'review', prompt: stored.prompt, settings }, 200, { ETag: stored.etag });
@@ -43,6 +46,20 @@ const picker = () => screen.getByLabelText('Where it works') as HTMLSelectElemen
 const save = async () => { await userEvent.setup().click(screen.getByRole('button', { name: 'Save' })); await waitFor(() => expect(puts().length).toBeGreaterThan(0)); return saved(); };
 
 describe('the project of a schedule', () => {
+  it('does not save the schedule when the sheet of a new project makes a folder', async () => {
+    const user = userEvent.setup();
+    await editor('Work');
+    await user.click(screen.getByRole('button', { name: 'New project…' }));
+    await user.click(await screen.findByRole('button', { name: 'Choose…' }));
+    await user.click(await screen.findByRole('button', { name: 'New folder' }));
+    await user.type(screen.getByLabelText('Name of the new folder'), 'fresh');
+    await user.click(screen.getByRole('button', { name: 'Create' }));
+    const sent = () => vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'POST' || init?.method === 'PUT').map(([url]) => new URL(String(url)).pathname).filter((path) => !path.endsWith('/preview'));
+    await waitFor(() => expect(sent()).toContain('/api/fs/dirs'));
+    await new Promise((done) => setTimeout(done, 30));
+    expect(sent()).toEqual(['/api/fs/dirs']);
+  });
+
   it('saves exactly what was typed when no project exists', async () => {
     projects = [];
     const user = userEvent.setup();
@@ -156,6 +173,15 @@ describe('the folder for new files of a schedule', () => {
     expect(select().value).toBe('own');
     await user.type(input(), '/srv/reports');
     expect((await save()).prompt).toBe('---\noutput_dir: /srv/reports\n---\nWork');
+  });
+
+  it('keeps the field when a loaded path is emptied, for the next one', async () => {
+    const user = userEvent.setup();
+    await editor('---\noutput_dir: /srv/old\n---\nWork');
+    await user.clear(input());
+    expect(select().value).toBe('own');
+    await user.type(input(), '/srv/new');
+    expect((await save()).prompt).toBe('---\noutput_dir: /srv/new\n---\nWork');
   });
 
   it('writes nothing for a folder of its own without text', async () => {

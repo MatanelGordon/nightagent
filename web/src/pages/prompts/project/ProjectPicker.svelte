@@ -108,4 +108,5 @@
   {#if failed}<p class="mt-2 text-xs text-bad" role="alert">The projects could not be read. <button type="button" class="link" on:click={() => reload()}>Try again</button></p>{/if}
 </div>
 
-{#if adding}{#await import('../../projects/NewProject.svelte') then { default: NewProject }}<NewProject {managedRoot} onadded={added} onfailed={notMade} onclose={close} />{/await}{/if}
+<!-- The picker can stand in a form, and the sheet has one too, for a new folder: its submit must not reach the outer one. -->
+{#if adding}<div class="contents" role="presentation" on:submit|stopPropagation>{#await import('../../projects/NewProject.svelte') then { default: NewProject }}<NewProject {managedRoot} onadded={added} onfailed={notMade} onclose={close} />{/await}</div>{/if}

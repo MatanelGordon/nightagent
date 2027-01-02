@@ -19,7 +19,7 @@ const realAdds = () => sent('POST', '/api/queue').filter((body) => !body.dry_run
 const projectReads = () => vi.mocked(fetch).mock.calls.filter(([url, init]) => new URL(String(url)).pathname === '/api/projects' && (!init?.method || init.method === 'GET')).length;
 
 type Serve = {
-  projects?: unknown[]; texts?: Record<string, Response | Promise<Response>>; queue?: (body: Record<string, unknown>) => Response | undefined;
+  projects?: unknown[]; texts?: Record<string, Response | Promise<Response>>; queue?: (body: Record<string, unknown>) => Response | Promise<Response> | undefined;
   waiting?: unknown; runs?: Response; history?: Record<string, unknown>;
 };
 // serve answers what the page asks of the service, and Add a prompt's own questions the way api() does.
@@ -265,10 +265,19 @@ describe('AddPrompt with a project', () => {
       view();
       await screen.findByRole('option', { name: 'Web shop' });
       await picked('Web shop');
-      await waitFor(() => expect(screen.getByRole('status', { name: '' })).toBeTruthy());
       expect(await screen.findByText('The folder of Web shop is missing now.')).toBeVisible();
       await user.selectOptions(select(), 'None: plain folder');
       await waitFor(() => expect(screen.queryByText('The folder of Web shop is missing now.')).toBeNull());
+    });
+
+    it('takes the warnings of one project away at once when another is picked', async () => {
+      serve({ queue: (body) => body.project ? answer({ warnings: ['The folder of Web shop is missing now.'] })(body) : new Promise<Response>(() => undefined) });
+      view();
+      await screen.findByRole('option', { name: 'Web shop' });
+      await picked('Web shop');
+      await screen.findByText('The folder of Web shop is missing now.');
+      await userEvent.setup().selectOptions(select(), 'None: plain folder');
+      expect(screen.queryByText('The folder of Web shop is missing now.')).toBeNull();
     });
 
     it('tells the warnings of an add in the notice, with the tone of a warning', async () => {
@@ -398,6 +407,16 @@ describe('AddPrompt with a project', () => {
       expect(hint()).toHaveTextContent(/Both start when it ends, side by side if a lane is free\.$/);
       await picked('Web shop');
       await waitFor(() => expect(hint()).toHaveTextContent('Both start when it ends, side by side if a lane is free and they do not work in the same project.'));
+    });
+
+    it('keeps its words in a project where prompts may work side by side', async () => {
+      serve({ projects: [{ ...shop, one_at_a_time: false }] });
+      render(AddPrompt, { props: props({ queue: chained, params: { name: 'next.md' }, sources: [share] }) });
+      await screen.findByRole('option', { name: 'Web shop' });
+      await userEvent.setup().click(screen.getAllByRole('button', { name: /Run after 1a first\.md/ })[0]);
+      await picked('Web shop');
+      await settle();
+      expect(hint()).toHaveTextContent(/Both start when it ends, side by side if a lane is free\.$/);
     });
 
     it('says it too when the text of the prompt names the project', async () => {

@@ -16,10 +16,13 @@ const linesOf = (text: string): Line[] =>
   [...text.matchAll(/([^\n]*?)(\r?\n|$)/g)].filter((match) => match[0]).map((match) => ({ text: match[1], end: match[2] }));
 const joined = (lines: Line[]) => lines.map((line) => line.text + line.end).join('');
 
+// A text that begins with a line of --- alone, also behind spaces or a byte order mark.
+const ruleFirst = /^[\s\ufeff]*---[^\S\n]*(\n|$)/;
+
 // The lines of the text and the place of the closing ---. null: no front matter. 'unclear': something like one that
 // NightAgent reads in another way, or not at all.
 function frontOf(text: string): Front | null | 'unclear' {
-  if (!/^[\s\ufeff]*---/.test(text)) return null;
+  if (!ruleFirst.test(text)) return null;
   const lines = linesOf(text);
   if (lines[0].text !== '---' || !lines[0].end) return 'unclear';
   const close = lines.findIndex((line, index) => index > 0 && line.text === '---');
@@ -27,16 +30,57 @@ function frontOf(text: string): Front | null | 'unclear' {
   if (close < 0 || lines.slice(1, close).some((line) => /^(---|\.\.\.)(\s|$)|^\s*([{[]|\?(\s|$))/.test(line.text))) return 'unclear';
   // Keys that are all indented: a key at the start of a line would not fit among them.
   if (/^\s/.test(lines.slice(1, close).find((line) => line.text.trim() && !/^\s*#/.test(line.text))?.text ?? '')) return 'unclear';
-  return { lines, close };
+  // YAML also ends a line at these, and NightAgent splits the text at \n only.
+  if (lines.slice(1, close).some((line) => /[\r\u0085\u2028\u2029]/.test(line.text))) return 'unclear';
+  return leftOpen(lines.slice(1, close).map((line) => line.text)) ? 'unclear' : { lines, close };
+}
+
+// leftOpen says whether one of the keys stands inside quotes or brackets that an earlier line opened, where it is a
+// part of another value, or whether they are still open at the end.
+function leftOpen(lines: string[]): boolean {
+  let quote = '';
+  let depth = 0;
+  let block = false; // Inside the text of a | or > value.
+  for (const line of lines) {
+    if ((quote || depth) && /^["']?(project|output_dir)["']?\s*:/.test(line)) return true;
+    if (block && (/^\s/.test(line) || !line)) continue;
+    let at = 0;
+    if (!quote && !depth) {
+      const begin = /^\s*(?:-\s+)*(?:(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^\s"'#[{][^:]*?)[ \t]*:(?:[ \t]+|$))?(?:[&!]\S*[ \t]+)*/.exec(line)![0];
+      at = begin.length;
+      block = /^[|>]/.test(line.slice(at));
+      if (!/^["'[{]/.test(line.slice(at))) continue;
+    }
+    for (let before = at ? '' : ' '; at < line.length; before = line[at++]) {
+      const char = line[at];
+      if (quote) {
+        if (char === '\\' && quote === '"') at++;
+        else if (char === quote && quote === "'" && line[at + 1] === "'") at++;
+        else if (char === quote) quote = '';
+      } else if (char === '#' && /\s/.test(before)) break;
+      else if (/["']/.test(char) && /^$|[\s[{,:]/.test(before)) quote = char;
+      else if (/[[{]/.test(char)) depth++;
+      else if (/[\]}]/.test(char)) depth--;
+      if (!quote && depth <= 0) { depth = 0; break; }
+    }
+  }
+  return !!quote || depth > 0;
 }
 
 const keyLine = (key: PromptKey) => new RegExp(`^(${key}|"${key}"|'${key}')([ \\t]*:)(?=[ \\t]|$)([ \\t]*)(.*)$`);
 const placesOf = (front: Front, key: PromptKey) =>
   front.lines.flatMap((line, index) => index > 0 && index < front.close && keyLine(key).test(line.text) ? [index] : []);
 
+const doubleQuoted = /"(?:[^"\\]|\\.)*"/.source;
+const singleQuoted = /'(?:[^']|'')*'/.source;
+// A plain value begins with no sign that means something to YAML. Inside it a # needs a character in front of it
+// that is no space, and a space needs more of the value behind it.
+const plain = /[^\s#"'&*!|>%@`{}[\],?:-](?:[^\s#]|[^\S\n]+(?=[^\s#])|(?<=\S)#)*/.source;
+const valueAndComment = new RegExp(`^(${doubleQuoted}|${singleQuoted}|${plain}|)([ \\t]*|[ \\t]+#.*)$`);
+
 // split takes the value and the comment behind it apart. null: not a value on one line that is read here.
 function split(rest: string): { value: string; comment: string } | null {
-  const found = /^("(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^\s#"'&*!|>%@`{}[\],?:-](?:[^\s#]|[^\S\n]+(?=[^\s#])|(?<=\S)#)*|)([ \t]*|[ \t]+#.*)$/.exec(rest.startsWith('#') ? ` ${rest}` : rest);
+  const found = valueAndComment.exec(rest.startsWith('#') ? ` ${rest}` : rest);
   if (!found) return null;
   const [, raw, comment] = found;
   if (raw.startsWith('"')) {
@@ -96,7 +140,7 @@ export function writeKey(text: string, key: PromptKey, value: string | null): st
     if (others.some((other) => other.text.trim() && !other.text.trim().startsWith('#'))) return joined([...lines.slice(0, index), ...lines.slice(index + 1)]);
     // Front matter without a key cannot be read, so it goes with its last one. A comment in it, or a text that
     // would then begin like front matter, keeps it, with the key empty.
-    if (!others.length && !/^[\s\ufeff]*---/.test(joined(rest))) return joined(rest);
+    if (!others.length && !ruleFirst.test(joined(rest))) return joined(rest);
   }
   const text2 = value ? `${name}${colon}${space || ' '}${written(value)}${comment}` : `${name}${colon}${comment.trim() ? ` ${comment.trimStart()}` : ''}`;
   return joined([...lines.slice(0, index), { ...lines[index], text: text2 }, ...lines.slice(index + 1)]);

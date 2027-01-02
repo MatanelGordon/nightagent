@@ -19,6 +19,11 @@
   $: shown = !inProject || key.state !== 'missing';
   $: error = shown && mode === 'own' && value && !value.startsWith('/') ? 'Use a full path that starts with /.' : '';
 
+  // An emptied path takes the line out of the text, and the field stays for the next one.
+  function type(next: string) {
+    chosen = !next;
+    onchange(writeKey(text, 'output_dir', next || null));
+  }
   function pick(next: string) {
     chosen = next === 'own';
     if (next === 'none') onchange(writeKey(text, 'output_dir', ''));
@@ -37,7 +42,7 @@
     {#if key.state === 'unclear'}<p id={`${id}-locked`} class="help mt-1">The prompt writes output_dir in a way that only the text can change.</p>{/if}
     {#if mode === 'own'}
       <label class="label mt-3 block" for={`${id}-dir`}>Folder for new files</label>
-      <input id={`${id}-dir`} class="input mt-1 font-mono" {value} placeholder="/srv/reports" aria-invalid={error ? 'true' : undefined} aria-describedby={error ? `${id}-dir-error` : undefined} on:input={(event) => onchange(writeKey(text, 'output_dir', event.currentTarget.value || null))}>
+      <input id={`${id}-dir`} class="input mt-1 font-mono" {value} placeholder="/srv/reports" aria-invalid={error ? 'true' : undefined} aria-describedby={error ? `${id}-dir-error` : undefined} on:input={(event) => type(event.currentTarget.value)}>
       {#if error}<p id={`${id}-dir-error`} class="mt-1 text-xs text-bad" role="alert">{error}</p>{/if}
     {/if}
   </div>

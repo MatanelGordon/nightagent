@@ -68,6 +68,8 @@
   let loadedHadScript = false;
   let scriptRemovalConfirmed = false;
   let removeScriptOpen = false;
+  // Counts the prompts taken from the saved version: what was picked for the one before is over then.
+  let promptsTaken = 0;
   let conflict: { current: ScheduleDefinition; etag: string; fields: string[] } | null = null;
 
   $: {
@@ -281,7 +283,7 @@
       if (field === 'Time zone') timezone = saved.settings?.timezone ?? timezone;
       if (field === 'Timing' && saved.settings) applyRule(saved.settings.schedule);
       if (field === 'Script') script = saved.script ?? '';
-      if (field === 'Prompt') { prompt = saved.prompt; promptError = ''; }
+      if (field === 'Prompt') { prompt = saved.prompt; promptError = ''; promptsTaken += 1; }
     }
     etag = conflict.etag;
     conflict = null;
@@ -352,7 +354,7 @@
         </div>
 
         <section class="mt-6" aria-labelledby="next-dates"><h2 id="next-dates" class="heading">Next 5 dates</h2>{#if previewPending}<p class="mt-2 text-xs text-muted" role="status">Working out the dates…</p>{:else if previewHint}<p class="mt-2 text-xs text-muted" role="status">{previewHint}</p>{:else if !previewError}<ol class="mt-2 space-y-1">{#each preview as item}<li class="grid min-h-8 grid-cols-[10px_1fr] items-center gap-3"><i class="dot bg-faint"></i><span>{nightly(item.at, { timeZone: timezone })}</span></li>{/each}</ol>{/if}{#each warnings as warning}<p class="mt-1 text-warn">{warning.message}</p>{/each}</section>
-        <div class="mt-6 border-t border-line pt-5"><ProjectPicker id="schedule-project" value={choice} own={{ id: '', from: 'prompt' }} onpick={pickProject} outputDir={outputKey.state === 'set'} locked={projectLocked} /><ScheduleOutput text={prompt} inProject={projectKey.state === 'set' && !!projectKey.value} onchange={edit} bind:error={outputError} /><label class="label mt-5 block" for="schedule-prompt">Prompt</label><div class="mt-1"><PromptEditor id="schedule-prompt" label="Prompt" name="prompt.md" {dirty} body={prompt} required invalid={!!promptProblem} describedby={promptProblem ? 'schedule-prompt-error' : undefined} onedit={edit} /></div>{#if promptProblem}<p class="mt-1 text-xs text-bad" id="schedule-prompt-error" role="alert">{promptProblem}</p>{/if}<p class="help mt-1">Markdown with optional model, max_retries, timeout, workdir, project and output_dir front matter.</p></div>
+        <div class="mt-6 border-t border-line pt-5"><ProjectPicker id="schedule-project" value={choice} own={{ id: '', from: 'prompt' }} onpick={pickProject} outputDir={outputKey.state === 'set'} locked={projectLocked} />{#key promptsTaken}<ScheduleOutput text={prompt} inProject={projectKey.state === 'set' && !!projectKey.value} onchange={edit} bind:error={outputError} />{/key}<label class="label mt-5 block" for="schedule-prompt">Prompt</label><div class="mt-1"><PromptEditor id="schedule-prompt" label="Prompt" name="prompt.md" {dirty} body={prompt} required invalid={!!promptProblem} describedby={promptProblem ? 'schedule-prompt-error' : undefined} onedit={edit} /></div>{#if promptProblem}<p class="mt-1 text-xs text-bad" id="schedule-prompt-error" role="alert">{promptProblem}</p>{/if}<p class="help mt-1">Markdown with optional model, max_retries, timeout, workdir, project and output_dir front matter.</p></div>
 
         <details class="mt-6 border-t border-line pt-4" open={advancedOpen}><summary class="label cursor-pointer max-tab:py-3.5">Advanced</summary><div class="mt-3"><Field id="schedule-id" label="Folder ID" mono value={id} readonly={mode === 'edit'} onchange={(next) => { id = next; idEdited = true; }} required help="The name of the schedule's folder. It is made from the name and cannot change later." error={id && idInvalid ? 'Use 1 to 63 lowercase letters, digits and dashes. Some names are reserved.' : ''} /></div></details>
 

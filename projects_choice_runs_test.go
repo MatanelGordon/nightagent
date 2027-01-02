@@ -243,7 +243,7 @@ func TestProjectChoiceRunsNotRefused(t *testing.T) {
 // A prompt that starts at once takes the choice that is sent with it. It wins
 // over the text and over the choice that a kept step had.
 func TestProjectChoiceRunsNow(t *testing.T) {
-	e, _, _ := choiceEngine(t)
+	e, s, _ := choiceEngine(t)
 	upload := func(text, project string) string {
 		return fmt.Sprintf(`{"name":"work.md","content":%q%s}`, text, project)
 	}
@@ -268,6 +268,20 @@ func TestProjectChoiceRunsNow(t *testing.T) {
 	wantChoice(t, "the kept choice", p.ProjectChoice, "project", "other")
 	_, p = start(t, kept+`,"project":{"use":"prompt"}}`)
 	wantChoice(t, "the text again", p.ProjectChoice, "", "")
+
+	// The other ways to name a prompt: one kept step, as it is or with an edited text, and a file that waits.
+	one := fmt.Sprintf(`{"history":{"run":%q,"step":%q}`, id, p.Name)
+	_, p = start(t, one+other+"}")
+	wantChoice(t, "one kept step", p.ProjectChoice, "project", "other")
+	_, p = start(t, fmt.Sprintf(`{"history":{"run":%q,"step":%q,"content":%q},"project":{"use":"none"}}`, id, p.Name, promptWith("project: text", "Edited")))
+	wantChoice(t, "one kept step with another text", p.ProjectChoice, "none", "")
+	inbox := s.path(s.str("folders", "inbox"))
+	if err := os.MkdirAll(inbox, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(inbox, "waits.md"), inShop)
+	_, p = start(t, `{"source":"","file":"waits.md"`+other+"}")
+	wantChoice(t, "a waiting file", p.ProjectChoice, "project", "other")
 
 	runs := len(e.runs)
 	for _, body := range []string{upload("Work", `,"project":{"use":"project"}`), upload("Work", `,"project":{"use":"later"}`), `{"project":{"use":"none"}}`} {
