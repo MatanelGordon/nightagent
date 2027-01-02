@@ -8,6 +8,6 @@ import TopBar from '../../shell/TopBar.svelte';
 // not follow the address: visit the address first.
 export async function pressAddPrompt(user: UserEvent) {
   const bar = render(TopBar, { route: parseHash(window.location.hash) });
-  await user.click(screen.getByRole('link', { name: 'Add a prompt', exact: true }));
+  await user.click(screen.getByRole('link', { name: 'Add a prompt' }));
   bar.unmount();
 }

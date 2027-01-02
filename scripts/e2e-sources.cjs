@@ -294,11 +294,7 @@ async function main() {
     const inbox = path.join(temp, 'share', 'inbox');
     // The link of the top bar; an empty chain offers a second one, a button on the page.
     const openAdd = () =>
-      page
-        .locator('header')
-        .first()
-        .getByRole('link', {name: 'Add a prompt', exact: true})
-        .click();
+      page.locator('header').first().getByRole('link', {name: 'Add a prompt', exact: true}).click();
     const chooseDevice = async (name, text) => {
       await page.getByRole('button', {name: 'Upload', exact: true}).click();
       await page

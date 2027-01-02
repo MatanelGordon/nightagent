@@ -50,7 +50,7 @@ describe('the page action of the top bar', () => {
     ['#schedules', 'New schedule', '#schedules/new']
   ])('shows one plain link on %s', (hash, label, href) => {
     render(TopBar, { route: parseHash(hash) });
-    const link = screen.getByRole('link', { name: label, exact: true });
+    const link = screen.getByRole('link', { name: label });
     expect(link).toHaveAttribute('href', href);
     expect(link).toHaveAttribute('data-page-action');
     expect(link).toHaveClass('btn-primary', 'flex-none', 'max-tab:min-h-11');

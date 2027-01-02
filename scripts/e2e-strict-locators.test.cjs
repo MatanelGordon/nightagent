@@ -239,7 +239,10 @@ test('the Sources add flow tabs into a later group and keeps a device file in th
   // that is pressed is the link of the top bar, not a name that the page may repeat.
   assert.doesNotMatch(sources, /'DELETE'\)/);
   assert.doesNotMatch(sources, /getByRole\('button', \{name: 'Add a prompt'/);
-  assert.match(sources, /\.locator\('header'\)\s*\.first\(\)\s*\.getByRole\('link', \{name: 'Add a prompt', exact: true\}\)/);
+  assert.match(
+    sources,
+    /\.locator\('header'\)\s*\.first\(\)\s*\.getByRole\('link', \{name: 'Add a prompt', exact: true\}\)/,
+  );
   assert.match(sources, /keyboard\.press\('Tab'\)/);
   assert.match(sources, /activeElement/);
   assert.match(sources, /kept-device\.md/);

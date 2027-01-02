@@ -71,7 +71,7 @@ describe('Shell', () => {
 
   it('puts the page action after the navigation and before main', () => {
     render(Shell, { route: { ...route, id: 'prompts', title: 'Prompts', section: 'prompts', hash: '#prompts' } });
-    const action = screen.getByRole('link', { name: 'Add a prompt', exact: true });
+    const action = screen.getByRole('link', { name: 'Add a prompt' });
     const follows = (a: Node, b: Node) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
     expect(follows(document.querySelector('aside[aria-label="Main"]')!, action)).toBe(true);
     expect(follows(action, screen.getByRole('main'))).toBe(true);
