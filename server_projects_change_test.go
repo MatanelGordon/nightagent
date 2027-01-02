@@ -75,6 +75,9 @@ func TestProjectsAPIChangeEveryField(t *testing.T) {
 	retries := 3
 	want.Defaults = projectDefaults{Model: "m1", Timeout: "2h", MaxRetries: &retries, ExtraArgs: []string{"--x"}}
 	want.Edited = first.Add(90 * time.Minute)
+	if !strings.Contains(response.Body.String(), `"warnings":[]`) {
+		t.Errorf("warnings are not []: %s", response.Body)
+	}
 	if !reflect.DeepEqual(answer.project, want) || answer.Status.Folder != "ok" || len(answer.Warnings) != 0 {
 		t.Errorf("answer %+v, want %+v", answer, want)
 	}

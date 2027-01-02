@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { notify } from '../../lib/notices';
+  import { notify, resolve } from '../../lib/notices';
   import Empty from '../../lib/ui/Empty.svelte';
+  import Icon from '../../lib/ui/Icon.svelte';
   import Notice from '../../lib/ui/Notice.svelte';
   import Table from '../../lib/ui/Table.svelte';
   import { words } from '../../lib/words';
@@ -16,6 +17,7 @@
   let loading = true;
   let error = '';
   let open = true;
+  let adding = false;
   let removing: Project | null = null;
   let root: HTMLElement;
 
@@ -33,21 +35,26 @@
 
   const errorText = (reason: unknown) => reason instanceof Error ? reason.message : String(reason);
 
-  // Where the focus goes when what had it is gone, such as the row of a removed project.
+  // What opened a sheet or a dialog may be gone with its row or with the empty list, so the focus then goes to New project.
   async function settle() {
-    await tick();
-    if (open && !root.contains(document.activeElement)) root.querySelector<HTMLElement>('[data-new-project]')?.focus();
+    await tick(); await tick();
+    if (open && document.activeElement === document.body) root.querySelector<HTMLElement>('[data-new-project]')?.focus();
   }
 
   // A project was made. The list is read again; if that fails, the project of the answer is still shown.
   async function added(created: CreatedProject) {
     const { warnings = [], ...item } = created;
     try {
-      if (open) data = await listProjects();
+      const next = await listProjects();
+      if (open) data = next;
     } catch {
       if (open && data) data = { ...data, items: [...data.items.filter((entry) => entry.id !== item.id), item as Project] };
     }
     notify({ tone: warnings.length ? 'warning' : 'success', text: [`${item.name} was added.`, ...warnings].join(' '), key: 'success:projects' });
+    await closeNew();
+  }
+  async function closeNew() {
+    adding = false;
     await settle();
   }
 
@@ -58,16 +65,24 @@
     await settle();
   }
 
-  // The list on the page is out of date, so it is read again before the note is shown.
-  async function stale(note: string, tone: 'info' | 'warning') {
-    removing = null;
+  // Reads the list again and keeps what is on the page meanwhile, also a sheet with something typed in it. outcome is
+  // what happened before; it is said again when the list cannot be read.
+  async function readAgain(outcome = ''): Promise<boolean> {
     try {
       const next = await listProjects();
       if (open) data = next;
-      notify({ tone, text: note, key: 'success:projects' });
+      resolve('action:projects');
+      return true;
     } catch (reason) {
-      notify({ tone: 'error', text: 'The projects could not be read. Try again.', detail: errorText(reason), key: 'success:projects', action: { label: 'Read again', run: () => { void load(); } } });
+      notify({ tone: 'error', text: `${outcome} The list could not be read again.`.trim(), detail: errorText(reason), key: 'action:projects', action: { label: 'Read again', run: () => { void readAgain(outcome); } } });
+      return false;
     }
+  }
+
+  // The list on the page is out of date: it is read again, and the note says what became of the removal.
+  async function stale(outcome: string, tone: 'info' | 'warning') {
+    removing = null;
+    if (await readAgain(outcome)) notify({ tone, text: tone === 'warning' ? `${outcome} The list is up to date now.` : outcome, key: 'success:projects' });
     await settle();
   }
 
@@ -85,9 +100,9 @@
   {:else if error}<Notice action="Try again" onclick={() => load()}><p>{error}</p></Notice>
   {:else}
     {#if !items.length}
-      <Empty title="No projects yet"><p class="mt-1 text-muted">Prompts work in the harness folder{#if workdir.startsWith('/')}, <span class="font-mono break-all">{workdir}</span>,{/if} or in the folder they name. That goes on as before. Make a project to pick a folder by name and to give it a description and defaults.</p><div class="mt-4"><NewProject onadded={added} /></div></Empty>
+      <Empty title="No projects yet"><p class="mt-1 text-muted">Prompts work in the harness folder{#if workdir.startsWith('/')}, <span class="font-mono break-all">{workdir}</span>,{/if} or in the folder they name. That goes on as before. Make a project to pick a folder by name and to give it a description and defaults.</p><div class="mt-4"><button type="button" class="btn" data-new-project on:click={() => adding = true}><Icon name="plus" />New project</button></div></Empty>
     {:else}
-      <div class="flex justify-end"><NewProject onadded={added} /></div>
+      <div class="flex justify-end"><button type="button" class="btn" data-new-project on:click={() => adding = true}><Icon name="plus" />New project</button></div>
       <Table label={words.projects} columns={['Project', 'State', 'Actions']} {rows} keys={items.map((item) => item.id)}>
         <svelte:fragment slot="cell" let:cell let:column let:index>
           {#if column === 0}<span class="block">{cell}</span><span class="block font-mono text-xs text-faint">{items[index].id}</span><span class="block font-mono text-xs text-muted break-all">{items[index].path}</span>
@@ -101,4 +116,5 @@
   {/if}
 </div>
 
+{#if adding}<NewProject onadded={added} onclose={closeNew} />{/if}
 {#if removing}<RemoveProject project={removing} onclose={() => removing = null} onremoved={removed} onstale={stale} />{/if}

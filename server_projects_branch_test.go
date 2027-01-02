@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -122,5 +123,30 @@ func TestProjectsBranchMissingFolderAndAnswers(t *testing.T) {
 	status := folderStatusOf(t, e, "a")
 	if _, has := status["branch"]; has || status["folder"] != "missing" {
 		t.Errorf("missing folder: %v", status)
+	}
+}
+
+// A .git/HEAD that does not answer, such as a link into a dead share, leaves
+// out the branch and nothing else, in every answer.
+func TestProjectsBranchWithoutAnswerLeavesFolderOK(t *testing.T) {
+	s := quietSettings(t, nil)
+	e := idleEngine(t, s)
+	folder := projectFolderIn(t, s, "f")
+	gitHead(t, folder, "ref: refs/heads/main\n")
+	limit := folderCheckTime
+	t.Cleanup(func() { folderCheckTime = limit })
+	folderCheckTime = 200 * time.Millisecond
+	release, blocked := make(chan struct{}), make(chan struct{})
+	defer close(release)
+	go func() {
+		_ = projectChecks.answer(context.Background(), gitHeadFile(folder), func() error { close(blocked); <-release; return nil })
+	}()
+	<-blocked
+	added := send(e, "POST", "/api/projects", projectBody("a", "A", folder), nil)
+	if added.Code != 201 || strings.Contains(added.Body.String(), `"branch"`) || !strings.Contains(added.Body.String(), `"folder":"ok"`) {
+		t.Errorf("an add beside a HEAD that does not answer: %d %s", added.Code, added.Body)
+	}
+	if status := folderStatusOf(t, e, "a"); status["folder"] != "ok" || status["branch"] != nil {
+		t.Errorf("the status of a folder whose HEAD does not answer: %v", status)
 	}
 }

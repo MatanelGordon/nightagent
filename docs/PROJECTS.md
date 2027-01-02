@@ -10,7 +10,7 @@ Any folder that exists can be a project: a hidden one too, and one that you reac
 
 Add a project in **Settings › Projects**, or with `POST /api/projects`. Remove it there, or with `DELETE /api/projects/{id}`. Change one with `PUT /api/projects/{id}`: Settings does not change one yet. A change replaces the name, the path, the description and the other properties that can be edited. A folder that is gone can still be renamed, because a path that you do not change is not looked at.
 
-NightAgent never creates, changes or deletes the folder of a project, or a file in it. Removing a project leaves the folder as it is, and the ID of a removed project is never used again.
+Adding, changing or removing a project never creates, changes or deletes a folder or a file in it. Only the folder picker of **Choose…** can make a new, empty folder, when you ask it to. Removing a project leaves the folder as it is, and the ID of a removed project is never used again.
 
 ## Choosing a project
 

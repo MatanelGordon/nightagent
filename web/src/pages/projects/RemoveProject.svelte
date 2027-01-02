@@ -18,6 +18,8 @@
   let busy = false;
   let readError = '';
   let error = '';
+  // The dialog can be closed while it reads. A late answer then must not touch what was opened after it.
+  let closed = false;
 
   $: shown = current ?? project;
   const text = (reason: unknown) => reason instanceof Error ? reason.message : String(reason);
@@ -27,10 +29,12 @@
     reading = true; readError = '';
     try {
       const found = await readProject(project.id);
+      if (closed) return;
       if (found.project.state === 'removed') { onstale(`${project.name} was already removed.`, 'info'); return; }
       current = found.project;
       tag = found.tag;
     } catch (reason) {
+      if (closed) return;
       if (isMissing(reason)) onstale(`${project.name} was already removed.`, 'info');
       else readError = sentence(text(reason));
     } finally { reading = false; }
@@ -44,7 +48,7 @@
       onremoved(await removeProject(id, tag), `${name} was removed. Its folder is still there.`);
     } catch (reason) {
       if (isMissing(reason)) onstale(`${name} was already removed.`, 'info');
-      else if (reason instanceof ProjectError && reason.status === 412) onstale(`${name} was changed somewhere else, so it was not removed. The list is up to date now.`, 'warning');
+      else if (reason instanceof ProjectError && reason.status === 412) onstale(`${name} was changed somewhere else, so it was not removed.`, 'warning');
       else error = `Not removed: ${sentence(text(reason))}`;
     } finally { busy = false; }
   }
@@ -52,7 +56,10 @@
   // Once asked for, a removal cannot be called off; its result is still to be shown.
   function close() { if (!busy) onclose(); }
 
-  onMount(read);
+  onMount(() => {
+    void read();
+    return () => { closed = true; };
+  });
 </script>
 
 <Dialog title={`Remove ${shown.name} from NightAgent?`} {error} onclose={close}>

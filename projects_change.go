@@ -197,12 +197,5 @@ func (e *engine) changeProject(w http.ResponseWriter, r *http.Request, s, pendin
 	}
 	// The folder is looked at after the save, so that the lock is not held for it.
 	w.Header().Set("ETag", projectTag(edited))
-	respond(w, projectAdded{projectItems(r.Context(), []project{edited})[0], nonNil(warnings)})
-}
-
-func nonNil(list []string) []string {
-	if list == nil {
-		return []string{}
-	}
-	return list
+	respond(w, projectAdded{projectItems(r.Context(), []project{edited})[0], warnings})
 }

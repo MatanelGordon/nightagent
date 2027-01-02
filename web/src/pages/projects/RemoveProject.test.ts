@@ -14,8 +14,8 @@ function answers(...bodies: Array<Response | Promise<Response>>) {
 }
 function show() {
   const handlers = { onclose: vi.fn(), onremoved: vi.fn(), onstale: vi.fn() };
-  render(RemoveProject, { project: shop, ...handlers });
-  return handlers;
+  const { unmount } = render(RemoveProject, { project: shop, ...handlers });
+  return { ...handlers, unmount };
 }
 const remove = () => screen.getByRole('button', { name: 'Remove' });
 
@@ -88,7 +88,7 @@ describe('removing a project', () => {
     const { onstale, onremoved } = show();
     await waitFor(() => expect(remove()).toBeEnabled());
     await userEvent.setup().click(remove());
-    await waitFor(() => expect(onstale).toHaveBeenCalledWith('Shop site was changed somewhere else, so it was not removed. The list is up to date now.', 'warning'));
+    await waitFor(() => expect(onstale).toHaveBeenCalledWith('Shop site was changed somewhere else, so it was not removed.', 'warning'));
     expect(onremoved).not.toHaveBeenCalled();
   });
 
@@ -110,6 +110,18 @@ describe('removing a project', () => {
     answers(refused(404, 'not_found', 'No such project.'));
     const { onstale } = show();
     await waitFor(() => expect(onstale).toHaveBeenCalledWith('Shop site was already removed.', 'info'));
+  });
+
+  it('says nothing when the answer of the read comes after the dialog was closed', async () => {
+    for (const late of [refused(404, 'not_found', 'No such project.'), tagged({ ...shop, state: 'removed' })]) {
+      let finish: (response: Response) => void = () => undefined;
+      answers(new Promise<Response>((resolve) => { finish = resolve; }));
+      const { onstale, unmount } = show();
+      unmount();
+      finish(late);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(onstale).not.toHaveBeenCalled();
+    }
   });
 
   it('shows another error in the dialog and allows another try', async () => {

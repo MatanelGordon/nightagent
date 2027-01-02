@@ -800,7 +800,7 @@ What to do: Fix or remove the file and restart NightAgent; until then nothing st
 
 ### `project.changed`
 
-**info**. A project was changed and saved. Only the names of the properties, never a value.
+**info**. A project was changed and saved. The fields name what changed, without the values; only the message has the name of the project.
 
 | Field | Meaning |
 |---|---|

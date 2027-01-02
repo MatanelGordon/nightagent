@@ -11,7 +11,7 @@ var (
 			field("duration_ms", "How long the add took"),
 		}})
 	projectChanged = define(eventDef{Name: "project.changed", Level: "info",
-		Meaning: "A project was changed and saved. Only the names of the properties, never a value",
+		Meaning: "A project was changed and saved. The fields name what changed, without the values; only the message has the name of the project",
 		Fields: []fieldDef{
 			field("project", "The ID of the project"),
 			field("changes", "The properties that changed: name, path, description, context, decisions, defaults, one_at_a_time or temporary"),

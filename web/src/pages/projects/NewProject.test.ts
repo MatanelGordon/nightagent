@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import NewProject from './NewProject.svelte';
@@ -14,10 +14,10 @@ const sent = (fetcher: ReturnType<typeof answers>) => JSON.parse(String(fetcher.
 async function openSheet() {
   const user = userEvent.setup();
   const onadded = vi.fn();
-  render(NewProject, { onadded });
-  await user.click(screen.getByRole('button', { name: 'New project' }));
+  const onclose = vi.fn();
+  render(NewProject, { onadded, onclose });
   await screen.findByRole('dialog', { name: 'New project' });
-  return { user, onadded };
+  return { user, onadded, onclose };
 }
 const folder = () => screen.getByRole('textbox', { name: 'Folder' });
 const name = () => screen.getByRole('textbox', { name: 'Name' });
@@ -55,7 +55,6 @@ describe('a new project', () => {
     expect(fetcher.mock.calls[0][1]?.method).toBe('POST');
     expect(new Headers(fetcher.mock.calls[0][1]?.headers).has('If-Match')).toBe(false);
     expect(sent(fetcher)).toEqual({ name: 'Web shop', id: 'web-shop', from: { kind: 'folder', path: '/srv/work/shop' }, description: 'The shop.' });
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New project' })).not.toBeInTheDocument());
   });
 
   it('leaves out an empty description', async () => {
@@ -215,22 +214,47 @@ describe('a new project', () => {
   });
 
   it('asks before it drops what was typed', async () => {
-    const { user } = await openSheet();
+    const { user, onclose } = await openSheet();
     await user.type(name(), 'Shop');
     await user.click(screen.getByRole('button', { name: 'Close new project' }));
     expect(screen.getByRole('alertdialog', { name: 'Discard what you typed?' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Keep editing' }));
     expect(name()).toHaveValue('Shop');
+    expect(onclose).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: 'Close new project' }));
     await user.click(screen.getByRole('button', { name: 'Discard' }));
-    expect(screen.queryByRole('dialog', { name: 'New project' })).not.toBeInTheDocument();
+    expect(onclose).toHaveBeenCalledTimes(1);
   });
 
   it('closes at once when nothing was typed, with Cancel too', async () => {
-    const { user } = await openSheet();
+    const { user, onclose } = await openSheet();
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(onclose).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  });
+
+  it('creates with Enter, but not with the Enter that ends a word of an input method', async () => {
+    const fetcher = answers(json(project('shop', 'Shop', '/srv/shop'), 201));
+    const { user, onadded } = await openSheet();
+    await user.type(folder(), '/srv/shop');
+    await user.type(name(), 'Shop');
+    await fireEvent.keyDown(name(), { key: 'Enter', isComposing: true });
+    expect(fetcher).not.toHaveBeenCalled();
+    await user.type(name(), '{Enter}');
+    await waitFor(() => expect(onadded).toHaveBeenCalledTimes(1));
+  });
+
+  it('drops the error of the last try when it is tried again', async () => {
+    answers(refused(409, 'folder_taken', 'Taken.', { path: 'Taken.' }), refused(503, 'no_answer', 'This folder does not answer.'));
+    const { user } = await openSheet();
+    await user.type(folder(), '/srv/shop');
+    await user.type(name(), 'Shop');
+    await user.click(create());
+    expect(await screen.findByText('Another project already has this folder.')).toBeInTheDocument();
+    await user.click(create());
+    expect(await screen.findByText('Not created: This folder does not answer.')).toBeInTheDocument();
+    expect(screen.queryByText('Another project already has this folder.')).not.toBeInTheDocument();
+    expect(folder()).not.toHaveAttribute('aria-invalid');
   });
 
   it('asks when the person leaves the section with something typed', async () => {

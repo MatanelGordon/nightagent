@@ -227,8 +227,12 @@ func (e *engine) addProject(w http.ResponseWriter, r *http.Request, s, pending *
 		respondError(w, r, err)
 		return
 	}
+	took := time.Since(started)
+	if added.Status.Folder == "ok" { // Outside the lock, which a slow file must not hold.
+		added.Status.Branch = lookAtBranch(r.Context(), added.Path)
+	}
 	if !in.DryRun {
-		emitProjectCreated(added.project, time.Since(started))
+		emitProjectCreated(added.project, took)
 		w.Header().Set("ETag", projectTag(added.project))
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)

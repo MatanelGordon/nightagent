@@ -224,11 +224,7 @@ func checkProject(ctx context.Context, s, pending *settings, have []project, p p
 		}
 	}
 	p.Path = real
-	status := projectStatus{Folder: projectFolderStatus(state)}
-	if status.Folder == "ok" {
-		status.Branch = gitBranch(real)
-	}
-	return projectAdded{projectItem{project: p, Status: status}, warnings}, nil
+	return projectAdded{projectItem{project: p, Status: projectStatus{Folder: projectFolderStatus(state)}}, warnings}, nil
 }
 
 // ownFolders are the folders that NightAgent itself works in or keeps keys
@@ -333,7 +329,8 @@ func lookAtProjectFolders(ctx context.Context, paths []string) map[string]projec
 	return result
 }
 
-// The branch is read inside the look, so that the time limit covers it.
+// The branch is a look of its own in the time that is left, so that a .git/HEAD
+// that does not answer leaves out the branch and nothing else.
 func lookAtProjectFolder(ctx context.Context, path string) projectFacts {
 	none := projectFacts{folderFacts: folderFacts{path: path, real: path, state: folderNoAnswer}}
 	select {
@@ -344,18 +341,15 @@ func lookAtProjectFolder(ctx context.Context, path string) projectFacts {
 	}
 	ctx, cancel := context.WithTimeout(ctx, folderCheckTime)
 	defer cancel()
-	var facts projectFacts
-	look := func() error {
-		facts.folderFacts = lookAtFolder(path)
-		if projectFolderStatus(facts.state) == "ok" {
-			facts.branch = gitBranch(path)
-		}
-		return nil
-	}
-	if projectChecks.answer(ctx, path, look) != nil {
+	var facts folderFacts
+	if projectChecks.answer(ctx, path, func() error { facts = lookAtFolder(path); return nil }) != nil {
 		return none // facts belongs to the look, which can still run
 	}
-	return facts
+	found := projectFacts{folderFacts: facts}
+	if projectFolderStatus(facts.state) == "ok" {
+		found.branch = lookAtBranch(ctx, path)
+	}
+	return found
 }
 
 // overlapsOwn says which of NightAgent's own folders the folder real overlaps

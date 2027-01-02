@@ -308,7 +308,7 @@ A project is a named folder of the machine that NightAgent runs on. The list is 
 }
 ```
 
-`path` is the folder. `status.folder` is the folder as it is now: `ok`, `missing`, `unreadable` (a file is in its place, or NightAgent may not open it) or `unchecked` (it did not answer in time, or the project is removed and its folder is not looked at). A folder that was removed after the project was added stays in the list as `missing`. `status.branch` is there only for a folder that is `ok` and has a `.git` folder (not the `.git` file of a worktree): the name of the branch that `.git/HEAD` says is checked out, read without the git program. It is left out for a detached HEAD, for a file that is missing, too large (over 1 KB) or not as git writes it, and for a name with a control character. It is looked up for each answer, is not stored and is not in the tag. `state` is the state of the project, not of its folder: `active`, or `removed` after DELETE. The other fields are stored as they were sent, or with their defaults, and change nothing yet: `machine` (`""` is this machine), `description`, `context`, `decisions` (`normal`), `defaults` (`max_retries` `null` means the value of Settings), `one_at_a_time`, `managed`, `origin`, `temporary` and `edited`, which is `created` until the project is changed with PUT. A change that alters nothing leaves `edited` as it is.
+`path` is the folder. `status.folder` is the folder as it is now: `ok`, `missing`, `unreadable` (a file is in its place, or NightAgent may not open it) or `unchecked` (it did not answer in time, or the project is removed and its folder is not looked at). A folder that was removed after the project was added stays in the list as `missing`. `status.branch` is there only for a folder that is `ok` and has a `.git` folder (not the `.git` file of a worktree): the name of the branch that `.git/HEAD` says is checked out, read without the git program. It is left out for a detached HEAD, for a file that is missing, too large (over 1 KB) or not as git writes it, for a name with a control character, and when the file does not answer in time. It is looked up for each answer, is not stored and is not in the tag. `state` is the state of the project, not of its folder: `active`, or `removed` after DELETE. The other fields are stored as they were sent, or with their defaults, and change nothing yet: `machine` (`""` is this machine), `description`, `context`, `decisions` (`normal`), `defaults` (`max_retries` `null` means the value of Settings), `one_at_a_time`, `managed`, `origin`, `temporary` and `edited`, which is `created` until the project is changed with PUT. A change that alters nothing leaves `edited` as it is.
 
 The list shows every project that is not removed. `?state=removed` shows only the removed ones, `?state=trashed` only the trashed ones (none in this release); any other value answers 400 `invalid_request`.
 
@@ -322,7 +322,7 @@ A `path` that is exactly the stored one is not looked at again, so a project who
 | --- | --- |
 | `name` | 1 to 120 characters, no control character. Two projects may have the same name. |
 | `id` | Optional. It starts with a small letter and has at most 32 small letters, digits and hyphens; without it NightAgent makes one from the name ("Shop site" becomes `shop-site`). `none`, `new` and the Windows device names (`con`, `prn`, `aux`, `nul`, `com1` to `com9`, `lpt1` to `lpt9`) are refused. The ID of a removed project is taken for good. |
-| `from.path` | A full path to a folder that exists, without `..` or a control character. NightAgent never creates, changes or deletes the folder of a project. The path is stored with its links resolved, so the item's `path` can differ from what was sent. |
+| `from.path` | A full path to a folder that exists, without `..` or a control character. The request never creates, changes or deletes the folder. The path is stored with its links resolved, so the item's `path` can differ from what was sent. |
 | `machine` | `""` or left out: only this machine can have a project in this release. |
 | `description` | Optional, up to 4,000 characters. |
 | `context` | Optional: `""`, a relative path inside the project or a full path, without `..`. `managed` is refused for an existing folder. |
@@ -358,7 +358,7 @@ NightAgent reads `projects.json` once, at the start. If the file cannot be read 
 | 503 `no_answer` | The folder did not answer in time, for example on a network share that is down. |
 | 503 `projects_unavailable` | The file could not be read, or an earlier save failed. Correct the file or the folder, then restart NightAgent. |
 
-There is no `project_in_use` yet, because no prompt can name a project. The [log](EVENTS.md#projects) has `project.created`, `project.changed` (the names of the properties that changed, never a value), `project.removed`, `project.save_failed` and `project.state_failed`.
+There is no `project_in_use` yet, because no prompt can name a project. The [log](EVENTS.md#projects) has `project.created`, `project.changed` (the names of the properties that changed, without their values), `project.removed`, `project.save_failed` and `project.state_failed`.
 
 ## Connect an AI
 

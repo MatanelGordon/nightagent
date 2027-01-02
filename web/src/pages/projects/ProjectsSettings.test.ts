@@ -207,6 +207,36 @@ describe('the Projects section of Settings', () => {
     expect(get(notices)[0].tone).toBe('warning');
   });
 
+  it('says what became of the removal when the list cannot be read after it, and Read again keeps an open sheet', async () => {
+    const fetcher = answers(
+      json({ items: [shop] }), json(shop, 200, { ETag: '"5"' }), refused(412, 'revision_changed', 'Changed.'),
+      refused(503, 'no_answer', 'NightAgent did not answer.'), json({ items: [shop, docs] })
+    );
+    render(ProjectsSettings, { workdir: '' });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Remove Shop site' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Remove' })).toBeEnabled());
+    await user.click(screen.getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(get(notices)).toHaveLength(1));
+    const [notice] = get(notices);
+    expect(notice.tone).toBe('error');
+    expect(notice.text).toBe('Shop site was changed somewhere else, so it was not removed. The list could not be read again.');
+    await user.click(screen.getByRole('button', { name: 'New project' }));
+    await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Half typed');
+    notice.action?.run?.();
+    expect(await screen.findByRole('button', { name: 'Remove Docs' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Half typed');
+    expect(get(notices)).toEqual([]);
+    expect(fetcher).toHaveBeenCalledTimes(5);
+  });
+
+  it('opens the sheet beside the empty state, not inside what a screen reader reads out', async () => {
+    answers(json({ items: [] }));
+    render(ProjectsSettings, { workdir: '' });
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'New project' }));
+    expect((await screen.findByRole('dialog', { name: 'New project' })).closest('[role="status"]')).toBeNull();
+  });
+
   it('says it was removed already when the project is gone', async () => {
     answers(json({ items: [shop, docs] }), refused(404, 'not_found', 'No such project.'), json({ items: [docs] }));
     render(ProjectsSettings, { workdir: '' });
