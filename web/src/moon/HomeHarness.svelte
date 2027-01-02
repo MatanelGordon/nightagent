@@ -21,7 +21,7 @@
   }
 </script>
 
-<div inert={covered} data-running={facts.running} data-logo={!!onlogo}>
+<div inert={covered} data-asleep={asleep} data-running={facts.running} data-logo={!!onlogo}>
   {#each pages as page (page.id)}
     <button type="button" data-moon={page.id} on:mouseenter={() => onwarm(page.id)} on:click={() => onopen(page.id)}>{page.label}</button>
   {/each}
