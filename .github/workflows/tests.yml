@@ -16,6 +16,10 @@ concurrency:
   group: tests-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+env:
+  # This machine runs nothing else, so the lock of scripts/heavy-lock.sh is off.
+  NIGHTAGENT_LOCK_DISABLE: '1'
+
 jobs:
   unit-tests:
     # main requires this name. A result for another base branch gets another name, so it

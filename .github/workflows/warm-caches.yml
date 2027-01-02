@@ -22,6 +22,10 @@ concurrency:
   group: warm-caches-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+env:
+  # This machine runs nothing else, so the lock of scripts/heavy-lock.sh is off.
+  NIGHTAGENT_LOCK_DISABLE: '1'
+
 jobs:
   browser:
     name: Warm the browser test caches

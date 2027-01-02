@@ -8,6 +8,11 @@ FROM golang:1.26.12-alpine3.24 AS build
 WORKDIR /src
 # Dependencies are vendored, so the build never downloads anything.
 ENV GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local
+# An image build has no other sessions to wait for (scripts/heavy-lock.sh).
+ENV NIGHTAGENT_LOCK_DISABLE=1
+# The build runs in the Docker daemon, which knows no nice and no limit of the client:
+# docker build --build-arg GOMAXPROCS=2 . keeps it to two CPUs.
+ARG GOMAXPROCS
 COPY go.mod go.sum ./
 COPY vendor/ vendor/
 COPY *.go ./
