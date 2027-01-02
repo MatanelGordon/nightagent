@@ -13,8 +13,9 @@ export async function openSheep(): Promise<void> {
   window.history.pushState({ ...window.history.state, nightagentSheep: true }, '', window.location.href);
 
   const app = mount(SheepPage, { target: host, props: { onclose: () => close(true) } });
-  // Back (or Forward) out of the entry closes the page; the entry is already gone then.
-  const popped = () => { if (!window.history.state?.nightagentSheep) close(false); };
+  // Any step in the history leaves the entry and closes the page. The entry below may carry the mark too (a reload, or
+  // Forward, comes back to one), so the mark does not say which it is.
+  const popped = () => close(false);
   window.addEventListener('popstate', popped);
 
   function close(takeBack: boolean) {

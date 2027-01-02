@@ -325,7 +325,7 @@
 <NoticeHost />
 <div class="moon-app" data-phase={phase} style:--stone={stone || null}>
   <div class="moon-behind" inert={phase !== 'home'}>
-    <svelte:component this={homeView} bind:this={home} pages={moons} {facts} covered={phase === 'page'} onopen={(id) => open(moons.find((moon) => moon.id === id)?.hash ?? '')} onwarm={warm} ongear={() => { gearOpen = true; }} onlogo={null} />
+    <svelte:component this={homeView} bind:this={home} pages={moons} {facts} covered={phase === 'page'} onopen={(id) => open(moons.find((moon) => moon.id === id)?.hash ?? '')} onwarm={warm} ongear={() => { gearOpen = true; }} onlogo={() => void import('../sheep/open').then((m) => m.openSheep())} />
   </div>
   {#if seen}
     <PageLayer bind:this={layer} place={seen} {label} {current} {stone} {phase} banner={riskHeight} onhome={goHome}>
