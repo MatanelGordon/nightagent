@@ -111,6 +111,24 @@ describe('the stage of the home', () => {
     expect(root.dataset.motion).toBe('still');
   });
 
+  it('lets go of a stage that is still on its way before the next one is made, and when the home goes', async () => {
+    const order: string[] = [];
+    const signals: AbortSignal[] = [];
+    sceneSeam.load = async () => (options: StageOptions) => {
+      const mine = signals.push(options.signal);
+      order.push(`made ${mine}`);
+      options.signal.addEventListener('abort', () => order.push(`let go ${mine}`));
+      return new Promise<Stage>(() => undefined);
+    };
+    const { unmount } = render(Home, { pages: allMoons, facts: moonFacts(null), covered: false, ...hooks() });
+    await waitFor(() => expect(signals).toHaveLength(1));
+    saveOptions({ still: true });
+    await waitFor(() => expect(signals).toHaveLength(2));
+    expect(order).toEqual(['made 1', 'let go 1', 'made 2']);
+    unmount();
+    expect(order.at(-1)).toBe('let go 2');
+  });
+
   it('turns to the plain view with the reason when the device is too slow', async () => {
     const { root, findByText } = await mount();
     last().options.onslow('This device draws the 3D moon too slowly.');

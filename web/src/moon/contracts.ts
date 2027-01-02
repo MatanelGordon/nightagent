@@ -22,7 +22,7 @@ export type Tuning = { sun: [number, number, number]; power: number; fill: numbe
   shadows: number; turn: Turn; pace: Pace; colour: Partial<Record<LookID, ColourLevel>> };
 export type MoonWord = { id: MoonPageID; ring: 0 | 1; icon: IconID; stone: Stone; element: HTMLButtonElement };
 export type StageOptions = { canvas: HTMLCanvasElement; room: HTMLElement; words: MoonWord[]; look: LookID;
-  tuning: Tuning; still: boolean; force: boolean; onfront(id: MoonPageID | null): void;
+  tuning: Tuning; still: boolean; force: boolean; signal: AbortSignal; onfront(id: MoonPageID | null): void;
   onhot(id: MoonPageID | null): void; onslow(reason: string, lost?: boolean): void };
 export type StageStats = { ratio: number; calls: number; triangles: number; still: boolean; lite: boolean;
   memory: { geometries: number; textures: number } };
