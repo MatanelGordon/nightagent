@@ -52,13 +52,17 @@ func (e *engine) copyNow(runID, stepName string, now time.Time) (*publishState, 
 	if p.Publish != nil && p.Publish.State == "publishing" {
 		return nil, newScheduleError(409, "copy_running", "This copy is already running.")
 	}
-	if p.Publish == nil || p.Publish.State != "queued" {
+	if p.Publish == nil || (p.Publish.State != "queued" && p.Publish.State != "failed") {
 		return nil, newScheduleError(409, "copy_not_pending", "This step has no copy waiting to run.")
 	}
-	previous := p.Publish.Next
+	previous := *p.Publish
 	p.Publish.Next = now
+	if previous.State == "failed" {
+		// NightAgent gave up: the person asks for a new row of tries. The last error stays until the next end.
+		p.Publish.State, p.Publish.Tries, p.Publish.First = "queued", 0, time.Time{}
+	}
 	if err := e.persist(r); err != nil {
-		p.Publish.Next = previous
+		*p.Publish = previous
 		return nil, err
 	}
 	e.notify()

@@ -303,7 +303,7 @@ func (e *engine) recover() error {
 				reports = append(reports, p.Name)
 			}
 			if p.Publish != nil {
-				if _, exists := e.currentSources().byID[p.Source]; !exists && (p.Publish.State == "queued" || p.Publish.State == "publishing") {
+				if _, exists := e.currentSources().byID[p.Source]; !exists && (p.Publish.State == "queued" || p.Publish.State == "publishing" || p.Publish.State == "failed") {
 					p.Publish.State = "skipped"
 					p.Publish.Next = time.Time{}
 					p.Publish.Error = errSourceGone.Error()

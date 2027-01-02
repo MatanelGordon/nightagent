@@ -189,16 +189,17 @@ An item of kind `sftp` in `GET /api/sources` has `status.pool`, the state of its
 
 ### Copies of answers
 
-A step's `publish` is `{state,next,tries,error,at}`:
+A step's `publish` is `{state,next,tries,error,at,first_failed}`:
 
 | `state` | Meaning |
 | --- | --- |
 | `queued` | Waits until `next`. `tries` counts the failed attempts, and `error` is the last one. While the source is off, the copy stays `queued` and is held. |
 | `publishing` | The copy is under way. |
+| `failed` | NightAgent gave up after 100 failed tries or 7 days after the first failure (`first_failed`, when the row began): `next` is empty, and `tries` and `error` keep the last state. Nothing is tried until **Copy now**, or a change to the source's connection. |
 | `done` | The answers are in the source. |
 | `skipped` | There will be no copy, for example because the source was removed. |
 
-`POST /api/runs/{run}/{prompt}/copy` sets `next` to now, keeps `tries`, and answers 202 with `{publish}`. Sending it twice makes one copy. It answers 404 `not_found` for an unknown run or step, 500 when the change cannot be saved, and 409 otherwise: `source_gone` (removed), `source_off`, `copy_running` or `copy_not_pending` (nothing is waiting).
+`POST /api/runs/{run}/{prompt}/copy` sets `next` to now, keeps `tries`, and answers 202 with `{publish}`. On a `failed` copy it makes a new row instead: `queued`, due now, `tries` 0 and no `first_failed`, with the last `error` kept until the next end. Sending it twice makes one copy. It answers 404 `not_found` for an unknown run or step, 500 when the change cannot be saved, and 409 otherwise: `source_gone` (removed), `source_off`, `copy_running` or `copy_not_pending` (nothing is waiting or failed).
 
 ### Prompts of a source
 

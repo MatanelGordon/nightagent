@@ -109,11 +109,13 @@ export type SourceList = {
 export type SourceMutation = { etag: string; item?: Source; items?: Source[] };
 
 export type Publish = {
-  state: 'queued' | 'publishing' | 'done' | 'skipped';
+  state: 'queued' | 'publishing' | 'done' | 'skipped' | 'failed';
   next?: string;
   tries: number;
   error?: string;
   at?: string;
+  // The first failure of the current row of failures; a copy that gave up has state 'failed'.
+  first_failed?: string;
 };
 
 export type RemoveSourceChoice = {
