@@ -250,7 +250,7 @@ async function checkLogoAndKeys({check}, service, page) {
   });
 }
 
-async function checkFlat({check}, service, page, reduced) {
+async function checkFlat({check}, service, {context, page, asked}, reduced) {
   const how = reduced ? 'with less motion' : 'without WebGL';
   await check(`${how}: the SVG version is shown and there is no canvas`, async () => {
     await classic(page, service, reduced ? '&force' : '');
@@ -294,25 +294,32 @@ async function checkFlat({check}, service, page, reduced) {
         'a sheep to be angrier',
         async () => (await names(page)).join() !== before.join(),
       );
+      const found = (await badFiles(context, asked)).filter((line) =>
+        /WebGLRenderer|three/.test(line),
+      );
+      assert.deepEqual(found, [], 'three.js was requested');
     },
   );
   await page.keyboard.press('Escape');
   await closed(page);
 }
 
+// The script and style files among `urls` that are named for the sheep or three.js, or say so inside.
+async function badFiles(context, urls) {
+  const found = [];
+  for (const url of new Set(urls.filter((one) => /\.(?:js|css)(?:\?|$)/.test(one)))) {
+    if (/three|sheep/i.test(url.split('/').pop())) found.push(`${url}: its name`);
+    const text = await (await context.request.get(url)).text();
+    for (const marker of MARKERS) if (marker.test(text)) found.push(`${url}: says ${marker}`);
+  }
+  return found;
+}
+
 // What the flows ask of a page that has loaded nothing of the sheep yet, and then what the press asks.
 async function checkLoads({check}, service, browser) {
-  const {context, asked} = await newContext(browser, service);
+  const {context, asked, verify} = await newContext(browser, service);
   const page = await context.newPage();
-  const bad = async (urls) => {
-    const found = [];
-    for (const url of new Set(urls.filter((one) => /\.(?:js|css)(?:\?|$)/.test(one)))) {
-      if (/three|sheep/i.test(url.split('/').pop())) found.push(`${url}: its name`);
-      const text = await (await context.request.get(url)).text();
-      for (const marker of MARKERS) if (marker.test(text)) found.push(`${url}: says ${marker}`);
-    }
-    return found;
-  };
+  const bad = (urls) => badFiles(context, urls);
   try {
     await check(
       'the classic first load requests no file of the sheep or three.js before the logo is pressed',
@@ -344,6 +351,7 @@ async function checkLoads({check}, service, browser) {
       assert.deepEqual(found, []);
       await page.keyboard.press('Escape');
       await closed(page);
+      verify();
     });
   } finally {
     await context.close();
@@ -398,7 +406,7 @@ async function checkPhone({check}, service, browser) {
   await check(
     '390x844 in Moon mode: no sideways scrolling, and the close button and the sheep are at least 44 px',
     async () => {
-      const {context} = await newContext(browser, service, {viewport: phone});
+      const {context, verify} = await newContext(browser, service, {viewport: phone});
       try {
         const page = await context.newPage();
         await visit(page, service.app, 'ui=moon');
@@ -412,6 +420,7 @@ async function checkPhone({check}, service, browser) {
         assert.equal(await sideways(page), false, 'the page scrolls sideways after a press');
         await back(page).click();
         await closed(page);
+        verify();
       } finally {
         await context.close();
       }
@@ -464,7 +473,8 @@ async function checkCanvas({check}, service, page) {
 
 async function exercise(browsers, service, {check, summary}) {
   const bare = await newContext(browsers.off, service);
-  const less = await newContext(browsers.off, service, {reducedMotion: 'reduce'});
+  // On software drawing, where ?force would give the canvas: only the wish for less motion can keep it away.
+  const less = await newContext(browsers.software, service, {reducedMotion: 'reduce'});
   const soft = await newContext(browsers.software, service);
   const all = [bare, less, soft];
   const pages = await Promise.all(all.map((one) => one.context.newPage()));
@@ -472,10 +482,10 @@ async function exercise(browsers, service, {check, summary}) {
   try {
     console.log('\nNo WebGL: the classic interface');
     await checkLogoAndKeys({check}, service, barePage);
-    await checkFlat({check}, service, barePage, false);
+    await checkFlat({check}, service, {...bare, page: barePage}, false);
 
     console.log('\nLess motion');
-    await checkFlat({check}, service, lessPage, true);
+    await checkFlat({check}, service, {...less, page: lessPage}, true);
 
     console.log('\nWhat is loaded, sound, Moon mode and the phone');
     await checkLoads({check}, service, browsers.off);
