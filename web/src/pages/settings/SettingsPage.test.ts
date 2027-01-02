@@ -97,6 +97,18 @@ describe('SettingsPage', () => {
     expect(tab).toHaveClass('max-tab:py-2');
   });
 
+  it('does not clip the list of sections on a phone, which reaches both edges of the screen, and clips a section', async () => {
+    window.location.hash = '#settings';
+    render(SettingsPage);
+    await screen.findByRole('heading', { name: 'Working hours' });
+    const section = document.querySelector('[data-route="settings"]')!;
+    expect(screen.getByRole('tablist', { name: 'Settings' })).toHaveClass('-mx-4');
+    expect(section).toHaveClass('tab:overflow-x-clip');
+    expect(section).not.toHaveClass('overflow-x-clip');
+    await fireEvent.click(screen.getByRole('tab', { name: 'Activity' }));
+    expect(section).toHaveClass('overflow-x-clip');
+  });
+
   it('marks the Save bar as the floor of the message boxes', async () => {
     render(SettingsPage);
     await screen.findByRole('heading', { name: 'Working hours' });

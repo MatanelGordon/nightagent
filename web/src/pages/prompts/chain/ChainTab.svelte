@@ -1,5 +1,6 @@
 <script lang="ts">
   import Dialog from '../../../lib/ui/Dialog.svelte';
+  import Drawer from '../../../lib/ui/Drawer.svelte';
   import { onMount, tick } from 'svelte';
   import ChainGraph from '../../../lib/flow/ChainGraph.svelte';
   import { requiresWords, skipReason } from '../../../lib/flow/requires';
@@ -14,7 +15,6 @@
   import { controlStep, documentURL, isTerminal, isTime, stem, type Run } from '../../../lib/timeline/run-data';
   import Empty from '../../../lib/ui/Empty.svelte';
   import PromptEditor from '../../../lib/ui/PromptEditor.svelte';
-  import Sheet from '../../../lib/ui/Sheet.svelte';
   import type { ScheduleSummary } from '../../schedules/api';
   import ChainStatus from './ChainStatus.svelte';
   import { chainGraph, shownRuns } from './graph';
@@ -51,6 +51,8 @@
   let leaveOpen = false;
   let pendingLeave: (() => void) | null = null;
   let feedbackState = '';
+  // How high the bar with the buttons of the sheet is on a phone, where it lies over the end of the sheet.
+  let barHeight = 0;
   const gone = 'This prompt is no longer in the queue. It may have started or been removed. Your text is still shown.';
 
   $: {
@@ -149,6 +151,9 @@
     entryUnavailable = false;
     removeOpen = false;
   }
+
+  // Save changes can be pressed from any place of the sheet on a phone, so what answers it comes into sight.
+  function intoSight(node: HTMLElement) { node.scrollIntoView?.({ block: 'nearest' }); }
 
   export const isDirty = () => dirty;
   export function requestLeave(action: () => void) {
@@ -361,10 +366,10 @@
   {/if}
 </section>
 
-<Sheet open={detail !== null || detailLoading} title={detail ? `${detail.label} ${detail.name}` : 'Prompt'} onclose={close}>
+<Drawer open={detail !== null || detailLoading} title={detail ? `${detail.label} ${detail.name}` : 'Prompt'} onclose={close} wide class="max-tab:scroll-pb-[var(--bar)]" style={`--bar: ${detail ? barHeight : 0}px`}>
   {#if detailLoading}<p role="status">Loading the prompt…</p>
   {:else if detail}
-    {#if detailError && !removeOpen}<p class="mb-3 rounded-ctl border border-bad/40 bg-bad/10 p-3 text-bad" role="alert">{detailError}</p>{/if}
+    {#if detailError && !removeOpen}<p use:intoSight class="mb-3 rounded-ctl border border-bad/40 bg-bad/10 p-3 text-bad" role="alert">{detailError}</p>{/if}
     <dl class="kv mb-4">{#if !entryUnavailable && detail.when}<dt>When</dt><dd><span class:text-warn={detail.when.code === 'none' || detail.when.code === 'blocked'}>{standing(detail.when, next)}</span>{#if detail.when.code === 'none'}<span class="block">{noRunReason(next)}</span>{/if}</dd>{/if}<dt>From</dt><dd>{origin(detail, sources)}</dd>{#if sources.length || detail.detached}<dt>Answer</dt><dd>{answerPlace(storedSource(detail.source), sources, detail.detached)}</dd>{/if}<dt>Added</dt><dd>{instant(detail.added, { timeZone: $displayZone })}</dd><dt>Size</dt><dd>{bytes(detail.bytes)}</dd></dl>
     {#if !entryUnavailable && detail.when?.code === 'blocked' && detail.when.step}
       {@const broken = detail.when.step}
@@ -380,19 +385,21 @@
       <div class="mt-3"><PromptEditor {name} {dirty} body={content} onedit={(value) => content = value} /></div>
     {:else}<p class="mt-3 text-muted">This prompt is not UTF-8 or is over 8 MiB, so it can be downloaded but not edited here.</p>{/if}
     {#if conflict}
-      <section class="panel mt-4 p-4" aria-labelledby="queue-conflict-title">
+      <section use:intoSight class="panel mt-4 p-4" aria-labelledby="queue-conflict-title">
         <h3 id="queue-conflict-title" class="subheading">This prompt changed while you were editing</h3>
         <p class="mt-1 text-muted">Another tab saved this version. Choose which version to keep.</p>
         <dl class="kv mt-3"><dt>File name</dt><dd class="break-all font-mono">{conflict.current.name}</dd><dt>Prompt text</dt><dd><pre class="max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono text-xs">{conflict.current.content ?? 'Not editable'}</pre></dd></dl>
         <div class="mt-4 flex flex-wrap gap-2"><button type="button" class="btn" on:click={useLatestConflict}>Use latest version</button><button type="button" class="btn" on:click={keepConflictDraft}>Keep mine</button></div>
       </section>
     {/if}
-    <div class="mt-4 flex flex-wrap gap-2 max-tab:[&_.btn]:min-h-11 max-tab:[&_.btn-primary]:min-h-11 max-tab:[&_.btn-quiet]:min-h-11"><button type="button" class="btn-primary" disabled={saving || conflict !== null || entryUnavailable} on:click={save}>Save changes</button><a class="btn" href={detail.links.raw} download>Download original</a><button type="button" class="btn-quiet text-bad" disabled={saving || conflict !== null || entryUnavailable} on:click={() => removeOpen = true}>Remove from the queue</button></div>
+    <!-- On a phone the row is a bar at the lower edge, so that a message box opens above it. The space before it lets the sheet scroll clear of the bar. -->
+    <div class="tab:hidden" style:height={`${barHeight}px`}></div>
+    <div bind:offsetHeight={barHeight} data-notice-floor class="mt-4 flex flex-wrap gap-2 max-tab:fixed max-tab:inset-x-0 max-tab:bottom-0 max-tab:z-10 max-tab:border-t max-tab:border-line max-tab:bg-ink-900 max-tab:px-4 max-tab:pt-3 max-tab:pb-[max(12px,env(safe-area-inset-bottom))] max-tab:[&_.btn]:min-h-11 max-tab:[&_.btn-primary]:min-h-11 max-tab:[&_.btn-quiet]:min-h-11"><button type="button" class="btn-primary" disabled={saving || conflict !== null || entryUnavailable} on:click={save}>Save changes</button><a class="btn" href={detail.links.raw} download>Download original</a><button type="button" class="btn-quiet text-bad" disabled={saving || conflict !== null || entryUnavailable} on:click={() => removeOpen = true}>Remove from the queue</button></div>
     {#if removeOpen}
       <Dialog title={`Remove ${detail.name}?`} cancel="Keep prompt" confirm="Remove prompt" danger busy={saving} error={detailError} onclose={() => { removeOpen = false; detailError = ''; }} onconfirm={remove}>
         <p class="mt-2 text-muted">The steps after it will wait for what this one waited for. The waiting source file, if any, stays where it is.</p>
       </Dialog>
     {/if}
   {/if}
-</Sheet>
+</Drawer>
 {#if leaveOpen}<Dialog title="Discard unsaved changes?" cancel="Keep editing" confirm="Discard and leave" danger onclose={cancelLeave} onconfirm={leave}><p class="mt-2 text-muted">Your edits to <span class="font-mono text-fg">{detail?.name}</span> have not been saved.</p></Dialog>{/if}

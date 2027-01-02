@@ -128,6 +128,28 @@ describe('ChainTab', () => {
     expect(classes.filter((name) => /^min-h-|^h-/.test(name))).toEqual([]);
   });
 
+  it('keeps the buttons of the prompt sheet in sight on a phone, as a bar that a message box must stay above', async () => {
+    const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(121);
+    const user = userEvent.setup();
+    render(ChainTab, { props: { queue, next: closed } });
+    await user.click(details());
+    const dialog = await screen.findByRole('dialog', { name: '2a follow-up.md' });
+    const row = within(dialog).getByRole('button', { name: 'Save changes' }).parentElement!;
+    expect(row).toHaveAttribute('data-notice-floor');
+    expect(row).toContainElement(within(dialog).getByRole('link', { name: 'Download original' }));
+    expect(row).toContainElement(within(dialog).getByRole('button', { name: 'Remove from the queue' }));
+    const classes = row.className.split(/\s+/);
+    for (const name of ['max-tab:fixed', 'max-tab:inset-x-0', 'max-tab:bottom-0', 'max-tab:border-t', 'max-tab:bg-ink-900', 'max-tab:z-10']) expect(classes).toContain(name);
+    expect(classes.some((name) => name.startsWith('max-tab:pb-[') && name.includes('env(safe-area-inset-bottom)'))).toBe(true);
+    // From the tab width on it is a row of the sheet, as before.
+    expect(classes.filter((name) => /^(sticky|fixed|inset-|bottom-|z-)/.test(name))).toEqual([]);
+    // What has the focus or is typed stops above the bar.
+    expect(dialog).toHaveClass('max-tab:scroll-pb-[var(--bar)]');
+    expect(dialog.style.getPropertyValue('--bar')).toBe('121px');
+    expect(row.previousElementSibling).toHaveStyle({ height: '121px' });
+    height.mockRestore();
+  });
+
   it('counts every step it draws up to three, keeps the first view while the queue grows, and keeps a stored List', async () => {
     localStorage.removeItem('nightagent.flow.view.queue');
     const four = chainOf([entry, entryOf(3), entryOf(4), entryOf(5)]);
@@ -629,6 +651,8 @@ describe('ChainTab', () => {
       }
       return json(queue);
     });
+    const seen: string[] = [];
+    Element.prototype.scrollIntoView = function () { seen.push(this.textContent ?? ''); };
     render(ChainTab, { props: { queue, onrefresh: async () => ({ ...queue, revision: 'bbbbbbbbbbbbbbbb' }) } });
     await user.click(details());
     const dialog = await screen.findByRole('dialog', { name: '2a follow-up.md' });
@@ -637,6 +661,9 @@ describe('ChainTab', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
 
     const conflict = await within(dialog).findByRole('region', { name: 'This prompt changed while you were editing' });
+    // The bar with Save changes lies over the end of the sheet, so the question comes into sight by itself.
+    expect(seen.at(-1)).toContain('This prompt changed while you were editing');
+    Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
     expect(conflict).toHaveTextContent('other-tab.md');
     expect(conflict).toHaveTextContent('# Other tab');
     expect(within(dialog).getByLabelText('File name')).toHaveValue('my-name.md');
