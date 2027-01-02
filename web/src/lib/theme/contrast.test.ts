@@ -2,8 +2,10 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-// Every pair of the palette in tokens.css, read as text, with the contrast that WCAG asks for. A pair under its
-// limit is a fault of the palette: change the colour, not the limit.
+// The pairs of the palette in tokens.css that the UI really draws, read as text, with the contrast that WCAG asks for:
+// every text colour on the grounds ink-950 to ink-700, the tinted grounds in use, the selection of the SQL editor and
+// a field's border. The states and the accent are also kept apart, as the Go test asks of a shipped theme. A pair
+// under its limit is a fault of the palette: change the colour, not the limit.
 const css = readFileSync(resolve(process.cwd(), 'src/tokens.css'), 'utf8');
 const token = Object.fromEntries([...css.matchAll(/--color-([\w-]+):\s*(#[0-9a-f]{6})\b/gi)].map((match) => [match[1], match[2].toLowerCase()]));
 
@@ -21,7 +23,22 @@ function running(): RGB {
   return a.map((v, i) => Math.round((v * Number(share)) / 100 + (b[i] * (100 - Number(share))) / 100)) as RGB;
 }
 
-const grounds = ['ink-950', 'ink-900', 'ink-800', 'ink-700'];
+const mix = (first: RGB, share: number, second: RGB) => first.map((v, i) => Math.round((v * share) / 100 + (second[i] * (100 - share)) / 100)) as RGB;
+
+// How far two colours are from each other in Oklab (1 is black to white), the function of themes_shipped_test.go.
+function apart(a: RGB, b: RGB) {
+  const lab = (colour: RGB) => {
+    const [r, g, bl] = colour.map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * bl);
+    const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * bl);
+    const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * bl);
+    return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
+  };
+  const [x, y] = [lab(a), lab(b)];
+  return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]);
+}
+
+const grounds = ['ink-950', 'ink-900', 'ink-850', 'ink-800', 'ink-700'];
 const texts = ['fg', 'muted', 'faint', 'accent', 'accent-hi', 'info', 'ok', 'bad', 'warn'];
 
 describe('the contrast of the palette', () => {
@@ -35,7 +52,7 @@ describe('the contrast of the palette', () => {
     expect(ratio(colour(text), colour(ground))).toBeGreaterThanOrEqual(4.5);
   });
 
-  it.each(['ink-950', 'ink-900', 'ink-800', 'ink-700'])('running on %s is at least 4.5', (ground) => {
+  it.each(grounds)('running on %s is at least 4.5', (ground) => {
     expect(ratio(running(), colour(ground))).toBeGreaterThanOrEqual(4.5);
   });
 
@@ -59,6 +76,40 @@ describe('the contrast of the palette', () => {
   it('keeps yellow for the warning: the accent is cool, not amber', () => {
     const [r, , b] = colour('accent');
     expect(b).toBeGreaterThan(r);
+  });
+
+  // The tints of the UI (bg-bad/10, bg-accent/15 ...) lie over a ground, so the text on them is worked out over each ground.
+  // The text on a tint is the colour of the tint, and the logo (text-fg) on the accent at 15 %.
+  const tints: [text: string, tint: string, share: number][] = [
+    ['bad', 'bad', 10], ['warn', 'warn', 10], ['ok', 'ok', 10], ['accent', 'accent', 10], ['accent', 'accent', 15], ['accent', 'accent', 16],
+    ['accent', 'accent', 25], ['bad', 'bad', 20], ['fg', 'accent', 15], ['fg', 'fg', 10], ['muted', 'fg', 10]
+  ];
+  it.each(tints.flatMap(([text, tint, share]) => grounds.map((ground) => [text, tint, share, ground] as const)))('%s on %s at %i percent over %s is at least 4.5', (text, tint, share, ground) => {
+    expect(ratio(colour(text), mix(colour(tint), share, colour(ground)))).toBeGreaterThanOrEqual(4.5);
+  });
+  it.each(grounds)('running on its tint at 10 % over %s is at least 4.5', (ground) => {
+    expect(ratio(running(), mix(running(), 10, colour(ground)))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  // Monaco keeps the colours of the syntax on top of the selection (editor-theme.ts), so each of them must be readable on it.
+  const editor = readFileSync(resolve(process.cwd(), 'src/logs/engine/editor-theme.ts'), 'utf8');
+  const selection = /'editor\.selectionBackground': \[plain\('([\w-]+)'\), '([0-9A-F]{6})'\]/.exec(editor) ?? [];
+  it('reads the selection of the editor as a ground of the palette, with the same fallback', () => {
+    expect(selection[1], 'the selection of editor-theme.ts').toBe('ink-600');
+    expect(selection[2].toLowerCase()).toBe(token[selection[1]].slice(1));
+  });
+  const onSelection: Record<string, RGB> = {
+    fg: colour('fg'), keyword: colour('accent'), operator: colour('muted'), type: colour('bad'), predefined: colour('info'),
+    string: mix(colour('ok'), 77, colour('fg')), number: colour('warn'), comment: mix(colour('muted'), 50, colour('faint')), 'identifier.quoted': mix(colour('fg'), 56, colour('info'))
+  };
+  it.each(Object.entries(onSelection))('the editor text %s on its selection is at least 4.5', (_, text) => {
+    expect(ratio(text, colour(selection[1]))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  // One colour per meaning: the states and the accent must not look alike. The limit is that of a shipped theme.
+  const states = ['info', 'ok', 'bad', 'warn', 'accent'];
+  it.each(states.flatMap((a, i) => states.slice(i + 1).map((b) => [a, b])))('%s and %s are at least 0.10 apart in Oklab', (a, b) => {
+    expect(apart(colour(a), colour(b))).toBeGreaterThanOrEqual(0.1);
   });
 
   it('prints the table of ratios', () => {

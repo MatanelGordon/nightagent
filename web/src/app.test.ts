@@ -22,6 +22,13 @@ describe('the tokens', () => {
   });
 });
 
+describe('the classic CSS', () => {
+  it('keeps Moon and the sheep out of the classic style sheet, right after the imports', () => {
+    const lines = css.replace(/\r/g, '').split('\n');
+    expect(lines.slice(0, 4)).toEqual(['@import "tailwindcss";', '@import "./tokens.css";', '@source not "./moon";', '@source not "./sheep";']);
+  });
+});
+
 describe('shared selected states', () => {
   it.each([
     ['seg-item', 'aria-pressed', 'true'],
