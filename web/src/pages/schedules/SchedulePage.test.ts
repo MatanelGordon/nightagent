@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { get } from 'svelte/store';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { displayZone } from '../../lib/format';
 import { dismiss, notices } from '../../lib/notices';
 import SchedulePage from './SchedulePage.svelte';
 import SchedulesPage from './SchedulesPage.svelte';
@@ -46,6 +47,7 @@ function ifMatch(init?: RequestInit): string | null {
 }
 
 afterEach(() => {
+  displayZone.set(undefined);
   for (const notice of get(notices)) dismiss(notice.id);
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -162,5 +164,51 @@ describe.each([
       settings: { enabled: wanted, timezone: 'Europe/Paris' }
     });
     expect(concurrentDefinition.settings.enabled).toBe(wanted);
+  });
+});
+
+describe('the head of a schedule and its next dates', () => {
+  const kolkata = { ...summary(true), timezone: 'Asia/Kolkata', type: 'cron', summary: 'Cron 0 9 * * *', schedule: { type: 'cron', expression: '0 9 * * *' } };
+  const stub = (status: object, settings: object, preview: () => Promise<Response> | Response) => vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.endsWith('/status')) return json(status);
+    if (url.endsWith('/runs')) return json({ items: [], next_cursor: '' });
+    if (url.endsWith('/preview')) return preview();
+    if (url.endsWith('/api/schedules/build-check') && !init?.method) return json({ id: 'build-check', prompt: '# P', settings }, 200, { ETag: '"one"' });
+    return json({});
+  }));
+  const settings = (timezone: string, schedule: object, enabled = true) => ({ version: 1, name: 'Build check', enabled, timezone, schedule });
+  const dates = () => json({ occurrences: ['2026-12-25T09:00:00Z', '2026-12-26T09:00:00Z', '2026-12-27T09:00:00Z', '2026-12-28T09:00:00Z', '2026-12-29T09:00:00Z'].map((at) => ({ at })), warnings: [] });
+
+  it('shows the zone with its offset and the expression, and the five dates', async () => {
+    displayZone.set('UTC');
+    stub(kolkata, settings('Asia/Kolkata', kolkata.schedule), dates);
+    location.hash = '#schedules/build-check';
+    render(SchedulePage);
+    expect(await screen.findByText(/Every day at 09:00/)).toHaveTextContent('Every day at 09:00 · Asia/Kolkata · GMT+5:30');
+    expect(screen.getByText('0 9 * * *', { selector: 'code' })).toHaveClass('font-mono');
+    const list = await screen.findByRole('list', { name: 'Next dates' });
+    expect(list.querySelectorAll('li')).toHaveLength(5);
+  });
+
+  it('keeps the page when the dates cannot be worked out', async () => {
+    stub(summary(true), settings('UTC', { type: 'daily', at: '09:00' }), () => json({ error: 'No dates today.' }, 500));
+    location.hash = '#schedules/build-check';
+    render(SchedulePage);
+    expect(await screen.findByText('The next dates could not be shown: No dates today.')).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Past runs' })).toBeVisible();
+  });
+
+  it('asks for the dates of a script only on request, and not for an invalid schedule', async () => {
+    stub({ ...summary(true), type: 'script' }, settings('UTC', { type: 'script' }), dates);
+    location.hash = '#schedules/build-check';
+    const view = render(SchedulePage);
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Show next 5 dates' }));
+    expect(await screen.findByRole('list', { name: 'Next dates' })).toBeVisible();
+    view.unmount();
+    stub({ ...summary(true), state: 'invalid', issue: { error: 'Broken.' } }, settings('UTC', { type: 'daily', at: '09:00' }), dates);
+    render(SchedulePage);
+    await screen.findByText('Broken.');
+    expect(screen.queryByRole('heading', { name: 'Next 5 dates' })).toBeNull();
   });
 });

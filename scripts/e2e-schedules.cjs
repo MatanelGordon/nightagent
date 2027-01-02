@@ -3,9 +3,10 @@
 // Schedule workflows for the Svelte schedule list, detail and editor.
 
 const assert = require('node:assert/strict');
-const {readFile, writeFile} = require('node:fs/promises');
+const {mkdir, readFile, rm, writeFile} = require('node:fs/promises');
 const path = require('node:path');
 const {capture} = require('./e2e-screenshot-support.cjs');
+const {limit} = require('./e2e-time.cjs');
 
 async function desktopSchedules({page, goto, heading, shot, scheduled}) {
   const settingsFile = id => path.join(scheduled, id, 'settings.json');
@@ -148,6 +149,83 @@ async function desktopSchedules({page, goto, heading, shot, scheduled}) {
   const disabledSwitch = page.getByRole('switch', {name:'Team review enabled'}).first();
   await page.waitForFunction(element => element.getAttribute('aria-checked') === 'false', await disabledSwitch.elementHandle());
   assert.equal(await disabledSwitch.getAttribute('aria-checked'), 'false');
+
+  await whenSchedules({page, goto, heading, scheduled});
+}
+
+const daily = {type:'daily', at:'00:00'};
+const longName = 'W'.repeat(120);
+const whenFixtures = [
+  {id:'when-daily', name:'When daily', rule:daily},
+  {id:'when-weekly', name:'When weekly', rule:{type:'weekly', days:['Monday', 'Wednesday', 'Friday'], at:'23:00'}},
+  // Both day fields are set: a day of the month and weekdays. Either is enough.
+  {id:'when-cron', name:'When cron', rule:{type:'cron', expression:'*/15 9-17 1,15 * MON-FRI'}},
+  {id:'when-interval', name:'When interval', timezone:'Asia/Kolkata', rule:{type:'interval', every:'6h', anchor:'2026-12-18T00:00:00Z'}},
+  {id:'when-script', name:'When script', rule:{type:'script'}, script:'console.log(new Date(Date.parse(process.env.AFTER) + 6 * 3600000).toISOString())\n'},
+  {id:'when-bad-cron', name:'When bad cron', rule:{type:'cron', expression:'0 25 * * *'}},
+  {id:'when-long-name', name:longName, rule:daily},
+];
+
+// The When column of the list at three widths: the table where it has room, the cards where it has not, and
+// no sideways scroll anywhere. The schedules are disabled, so that none of them runs, and are removed at the end.
+async function whenSchedules({page, goto, heading, scheduled}) {
+  const size = page.viewportSize();
+  const folders = whenFixtures.map(item => path.join(scheduled, item.id));
+  try {
+    for (const item of whenFixtures) {
+      const folder = path.join(scheduled, item.id);
+      await mkdir(folder, {recursive:true});
+      await writeFile(path.join(folder, 'prompt.md'), 'Check the build.\n');
+      if (item.script) await writeFile(path.join(folder, 'next.js'), item.script);
+      await writeFile(path.join(folder, 'settings.json'), JSON.stringify({version:1, name:item.name, enabled:false, timezone:item.timezone || 'UTC', schedule:item.rule}));
+    }
+    for (const [width, table] of [[1440, true], [660, false], [390, false]]) {
+      await page.setViewportSize({width, height:900});
+      await goto('schedules');
+      await page.getByRole('link', {name:'When daily'}).first().waitFor({timeout:limit(10000)});
+      await checkWhenList(page, width, table);
+    }
+    await goto('schedules/when-daily');
+    await heading('When daily').waitFor();
+    await page.waitForFunction(() => document.querySelectorAll('section[aria-labelledby="next-dates-title"] li').length === 5, null, {timeout:limit(10000)});
+  } finally {
+    if (size) await page.setViewportSize(size);
+    for (const folder of folders) await rm(folder, {recursive:true, force:true});
+  }
+}
+
+async function checkWhenList(page, width, table) {
+  const at = width + ' px';
+  assert.equal(await page.getByRole('table', {name:'Schedules'}).isVisible(), table, 'the table at ' + at);
+  assert.equal(await page.getByRole('list', {name:'Schedules'}).isVisible(), !table, 'the cards at ' + at);
+  const sideways = await page.evaluate(() => {
+    const wide = element => element.scrollWidth > element.clientWidth + 1;
+    const scrollable = [...document.querySelectorAll('main *')].filter(element => element.clientWidth && /auto|scroll/.test(getComputedStyle(element).overflowX) && wide(element));
+    const section = document.querySelector('section[data-route="schedules"]');
+    return {
+      page: document.documentElement.scrollWidth > innerWidth,
+      section: wide(section),
+      boxes: scrollable.map(element => element.tagName + '.' + element.className),
+    };
+  });
+  assert.deepEqual(sideways, {page:false, section:false, boxes:[]}, 'sideways scroll at ' + at);
+
+  const rows = table ? page.locator('tbody tr') : page.getByRole('list', {name:'Schedules'}).locator(':scope > li');
+  const row = name => rows.filter({hasText:name}).first();
+  const cron = row('When cron');
+  const words = (await cron.locator('[data-when="cron"] p').first().innerText()).trim();
+  const code = (await cron.locator('code').first().innerText()).trim();
+  assert.equal(code, '*/15 9-17 1,15 * MON-FRI');
+  assert.ok(words && words !== code, 'the cron has words beside the expression at ' + at);
+  assert.ok(await row('When interval').getByText('GMT+5:30').first().isVisible(), 'the offset of the zone at ' + at);
+
+  const bad = row('When bad cron');
+  const note = await bad.getByRole('switch').getAttribute('aria-describedby');
+  assert.ok(note, 'the switch of a schedule with a problem is described at ' + at);
+  const error = page.locator('[id="' + note + '"]');
+  assert.ok(await error.isVisible());
+  assert.match(await error.innerText(), /Problem:/);
+  assert.equal(await bad.getByRole('link').first().getAttribute('aria-describedby'), note);
 }
 
 async function phoneSchedules({page, goto, heading, shot}) {

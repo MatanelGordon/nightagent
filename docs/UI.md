@@ -131,3 +131,17 @@ One step can have several next steps. They start together when it ends, as far a
 - **Read only** is on and locked for this kind.
 - **More options** holds **Read connections** (1 to 8, default 3), **Write connections** (1 to 4, default 2) and **Refresh interval** (10s to 1h, default 1m). The form refuses other values before it asks the service: "Use a whole number from 1 to 8.", "Use a time from 10s to 1h."
 - The row of an SFTP source names its folder, such as "Folder sftp://sftp.example.com/prompts", and shows its connections, such as "Connections Read 1 of 3 in use, 1 idle, limited to 2 · Write 0 of 2 in use, none open · Health OK, 1 idle", then "It connects again at HH:MM" while it waits, and the last error of each kind. Other kinds show nothing there. See [the connections of an SFTP source](SOURCES.md#the-connections-of-an-sftp-source).
+
+## The When column of Schedules
+
+The list at `#schedules` says when each schedule runs in the column **When** (`web/src/pages/schedules/when/`). `describeWhen` in `describe.ts` turns a rule into words and a few marks; `When.svelte` draws them, in the table, on the cards and on the page of one schedule. The server sends the rule as `schedule` in every item of `GET /api/schedules` and in `GET /api/schedules/{id}/status`. An older server does not, and the column then shows its `summary`.
+
+- **Daily and weekly.** The seven day letters, S M T W T F S, with the days that run filled and bold, and the time in the mono font. The letters are hidden from a screen reader, which gets the sentence instead. On a card the sentence is also visible; in the table it is not.
+- **Interval.** The sentence, and a bar of 24 hours with a mark for each time and the labels 00, 06, 12, 18 and 24. An interval shorter than 30 minutes has too many marks and gets a striped bar. The bar is hidden from a screen reader.
+- **Cron.** The sentence in words and the expression as stored, in the mono font, in a small box that breaks anywhere. A cron that cannot be put into words shows the expression alone.
+- **Script.** The sentence and `next.js`.
+- **Zone.** A schedule in another zone than the service's shows a label such as `GMT+5:30` with the zone name as its title.
+- **Problem.** The sentence of the problem stands under the rule in the normal text colour, in a box with a thin red border and a warning sign, and a hidden "Problem:" before it. The switch and the link of the schedule are described by it (`aria-describedby`).
+- **Table and cards.** The list chooses by the width of its own room, not of the window: from 800 px the table, below it the cards. A name is cut with an ellipsis and has all of it as its title, so no name, expression or error can widen the page.
+- **All schedules.** The page reads every page of the list (200 at a time), so "n of m enabled" counts all of them. When the list changes while it is read, it starts again, at most three times.
+- **Next 5 dates.** The page of one schedule shows the next five dates of the saved rule, from `POST /api/schedules/preview`, with the warnings of the answer. A script runs only after **Show next 5 dates**. A disabled schedule says that nothing runs on these dates until it is enabled. An invalid schedule, or one whose settings cannot be read, has no section. The dates are asked again when the saved rule changes.

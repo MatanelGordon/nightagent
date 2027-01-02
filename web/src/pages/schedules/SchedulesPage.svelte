@@ -9,6 +9,8 @@
   import SearchField from '../../lib/ui/SearchField.svelte';
   import Status from '../../lib/ui/Status.svelte';
   import Switch from '../../lib/ui/Switch.svelte';
+  import When from './when/When.svelte';
+  import { describeWhen } from './when/describe';
   import { listSchedules, readSchedule, toggleProblem, uiState, type ScheduleList, type ScheduleSummary } from './api';
 
   export let title = 'Schedules';
@@ -31,18 +33,26 @@
   let applied = false;
   $: first = !applied && !!data && data.items.length === 0;
 
+  // Reading all pages takes time. An answer to an older question must not replace one that is already shown.
+  let asking = 0;
+  let shown = 0;
+  const whenOf = (item: ScheduleSummary, zone: string) => describeWhen(item, { serviceZone: zone, at: item.next_at || undefined });
+  const errorId = (kind: string, index: number) => `schedule-error-${kind}-${index}`;
+
   async function load(background = false) {
     if (!background) loading = true;
+    const mine = ++asking;
     try {
       const asked = filtered;
       const next = await listSchedules({ q, state, type });
-      if (!pageActive()) return;
+      if (!pageActive() || mine < shown) return;
+      shown = mine;
       data = next;
       applied = asked;
       error = '';
       resolve('load:schedules');
     } catch (reason) {
-      if (!pageActive()) return;
+      if (!pageActive() || mine < shown) return;
       if (data) notify({ tone: 'error', text: 'Schedules could not be updated. Try again or check the Activity page.', key: 'load:schedules' });
       else error = reason instanceof Error ? reason.message : String(reason);
     } finally { if (pageActive()) loading = false; }
@@ -101,29 +111,37 @@
   {:else if data && data.items.length === 0}<Empty title="No schedule matches" />
   {:else if data}
     {#if !data.capabilities.enabled}<p class="mt-4 rounded-panel border border-warn/40 bg-warn/10 px-4 py-3 text-warn" role="status">Automatic scheduling is off. Saved prompts will wait.</p>{/if}
-    <ul class="mt-5 divide-y divide-line border-y border-line tab:hidden" aria-label="Schedules">
-      {#each data.items as item (item.id)}
+    <div class="@container mt-5 min-w-0">
+    <ul class="divide-y divide-line border-y border-line @min-[800px]:hidden" aria-label="Schedules">
+      {#each data.items as item, index (item.id)}
+        {@const view = whenOf(item, data.capabilities.service_timezone)}
+        {@const note = view.error ? errorId('card', index) : undefined}
         <li class="relative py-3">
           <div class="flex min-w-0 items-start gap-3">
-            <a class="min-h-11 min-w-0 flex-1 after:absolute after:inset-0" href={`#schedules/${encodeURIComponent(item.id)}`}><span class="link block truncate font-medium">{item.name}</span><span class="block truncate font-mono text-xs text-faint">{item.id}</span></a>
-            <Switch class="relative z-10" label={`${item.name} enabled`} checked={item.enabled} onchange={() => openToggle(item)} />
+            <a class="min-h-11 min-w-0 flex-1 after:absolute after:inset-0" href={`#schedules/${encodeURIComponent(item.id)}`} aria-describedby={note}><span class="link block truncate font-medium" title={item.name}>{item.name}</span><span class="block truncate font-mono text-xs text-faint">{item.id}</span></a>
+            <Switch class="relative z-10" label={`${item.name} enabled`} checked={item.enabled} onchange={() => openToggle(item)} aria-describedby={note} />
           </div>
-          <p class="mt-1 text-xs text-muted">{item.summary || '—'}{#if item.issue}<span class="ml-2 text-bad">{item.issue.error}</span>{/if}</p>
+          <div class="mt-1"><When {view} zone={item.timezone} errorId={note} /></div>
           <p class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs"><span>{item.next_at ? relative(item.next_at) : item.state}</span><span class="font-mono text-faint">{nightly(item.next_at, { timeZone: item.timezone }) || '—'}</span>{#if item.last_run}<Status state={uiState(item.last_run.status)} />{:else}<span class="text-faint">No runs yet</span>{/if}</p>
         </li>
       {/each}
     </ul>
-    <div class="mt-5 hidden overflow-x-auto tab:block">
-      <table class="tbl min-w-[620px]" aria-label="Schedules">
-        <thead><tr><th>Name</th><th>Rule</th><th>Next due</th><th>Last run</th><th class="text-center">On</th></tr></thead>
-        <tbody>{#each data.items as item (item.id)}<tr>
-          <td class="relative py-2"><a class="link font-medium after:absolute after:inset-0" href={`#schedules/${encodeURIComponent(item.id)}`}>{item.name}</a><span class="ml-2 font-mono text-xs text-faint">{item.id}</span></td>
-          <td class="py-2 text-muted">{item.summary || '—'}{#if item.issue}<span class="mt-1 block text-xs text-bad">{item.issue.error}</span>{/if}</td>
+    <div class="hidden @min-[800px]:block">
+      <table class="tbl w-full table-fixed" aria-label="Schedules">
+        <colgroup><col class="w-[22%]" /><col class="w-[32%]" /><col class="w-[17%]" /><col class="w-[15%]" /><col class="w-[14%]" /></colgroup>
+        <thead><tr><th>Name</th><th>When</th><th>Next due</th><th>Last run</th><th class="text-center">On</th></tr></thead>
+        <tbody>{#each data.items as item, index (item.id)}
+          {@const view = whenOf(item, data.capabilities.service_timezone)}
+          {@const note = view.error ? errorId('table', index) : undefined}
+          <tr>
+          <td class="relative max-w-0 py-2"><a class="link block truncate font-medium after:absolute after:inset-0" href={`#schedules/${encodeURIComponent(item.id)}`} title={item.name} aria-describedby={note}>{item.name}</a><span class="block truncate font-mono text-xs text-faint">{item.id}</span></td>
+          <td class="max-w-0 py-2 align-top"><When {view} compact zone={item.timezone} errorId={note} /></td>
           <td class="py-2"><span class:item-state-bad={item.issue}>{item.next_at ? relative(item.next_at) : item.state}</span><span class="block font-mono text-xs text-faint">{nightly(item.next_at, { timeZone: item.timezone }) || '—'}</span></td>
           <td class="py-2">{#if item.last_run}<a class="relative z-10" href={`#step/${encodeURIComponent(item.last_run.id)}/${encodeURIComponent(item.last_run.step)}`}><Status state={uiState(item.last_run.status)} /></a>{:else}<span class="text-faint">No runs yet</span>{/if}</td>
-          <td class="py-2 text-center"><Switch class="relative z-10" label={`${item.name} enabled`} checked={item.enabled} onchange={() => openToggle(item)} /><span class="sr-only">{uiState(item.state)}</span></td>
+          <td class="py-2 text-center"><Switch class="relative z-10" label={`${item.name} enabled`} checked={item.enabled} onchange={() => openToggle(item)} aria-describedby={note} /><span class="sr-only">{uiState(item.state)}</span></td>
         </tr>{/each}</tbody>
       </table>
+    </div>
     </div>
     {#if data.capabilities.scan_issues.length}<section class="panel mt-5 p-4" aria-labelledby="scan-issues"><h2 id="scan-issues" class="heading">Entries that need attention</h2>{#each data.capabilities.scan_issues as issue}<p class="mt-2"><span class="font-mono">{issue.entry}</span> · <span class="text-bad">{issue.issue.error}</span></p>{/each}</section>{/if}
   {/if}

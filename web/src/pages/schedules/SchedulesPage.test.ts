@@ -499,3 +499,110 @@ describe('schedule pages', () => {
     expect(screen.queryByText('Schedule not found.')).toBeNull();
   });
 });
+
+describe('the When column', () => {
+  const badCron = {
+    ...schedule, id: 'bad-cron', name: 'Bad cron', type: 'cron', summary: 'Cron 0 25 * * *', state: 'invalid', next_at: '',
+    schedule: { type: 'cron', expression: '0 25 * * *' }, issue: { error: 'The hour field "25" is invalid: use values from 0 to 23.' }
+  };
+  const kolkata = { ...schedule, id: 'far', name: 'Far', timezone: 'Asia/Kolkata', type: 'interval', summary: 'Every 6h', schedule: { type: 'interval', every: '6h', anchor: '2026-12-28T00:00:00Z' } };
+  const daily = { ...schedule, id: 'nightly', name: 'Nightly', timezone: 'UTC', type: 'daily', summary: 'Daily at 23:00', schedule: { type: 'daily', at: '23:00' } };
+  beforeEach(() => { vi.stubGlobal('fetch', vi.fn(async () => json({ capabilities, items: [schedule], next_cursor: '' }))); });
+  afterEach(() => {
+    for (const notice of get(notices)) dismiss(notice.id);
+    vi.unstubAllGlobals();
+  });
+  const serve = (items: object[]) => vi.mocked(fetch).mockImplementation(async () => json({ capabilities, items, next_cursor: '' }));
+
+  it('names the column When', async () => {
+    render(SchedulesPage);
+    await screen.findAllByRole('link', { name: /Build check/ });
+    const heads = screen.getAllByRole('columnheader').map((head) => head.textContent);
+    expect(heads).toContain('When');
+    expect(heads).not.toContain('Rule');
+  });
+
+  it('describes the switch and the link of a schedule with a problem by its error, in the normal text colour', async () => {
+    serve([badCron, daily]);
+    render(SchedulesPage);
+    const switches = await screen.findAllByRole('switch', { name: 'Bad cron enabled' });
+    const links = screen.getAllByRole('link', { name: /Bad cron/ });
+    expect(switches).toHaveLength(2);
+    const ids = new Set<string>();
+    for (const control of [...switches, ...links]) {
+      const id = control.getAttribute('aria-describedby')!;
+      ids.add(id);
+      const error = document.getElementById(id)!;
+      expect(error).toHaveTextContent('The hour field "25" is invalid: use values from 0 to 23.');
+      expect(error).toHaveClass('text-fg');
+      expect(error).not.toHaveClass('text-bad');
+    }
+    expect(ids.size).toBe(2);
+    expect(document.querySelectorAll('[id^="schedule-error-"]')).toHaveLength(2);
+    expect(screen.getAllByRole('switch', { name: 'Nightly enabled' })[0]).not.toHaveAttribute('aria-describedby');
+  });
+
+  it('shows the offset of a zone that is not the one of the service, and only then', async () => {
+    serve([kolkata, daily]);
+    render(SchedulesPage);
+    await screen.findAllByRole('link', { name: /Far/ });
+    expect(screen.getAllByText('GMT+5:30')).toHaveLength(2);
+    expect(screen.queryByText('GMT+0')).toBeNull();
+    expect(screen.getAllByText('GMT+5:30')[0]).toHaveAttribute('title', 'Asia/Kolkata');
+  });
+
+  it('keeps an older schedule without a rule readable by its summary', async () => {
+    render(SchedulesPage);
+    expect(await screen.findAllByText('Mon at 11:00')).not.toHaveLength(0);
+  });
+
+  it('puts the cards and the table in a container that decides by its own width', async () => {
+    render(SchedulesPage);
+    const cards = await screen.findByRole('list', { name: 'Schedules' });
+    const table = screen.getByRole('table', { name: 'Schedules' });
+    expect(cards).toHaveClass('@min-[800px]:hidden');
+    expect(table.parentElement).toHaveClass('hidden', '@min-[800px]:block');
+    expect(cards.parentElement).toHaveClass('@container');
+    expect(table.className).not.toContain('min-w-[620px]');
+    for (const name of screen.getAllByText('Build check')) expect(name).toHaveAttribute('title', 'Build check');
+  });
+
+  it('counts and lists the schedules of every page', async () => {
+    const many = (from: number, to: number) => Array.from({ length: to - from }, (_, index) => ({ ...daily, id: `n${from + index}`, name: `N ${from + index}`, enabled: (from + index) % 2 === 0 }));
+    const urls: string[] = [];
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
+      urls.push(String(input));
+      return String(input).includes('cursor=c1') ? json({ capabilities, items: many(200, 250), next_cursor: '' }) : json({ capabilities, items: many(0, 200), next_cursor: 'c1' });
+    });
+    render(SchedulesPage);
+    expect(await screen.findByText('125 of 250 enabled')).toBeVisible();
+    expect(within(screen.getByRole('list', { name: 'Schedules' })).getAllByRole('listitem')).toHaveLength(250);
+    expect(screen.getByRole('table', { name: 'Schedules' }).querySelectorAll('tbody tr')).toHaveLength(250);
+    expect(urls).toHaveLength(2);
+  });
+
+  it('does not let an answer to an older question replace a newer one', async () => {
+    const waiting = new Map<string, (response: Response) => void>();
+    const listOf = (name: string) => json({ capabilities, items: [{ ...daily, id: name, name }], next_cursor: '' });
+    vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (!url.includes('q=') || url.includes('q=&')) return Promise.resolve(listOf('First'));
+      return new Promise<Response>((done) => { waiting.set(url, done); });
+    });
+    render(SchedulesPage);
+    const search = await screen.findByRole('searchbox', { name: 'Search by name or ID' });
+    const user = userEvent.setup();
+    await user.type(search, 'a');
+    fireEvent.change(search);
+    await waitFor(() => expect(waiting.size).toBe(1));
+    await user.click(screen.getByRole('button', { name: 'Waiting' }));
+    await waitFor(() => expect(waiting.size).toBe(2));
+    const [older, newer] = [...waiting.values()];
+    newer(listOf('Newer'));
+    expect((await screen.findAllByRole('link', { name: /Newer/ })).length).toBeGreaterThan(0);
+    older(listOf('Older'));
+    await new Promise((done) => setTimeout(done, 20));
+    expect(screen.queryByRole('link', { name: /Older/ })).toBeNull();
+    expect(screen.getAllByRole('link', { name: /Newer/ }).length).toBeGreaterThan(0);
+  });
+});
