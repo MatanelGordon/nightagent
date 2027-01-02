@@ -12,6 +12,7 @@
 #   while lowering or removing an entry passes;
 # - lint_fetch checks the cached download of a tool against its checksum on every call and takes the
 #   tool out of it again, so an executable or a link that something left at the cache path never runs;
+# - lock.sh fails on a switch of the lock for heavy jobs outside its places, and on a workflow without it;
 # - a linter that cannot run, as with a config it cannot read, makes its script exit 2, not clean.
 # The keys it plants are random and made here, and it prints none of them: gitleaks runs with --redact.
 # run.sh does not run this file as a linter.
@@ -261,6 +262,32 @@ has "lint_fetch leaves the file that the link led to alone" 'a planted tool' "$w
 rm -rf "$cached"
 fetched "lint_fetch refuses a download that does not match its checksum" 2 "$dist/bad.tar.gz"
 has "lint_fetch says which checksum it expected" "expected $fake_sum" "$work/fetch.log"
+
+# --- lock.sh keeps the switches of the lock for heavy jobs in their places
+switches=$work/switches
+mkdir -p "$switches/scripts/lint" "$switches/.github/workflows" "$switches/docs"
+git init -q "$switches"
+cp "$here/lib.sh" "$here/lock.sh" "$switches/scripts/lint/"
+workflow=$switches/.github/workflows/tests.yml
+printf "on: push\nenv:\n  NIGHTAGENT_LOCK_DISABLE: '1'\n" >"$workflow"
+echo 'Never set NIGHTAGENT_LOCK_DISABLE or NIGHTAGENT_LOCK_HELD.' >"$switches/docs/DECISIONS.md"
+echo 'test:' >"$switches/Makefile"
+commit "$switches" 'switches in their places'
+# switched NAME WANT [PATTERN] runs lock.sh on the repository, untracked files included.
+switched() {
+  local status=0
+  (cd "$switches" && scripts/lint/lock.sh --all) >"$work/switched.log" 2>&1 || status=$?
+  equals "$1" "$status" "$2"
+  if [ -n "${3:-}" ]; then has "$1, and names the file" "$3" "$work/switched.log"; fi
+}
+switched "lock.sh passes the switch in a workflow and in the documents" 0
+echo 'export NIGHTAGENT_LOCK_DISABLE=1' >"$switches/scripts/fast tests.sh"
+switched "lock.sh fails on the off switch in a script" 1 '^scripts/fast tests\.sh: '
+echo 'export NIGHTAGENT_LOCK_HELD=0123456789abcdef' >"$switches/scripts/fast tests.sh"
+switched "lock.sh fails on a made-up token in a script" 1 '^scripts/fast tests\.sh: '
+rm "$switches/scripts/fast tests.sh"
+printf 'on: push\n' >"$workflow"
+switched "lock.sh fails on a workflow that leaves the lock on" 1 '^\.github/workflows/tests\.yml: set '
 
 # --- a linter that cannot run is an error, not a clean run
 # A copy of four lint scripts and their configs, with clean files, that shares this checkout's tools.

@@ -5,6 +5,8 @@ WORKDIR /src
 RUN git clone --filter=blob:none https://github.com/minio/minio.git /src \
     && git checkout --detach "${MINIO_COMMIT}" \
     && test "$(git rev-parse HEAD)" = "${MINIO_COMMIT}"
+# The CPUs the build may use; testdata/s3/e2e.sh passes it on from scripts/heavy-lock.sh.
+ARG GOMAXPROCS
 RUN CGO_ENABLED=0 go build -trimpath -o /out/minio .
 
 FROM debian:12-slim

@@ -69,7 +69,7 @@ go_step() {
 
 run_step() {
   case $1 in
-    lint) LINT_BASE=$PREPUSH_BASE scripts/lint/run.sh actions docker js python secrets shell ;;
+    lint) LINT_BASE=$PREPUSH_BASE scripts/lint/run.sh actions docker js lock python secrets shell ;;
     # The slowest step. Collecting garbage less often makes it a fifth faster.
     lint-go) GOGC=400 LINT_BASE=$PREPUSH_BASE scripts/lint/run.sh go ;;
     go) go_step ;;
@@ -126,7 +126,7 @@ if grep -q '^go$' <<<"$steps"; then
   }
 fi
 
-printf '%s\n' "$steps" | xargs -P "$(getconf _NPROCESSORS_ONLN)" -n 1 bash scripts/prepush.sh --step
+printf '%s\n' "$steps" | xargs -P "${JOBS:-$(getconf _NPROCESSORS_ONLN)}" -n 1 bash scripts/prepush.sh --step
 
 if [ -s "$PREPUSH_WORK/failed" ]; then
   while IFS= read -r step; do

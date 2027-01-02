@@ -18,6 +18,8 @@ tools=$PWD/build/tools
 mkdir -p "$tools" build/tmp
 
 unset GOROOT
+# An extracted release has no other sessions to wait for (src/scripts/heavy-lock.sh).
+export NIGHTAGENT_LOCK_DISABLE=1
 export CGO_ENABLED=0 GOENV=off GOFLAGS='' GOWORK=off GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local
 export GOOS=linux
 export GOARCH=$("$go_bin" env GOHOSTARCH)

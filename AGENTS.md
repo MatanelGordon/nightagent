@@ -14,13 +14,18 @@ NightAgent is a Go service with an embedded web UI. It runs Markdown prompts thr
 
 ## Build, test, lint
 
-Builds are offline: `-mod=vendor`, `GOPROXY=off`, `GOTOOLCHAIN=local`. Run builds and tests in a Codespace or another machine with Go and Node 24, not on a small laptop disk.
+Builds are offline: `-mod=vendor`, `GOPROXY=off`, `GOTOOLCHAIN=local`. Prefer CI, the owner's PC or a Codespace with Go and Node 24 for heavy work, not a small server or laptop. The lock below counts there too.
+
+**Every heavy command goes through `make`**, which lets one heavy job at a time run on a machine; see "Rules that never bend".
 
 | Task                    | Command                               |
 | ----------------------- | ------------------------------------- |
 | Build                   | `make build`                          |
 | All tests (about 2 min) | `make test`                           |
 | Some Go tests           | `make test-only TESTS="TestA TestB"`  |
+| Some UI tests           | `make ui-test FILES=src/a.test.ts`    |
+| Packages of the UI      | `make web-deps`                       |
+| Any other heavy command | `make heavy CMD="go vet ./..."`       |
 | Race detector           | `make test-race TESTS="TestEventLog"` |
 | Browser tests           | `make e2e` (`SHARD=2/5` for one)      |
 | Fast checks before push | `make prepush`                        |
@@ -42,6 +47,11 @@ Linters exist for Go, shell, Python, Dockerfiles, workflows and JavaScript, plus
 
 ## Rules that never bend
 
+- **One heavy job at a time, through `make`.** Several sessions share the owner's machines, and their builds and tests at the same moment have made those machines unusable. `make` therefore takes a lock for the whole machine (`scripts/heavy-lock.sh`) and keeps a job to half of the CPUs.
+  - Run builds, tests, linters that compile, `npm ci`, browser tests and Docker builds only through a `make` target, or through `make heavy CMD="..."` when there is none. Do not call `go build`, `go test`, `go vet`, `npm`, `npx vitest`, `node scripts/e2e-*.cjs`, `docker build` or the scripts behind a target directly.
+  - Never set, export or pass `NIGHTAGENT_LOCK_DISABLE`, and do not write it into a script or a settings file. It is for the pipelines and release builds that have it already. The same goes for `NIGHTAGENT_LOCK_HELD`, `NIGHTAGENT_LOCK_TEST_TIMES` and another `NIGHTAGENT_LOCK_DIR`.
+  - Do not go around the lock in another way: no `make HEAVY=`, `make -o`, `make -f` or changed copy of the `Makefile`, no deleting or editing of the lock file, no killing of another session's job, no higher `NIGHTAGENT_JOBS` unless the user asks for it.
+  - "waiting for <branch>" is normal: another session works. Wait, or do something light. A lock whose owner crashed is reset after 2 minutes.
 - **No secrets.** Never write a token, key, password or credential into a file, a commit, a log or a pull request. Workflows read secrets only as `${{ secrets.NAME }}`. Never print the environment. `scripts/lint/secrets.sh` scans for leaks.
 - **No AI attribution.** No `Co-Authored-By` trailer, no "Generated with" line, and no sentence saying an AI wrote the change, in commits, pull requests, issues or comments.
 - **No personal data.** No personal names, emails or home paths (`/Users/...`) in files. Use `example.com`, `/home/night` or relative paths.

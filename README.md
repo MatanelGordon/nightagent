@@ -328,10 +328,10 @@ Run any of them as `nightagent -config PATH COMMAND`. Add `-environment PATH` be
 
 Every pull request to `main` runs the unit tests, the browser tests and a linter per language. `make lint` checks your changes, `make fmt` fixes formatting, and [CONTRIBUTING.md](CONTRIBUTING.md) explains the setup, the checks and how to open a pull request.
 
-You need Go 1.26 or later and Node 24; releases are built with Go 1.26.12 and Node 24.24 (the 0.2.0 zip in `release/` was built with Go 1.26.11). Install the locked UI dependencies once with `npm --prefix web ci`. Go dependencies are vendored and `GOPROXY` is off; npm uses the cache you configure, and the development zip ships the cache needed for an offline install.
+You need Go 1.26 or later and Node 24; releases are built with Go 1.26.12 and Node 24.24 (the 0.2.0 zip in `release/` was built with Go 1.26.11). Install the locked UI dependencies once with `make web-deps`. On one machine the heavy targets run one at a time and use half of the CPUs, see [One heavy job at a time](CONTRIBUTING.md#one-heavy-job-at-a-time). Go dependencies are vendored and `GOPROXY` is off; npm uses the cache you configure, and the development zip ships the cache needed for an offline install.
 
 ```sh
-npm --prefix web ci # install the locked UI dependencies
+make web-deps       # install the locked UI dependencies
 make ui             # build the Svelte UI into web/dist
 make ui-test        # run the UI unit tests with coverage
 make ui-check       # rebuild, type-check, and enforce the size limit of the first visit
@@ -349,7 +349,7 @@ Vite writes only `web/dist`; Go embeds that directory when it compiles, so a UI 
 
 Every pull request to `main` runs `make test`, the log tests with the race detector, and `make e2e` in five parallel browser jobs on GitHub. Run `make docker-e2e` yourself; the Docker and SSH-wrapper check is not part of pull-request CI.
 
-`make test-only TESTS="TestNight TestEventLog"` runs Go tests whose names begin with those words, and `make test-race` does the same with the race detector. `make test` runs top-level tests in separate processes, one per CPU by default; `JOBS=1` runs them serially, and `make test-changed` runs up to 60 tests reached from declarations changed since `origin/main`, 5 times with the race detector. A new log event needs an entry in `events.go`, a test that causes it, and a place in the code that writes it; `make event-docs` then writes [EVENTS.md](docs/EVENTS.md) again, and `make test` fails until all four agree.
+`make test-only TESTS="TestNight TestEventLog"` runs Go tests whose names begin with those words, and `make test-race` does the same with the race detector. `make test` runs top-level tests in separate processes, one per CPU that the job may use; `JOBS=1` runs them serially, and `make test-changed` runs up to 60 tests reached from declarations changed since `origin/main`, 5 times with the race detector. A new log event needs an entry in `events.go`, a test that causes it, and a place in the code that writes it; `make event-docs` then writes [EVENTS.md](docs/EVENTS.md) again, and `make test` fails until all four agree.
 
 `make e2e` runs every browser test of `scripts/e2e-shards.cjs` with the Playwright and Chromium of `make chromium`; `NIGHTAGENT_PLAYWRIGHT` and `NIGHTAGENT_CHROMIUM` name others. The browser parts of the Activity page, `scripts/e2e-logs-*.cjs`, run several at a time; `make e2e-logs PART=night` runs one, here the whole night against the real service. `make e2e-sources` runs the browser test of the prompt sources; set `NIGHTAGENT_SOURCES_SHOTS` to a folder to have it save pictures of the pages at 1280 and 390 pixels.
 

@@ -170,4 +170,4 @@ In a bucket with versioning, a delete only hides the object. Add a rule that exp
 - **A copy waits:** see the error on the step or in `source.publish_failed`. After the cause is gone, **Copy now** sends it at once.
 - NightAgent retries list, get, head and delete requests up to three times for connection errors, throttling, and server errors. The source timeout still bounds the whole operation.
 
-Use the optional **S3 live** workflow or run `sh testdata/s3/e2e.sh` to verify the contract against MinIO. The harness builds the last community release source commit because its official Quay image is no longer publicly pullable, binds only to `127.0.0.1:18201`, and removes its container and volume on exit.
+Use the optional **S3 live** workflow or run `make s3-e2e` to verify the contract against MinIO. The harness builds the last community release source commit because its official Quay image is no longer publicly pullable, binds only to `127.0.0.1:18201`, and removes its container and volume on exit.

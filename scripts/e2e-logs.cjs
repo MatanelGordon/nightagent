@@ -1,6 +1,7 @@
 'use strict';
 
-// Runs the browser parts of the Logs feature, scripts/e2e-logs-<part>.cjs, all at the same time:
+// Runs the browser parts of the Logs feature, scripts/e2e-logs-<part>.cjs, all at the same time, or
+// NIGHTAGENT_JOBS at a time (scripts/heavy-lock.sh sets it to half of the CPUs):
 //   node scripts/e2e-logs.cjs         every part
 //   node scripts/e2e-logs.cjs list    this part, or these (make e2e-logs PART=list)
 // Each part gets its own folder, share, service and checked ports. NIGHTAGENT_E2E_LOGS_PORT gives a first
@@ -195,6 +196,20 @@ async function runPart(name, browser, ports) {
   return Date.now() - began;
 }
 
+// Runs the tasks in order, at most `most` at a time, and settles like Promise.allSettled.
+async function settledInTurn(tasks, most) {
+  const results = [];
+  let next = 0;
+  const worker = async () => {
+    while (next < tasks.length) {
+      const index = next++;
+      [results[index]] = await Promise.allSettled([tasks[index]()]);
+    }
+  };
+  await Promise.all(Array.from({length: Math.min(most, tasks.length)}, worker));
+  return results;
+}
+
 async function main() {
   const wanted = process.argv.slice(2);
   const parts = (await readdir(__dirname)).map(file => PART_FILE.exec(file)?.[1]).filter(Boolean).sort();
@@ -210,7 +225,8 @@ async function main() {
   const ports = chosen.map((_, index) => allocated.slice(index * 2, index * 2 + 2));
   const browser = await launch();
   try {
-    const results = await Promise.allSettled(chosen.map((name, i) => runPart(name, browser, ports[i])));
+    const most = Number(process.env.NIGHTAGENT_JOBS) || chosen.length;
+    const results = await settledInTurn(chosen.map((name, i) => () => runPart(name, browser, ports[i])), most);
     let failed = 0;
     results.forEach((result, i) => {
       if (result.status === 'fulfilled') {

@@ -16,6 +16,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  # This machine runs nothing else, so the lock of scripts/heavy-lock.sh is off.
+  NIGHTAGENT_LOCK_DISABLE: '1'
   # The ratchet compares with the base: a pull request's base commit, or the commit before a push.
   LINT_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
 
@@ -60,6 +62,18 @@ jobs:
           path: build/lint-tools
           key: lint-tools-${{ runner.os }}-${{ hashFiles('scripts/lint/**') }}
       - run: scripts/lint/shell.sh
+
+  # The lock for heavy jobs: no switch for it where it does not belong.
+  lock:
+    name: Lint (lock)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: scripts/lint/lock.sh
 
   python:
     name: Lint (python)

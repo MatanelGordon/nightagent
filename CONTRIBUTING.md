@@ -24,6 +24,29 @@ make hooks     # optional: run the linters before every commit and make prepush 
 
 `make hooks` makes git run it before every push, in this clone and all its worktrees. `git push --no-verify` skips it once.
 
+## One heavy job at a time
+
+Builds, tests and linters that compile take all of a small machine, and with several worktrees or coding agents at work a few of them at once make it unusable. So every heavy `make` target first takes a lock that the whole machine shares, and another session waits for its turn:
+
+```text
+heavy-lock: waiting for feat/night-theme (make test), held for 48s; trying again in 13s
+```
+
+`scripts/heavy-lock.sh` does this, and `scripts/heavy-lock.ps1` is the same for PowerShell on Windows, with the same file.
+
+- **The lock file** is `~/.tmp/nightagent/heavy.lock`. Its first line is the branch that holds the lock; the lines below name the host, the user, the process, the start and the command. It is not in the repository, because every worktree is a folder of its own and would have a lock of its own. `bash scripts/heavy-lock.sh --status` prints it.
+- **Times.** The holder updates the file every 30 seconds and removes it at the end, also when the job fails or you press Ctrl+C. Who waits tries again after a random 10 to 20 seconds. A file that nobody updated for 2 minutes belongs to a session that crashed, and the next one that waits resets it. When its process still lives, or runs on another host such as a container, the lock is reset only after it stays untouched for another 35 seconds, because a machine that slept looks the same.
+- **A lost lock.** When the file no longer names its holder, somebody else may have started, so the holder stops its job and exits with 76.
+- **Half of the CPUs.** A job gets at most half of the CPUs, at least one, and a low priority: `GOMAXPROCS`, the processes of `make test`, the workers of Vitest, the parts of `make e2e-logs`, and on Linux also the CPUs it may run on at all. The browser tests run one after the other. `NIGHTAGENT_JOBS=3 make test` sets another number. A Docker build runs in the Docker daemon, which knows none of this; `make docker-e2e` and `make s3-e2e` pass the number on as the build argument `GOMAXPROCS`.
+- **Other commands.** `make heavy CMD="go vet -mod=vendor ./..."` runs any command under the lock. A heavy target inside another one uses the lock that is already held.
+- **Waiting limit.** `NIGHTAGENT_LOCK_MAX_WAIT=600` gives up after that many seconds, with exit status 75. Without it there is no limit.
+- **A reset without a waiter.** `bash scripts/heavy-lock.sh --reap` resets a stale lock and ends. Nothing needs it, since every waiter does the same, but a timer may call it: `* * * * * bash /path/to/nightagent/scripts/heavy-lock.sh --reap` in the crontab of the user who runs the jobs.
+- **Containers** see another home folder, so a job in a container does not know the lock of its host. Take the lock on the host, around `docker run`, or mount the folder into the container and name it with `NIGHTAGENT_LOCK_DIR`.
+
+`NIGHTAGENT_LOCK_DISABLE=1` turns all of it off: the command runs as if the lock were not there. It is for pipelines and release builds, which have a machine of their own: the workflows in `.github/workflows`, the `Dockerfile` and `dev.sh` of the development zip set it. Only the value `1` counts. Coding agents must never use it ([AGENTS.md](AGENTS.md)), and `scripts/lint/lock.sh` fails when it stands anywhere else.
+
+A new heavy target in the `Makefile` starts its commands with `$(HEAVY)`; `make test-heavy-lock` fails when one does not. `node-check`, `test-node-version-message`, `hooks` and `test-heavy-lock` itself are light and take no lock.
+
 ## Browser tests
 
 `make chromium` installs Playwright, pinned in `tools/e2e`, and its headless Chromium. `make e2e` runs every browser test, `make e2e SHARD=2/5` one shard, and `make e2e-logs PART="list sql"` some parts of the Activity page. A failed test does not stop the others.
@@ -35,15 +58,15 @@ make hooks     # optional: run the linters before every commit and make prepush 
 
 ## Lint and format
 
-One command per job, for every language in the repository (Go, shell, Python, Dockerfiles, GitHub Actions workflows, JavaScript, and a secret scan):
+One command per job, for every language in the repository (Go, shell, Python, Dockerfiles, GitHub Actions workflows, JavaScript, a secret scan, and the places of the lock's off switch):
 
 ```sh
 make lint            # the files you changed (against origin/main)
 make lint-all        # every file
 make fmt             # fix what a formatter can fix, in the files you changed
-make lint TOOLS=go   # one tool: go, shell, python, docker, actions, js, secrets
+make lint TOOLS=go   # one tool: go, shell, python, docker, actions, js, lock, secrets
 make lint-test       # the tests of the lint scripts themselves (scripts/lint/test.sh)
-make test-scripts    # the tests of the test runner and changed-test selector
+make test-scripts    # the tests of the test runner, the changed-test selector and the lock
 ```
 
 The tools are pinned to exact versions with checksums and download into `build/lint-tools` on first use. Every run checks the kept download against its checksum again and takes the tool out of it afresh, so a file that something else left in `build/lint-tools` never runs. Without a network, put the tools on your `PATH` and set `LINT_USE_PATH=1`.
