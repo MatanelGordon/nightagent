@@ -11,7 +11,7 @@ Every record in NightAgent's log files names one of the events below. [LOGS.md](
 - Names of fields end in their unit: `_ms`, `_s`, `_at` (a time in UTC), `_bytes`. Others are counts, names or words.
 - `debug` events are written only when `logs.level` is `debug`. `service.*` events are written at every level.
 
-106 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Activity page](#the-chat-of-the-activity-page) · [Schedules](#schedules) · [MCP and hooks](#mcp-and-hooks) · [The log itself](#the-log-itself) · [source](#source) · [ui](#ui) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
+107 events: [Service and web server](#service-and-web-server) · [Runs](#runs) · [Steps](#steps) · [Worktrees and Git](#worktrees-and-git) · [Prompts](#prompts) · [Queue](#queue) · [History](#history) · [Reports, the model and the tests](#reports-the-model-and-the-tests) · [The chat of the Activity page](#the-chat-of-the-activity-page) · [Schedules](#schedules) · [MCP and hooks](#mcp-and-hooks) · [The log itself](#the-log-itself) · [source](#source) · [ui](#ui) · [Rows of a step's session](#rows-of-a-steps-session) · [Adding an event](#adding-an-event)
 
 ## Service and web server
 
@@ -405,6 +405,18 @@ What to do: Start earlier, or allow more chains at once.
 |---|---|
 | `was` | Its state before. |
 | `source` (optional) | The source the prompt came from. Left out for NightAgent's own inbox. |
+
+### `step.answer_not_saved`
+
+**warn**. The operator canceled the step and its answer could not be saved. The step stays canceled.
+
+What to do: Read err: free space on the share, or correct what stands in place of the answer file.
+
+| Field | Meaning |
+|---|---|
+| `file` | The name of the answer file. |
+| `source` (optional) | The source the prompt came from. Left out for NightAgent's own inbox. |
+| `err` | The full error text, at most 2,000 characters. |
 
 ### `step.requeued`
 

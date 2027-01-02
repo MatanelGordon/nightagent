@@ -327,20 +327,23 @@ func TestChainClosingKeeps(t *testing.T) {
 }
 
 // TestChainClosingFailedParent: a step that goes back at closing time keeps its
-// only parent when that one failed, in its run or in an earlier one, so the
-// next run tells it of the failure. A done only parent is dropped, as before.
+// only parent, in its run or in an earlier one, whatever its end: a parent can
+// be run again, and the prompt must then wait for it. When that one failed, the
+// next run tells the step of the failure; a done parent is kept and not told.
 func TestChainClosingFailedParent(t *testing.T) {
 	for _, test := range []struct {
 		name    string
 		sameRun bool
 		end     string
-		told    bool
+		kept    bool // the prompt keeps the link to its parent
+		told    bool // the next run tells the step of a failure
 		gone    bool // the earlier run left the history before the step goes back
 	}{
-		{"earlier run, failed", false, "failed", true, false},
-		{"earlier run, done", false, "done", false, false},
-		{"same run, failed", true, "failed", true, false},
-		{"earlier run, gone", false, "failed", false, true},
+		{"earlier run, failed", false, "failed", true, true, false},
+		{"earlier run, done", false, "done", true, false, false},
+		{"same run, failed", true, "failed", true, true, false},
+		{"same run, done", true, "done", true, false, false},
+		{"earlier run, gone", false, "failed", false, false, true},
 	} {
 		for _, variant := range []string{"", ", after a restart", ", after a stop between the two writes"} {
 			if test.gone && variant == ", after a restart" {
@@ -385,7 +388,7 @@ func TestChainClosingFailedParent(t *testing.T) {
 					closing(e, "07:30:05")
 				}
 				var links []stepRef
-				if test.told {
+				if test.kept {
 					links = []stepRef{{parent, "first.md"}}
 				}
 				e.mu.Lock()

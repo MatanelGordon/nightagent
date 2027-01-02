@@ -50,12 +50,17 @@ func goesOnRun(t *testing.T, e *engine, id string) {
 }
 
 // skippedFor checks that the step was skipped once, with the reason, and that
-// its record names the step of the earlier run and what it says about it.
-func skippedFor(t *testing.T, got *capturedEvents, name, reason, earlier, issue string) {
+// its record names the step of the earlier run and what it says about it. The
+// note of the step says the same, and not that the previous step was skipped.
+func skippedFor(t *testing.T, got *capturedEvents, r *run, name, reason, earlier, issue string) {
 	t.Helper()
 	skipped := oneAbout(t, got, "step.skipped", name)
 	if !is(skipped, "reason", reason) || !is(skipped, "because", "b.md") || !strings.HasSuffix(skipped.Message, " was skipped, because "+issue+" (b is a step of run "+earlier+")") {
 		t.Fatalf("step.skipped of %s: %+v, want %s and a message with %q and b as a step of run %s", name, skipped, reason, issue, earlier)
+	}
+	events := r.getStep(name).Events
+	if note, want := events[len(events)-1].Note, "Skipped: "+issue+" (b is a step of run "+earlier+")"; note != want {
+		t.Fatalf("the note of %s is %q, want %q", name, note, want)
 	}
 }
 
@@ -247,16 +252,16 @@ func TestAdvanceAcrossRuns(t *testing.T) {
 				if c.Status != "skipped" || d.Status != "skipped" || c.Attempts != 0 || e.workers[job{later, "c.md"}] != nil || r.Finished.IsZero() {
 					t.Fatalf("c is %s after %d attempts and d is %s, finished %v", c.Status, c.Attempts, d.Status, r.Finished)
 				}
-				skippedFor(t, got, "c.md", test.reason, earlier, test.issue)
+				skippedFor(t, got, r, "c.md", test.reason, earlier, test.issue)
 				if behind := oneAbout(t, got, "step.skipped", "d.md"); !is(behind, "reason", "parent_skipped") || !is(behind, "because", "c.md") {
 					t.Fatalf("step.skipped of d.md: %+v", behind)
 				}
 			})
 		}
 	}
-	// Rerun of a step queues a done step behind it again, as inside one run, and
-	// the run then skips it: the person asked for the step to run again.
-	for _, again := range [][3]string{{"Retry", "failed", "not_started"}, {"Rerun", "done", "done"}} {
+	// Retry of a step queues a step behind it that was not started again, and the
+	// run then skips it. A done one stays done, whatever the action: TestRerunKeepsHeldStep.
+	for _, again := range [][3]string{{"Retry", "failed", "not_started"}} {
 		for _, restart := range []bool{false, true} {
 			name := "queued again by the " + again[0] + " of a step before it"
 			if restart {
@@ -286,7 +291,7 @@ func TestAdvanceAcrossRuns(t *testing.T) {
 				if states := fmt.Sprint(runStatuses(r)); states != "[running skipped]" {
 					t.Fatalf("after the tick: %s", states)
 				}
-				skippedFor(t, got, "c.md", "parent_skipped", earlier, canceled)
+				skippedFor(t, got, r, "c.md", "parent_skipped", earlier, canceled)
 			})
 		}
 	}
@@ -301,7 +306,7 @@ func TestAdvanceAcrossRuns(t *testing.T) {
 		if states := fmt.Sprint(runStatuses(later)); states != "[running done skipped skipped]" {
 			t.Fatalf("after the tick: %s", states)
 		}
-		skippedFor(t, got, "d.md", "parent_skipped", earlier, canceled)
+		skippedFor(t, got, later, "d.md", "parent_skipped", earlier, canceled)
 		// c.md is done and only passes on what holds it, so f.md names d.md.
 		if behind := oneAbout(t, got, "step.skipped", "f.md"); !is(behind, "reason", "parent_skipped") || !is(behind, "because", "d.md") {
 			t.Fatalf("step.skipped of f.md: %+v, want because d.md", behind)
@@ -326,7 +331,7 @@ func TestAdvanceAcrossRuns(t *testing.T) {
 		if states := fmt.Sprint(runStatuses(r)); states != "[done skipped]" || stopped || r.Finished.IsZero() {
 			t.Fatalf("after c ended: %s, stopped %v, finished %v", states, stopped, r.Finished)
 		}
-		skippedFor(t, got, "d.md", "parent_skipped", earlier, canceled)
+		skippedFor(t, got, r, "d.md", "parent_skipped", earlier, canceled)
 	})
 	t.Run("it does not wait for a lane", func(t *testing.T) {
 		e := fanEngine(t, 1)

@@ -377,6 +377,10 @@ var (
 	stepCanceled = define(eventDef{Name: "step.canceled", Level: "info",
 		Meaning: "The operator canceled the step",
 		Fields:  []fieldDef{field("was", "Its state before"), sourceOfStep}})
+	stepAnswerNotSaved = define(eventDef{Name: "step.answer_not_saved", Level: "warn",
+		Meaning: "The operator canceled the step and its answer could not be saved. The step stays canceled",
+		Hint:    "Read err: free space on the share, or correct what stands in place of the answer file.",
+		Fields:  []fieldDef{field("file", "The name of the answer file"), sourceOfStep}})
 	stepRequeued = define(eventDef{Name: "step.requeued", Level: "info",
 		Meaning: "The operator asked for a retry or a rerun. One record per step that runs again",
 		Fields: []fieldDef{

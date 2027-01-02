@@ -125,8 +125,7 @@ func (e *engine) advance(r *run, owner bool, now time.Time) bool {
 		moved := true
 		switch {
 		case verdict == verdictSkip && (idle || p.Status == "not_started"):
-			rootEnd, message, cause := skipWords(r, p, decider, end, because[i], earlier[i])
-			code, note := skipReason(rootEnd)
+			code, note, message, cause := skipWords(r, p, decider, end, because[i], earlier[i])
 			transition(r, p, change{event: stepSkipped, state: "skipped", note: note, message: message, fields: fields{"chain": p.Chain, "because": cause, "reason": code, "requires_success": p.requiresSuccess()}, save: save}, now)
 		case !idle:
 			moved = false
