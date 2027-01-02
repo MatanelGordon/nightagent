@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -524,5 +525,55 @@ func TestRecurringAPIWithoutService(t *testing.T) {
 	c.want(c.send("GET", "/api/schedules", ""), 503, "runtime_unavailable")
 	if status := c.want(c.send("GET", "/api/status", ""), 200, ""); status.body["recurring"].(map[string]any)["enabled"] != false {
 		t.Fatalf("status: %s", status.Body)
+	}
+}
+
+func TestRecurringAPISendsTheRule(t *testing.T) {
+	c := apiFor(t, nil)
+	rules := map[string]string{
+		"a-daily":    `{"type":"daily","at":"23:00"}`,
+		"b-weekly":   `{"type":"weekly","days":["Friday","Monday","Wednesday"],"at":"11:00"}`,
+		"c-cron":     `{"type":"cron","expression":"*/15 9-17 * * MON-FRI"}`,
+		"d-interval": `{"type":"interval","every":"6h","anchor":"2027-01-02T09:00:00Z"}`,
+		"e-script":   `{"type":"script"}`,
+		"f-badcron":  `{"type":"cron","expression":"0 25 * * *"}`,
+	}
+	for id, rule := range rules {
+		writeSchedule(t, c.root, id, scheduleFiles{Prompt: []byte("Work"), Settings: []byte(settingsJSON(id, true, rule)), Script: []byte("export default () => null;")})
+	}
+	writeSchedule(t, c.root, "g-broken", filesFor("{", "Work"))
+	c.eventually("every folder is read", func() bool {
+		for id := range rules {
+			if c.send("GET", "/api/schedules/"+id+"/status", "").body["state"] == "calculating" {
+				return false
+			}
+		}
+		return c.send("GET", "/api/schedules/g-broken/status", "").body["state"] == "invalid"
+	})
+	rules["b-weekly"] = `{"type":"weekly","days":["Monday","Wednesday","Friday"],"at":"11:00"}` // The server keeps weekdays in week order.
+	for id, rule := range rules {
+		var want any
+		if err := json.Unmarshal([]byte(rule), &want); err != nil {
+			t.Fatal(err)
+		}
+		list := c.want(c.send("GET", "/api/schedules?q="+id, ""), 200, "")
+		item := list.body["items"].([]any)[0].(map[string]any)
+		status := c.want(c.send("GET", "/api/schedules/"+id+"/status", ""), 200, "").body
+		for where, got := range map[string]any{"list": item["schedule"], "status": status["schedule"]} {
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("%s of %s: got %v, want %v", where, id, got, want)
+			}
+		}
+	}
+	bad := c.send("GET", "/api/schedules/f-badcron/status", "").body
+	if bad["state"] != "invalid" || bad["issue"] == nil {
+		t.Errorf("a refused rule is sent with its issue: %v", bad)
+	}
+	broken := c.want(c.send("GET", "/api/schedules/g-broken/status", ""), 200, "")
+	list := c.want(c.send("GET", "/api/schedules?q=g-broken", ""), 200, "")
+	for where, body := range map[string]string{"status": broken.Body.String(), "list": list.Body.String()} {
+		if !strings.Contains(body, `"schedule":null`) {
+			t.Errorf("%s of a broken settings.json has no null rule: %s", where, body)
+		}
 	}
 }
