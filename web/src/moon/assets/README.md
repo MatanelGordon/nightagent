@@ -1,6 +1,6 @@
 # Moon assets
 
-Pictures of the Moon for Moon mode: the scene wraps them around its moons, and the posters are the plain view.
+Pictures of the Moon for Moon mode. The scene (`scene/moon.ts`) and the plain view (`support.ts`) import them; Vite writes them to `assets/` with a hash in the name.
 
 Source: the NASA CGI Moon Kit, prepared for the prototype (same bytes).
 Credit: NASA's Scientific Visualization Studio, Ernie Wright (USRA), Noah Petro (NASA/GSFC).
