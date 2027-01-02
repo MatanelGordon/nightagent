@@ -77,6 +77,7 @@ async function exercise(browsers, service, {check, summary}) {
     await plain.checkInterface({check}, service, bare.page);
     await plain.checkPhone({check}, service, bare.page);
     await plain.checkZoom({check}, service, bare.page);
+    await plain.checkGear({check}, service, bare.page);
     await plain.checkMotion({check}, service, browsers.off);
 
     console.log('\nWhat is loaded');
