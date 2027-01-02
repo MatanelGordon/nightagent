@@ -208,7 +208,7 @@
           <button type="button" class="word" class:front={front === page.id} class:hot={hot === page.id} data-moon={page.id} bind:this={buttons[page.id]}>
             <span class="word-moon" style={poster ? `--picture:url(${poster})` : undefined}>{@html iconSvg(page.icon)}</span>
             <span class="word-name">{page.label}{#if fact?.mark}<i class="mark mark-{fact.mark}" aria-hidden="true"></i><span class="sr-only"> ({marks[fact.mark]})</span>{/if}</span>
-            <span class="word-hint">{fact?.hint ?? ''}</span>
+            <span class="word-hint">{#if page.tabs.length}<span class="word-views">{page.tabs.map((tab) => tab.label).join(' · ')}</span>{' '}{/if}{#if fact?.hint}<span class="word-now">{fact.hint}</span>{/if}</span>
           </button>
         </li>
       {/each}
@@ -220,3 +220,9 @@
     <span class="sr-only">Settings</span>
   </button>
 </div>
+
+<style>
+  /* The tabs of a grouped moon stand on a line of their own above its news. */
+  .word-views, .word-now { display: block; }
+  .word-views { color: var(--color-fg); font-weight: 500; }
+</style>
