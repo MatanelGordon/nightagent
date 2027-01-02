@@ -145,13 +145,16 @@ type engine struct {
 	model   func(*settings) *reportModel
 	runs    []*run
 	workers map[job]context.CancelFunc
-	reports map[job]bool
-	lock    *os.File
-	wake    chan struct{}
-	done    chan struct{}
-	stop    chan struct{}
-	tasks   sync.WaitGroup
-	fault   error
+	// folderWaits are the steps at work that wait for their output folder
+	// (runner_folder_wait.go). It is never saved.
+	folderWaits map[job]bool
+	reports     map[job]bool
+	lock        *os.File
+	wake        chan struct{}
+	done        chan struct{}
+	stop        chan struct{}
+	tasks       sync.WaitGroup
+	fault       error
 	// queue and queueFault are protected by mu. A queue fault prevents starts
 	// while the service and its history remain available.
 	queue      *queueState
@@ -220,7 +223,7 @@ func newEngine(s *settings) (*engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	e := &engine{s: s, pending: s, model: newReportModel, lock: lock, workers: map[job]context.CancelFunc{}, reports: map[job]bool{}, sourceStates: map[string]sourceState{}, wake: make(chan struct{}, 1), done: make(chan struct{}), stop: make(chan struct{}), mode: "run-now", opened: time.Now(), mcp: newMCPServer(), hooks: newHookRunner()}
+	e := &engine{s: s, pending: s, model: newReportModel, lock: lock, workers: map[job]context.CancelFunc{}, folderWaits: map[job]bool{}, reports: map[job]bool{}, sourceStates: map[string]sourceState{}, wake: make(chan struct{}, 1), done: make(chan struct{}), stop: make(chan struct{}), mode: "run-now", opened: time.Now(), mcp: newMCPServer(), hooks: newHookRunner()}
 	if err = e.reopenSources(s); err != nil {
 		lock.Close()
 		return nil, err

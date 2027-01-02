@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"html/template"
 	"io"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -205,6 +206,14 @@ type reportData struct {
 	Usage                     modelUsage
 }
 
+// folderWaitLabel is the name of the wait for a silent output folder, as in the UI.
+const folderWaitLabel = "Waiting for the folder"
+
+// FolderWait says that the timeline has such a wait, for its legend.
+func (d reportData) FolderWait() bool {
+	return slices.ContainsFunc(d.Timeline, func(s span) bool { return strings.HasPrefix(s.Label, folderWaitLabel) })
+}
+
 func timeline(p step) []span {
 	var result []span
 	if p.Started.IsZero() || p.Finished.IsZero() {
@@ -223,6 +232,9 @@ func timeline(p step) []span {
 		class, label := "idle", "Queued"
 		if a.Status == "running" {
 			class, label = "work", "Working"
+			if a.Note == folderWaitNote {
+				class, label = "wait", folderWaitLabel
+			}
 		}
 		if a.Status == "waiting_for_budget" {
 			class, label = "wait", "Usage-limit wait"

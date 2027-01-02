@@ -182,18 +182,28 @@ func skipWords(r *run, p *step, decider int, end, cause string, held *earlierLin
 	return code, note, skipMessage(p, root, rootEnd), cause
 }
 
-// heldSteps says for each step of r whether an earlier run holds it, whatever
-// its own run does with it now: the steps of earlier runs that it waited for
-// skip it, or one of its parents in the run is held. verdictsOf cannot say
-// that, since its earlier is nil for a step that the run skips itself. The
-// caller holds e.mu.
-func (e *engine) heldSteps(r *run) []bool {
+// heldSteps says for each step of r whether it cannot run again after a Rerun
+// of step at. That is so when a step of an earlier run skips it, when one of
+// its parents in the run is held, or when a parent that the Rerun does not
+// queue again (not at, not behind it) ended so that this step is skipped:
+// canceled, skipped, or failed for a step that requires success. A parent that
+// is queued again holds nothing, since nobody knows yet how it ends. verdictsOf
+// cannot say this, since its earlier is nil for a step that the run skips
+// itself. The caller holds e.mu.
+func (e *engine) heldSteps(r *run, at int) []bool {
 	parents, held, known := runParents(r), make([]bool, len(r.Steps)), map[stepRef]stepLink{}
+	again := map[int]bool{at: true}
+	for _, i := range runDescendants(r, at) {
+		again[i] = true
+	}
 	for i, p := range r.Steps {
 		verdict, _ := e.earlierVerdict(p, known)
 		held[i] = verdict == verdictSkip
 		for _, parent := range parents[i] {
-			held[i] = held[i] || held[parent]
+			ends := []string{r.Steps[parent].Status}
+			if verdict, _ := afterParents(p.requiresSuccess(), ends); held[parent] || !again[parent] && verdict == verdictSkip {
+				held[i] = true
+			}
 		}
 	}
 	return held

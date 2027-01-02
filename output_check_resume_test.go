@@ -184,9 +184,11 @@ func TestOutputDirResumed(t *testing.T) {
 		r.goesOn(t, inTime(t, func() outcome { return r.attempt(r.s) }))
 	})
 	t.Run("no answer", func(t *testing.T) {
+		shortFolderWait(t, 20*time.Millisecond, 200*time.Millisecond)
 		r := resumableOutput(t, "Work", overrides{})
 		blockedOutputCheck(t, r.s, 50*time.Millisecond)
-		r.refused(t, inTime(t, func() outcome { return r.attempt(r.s) }), "did not answer within 50ms, nor within 50ms more")
+		locked(r.e, r.j.run, func(run *run) { run.getStep(r.j.step).Status = "running" }) // as launch leaves it
+		r.refused(t, inTime(t, func() outcome { return r.attempt(r.s) }), "did not answer for 200ms")
 	})
 }
 

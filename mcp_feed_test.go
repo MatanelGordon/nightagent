@@ -65,6 +65,8 @@ func TestFeedFilter(t *testing.T) {
 	f.take(feedRecord("step.failed", "r1", "2a-y.md", nil))
 	f.take(feedRecord("step.canceled", "r2", "1a-x.md", nil))
 	f.take(feedRecord("step.started", "r2", "1a-x.md", nil)) // only for the resources
+	f.take(feedRecord("step.folder_waiting", "r2", "1a-x.md", nil))
+	f.take(feedRecord("step.folder_answered", "r2", "1a-x.md", nil))
 	tests := []struct {
 		filter feedFilter
 		want   string
@@ -75,7 +77,7 @@ func TestFeedFilter(t *testing.T) {
 		{feedFilter{names: []string{"step_finished"}, run: "r2"}, "step_finished:canceled"},
 		{feedFilter{step: "1a-x.md", status: "done"}, "step_finished:done"},
 		{feedFilter{names: []string{"run_finished"}}, ""},
-		{feedFilter{names: []string{feedRunChanged}}, "run_changed:running"},
+		{feedFilter{names: []string{feedRunChanged}}, "run_changed:running run_changed:running run_changed:running"},
 	}
 	for _, test := range tests {
 		page, err := f.since(start, test.filter, 50)
