@@ -68,7 +68,8 @@ func checkNightRecords(t *testing.T, records []nightRecord, runs []nightRun) {
 // which the night cannot hold: history retention and another history folder, putting a run back, a start
 // without a settings file, a model URL that contains credentials, an output
 // folder that could not be checked, a canceled step whose answer was not
-// saved, a step that waits for its output folder, errors reported by the web
+// saved, a step that waits for its output folder, schedules that a start did not
+// find, errors reported by the web
 // UI, and MCP sessions and hooks.
 var newerThanNight = map[string]bool{
 	"history.copied":         true,
@@ -92,6 +93,7 @@ var newerThanNight = map[string]bool{
 	"ui.notice":              true,
 	"mcp.confirmed":          true,
 	"mcp.asked":              true,
+	"schedule.missing":       true,
 	"mcp.ask_failed":         true,
 	"hook.delivered":         true,
 	"hook.failed":            true,

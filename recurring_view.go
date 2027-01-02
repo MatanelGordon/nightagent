@@ -117,7 +117,7 @@ func (r *recurring) view(item *scheduleItem, latest map[string]scheduleRuns, now
 	view := scheduleView{
 		ID: d.ID, Name: d.Settings.Name, Revision: d.Revision, Enabled: d.Settings.Enabled, Timezone: d.Settings.Timezone,
 		Type: d.Settings.Schedule.Type, Summary: d.Settings.Schedule.summary(), State: state, Issue: issue,
-		NextAt: optionalTime(item.record.Next), ActiveRun: referTo(runs.active), LastRun: referTo(runs.last),
+		NextAt: r.nextAt(item), ActiveRun: referTo(runs.active), LastRun: referTo(runs.last),
 	}
 	if view.Name == "" {
 		view.Name = d.ID
@@ -140,12 +140,47 @@ func shownRule(rule scheduleRule) *scheduleRule {
 	return &shown
 }
 
+// nextAt is the next date that a schedule runs. A missing one has none.
+func (r *recurring) nextAt(item *scheduleItem) *time.Time {
+	if item.missing {
+		return nil
+	}
+	return optionalTime(item.record.Next)
+}
+
+// errSchedulesAway says that a schedule is missing since the start.
+func errSchedulesAway() *scheduleError {
+	return newScheduleError(http.StatusServiceUnavailable, "storage_unavailable", schedulesAway)
+}
+
+// errSchedulesElsewhere says that the scheduled folder is not the one that was opened.
+func errSchedulesElsewhere() *scheduleError {
+	issue := newScheduleError(http.StatusServiceUnavailable, "storage_unavailable", schedulesElsewhere)
+	issue.Retryable = true
+	return issue
+}
+
+// issue is what stops all schedules, or nil. The caller holds e.mu.
+func (r *recurring) issue() *scheduleError {
+	switch {
+	case r.outage != nil:
+		return r.outage
+	case r.away:
+		return errSchedulesAway()
+	}
+	return nil
+}
+
 // state picks the first state that applies, in the order of scheduleStates.
 func (r *recurring) state(item *scheduleItem, now time.Time) (string, *scheduleError) {
 	d, record := item.definition, item.record
 	switch {
+	case item.missing:
+		return "blocked", errSchedulesAway()
 	case d.Issue != nil:
 		return "invalid", d.Issue
+	case d.Settings.Version == 0 && r.outage != nil: // Known from an earlier run, and not read while the folder fails.
+		return "suspended", r.outage
 	case d.Settings.Version == 0: // Known from an earlier run, but not read yet.
 		return "calculating", nil
 	case !d.Settings.Enabled:
@@ -235,7 +270,7 @@ func (r *recurring) capabilities() map[string]any {
 		"enabled": s.flag("recurring", "enabled"), "scripts_enabled": s.flag("recurring", "scripts_enabled"),
 		"service_timezone": s.str("schedule", "timezone"), "default_time": s.firstStart(),
 		"scan_interval": s.str("recurring", "scan_interval"), "last_scan_at": optionalTime(r.lastScan),
-		"scan_issues": append([]scanIssue{}, r.scanIssues...), "issue": r.outage,
+		"scan_issues": append([]scanIssue{}, r.scanIssues...), "issue": r.issue(),
 	}
 }
 
@@ -310,11 +345,11 @@ func (e *engine) recurringOverview(now time.Time) map[string]any {
 		case "invalid", "blocked":
 			problems++
 		}
-		if due := optionalTime(item.record.Next); due != nil && (next == nil || due.Before(*next)) {
+		if due := e.recurring.nextAt(item); due != nil && (next == nil || due.Before(*next)) {
 			next = due
 		}
 	}
 	overview["enabled"], overview["waiting_count"], overview["problem_count"] = e.s.flag("recurring", "enabled"), waiting, problems
-	overview["next_at"], overview["issue"] = next, e.recurring.outage
+	overview["next_at"], overview["issue"] = next, e.recurring.issue()
 	return overview
 }

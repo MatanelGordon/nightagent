@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -30,7 +31,51 @@ var _ = addEventCases(
 	eventCase{event: "schedule.suspended", variant: "state", cause: suspendForState},
 	eventCase{event: "schedule.suspended", variant: "run", cause: failRecurringRun},
 	eventCase{event: "schedule.resumed", cause: suspendForFolder},
+	eventCase{event: "schedule.missing", variant: "known", cause: missingAtStart},
+	eventCase{event: "schedule.missing", variant: "marker_not_written", cause: missingMarkerFails},
 )
+
+var _ = registerEventLines("schedule.missing error schedules")
+
+// missingAtStart: a start whose folder has none of the schedules that the
+// records know. One record, whatever the scans do afterwards.
+func missingAtStart(t *testing.T, got *capturedEvents) {
+	s := recurringSettings(t, nil)
+	e := idleEngine(t, s)
+	must(t, e.startRecurring())
+	scheduleByHand(t, e, "nightly", settingsJSON("Nightly", true, farInterval), "Work")
+	root := e.recurring.root
+	e.close()
+	must(t, os.Rename(root, root+"-away"))
+	e = idleEngine(t, s)
+	must(t, e.startRecurring())
+	scanned(e)
+	scanned(e)
+	missing := one(t, got, "schedule.missing")
+	if !same(missing.Data["schedules"], 1) || fieldText(missing.Data["err"]) == "" {
+		t.Errorf("missing: %+v", missing.Data)
+	}
+}
+
+// missingMarkerFails: the mark of the away start cannot be written, and the
+// record says so.
+func missingMarkerFails(t *testing.T, got *capturedEvents) {
+	before := writeAwayMarker
+	t.Cleanup(func() { writeAwayMarker = before })
+	writeAwayMarker = func(string) error { return errors.New("marker disk is full") }
+	s := recurringSettings(t, nil)
+	e := idleEngine(t, s)
+	must(t, e.startRecurring())
+	scheduleByHand(t, e, "nightly", settingsJSON("Nightly", true, farInterval), "Work")
+	root := e.recurring.root
+	e.close()
+	must(t, os.Rename(root, root+"-away"))
+	e = idleEngine(t, s)
+	must(t, e.startRecurring())
+	if missing := one(t, got, "schedule.missing"); !strings.Contains(fieldText(missing.Data["err"]), "marker disk is full") {
+		t.Errorf("missing: %+v", missing.Data)
+	}
+}
 
 // at is a time field as text, whether it is a time or text already.
 func at(value any) string {

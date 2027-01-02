@@ -1247,11 +1247,11 @@ What to do: Check the free space and permissions of the results folder. Starts a
 
 **error**. No schedule starts until the folder or its state works again.
 
-What to do: Check that the scheduled folder can be read and written. It goes on by itself.
+What to do: Check that the scheduled folder is mounted and can be read and written. It goes on by itself. If it does not, restart NightAgent.
 
 | Field | Meaning |
 |---|---|
-| `reason` | folder: it cannot be read; state: a state cannot be saved; run: a run could not be made. |
+| `reason` | folder: it cannot be read, or another folder is in its place; state: a state cannot be saved; run: a run could not be made. |
 | `err` | The full error text, at most 2,000 characters. |
 
 ### `schedule.resumed`
@@ -1261,6 +1261,17 @@ What to do: Check that the scheduled folder can be read and written. It goes on 
 | Field | Meaning |
 |---|---|
 | `suspended_s` | Seconds they were suspended. |
+
+### `schedule.missing`
+
+**error**. A start found none of the schedules that NightAgent knew, as when a share is not mounted. They are kept and do not run.
+
+What to do: Check that the folder of the schedules is mounted. They go on when it is there. If you removed all schedules yourself, add one, then restart NightAgent.
+
+| Field | Meaning |
+|---|---|
+| `schedules` | How many known schedules are missing. 0 when only the mark of an earlier start says so. |
+| `err` | The full error text, at most 2,000 characters. |
 
 ### `schedule.unavailable`
 

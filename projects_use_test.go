@@ -360,7 +360,8 @@ func TestProjectUseSchedulesNotStarted(t *testing.T) {
 }
 
 // A share that was away at the start: the schedules that were there at the stop are
-// not. Once the start has found them gone, the next one does not know them any more.
+// not. The records are kept, so every later start knows them too, until a start
+// finds a schedule in the folder.
 func TestProjectUseSchedulesAwayAtStart(t *testing.T) {
 	e, _ := useEngine(t)
 	scheduleByHand(t, e, "nightly", settingsJSON("Nightly", true, farInterval), inShop)
@@ -373,8 +374,13 @@ func TestProjectUseSchedulesAwayAtStart(t *testing.T) {
 	if refused := wantInUse(t, deleteProject(t, e, "shop", "{}")); !strings.Contains(refused.Error, "none of the schedules that it knew") || usedNow(t, e).words() != "1 unknown" {
 		t.Errorf("the refusal: %q", refused.Error)
 	}
-	// The scans hold the schedule as removed by now, and the next start still knows.
-	retired(t, e, "nightly")
+	// The scans do not retire the record, and the next start still knows.
+	before := recordOf(t, e, "nightly")
+	scanned(e)
+	scanned(e)
+	if got := recordOf(t, e, "nightly"); got != before || strings.Contains(got, `"retired"`) {
+		t.Errorf("the scans changed the record:\n%s\nwas\n%s", got, before)
+	}
 	e = restarted(t, e, s)
 	must(t, e.startRecurring())
 	scanned(e)
