@@ -13,6 +13,8 @@ type attemptEnd struct {
 	cut     bool // the step log reached its limit
 	limitMB int
 	unsaved bool // the attempt was stopped because its session could not be saved
+	// defaults are those of the project that the attempt worked in.
+	defaults projectDefaults
 }
 
 // complete ends an attempt. A step that ends saves its answer before its state
@@ -52,9 +54,9 @@ func (e *engine) complete(j job, s *settings, o outcome, end attemptEnd) {
 		p.Waits++
 		p.Next = now.Add(time.Duration(s.decimal("budget", "retry_minutes") * float64(time.Minute)))
 		transition(r, p, change{event: stepWaiting, state: "waiting_for_budget", note: "Provider limit reached", message: fmt.Sprintf("%s hit a usage limit and tries again at %s", stepTitle(p), clock(s, p.Next)), fields: waitingFields(p, o), save: save}, now)
-	case o.err != nil && e.retries(s, p, o):
+	case o.err != nil && e.retries(s, p, o, end.defaults):
 		p.Next = now.Add(retryDelay(s.duration("budget", "backoff"), p.Failures))
-		transition(r, p, change{event: stepRetrying, state: "retrying", note: o.err.Error(), message: fmt.Sprintf("%s failed in attempt %d and is tried again at %s: %s", stepTitle(p), p.Attempts, clock(s, p.Next), attemptError(o)), fields: retryingFields(s, p, o), save: save}, now)
+		transition(r, p, change{event: stepRetrying, state: "retrying", note: o.err.Error(), message: fmt.Sprintf("%s failed in attempt %d and is tried again at %s: %s", stepTitle(p), p.Attempts, clock(s, p.Next), attemptError(o)), fields: retryingFields(s, p, o, end.defaults), save: save}, now)
 	default:
 		e.end(r, p, s, o, end, now, save)
 	}
@@ -66,15 +68,15 @@ func (e *engine) complete(j job, s *settings, o outcome, end attemptEnd) {
 }
 
 // retries counts a failed attempt and says whether another one follows.
-func (e *engine) retries(s *settings, p *step, o outcome) bool {
+func (e *engine) retries(s *settings, p *step, o outcome, defaults projectDefaults) bool {
 	p.Failures++
-	return p.Failures <= maxRetries(s, p) && !o.final
+	return p.Failures <= maxRetries(s, p.Options.withDefaults(defaults)) && !o.final
 }
 
-// maxRetries is the number of retries a step may have.
-func maxRetries(s *settings, p *step) int {
-	if p.Options.MaxRetries != nil {
-		return *p.Options.MaxRetries
+// maxRetries is the number of retries that a step with these options may have.
+func maxRetries(s *settings, o overrides) int {
+	if o.MaxRetries != nil {
+		return *o.MaxRetries
 	}
 	return s.integer("budget", "max_retries")
 }
@@ -144,8 +146,8 @@ func attemptFields(o outcome) fields {
 	return f
 }
 
-func retryingFields(s *settings, p *step, o outcome) fields {
-	return with(attemptFields(o), fields{"failures": p.Failures, "max_retries": maxRetries(s, p), "retry_at": p.Next.UTC()})
+func retryingFields(s *settings, p *step, o outcome, defaults projectDefaults) fields {
+	return with(attemptFields(o), fields{"failures": p.Failures, "max_retries": maxRetries(s, p.Options.withDefaults(defaults)), "retry_at": p.Next.UTC()})
 }
 
 // with returns new fields with those of more added.
@@ -178,9 +180,10 @@ func startedMessage(p *step, harness, session, note string) string {
 	return text
 }
 
-func startedFields(s *settings, p *step, harness, session, note string) fields {
+// startedFields has the model that runs. model is that of the prompt or of its
+// project, or "" for the one of the settings.
+func startedFields(s *settings, p *step, model, harness, session, note string) fields {
 	f := fields{"chain": p.Chain, "attempt": p.Attempts, "harness": harness, "resuming": session != ""}
-	model := p.Options.Model
 	if model == "" {
 		model = s.str("harness", "model")
 	}
