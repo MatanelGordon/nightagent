@@ -43,6 +43,7 @@ export function graphForRun(run: Run, chipFor?: (step: HistoryStep) => string): 
       label: step.name,
       state,
       standing: laneWords(step).label,
+      help: laneWords(step).help,
       summary: state === 'waiting' && isTime(step.next) ? `retries in ${duration(new Date(step.next).valueOf() - Date.now())}` : failureReason(step) || step.events?.at(-1)?.note || (step.report === 'ready' ? 'report ready' : undefined),
       chip: chipFor?.(step),
       attempts: step.attempts,
