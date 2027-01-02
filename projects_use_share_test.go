@@ -492,3 +492,50 @@ func TestProjectUseShareMarkerOnly(t *testing.T) {
 		t.Errorf("with the share: %q, issue %+v", got, issueNow(e))
 	}
 }
+
+// A folder that has only a part of the known schedules is not taken, as an old copy
+// under the mount point or a folder that is still being filled: the others would
+// count as removed.
+func TestProjectUseSharePartNotTaken(t *testing.T) {
+	e, root := nightly(t)
+	scheduleByHand(t, e, "other", settingsJSON("Other", true, farInterval), "Work")
+	calculated(t, e)
+	before := recordOf(t, e, "nightly") + recordOf(t, e, "other")
+	shareAway(t, root)
+	must(t, os.CopyFS(filepath.Join(root, "other"), os.DirFS(filepath.Join(root+"-away", "other"))))
+	for range 3 {
+		scanned(e)
+	}
+	if issue := issueNow(e); issue == nil || issue.Message != schedulesElsewhere || recordOf(t, e, "nightly")+recordOf(t, e, "other") != before {
+		t.Errorf("with one of two: %+v\n%s", issue, recordOf(t, e, "nightly"))
+	}
+	wantInUse(t, deleteProject(t, e, "shop", "{}"))
+	must(t, os.CopyFS(filepath.Join(root, "nightly"), os.DirFS(filepath.Join(root+"-away", "nightly"))))
+	scanned(e)
+	if issue := issueNow(e); issue != nil || recordOf(t, e, "nightly")+recordOf(t, e, "other") != before {
+		t.Errorf("with both: %+v\n%s", issue, recordOf(t, e, "nightly"))
+	}
+}
+
+// The share goes away again while a scan decides whether to take its folder.
+func TestProjectUseShareGoesWhileTaken(t *testing.T) {
+	e, root := nightly(t)
+	before := recordOf(t, e, "nightly")
+	fresh := root + "-fresh"
+	must(t, os.CopyFS(fresh, os.DirFS(root)))
+	looked := false
+	hookOnce(t, &folderLooked, func() {
+		looked = true
+		must(t, os.Rename(root, root+"-gone"))
+		must(t, os.Mkdir(root, 0750))
+	})
+	shareAway(t, root)
+	must(t, os.Rename(fresh, root))
+	for range 3 {
+		scanned(e)
+	}
+	if issue := issueNow(e); !looked || issue == nil || issue.Message != schedulesElsewhere || recordOf(t, e, "nightly") != before {
+		t.Errorf("looked %v, issue %+v, record\n%s", looked, issue, recordOf(t, e, "nightly"))
+	}
+	wantInUse(t, deleteProject(t, e, "shop", "{}"))
+}

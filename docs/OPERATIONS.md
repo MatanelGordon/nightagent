@@ -167,6 +167,8 @@ A one-minute schedule creates 1,440 runs a day. NightAgent removes their prompt 
 
 Back up `scheduled/`, `results/` and the history folder (`folders.archive`) together while the service is stopped. `results/.schedules/` holds the next dates and what has already run. Before you return to a version without schedules, set `recurring.enabled: false`, let the active run finish, then remove the `recurring` section and `folders.scheduled` from the YAML file, because older versions reject unknown keys. 0.1.1 also rejects the `logs` section and `folders.logs`, and the first 0.1.1 the `harness` section, as described under upgrades.
 
+When `folders.scheduled` is on a share, let the service wait for the mount at boot: put `RequiresMountsFor=` with that folder under `[Unit]` in a drop-in, as [Sources](SOURCES.md) shows for the configuration folder. Without it NightAgent can start first. It then takes the share when it is mounted, but only if it could start in the empty folder below the mount point and the share has every schedule that it knew.
+
 ## Inspect problems from inside the VM
 
 From a browser, open **Activity**, press **Problems**, open the failed step and press **Failed commands of this step**. [Logs](LOGS.md#the-logs-page) explains the page. Inside the VM, start with NightAgent's own log. Every error and warning is one record there, with the run and step it belongs to, the error and the last lines a failed program printed. [Logs](LOGS.md#find-last-nights-problems) has more ways to read it:

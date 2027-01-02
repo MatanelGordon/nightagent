@@ -91,7 +91,7 @@ func (e *engine) startRecurring() error {
 	if err := e.s.prepareScheduled(); err != nil {
 		return err
 	}
-	lock, err := lockFile(filepath.Join(root, ".nightagent.lock"))
+	lock, err := lockFile(filepath.Join(root, scheduledLock))
 	if errors.Is(err, syscall.EWOULDBLOCK) {
 		return fmt.Errorf("scheduled directory is already owned by another NightAgent process: %w", err)
 	}
@@ -123,6 +123,9 @@ func (e *engine) startRecurring() error {
 	}()
 	return nil
 }
+
+// scheduledLock is the lock file in the scheduled folder.
+const scheduledLock = ".nightagent.lock"
 
 // awayMarker is a file beside the records of the schedules. It says that a start
 // found none of them. The records are kept while the schedules are away, but the
@@ -292,14 +295,8 @@ func (r *recurring) scan(now time.Time) {
 	// was, must not retire the records. The look is not made under e.mu, because a
 	// dead share holds it.
 	if err == nil && !r.opened() {
-		if err = r.adopt(found); err == nil {
-			adopted = true
-			found, issues, err = scanSchedules(r.root)
-		}
-		if err == nil && !r.opened() {
-			err = errors.New("the folder changed while it was read")
-		}
-		elsewhere = err != nil
+		found, issues, err = r.adopt()
+		adopted, elsewhere = err == nil, err != nil
 	}
 	r.e.mu.Lock()
 	defer r.e.mu.Unlock()
@@ -336,41 +333,71 @@ func (r *recurring) scan(now time.Time) {
 }
 
 // adopt takes the folder that is at root now in place of the opened one, as when a
-// share is mounted after the start or comes back as another file system. It asks
-// what a start asks: one of the known schedules has to be there, and no other
-// NightAgent may have the folder. When nothing is known, nothing can be lost, and
-// any schedule is enough. The caller holds r.files and not e.mu.
-func (r *recurring) adopt(found map[string]definition) error {
-	known, there := false, false
-	r.e.mu.Lock()
-	for id, item := range r.items {
-		if item.known() {
-			known = true
-			there = there || found[id].Revision != ""
-		}
-	}
-	r.e.mu.Unlock()
-	if !there && (known || len(found) == 0) {
-		return fmt.Errorf("the scheduled folder %s is not the folder that NightAgent opened, and has none of its schedules", r.root)
-	}
+// share is mounted after the start or comes back as another file system, and gives
+// its schedules. Every known schedule has to be in it, so taking it forgets none: an
+// old copy under the mount point or a folder that is still being filled can have some
+// of them. No other NightAgent may have it. The caller holds r.files and not e.mu.
+func (r *recurring) adopt() (map[string]definition, []scanIssue, error) {
 	folder, err := os.Open(r.root)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
-	lock, err := lockFile(filepath.Join(r.root, ".nightagent.lock"))
+	if _, _, err = r.readKnown(folder); err != nil {
+		closeFiles(folder)
+		return nil, nil, err
+	}
+	folderLooked()
+	lock, err := lockFile(filepath.Join(r.root, scheduledLock))
 	if err != nil {
 		closeFiles(folder)
-		return fmt.Errorf("lock the scheduled folder %s: %w", r.root, err)
+		return nil, nil, fmt.Errorf("lock the scheduled folder %s: %w", r.root, err)
 	}
-	if err = recoverTransactions(r.root); err != nil {
+	var found map[string]definition
+	var issues []scanIssue
+	if err = recoverTransactions(r.root); err == nil {
+		found, issues, err = r.readKnown(folder) // The share can go away at any time.
+	}
+	if err != nil {
 		closeFiles(lock, folder)
-		return err
+		return nil, nil, err
 	}
 	// A share that is dead can hold the close, and with it the scan.
 	go closeFiles(r.lock, r.folder)
 	r.lock, r.folder = lock, folder
-	return nil
+	return found, issues, nil
 }
+
+// readKnown reads the schedules at root and fails unless root is this folder, also
+// after the reading, and has every known schedule. When none is known, nothing can be
+// lost, and any schedule is enough.
+func (r *recurring) readKnown(folder *os.File) (map[string]definition, []scanIssue, error) {
+	found, issues, err := scanSchedules(r.root)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !isFolderAt(folder, r.root) {
+		return nil, nil, fmt.Errorf("the scheduled folder %s changed while it was read", r.root)
+	}
+	known, lacking := 0, 0
+	r.e.mu.Lock()
+	for id, item := range r.items {
+		if !item.known() {
+			continue
+		}
+		known++
+		if found[id].Revision == "" {
+			lacking++
+		}
+	}
+	r.e.mu.Unlock()
+	if lacking > 0 || len(found) == 0 {
+		return nil, nil, fmt.Errorf("the scheduled folder %s is not the folder that NightAgent opened, and %d of the %d schedules that it knows are not in it", r.root, lacking, known)
+	}
+	return found, issues, nil
+}
+
+// folderLooked is a test hook: adopt has read the folder and not taken it yet.
+var folderLooked = func() {}
 
 // closeFiles closes files that were only read or locked, so an error says nothing.
 func closeFiles(files ...*os.File) {

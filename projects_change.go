@@ -291,14 +291,16 @@ var schedulesScanned = func() {}
 // folder itself is compared, so that a lock file that somebody removed changes nothing.
 // The caller holds r.files.
 func (r *recurring) opened() bool {
-	if r.folder == nil {
-		return false
-	}
-	held, err := r.folder.Stat()
+	return r.folder != nil && isFolderAt(r.folder, r.root)
+}
+
+// isFolderAt says that the open folder is the one at the path.
+func isFolderAt(folder *os.File, path string) bool {
+	held, err := folder.Stat()
 	if err != nil {
 		return false
 	}
-	there, err := os.Stat(r.root)
+	there, err := os.Stat(path)
 	return err == nil && os.SameFile(held, there)
 }
 
