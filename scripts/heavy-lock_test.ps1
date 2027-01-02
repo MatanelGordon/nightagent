@@ -420,6 +420,51 @@ Test-Case 'two reapers: exactly one resets' {
     Assert-That (@(Get-DirFiles).Count -eq 0) 'claim files left'
 }
 
+Test-Case 'claims: one of many removes the lock, and a claim that goes away breaks nobody' {
+    # Runspaces start together, processes do not: this is where the race shows.
+    $lock = Get-LockPath
+    $code = {
+        param($Script, $Lock, $Id, $Gate)
+        . $Script
+        $script:Cfg = @{ Beat = 1; Stale = 3; Min = 1; Max = 2; Grace = 2; Test = $true }
+        $script:LockDir = [IO.Path]::GetDirectoryName($Lock)
+        $script:LockPath = $Lock
+        [void]$Gate.SignalAndWait(20000)
+        try { if (Remove-LockOf $Id $null) { 'removed' } else { 'left alone' } } catch { 'error: ' + $_.Exception.Message }
+    }
+    for ($round = 0; $round -lt 15; $round++) {
+        $id = ('{0:x2}' -f ($round + 16)) * 16
+        [void](New-LockFile $lock $id 'OTHERHOST' 600)
+        $gate = New-Object Threading.Barrier 6
+        $shells = @(1..6 | ForEach-Object {
+            $ps = [PowerShell]::Create()
+            [void]$ps.AddScript($code.ToString()).AddArgument($wrapper).AddArgument($lock).AddArgument($id).AddArgument($gate)
+            @{ Ps = $ps; Run = $ps.BeginInvoke() }
+        })
+        $said = @($shells | ForEach-Object { $_.Ps.EndInvoke($_.Run); $_.Ps.Dispose() })
+        Assert-That (@($said | Where-Object { $_ -like 'error*' }).Count -eq 0) ($said -join '; ')
+        Assert-That (@($said | Where-Object { $_ -eq 'removed' }).Count -eq 1) ("round ${round}: " + ($said -join '; '))
+        Assert-That (@(Get-DirFiles).Count -eq 0) 'files left'
+    }
+}
+
+Test-Case 'the owner gives the lock back though a reaper has the claim for a moment' {
+    $lock = Get-LockPath
+    $pidFile = Join-Path $script:TWork 'child.pid'
+    $run = Start-Wrapper (Get-ChildCommand 'sleeper.ps1' @('2')) @{ T_PIDFILE = $pidFile }
+    Assert-That (Wait-Until { [IO.File]::Exists($pidFile) -and (Get-Item -LiteralPath $pidFile).Length -gt 0 } 40) 'the job did not start'
+    $childPid = [int]([IO.File]::ReadAllText($pidFile).Trim())
+    $token = [regex]::Match([IO.File]::ReadAllText($lock), 'token=([0-9a-f]+)').Groups[1].Value
+    $claim = $lock + '.claim.' + $token + '.1'
+    [IO.File]::WriteAllText($claim, '')
+    [void](Wait-Until { [IO.File]::SetLastWriteTimeUtc($claim, [DateTime]::UtcNow); -not (Test-Alive $childPid) } 30)
+    Start-Sleep -Seconds 1
+    [IO.File]::Delete($claim)
+    $r = Complete-Proc $run 40
+    Assert-That ($r.Code -eq 0) ("exit " + $r.Code + ": " + $r.Err)
+    Assert-That (-not [IO.File]::Exists($lock)) 'the lock file stayed'
+}
+
 Test-Case 'MAX_WAIT: 75 when it runs out, 64 for a bad value' {
     $lock = Get-LockPath
     [void](New-LockFile $lock ('e' * 32) 'OTHERHOST' 0)

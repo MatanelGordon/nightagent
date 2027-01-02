@@ -410,8 +410,10 @@ function Remove-LockOf([string]$Id, $ExpectTicks) {
         try {
             [IO.File]::Open($claim, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None).Dispose()
             $made = $true
-        } catch [IO.IOException] {
-            if (-not [IO.File]::Exists($claim)) { throw }
+        } catch [IO.IOException], [UnauthorizedAccessException] {
+            # Somebody else has the claim, or just gave it back (then the name can
+            # still be "delete pending"). Any other error shows up at the next try.
+            Write-Verbose $_.Exception.Message
         }
         if ($made) {
             try {
@@ -427,8 +429,11 @@ function Remove-LockOf([string]$Id, $ExpectTicks) {
         }
         # Someone else is removing Id. Only a claim older than the stale time
         # (its maker died) is stepped over.
-        $age = ([DateTime]::UtcNow - [IO.File]::GetLastWriteTimeUtc($claim)).TotalSeconds
-        if ($age -le $script:Cfg.Stale) { return $false }
+        $time = [IO.File]::GetLastWriteTimeUtc($claim)
+        # .NET answers 1601 for a file that is gone. Never go on to the next number
+        # then: two live processes would hold a claim for the same lock.
+        if ($time.Year -lt 1970) { return $false }
+        if (([DateTime]::UtcNow - $time).TotalSeconds -le $script:Cfg.Stale) { return $false }
         $cur = Read-Lock
         if (-not $cur.Exists -or $cur.Id -cne $Id) { return $false }
     }
@@ -555,7 +560,16 @@ function Update-Heartbeat([string]$Token) {
 }
 
 function Release-Lock([string]$Token) {
-    try { [void](Remove-LockOf $Token $null) } catch { Write-Msg ("could not give back the lock: " + $_.Exception.Message) }
+    try {
+        # A reaper may hold the claim for a moment, until it sees that the file is fresh.
+        for ($i = 0; $i -lt 25 -and (Read-Lock).Token -ceq $Token; $i++) {
+            if (Remove-LockOf $Token $null) { return }
+            Start-Sleep -Milliseconds 200
+        }
+        if ((Read-Lock).Token -ceq $Token) { Write-Msg ("could not remove " + $script:LockPath + "; it counts as stale in " + $script:Cfg.Stale + "s") }
+    } catch {
+        Write-Msg ("could not give back the lock: " + $_.Exception.Message)
+    }
 }
 
 # Two nested Job Objects, both kill-on-close. A holds the wrapper, so every
