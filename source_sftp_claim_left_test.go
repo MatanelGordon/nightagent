@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path"
 	"slices"
 	"strings"
 	"testing"
@@ -168,6 +169,31 @@ func TestSFTPQuietLeftPromptIsNotSilent(t *testing.T) {
 		wantLeft(t, src.Finish(context.Background(), lease, true, taken), "1a-one.md being_written", "2a-two.md being_written")
 		server.wantFiles(t, "/prompts/1a-one.md=1", "/prompts/2a-two.md=2")
 	})
+	t.Run("the working hours start again", func(t *testing.T) {
+		server := startSFTPClaimServer(t)
+		server.put(t, "1a-one.md", "1")
+		server.fresh("1a-one.md")
+		// One engine only: a second one on the same results folder breaks the set-up.
+		s := quietSettings(t, func(c config) {
+			c["folders"]["schedule_by_name"] = false
+			c["schedule"]["days"] = []string{"Friday"}
+			c["schedule"]["start"] = "17:00"
+		})
+		src := server.source(t, func(config *sourceConfig) { config.ScheduleByName = true })
+		src.settings = s
+		e := withSources(t, s, src)
+		opened := friday(s, "17:00:01")
+		got := captureEvents(t)
+		chainTick(e, opened)
+		if len(e.runs) != 0 || e.chain.failed.at.IsZero() {
+			t.Fatalf("%d runs, and the start counts as done: %+v", len(e.runs), e.chain)
+		}
+		server.showTime("/prompts/1a-one.md", time.Now().Add(-time.Hour))
+		chainTick(e, opened.Add(chainRetry))
+		if len(e.runs) != 1 || len(e.runs[0].Steps) != 1 {
+			t.Fatalf("%d runs after the next try: %+v", len(e.runs), got.named("run.not_started"))
+		}
+	})
 }
 
 // SFTP has whole seconds: a prompt can be almost one second younger than it looks.
@@ -261,6 +287,55 @@ func TestSFTPClaimShortReadIsNoText(t *testing.T) {
 	if _, _, err = server.source(t, nil).Read(ctx, sourceEntry{Name: "1b-two.md"}); !errors.Is(err, errSFTPReadChanged) {
 		t.Errorf("Read = %v", err)
 	}
+}
+
+// One claimed file is so large for the link that it cannot be compared in the
+// time of a start. It stays held, and the source goes on without it.
+func TestSFTPClaimLargeLeftoverDoesNotBlock(t *testing.T) {
+	server := startSFTPClaimServer(t)
+	big, middle := strings.Repeat("b", 200<<10), strings.Repeat("m", 100<<10)
+	server.put(t, "1a-big.md", big, "1b-middle.md", middle)
+	sftpClaimStart(t, server.source(t, nil), "alpha", "one")
+	// A start would settle the first claims, so this one is made by hand.
+	server.do(t, func(conn *sftpConn) {
+		must(t, conn.MkdirAll(path.Dir(sftpClaimPath("one", "zulu", "drop", "1c-small.md"))))
+		sftpTestPut(t, conn, sftpClaimPath("one", "zulu", "drop", "1c-small.md"), "small")
+	})
+	server.put(t, "1d-next.md", "next")
+	start := sftpClaimRan("next", "one", "alpha", "1a-big.md="+big, "1b-middle.md="+middle)
+	small := sftpClaimRan("next", "one", "zulu", "1c-small.md=small")
+	start.Committed["zulu"], start.Took["zulu"], start.Texts["zulu"] = true, small.Took["zulu"], small.Texts["zulu"]
+	claim := sftpClaimPath("one", "alpha", "drop", "1a-big.md")
+	over := make(chan struct{})
+	t.Cleanup(func() { close(over) })
+	server.mu.Lock()
+	server.slow = func(name string) {
+		if name == claim {
+			<-over
+		}
+	}
+	server.mu.Unlock()
+	src := server.source(t, nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	lease, err := src.Begin(ctx, start)
+	must(t, err)
+	server.mu.Lock()
+	server.slow = nil
+	server.mu.Unlock()
+	listed := sftpClaimWantList(t, src, "1a-big.md* 1d-next.md")
+	_, entry, err := src.Read(ctx, listed[1])
+	must(t, err)
+	if lost, err := src.Claim(ctx, lease, []sourceEntry{entry}); err != nil || len(lost) != 0 {
+		t.Fatalf("Claim lost %+v, %v", lost, err)
+	}
+	wantLeft(t, src.Finish(context.Background(), lease, true, []sourceEntry{entry}), "1a-big.md claim_kept")
+	if files := server.files(t, "/prompts"); len(files) != 1 || files[0] != claim+"="+big {
+		t.Fatalf("the server has %d files", len(files))
+	}
+	_, err = server.source(t, nil).Begin(context.Background(), start)
+	must(t, err)
+	server.wantFiles(t)
 }
 
 // A server that refuses to say how a file is after the read gives its own error.
