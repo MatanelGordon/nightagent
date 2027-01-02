@@ -59,6 +59,30 @@ func TestSourceOriginalsNewFilesThatAreRefused(t *testing.T) {
 	wantInbox(t, inbox)
 }
 
+// A lower limit refuses the files that the run had. That does not make them new, so
+// the prompt does not run again once the limit is back.
+func TestSourceOriginalsNewLimitForTheSameFiles(t *testing.T) {
+	_, src := renameFolder(t)
+	lease, err := src.Begin(t.Context(), sourceStart{Token: "one", Instance: "this"})
+	must(t, err)
+	_, entry, err := src.Read(t.Context(), listedPrompt(t, src))
+	must(t, err)
+	entry.Files, err = filesManifestAt(filepath.Join(src.inbox, "1a-old.files"), src.limits)
+	must(t, err)
+	entry.Copied, entry.Left = true, true
+	src.limits.MaxCount = 1
+	entries := []sourceEntry{entry}
+	if lost, err := src.claimCollected(t.Context(), lease, entries); err != nil || len(lost) != 0 {
+		t.Fatalf("the claim lost %+v, %v", lost, err)
+	}
+	if left := src.Finish(t.Context(), lease, true, entries); len(left) != 1 || left[0].Why != "unreadable" {
+		t.Fatalf("the report is %+v, want one that keeps the mark", left)
+	}
+	if !exists(filepath.Join(src.inbox, "1a-old.files", "a.txt")) || !exists(filepath.Join(src.inbox, "1a-old.md")) {
+		t.Fatal("the files or their prompt are gone")
+	}
+}
+
 // Files beside the only original make it a prompt that runs, also when nobody starts
 // a run by hand.
 func TestSourceOriginalsNewFilesAreSeenByASchedule(t *testing.T) {

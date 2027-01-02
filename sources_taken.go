@@ -301,7 +301,9 @@ func (f *folderSource) finish(ctx context.Context, lease sourceLease, committed 
 		switch {
 		case errors.Is(err, errPromptGone):
 			continue
-		case entry.Left && errors.As(err, &refused): // The run had none that are refused, so it is a new prompt.
+		case entry.Left && (taken.Files == nil || taken.Files.Count == 0) && errors.As(err, &refused):
+			// The run had no files, so this is a new prompt. Of files that it had, a lower
+			// limit can be the reason, and that does not make them new.
 			left = append(left, sourceLeft{Name: entry.Name, Why: "changed", Err: err})
 		case err != nil:
 			ledger = appendLedger(ledger, taken)
