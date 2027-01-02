@@ -84,23 +84,10 @@ func sftpSigner(id, keyFile, keyEnv string) (ssh.Signer, error) {
 }
 
 // sftpSignerIn reads the key within the time of ctx. A file on a share that
-// does not answer must not hold a connection attempt for longer.
+// does not answer must not hold a connection attempt for longer, and must not
+// leave a stuck goroutine for every attempt (source_sftp_key_read.go).
 func sftpSignerIn(ctx context.Context, target sftpTarget) (ssh.Signer, error) {
-	type loaded struct {
-		signer ssh.Signer
-		err    error
-	}
-	done := make(chan loaded, 1)
-	go func() {
-		signer, err := sftpSigner(target.ID, target.KeyFile, target.KeyEnv)
-		done <- loaded{signer, err}
-	}()
-	select {
-	case result := <-done:
-		return result.signer, result.err
-	case <-ctx.Done():
-		return nil, fmt.Errorf("sources.%s: the private key was not read in time: %w", target.ID, ctx.Err())
-	}
+	return sftpSharedSigner(ctx, target)
 }
 
 // sftpKeyFile reads a key file of at most 64 KiB. The file is looked at before
