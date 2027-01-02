@@ -301,6 +301,7 @@ func TestSFTPClaimLargeLeftoverDoesNotBlock(t *testing.T) {
 		must(t, conn.MkdirAll(path.Dir(sftpClaimPath("one", "zulu", "drop", "1c-small.md"))))
 		sftpTestPut(t, conn, sftpClaimPath("one", "zulu", "drop", "1c-small.md"), "small")
 	})
+	server.showTime(sftpClaimPath("one", "zulu", "drop", "1c-small.md"), time.Now().Add(-time.Hour))
 	server.put(t, "1d-next.md", "next")
 	start := sftpClaimRan("next", "one", "alpha", "1a-big.md="+big, "1b-middle.md="+middle)
 	small := sftpClaimRan("next", "one", "zulu", "1c-small.md=small")
