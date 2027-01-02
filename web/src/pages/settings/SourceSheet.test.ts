@@ -297,6 +297,30 @@ describe('an SFTP source that may write', () => {
     await user.click(within(sheet).getByRole('switch', { name: 'Read only' }));
     expect(screen.queryByRole('radio', { name: /^Keep it there/ })).toBeNull();
   });
+
+  const signedIn = { ...depot, fields: { ...depot.fields, auth: 'key', key_file: '/home/night/key', password: '' } };
+
+  it('leaves the choice that the environment sets when read only is switched off', async () => {
+    server.state.items = [share, { ...signedIn, environment: { snapshot: 'NIGHTAGENT_SOURCE_DEPOT_SNAPSHOT' } }];
+    const sheet = await edit('Depot');
+    await user.click(within(sheet).getByRole('switch', { name: 'Read only' }));
+    expect(screen.getByRole('radio', { name: /^Keep it there/ })).toBeChecked();
+    expect(screen.getByRole('radio', { name: /^Keep it there/ })).toBeDisabled();
+  });
+
+  it('still shows the choice after a reload in which the source became writable elsewhere', async () => {
+    server.state.items = [share, signedIn];
+    const sheet = await edit('Depot');
+    await user.click(within(sheet).getByRole('switch', { name: 'Read only' }));
+    await press('Test connection');
+    await screen.findByText('It works');
+    server.state.etag = 'two';
+    server.state.items = [share, { ...signedIn, name: 'Other depot', read_only: false }];
+    await press('Save');
+    await press('Reload and keep my changes');
+    expect(await screen.findByText(/Your changes are kept on top/)).toBeVisible();
+    expect(screen.getByRole('radio', { name: /^Remove it from the source/ })).toBeChecked();
+  });
 });
 
 describe('what happens to a file taken by name', () => {

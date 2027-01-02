@@ -84,8 +84,8 @@
   $: needsTest = !builtin && (isNew || connectionKey(draft) !== connectionKey(baseline));
   // A source without a value of its own does what Settings › Folders & history says; the inbox carries that value.
   // Only move takes a file away: copy leaves it there, as keep does.
-  // Switching Read only off can change what a start does with a taken file, so that choice is shown then, also without By name.
-  $: choosesSnapshot = draft.kind === 'sftp' && baseline.read_only && !draft.read_only;
+  // Switching Read only off can change what a start does with a taken file, so an SFTP source that may write shows that choice also without By name.
+  $: choosesSnapshot = draft.kind === 'sftp' && !draft.read_only;
   $: inheritedSnapshot = list.items.find((item) => item.builtin)?.snapshot || 'move';
   $: canSave = dirty && !saving && !reloading && (!needsTest || !!result?.ok && !!result.test_id);
   $: footer = needsTest ? result?.ok ? 'Test passed' : result ? 'The test must pass before you can save' : 'Test the connection to save' : dirty ? 'Unsaved changes' : 'No changes';
@@ -125,7 +125,7 @@
   }
   function setReadOnly(readOnly: boolean) {
     if (readOnly) snapshotBefore = draft.snapshot;
-    change({ ...draft, read_only: readOnly, snapshot: readOnly ? 'keep' : snapshotBefore }, 'read_only', 'outputs');
+    change({ ...draft, read_only: readOnly, snapshot: locks.snapshot ? draft.snapshot : readOnly ? 'keep' : snapshotBefore }, 'read_only', 'outputs');
   }
 
   async function showProblems(problems: Record<string, string>) {
