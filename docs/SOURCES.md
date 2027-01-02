@@ -175,9 +175,14 @@ and an older type such as `ssh-dss`.
 - A prompt that is uploaded directly under its final name can be taken while
   it is still half written, as in the other kinds. Upload it under another
   name (one that is not `.md`, or one that starts with a dot), then rename it.
-- **Test connection** of a writable source also writes a small temporary file
-  below the prompts folder (and the answers folder, when there is one),
-  renames it and deletes it. It is the check **write** (and **outputs**).
+- **Test connection** of a writable source also makes a small temporary file
+  in `.nightagent/tmp` below the prompts folder (and the answers folder, when
+  there is one), sets its mode, renames it inside that folder and deletes it.
+  It is the check **write** (and **outputs**). It shows that NightAgent can
+  make its folders, write, rename and delete there. It does not show that a
+  rename out of `.nightagent/tmp` to a prompt or answer name, or into the
+  claims folder, is allowed: a refusal there shows at the first real write or
+  claim.
 
 ### What is written
 
@@ -190,6 +195,7 @@ them. A name that starts with a dot is never listed as a prompt, so
 <path>/.nightagent/claims/<instance>/<token>.<source ID>/<name>   a prompt that a start has taken
 <path>/.nightagent/replaced/<token>/<name>                        see below
 <path or outputs>/.nightagent/tmp/<32 hex digits>                 a write in progress
+<path or outputs>/.nightagent/tmp/<32 hex digits>.kept            the only copy of a replacement that failed
 <outputs>/results/<run>/...   <outputs>/responses/<run>/...       the answers, as in the other kinds
 ```
 
@@ -207,17 +213,29 @@ them. A name that starts with a dot is never listed as a prompt, so
 - **A write that may replace** (answers, a saved prompt) uses
   `posix-rename@openssh.com`, one step that replaces the old file, when the
   server offers it. Without it, NightAgent removes the old file and then
-  renames: for a moment there is no file under that name, and when the rename
-  fails, the error names the complete temporary file, which is kept.
+  renames: for a moment there is no file under that name. When the rename
+  fails, the complete new file is kept in `.nightagent/tmp` with `.kept` at
+  the end of its name, and the error names it. NightAgent never deletes such a
+  file.
+- **On a server that cannot set file modes**, files get the server's default
+  mode; set the account's umask there. A server that refuses the mode for
+  another reason fails the write and the check **write**, with the same text.
 - **A large file** is written in segments of 4 MiB, each in its own call with
   its own **Time limit**, so a large answer does not hold a connection for
   minutes.
-- **Leftover temporary files** of a lost connection are swept at a start and
-  after a copy of answers: regular files in `.nightagent/tmp` with a 32-digit
-  hexadecimal name that are older than 24 hours by the local clock against the
-  server's file time, at most 100 at a time. Nothing is swept on a server
-  without `posix-rename@openssh.com`, where a temporary file may be the only
-  copy. NightAgent never deletes anything else in `.nightagent`.
+- **Leftover temporary files** of a lost connection are swept at a start (in
+  the prompts folder) and after a copy of answers (in the answers folder):
+  regular files in `.nightagent/tmp` with a 32-digit hexadecimal name that are
+  more than 24 hours older than the folder `.nightagent/tmp` itself, so only
+  the server's clock counts, at most 100 at a time. An ordinary server moves
+  the time of a folder when a file in it is made, renamed or removed, so a
+  leftover goes after another write in that folder more than a day later. A
+  server that does not change the time of a folder when a file in it changes
+  keeps its leftovers, and so does a folder whose time is more than a day
+  ahead of the clock of NightAgent. Nothing is swept on a server without
+  `posix-rename@openssh.com`, where a temporary file may be the only copy. A
+  name that ends in `.kept` is never swept. NightAgent never deletes anything
+  else in `.nightagent`.
 - **Limits.** A prompt is at most 8 MiB. An answer file is at most 1 GiB, and a
   copy has at most 10000 files per step. A name is at most 255 bytes, a path at
   most 4096. A name with a slash, a backslash, `..`, or a control character is
@@ -226,28 +244,43 @@ them. A name that starts with a dot is never listed as a prompt, so
 - **Links.** Before a write, a move or a delete, NightAgent looks at every
   folder below the configured folder and refuses a link or a file where a
   folder is expected. The configured folder itself may be a link, since you set
-  it. As for reads, SFTP (protocol version 3) cannot close the moment between
+  it. A link that has the name of a file is replaced or deleted itself and is
+  never followed. As for reads, SFTP (protocol version 3) cannot close the moment between
   the look and the use: give the source an account that is chrooted to its
   folders, and let nobody you do not trust write there.
 - **Answers.** With an answers folder, a step's files are copied as in the
   other kinds (see [Published outputs](#published-outputs)): results below
   `results/<run>/`, responses below `responses/<run>/`. Files removed from the
   local step folder are removed from the copy, below that step's folder only.
-  A link is never followed, and a bad file does not stop the others. The
+  A link is never followed, and a bad file does not stop the others; the error
+  of a copy names the first 20 problems and counts the rest. The
   answers folder must be apart from the prompts folder. Settings refuse the
   same, a folder inside the other, and **Test connection** fails when the two
   are one folder under different names (a link).
+- **Old files of a step.** A copy removes files that an earlier copy of the
+  step left. A file with a name that NightAgent never writes (a control
+  character or a backslash) stays. When the server does not list a file that
+  was just copied, such as a server that stores names differently, nothing is
+  removed in that folder and the copy reports it.
+- **A repeated copy** does not send a file again that is there with the same
+  size and is not older than the local one.
+- **Deleting or renaming a prompt from the app** checks the prompt first; a new
+  version that another program writes in the very instant between that check
+  and the change can be lost or moved. Upload new versions under another name
+  and rename them.
 - **No archive folder.** No kind of source has an archive setting. The only
   answers setting is `outputs`, and the folders for results and responses are
   made below it.
 - **No prompt files.** An SFTP source has no folder for the files of a prompt
   (for the other kinds, `HasFiles`). Adding a prompt with files to it is
-  refused as a wrong input, not as an unreachable source. Use a folder source
+  refused as a wrong input, not as an unreachable source (as read only, when
+  the source is read only). Use a folder source
   or an S3 source for prompts with files.
 - **Nothing secret is written or logged.** A password or a key is never put
   on the server, in a log record, an event, an error or a report. What the
   server says in an error is cut to 300 bytes, and it is left out when it holds
-  the password.
+  the password. A file name that the server gives and that holds the password
+  is written as "an entry" in the errors of a copy, a delete and a rename.
 
 ### Claims on an SFTP server
 
@@ -336,9 +369,22 @@ its 5 seconds on that link; the next start finishes what is left.
 - **After it was sent**, NightAgent looks on a new connection. If the temporary
   file is still there, the rename did not happen: the temporary file is
   removed and the error is returned. If it is gone and the final name has the
-  size that was written, the write **succeeded**. Anything else gives
+  size and time that were written, and for a file of at most 4 MiB also the
+  same text, the write **succeeded**. The same look follows when the server
+  answers the rename with an error. Anything else gives
   "the connection was lost before the server confirmed the write, so it is not
-  known whether the file is there".
+  known whether the file is there". After that text, look at the folder and at
+  the runs before you add the prompt again. The text says that the connection
+  was lost, but it also follows a refusal of the server when the look
+  afterwards cannot tell whose file has the final name. The look reads a file
+  of at most 4 MiB back, so an account that may write and not read gets this
+  text there.
+- **On a server without `posix-rename@openssh.com`**, a write that replaces a
+  file removes the old one first. A connection lost after that can leave no
+  file under the final name. The complete new file is then in
+  `.nightagent/tmp`, and the error names it, with `.kept` at the end when
+  NightAgent could rename it. Rename it to the final name, or repeat the write
+  and then delete it.
 - Repeating a write that may replace (answers, a copy of answers) is always
   safe. Repeating a write that must not replace, after that uncertain answer,
   can say "already exists" for the file that NightAgent itself wrote.
@@ -786,7 +832,7 @@ the limits per account on the server to at least `read_connections` +
 `write_connections` + 1, or lower `read_connections` and `write_connections`.
 
 **A source that may write.** A claim that is left by a NightAgent of another
-machine, leftovers in `.nightagent/tmp`, a file in `.nightagent/replaced`, a
-server without atomic rename, `claim_mode` refusing a server, a write whose
+machine, leftovers and `.kept` files in `.nightagent/tmp`, a file in
+`.nightagent/replaced`, a server without atomic rename, `claim_mode` refusing a server, a write whose
 answer is not known, and a full queue of writes are explained, with what to do,
 in [SFTP claims and leftovers](OPERATIONS.md#sftp-claims-and-leftovers).
