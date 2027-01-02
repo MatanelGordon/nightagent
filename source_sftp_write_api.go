@@ -161,12 +161,29 @@ func sftpCheckFolders(conn *sftpConn, root string, names ...string) error {
 // record of a run: such a name is left out.
 func (c *sftpConn) named(name string) string { return sftpNamed(name, c.secret) }
 
-// sftpNamed is named for a caller without a connection.
+// sftpNamed is named for a caller without a connection. Only what the server
+// chose is hidden. A mask over a name that NightAgent always says, or over the
+// configured folder, would tell what the password is, and a person could not
+// find the claim. No name that NightAgent takes from a server has a slash or
+// starts with a dot, so below the claims folder the server cannot move the cut.
 func sftpNamed(name, password string) string {
-	if password != "" && sftpHolds(name, password) {
+	if password == "" || !sftpHolds(name, password) {
+		return name
+	}
+	switch name {
+	case sftpOwnFolder, sftpClaimsFolder, sftpReplacedFolder, sftpTempFolder:
+		return name
+	}
+	const claims = "/" + sftpOwnFolder + "/" + sftpClaimsFolder
+	at := strings.LastIndex(name+"/", claims+"/")
+	if at < 0 {
 		return "an entry"
 	}
-	return name
+	kept, rest := name[:at+len(claims)], name[at+len(claims):]
+	if rest == "" || sftpHolds(kept, password) && !sftpHolds(rest, password) {
+		return name
+	}
+	return kept + "/an entry"
 }
 
 // sftpSetMode gives a file that was just made its mode. A server that has no

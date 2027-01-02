@@ -160,3 +160,37 @@ func TestSFTPHideOnTheRowOfTheSource(t *testing.T) {
 		t.Fatalf("the last error of the row: %q, want %q", got, err)
 	}
 }
+
+// TestSFTPHideInNames: only what the server chose is hidden in a name. The own
+// folders of NightAgent and the configured folder stay: a mask over them would
+// tell the password, and a person could not find a claim any more.
+func TestSFTPHideInNames(t *testing.T) {
+	const claims = "/prompts/.nightagent/claims"
+	const nested = "/srv/.nightagent/claims/in/.nightagent/claims"
+	for _, test := range []struct{ name, password, want string }{
+		{sftpOwnFolder, "night", sftpOwnFolder},
+		{sftpClaimsFolder, "claims", sftpClaimsFolder},
+		{sftpReplacedFolder, "replaced", sftpReplacedFolder},
+		{sftpTempFolder, "tmp", sftpTempFolder},
+		{claims, "night", claims},
+		{claims + "/one/t1.drop", "night", claims + "/one/t1.drop"},
+		{claims + "/one/t1.drop", "prompts", claims + "/one/t1.drop"},
+		{claims + "/one/t1.drop", "other", claims + "/one/t1.drop"},
+		{claims + "/one/t1.drop", "", claims + "/one/t1.drop"},
+		{claims + "/S1-pass/t1.drop", "S1-pass", claims + "/an entry"},
+		{claims + "/one/S1-pass.drop", "S1-pass", claims + "/an entry"},
+		{claims + "/one/night.drop", "night", claims + "/an entry"},
+		{claims + "/one/t1.drop", "claims/one", claims + "/an entry"},
+		{nested + "/one/t1.drop", "srv", nested + "/one/t1.drop"},
+		{nested + "/one/t1.drop", "claims/in", nested + "/one/t1.drop"},
+		{nested + "/one/t1.drop", "one", nested + "/an entry"},
+		{"/prompts/.nightagent/claims-S1-pass/x", "S1-pass", "an entry"},
+		{"1a-S1-pass.md", "S1-pass", "an entry"},
+		{"1a-one.md", "S1-pass", "1a-one.md"},
+		{"1a-one.md", "", "1a-one.md"},
+	} {
+		if got := sftpNamed(test.name, test.password); got != test.want {
+			t.Errorf("%q with the password %q is named %q, want %q", test.name, test.password, got, test.want)
+		}
+	}
+}

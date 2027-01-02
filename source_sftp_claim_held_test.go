@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path"
 	"strings"
 	"testing"
 
@@ -56,6 +57,46 @@ func TestSFTPClaimIsReadByANewSource(t *testing.T) {
 	}
 	if _, _, err := src.Read(ctx, entries[0]); !errors.Is(err, errPromptGone) {
 		t.Fatalf("a prompt that ran: %v", err)
+	}
+}
+
+// The server can list a claimed prompt with the password in its name. The errors
+// of a read of it do not repeat that, and a prompt that is gone stays known as gone.
+func TestSFTPClaimReadHidesThePassword(t *testing.T) {
+	server := startSFTPClaimServer(t)
+	password := sftpTestPassword(t)
+	server.SetPassword(password)
+	name := "1a-" + password + ".md"
+	claim := sftpClaimPath("two", "night", "drop", name)
+	server.do(t, func(conn *sftpConn) {
+		must(t, conn.MkdirAll(path.Dir(claim)))
+		sftpTestPut(t, conn, claim, "1")
+	})
+	src := server.source(t, func(config *sourceConfig) {
+		config.Fields["auth"], config.Fields["password"], config.Fields["key_file"] = "password", password, ""
+	})
+	for _, test := range []struct {
+		what, method, name string
+		answer, want       error
+	}{
+		{"its folder is gone", "Lstat", path.Dir(claim), sftp.ErrSSHFxNoSuchFile, errPromptGone},
+		{"the file is gone", "Lstat", claim, sftp.ErrSSHFxNoSuchFile, errPromptGone},
+		{"the open is refused", "Open", claim, sftp.ErrSSHFxPermissionDenied, os.ErrPermission},
+	} {
+		server.onLook(func(method, name string) error {
+			if method == test.method && name == test.name {
+				return test.answer
+			}
+			return nil
+		})
+		_, _, err := src.Read(context.Background(), sourceEntry{Name: name})
+		if !errors.Is(err, test.want) || sftpHolds(err.Error(), password) {
+			t.Errorf("%s: %v", test.what, err)
+		}
+	}
+	server.onLook(nil)
+	if raw, _, err := src.Read(context.Background(), sourceEntry{Name: name}); err != nil || string(raw) != "1" {
+		t.Errorf("Read = %q, %v", raw, err)
 	}
 }
 
