@@ -5,6 +5,7 @@
 const assert = require('node:assert/strict');
 const {mkdir, readFile, rm, writeFile} = require('node:fs/promises');
 const path = require('node:path');
+const {until} = require('./e2e-locator.cjs');
 const {capture} = require('./e2e-screenshot-support.cjs');
 const {limit} = require('./e2e-time.cjs');
 
@@ -192,6 +193,9 @@ async function whenSchedules({page, goto, heading, scheduled}) {
     if (size) await page.setViewportSize(size);
     for (const folder of folders) await rm(folder, {recursive:true, force:true});
   }
+  // The service forgets a folder at its next scan. The pictures of the later steps must not show these schedules.
+  const left = new URL('api/schedules?q=when-', page.url()).href;
+  await until('the removed schedules to leave the list', async () => !(await (await page.request.get(left)).json()).items.length, limit(10000));
 }
 
 async function checkWhenList(page, width, table) {
