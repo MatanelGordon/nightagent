@@ -85,6 +85,9 @@ func sftpRead(conn *sftpConn, base, name string, limit int64) ([]byte, sourceEnt
 	}
 	conn.allow(limit + sftpAnswerBytes)
 	file, err := conn.Open(full)
+	if errors.Is(err, os.ErrNotExist) { // It went away after the look above.
+		return nil, sourceEntry{}, fmt.Errorf("%w: %s", errPromptGone, name)
+	}
 	if err != nil {
 		return unreadable(err)
 	}

@@ -112,19 +112,22 @@ func TestSourceCollectQueuedOriginalOtherGone(t *testing.T) {
 	if ran, err = start(); err != nil || !slices.Equal(ran, []string{"last"}) {
 		t.Fatalf("the next run has %q, %v", ran, err)
 	}
-	// A prompt that disappears alone leaves nothing behind, so nothing waits.
-	server.put(t, "1d-alone.md", "gone")
-	once := false
-	server.onLook(func(method, name string) error {
-		if method == "Lstat" && name == "/prompts/1d-alone.md" && !once {
-			once = true
-			return server.cmd.Filecmd(sftp.NewRequest("Remove", name))
+	// A prompt that disappears alone leaves nothing behind, so nothing waits: it
+	// can be gone for the first look of the read, or only when the read opens it.
+	for _, at := range []string{"Lstat", "Open"} {
+		server.put(t, "1d-alone.md", "gone")
+		once := false
+		server.onLook(func(method, name string) error {
+			if method == at && name == "/prompts/1d-alone.md" && !once {
+				once = true
+				return server.cmd.Filecmd(sftp.NewRequest("Remove", name))
+			}
+			return nil
+		})
+		unreadNothing(t, start)
+		if !once {
+			t.Fatalf("the prompt did not disappear at the %s of the read", at)
 		}
-		return nil
-	})
-	unreadNothing(t, start)
-	if !once {
-		t.Fatal("the prompt did not disappear in the read")
 	}
 }
 
