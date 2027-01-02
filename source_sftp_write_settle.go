@@ -43,9 +43,6 @@ func (p *sftpPut) settle(conn *sftpConn, cause error, answered bool) (result err
 	if !p.sent || !gone && (answered || p.Replace) {
 		return cause, true
 	}
-	// A server may do a rename that never replaces as a second name and then
-	// the removal of the first (OpenSSH does), so the final name can be there
-	// although the temp file was too.
 	there, err := p.arrived(conn)
 	switch {
 	case err != nil:
@@ -56,13 +53,13 @@ func (p *sftpPut) settle(conn *sftpConn, cause error, answered bool) (result err
 		return sftpUncertain(cause), true // it was renamed, and then replaced or removed by another
 	case !there:
 		return cause, true
-	case p.Size > sftpSegmentBytes:
-		// Both names were there, and another program can have taken the final one
-		// in the same second with a file of the same size. The text is too long
-		// to compare.
-		return sftpUncertain(cause), true
 	}
-	return nil, true
+	// Both names were there. OpenSSH does a rename that never replaces as a
+	// second name and then the removal of the first. The lost connection can
+	// still be between the two: its removal fails then, because the temp file was
+	// removed here, and it takes the final name away again. So the file is there
+	// now and may be gone in a moment.
+	return sftpUncertain(cause), true
 }
 
 // settleReplacing is settle once the old file may be deleted: the temp file may
@@ -95,12 +92,24 @@ func (p *sftpPut) settleReplacing(conn *sftpConn, cause error, answered bool) (r
 
 // keep leaves the temp file as the only copy, under a name that sftpSweepTemp
 // never takes, also when the server learns to rename atomically one day. If the
-// new name cannot be given, the file stays under the old one.
+// new name cannot be given, the file stays under the old one. A server can do
+// the rename and not say so, so after an error the error names what is there,
+// and both names when that cannot be told.
 func (p *sftpPut) keep(conn *sftpConn, cause error) error {
-	if kept := p.temp + sftpKeptEnd; sftpMoveNew(conn, p.temp, kept) == nil {
-		p.temp = kept
+	temp, kept := p.tempName(), p.tempName()+sftpKeptEnd
+	if sftpMoveNew(conn, p.temp, p.temp+sftpKeptEnd) == nil {
+		return p.keeps(cause, kept)
 	}
-	return p.keeps(cause)
+	conn.allow(sftpAnswerBytes)
+	_, tempErr := conn.Lstat(p.temp)
+	_, keptErr := conn.Lstat(p.temp + sftpKeptEnd)
+	switch {
+	case tempErr == nil && errors.Is(keptErr, fs.ErrNotExist):
+		return p.keeps(cause, temp)
+	case keptErr == nil && errors.Is(tempErr, fs.ErrNotExist):
+		return p.keeps(cause, kept)
+	}
+	return p.keeps(cause, temp+" or "+path.Base(kept))
 }
 
 // arrived says whether the final name has the file of this write: a rename
@@ -170,7 +179,7 @@ func (s *sftpSource) settleLater(ctx context.Context, put *sftpPut, cause error,
 	case err == nil && settled:
 		return result
 	case put.replacing:
-		return put.keeps(cause)
+		return put.keeps(cause, put.tempName())
 	case put.sent:
 		return sftpUncertain(cause)
 	}
@@ -181,10 +190,10 @@ func (s *sftpSource) settleLater(ctx context.Context, put *sftpPut, cause error,
 
 func sftpUncertain(cause error) error { return fmt.Errorf("%w: %w", errSFTPUncertain, cause) }
 
-// keeps is the error of a replacement that stopped between its two steps. The
-// name comes first, since a long text is cut.
-func (p *sftpPut) keeps(cause error) error {
-	return fmt.Errorf("the server cannot replace a file in one step: the old %s may be gone, and the new one is complete in %s: %w", sftpCut(p.name, 80), p.tempName(), cause)
+// keeps is the error of a replacement that stopped between its two steps, with
+// the new file in where. The name comes first, since a long text is cut.
+func (p *sftpPut) keeps(cause error, where string) error {
+	return fmt.Errorf("the server cannot replace a file in one step: the old %s may be gone, and the new one is complete in %s: %w", sftpCut(p.name, 80), where, cause)
 }
 
 func (p *sftpPut) tempName() string {

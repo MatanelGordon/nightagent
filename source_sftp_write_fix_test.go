@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"strings"
+	syncatomic "sync/atomic"
 	"testing"
 	"time"
 
@@ -113,6 +114,64 @@ func TestSFTPWriteKeepsTheOnlyCopy(t *testing.T) {
 		t.Fatalf("error = %v, want fs.ErrPermission", err)
 	}
 	hooks.holds(t, "/prompts/a.md", "old")
+}
+
+// The only copy cannot get the name that no sweep takes, or nobody knows
+// whether it did: the error names the file that is there, or both names.
+func TestSFTPWriteNamesTheKeptFileThatExists(t *testing.T) {
+	sftpProbeNoRename(t)
+	for what, test := range map[string]struct {
+		done, cut  bool // the rename is done, the connection is lost
+		kept, both bool // the name that the file has, the error says both
+	}{
+		"refused":                 {},
+		"done and said to fail":   {done: true, kept: true},
+		"lost before it was done": {cut: true, both: true},
+		"lost after it was done":  {done: true, cut: true, kept: true, both: true},
+	} {
+		t.Run(what, func(t *testing.T) {
+			server, keyFile, hooks := startSFTPWriteServer(t)
+			src := sftpWriteSource(t, server, keyFile, nil)
+			hooks.file(t, "/prompts/a.md", "old")
+			var renames syncatomic.Int32
+			rename := func(op, name string) error {
+				if op != "Rename" {
+					return nil
+				}
+				if renames.Add(1) == 1 {
+					return sftp.ErrSSHFxPermissionDenied // the final name
+				}
+				if test.done {
+					request := sftp.NewRequest("Rename", name)
+					request.Target = name + sftpKeptEnd
+					if err := hooks.cmd.Filecmd(request); err != nil {
+						return err
+					}
+				}
+				if test.cut {
+					server.Drop()
+				}
+				return sftp.ErrSSHFxFailure
+			}
+			hooks.set(rename, nil)
+			err := src.Put(context.Background(), "a.md", []byte("new"), true)
+			left := hooks.temps(t)
+			if err == nil || renames.Load() != 2 || len(left) != 1 || hooks.files(t)[left[0]] != "new" {
+				t.Fatalf("error = %v after %d renames, temp files = %v, want the new text kept", err, renames.Load(), left)
+			}
+			temp, kept := strings.CutSuffix(strings.TrimPrefix(left[0], "/prompts/"), sftpKeptEnd)
+			want := temp + ": "
+			switch {
+			case test.both:
+				want = temp + " or " + path.Base(temp) + sftpKeptEnd + ": "
+			case test.kept:
+				want = temp + sftpKeptEnd + ": "
+			}
+			if kept != test.kept || !strings.Contains(err.Error(), want) {
+				t.Fatalf("error = %v with %s on the server, want %q in it", err, left[0], want)
+			}
+		})
+	}
 }
 
 // The name of a temp file is taken: what has it is not removed.

@@ -283,7 +283,7 @@ func TestSFTPPublishMakesNoAnswersFolderBelowThePrompts(t *testing.T) {
 }
 
 // A connection that is lost in the middle of a copy: no part of a file has its
-// name, and the next copy goes on without the files that arrived.
+// name, and the next copy sends every file again.
 func TestSFTPPublishCutDuringTheCopy(t *testing.T) {
 	server, src, hooks := startSFTPPublishHooks(t, nil)
 	out := sftpPublishOld(t, sftpPublishLocal(t, map[string]string{"results/run/step/a.md": "A"}, "results/run/step/"))
@@ -308,8 +308,8 @@ func TestSFTPPublishCutDuringTheCopy(t *testing.T) {
 	must(t, src.Publish(context.Background(), out))
 	hooks.holds(t, sftpPublishStep+"/a.md", "A")
 	hooks.holds(t, sftpPublishStep+"/b.md", "B")
-	if sent := hooks.count("Write") - before; sent != 1 {
-		t.Fatalf("the second copy wrote %d files, want only the missing one", sent)
+	if sent := hooks.count("Write") - before; sent != 2 {
+		t.Fatalf("the second copy wrote %d files, want both", sent)
 	}
 	if _, there := hooks.files(t)[sftpPublishStep+"/old.md"]; there {
 		t.Fatal("the old file is still there")
@@ -346,14 +346,15 @@ func TestSFTPPublishCutDuringTheStaleRemoval(t *testing.T) {
 	}
 }
 
-// A newer local file of the same size is copied again.
+// A file that changed is copied again, also when the one on the server has the
+// same size and a later time: the clock of the server can be ahead, and a file
+// can be rewritten with an old time.
 func TestSFTPPublishSendsAChangedFileOfTheSameSize(t *testing.T) {
 	_, src, hooks := startSFTPPublishHooks(t, nil)
 	out := sftpPublishOld(t, sftpPublishLocal(t, map[string]string{"results/run/step/a.md": "yes"}, "results/run/step/"))
 	must(t, src.Publish(context.Background(), out))
 	must(t, os.WriteFile(out.Files[0].Path, []byte("no!"), 0600))
-	must(t, os.Chtimes(out.Files[0].Path, time.Now().Add(time.Minute), time.Now().Add(time.Minute)))
-	must(t, src.Publish(context.Background(), out))
+	must(t, src.Publish(context.Background(), sftpPublishOld(t, out)))
 	hooks.holds(t, sftpPublishStep+"/a.md", "no!")
 }
 

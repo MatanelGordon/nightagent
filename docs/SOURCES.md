@@ -262,8 +262,10 @@ them. A name that starts with a dot is never listed as a prompt, so
   character or a backslash) stays. When the server does not list a file that
   was just copied, such as a server that stores names differently, nothing is
   removed in that folder and the copy reports it.
-- **A repeated copy** does not send a file again that is there with the same
-  size and is not older than the local one.
+- **A repeated copy** sends every file of the step again, also those that
+  arrived before. The 15-minute limit of a copy (see
+  [Published outputs](#published-outputs)) is fixed, so a very large step on a
+  slow link, which needs longer than that, is never copied completely.
 - **Deleting or renaming a prompt from the app** checks the prompt first; a new
   version that another program writes in the very instant between that check
   and the change can be lost or moved. Upload new versions under another name
@@ -400,10 +402,13 @@ its 5 seconds on that link; the next start finishes what is left.
   segment that was running is tried once more on a new connection. If that
   fails too, the call fails, and you can repeat it.
 - **After it was sent**, NightAgent looks on a new connection. If the temporary
-  file is still there, the rename did not happen: the temporary file is
-  removed and the error is returned. If it is gone and the final name has the
-  size and time that were written, and for a file of at most 4 MiB also the
-  same text, the write **succeeded**. The same look follows when the server
+  file is still there, it is removed, so that the rename cannot happen later,
+  and the error is returned. For a write that must not replace, the final name
+  can hold the new file at that moment too: OpenSSH gives the second name first
+  and then removes the first one. It can still take the final name away again,
+  so that is not known either (the text below). If the temporary file is gone
+  and the final name has the size and time that were written, and for a file of
+  at most 4 MiB also the same text, the write **succeeded**. The same look follows when the server
   answers the rename with an error. Anything else gives
   "the connection was lost before the server confirmed the write, so it is not
   known whether the file is there". After that text, look at the folder and at
@@ -416,8 +421,9 @@ its 5 seconds on that link; the next start finishes what is left.
   file removes the old one first. A connection lost after that can leave no
   file under the final name. The complete new file is then in
   `.nightagent/tmp`, and the error names it, with `.kept` at the end when
-  NightAgent could rename it. Rename it to the final name, or repeat the write
-  and then delete it.
+  NightAgent could rename it. When the server did not say whether it did that,
+  the error gives both names, and the file has one of them. Rename it to the
+  final name, or repeat the write and then delete it.
 - Repeating a write that may replace (answers, a copy of answers) is always
   safe. Repeating a write that must not replace, after that uncertain answer,
   can say "already exists" for the file that NightAgent itself wrote.
