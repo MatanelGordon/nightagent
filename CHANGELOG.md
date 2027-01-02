@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A step that you canceled stays canceled when its answer cannot be saved, for example on a full share. Before, it turned failed, and a step behind it that needs no success ran on. Activity now shows `step.answer_not_saved` (warn) for it, with the name of the answer file.
 - The Queue opens as a **List** while it shows three steps or fewer, and as a **Flow** with more; before, one step stood alone on a canvas. The view is chosen when the Queue is first drawn and does not change while you look. Your own choice of Flow or List is kept in this browser and still wins.
 - A step that is queued again by the **Retry** or **Rerun** of a step before it, or that a run still has queued after a restart, no longer starts when a step of an earlier run that it waited for was canceled, should not have run, or failed while the step has **Last run must succeed**: it is skipped, and Activity says why, with that step and its run. A step that is already running is not stopped, and only what is behind it is skipped. A step that is skipped this way no longer reads **Waiting for a free lane**.
 - A **Rerun** leaves a done step as it is, with its answer, patch and report, when a step of an earlier run that it waited for holds it: it could not run again, so finished work is not thrown away. A step that is not done is queued again as before, and nothing changes inside one run.
