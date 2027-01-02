@@ -161,9 +161,11 @@ describe('PromptsPage', () => {
     await vi.advanceTimersByTimeAsync(1500);
     await screen.findByRole('link', { name: '2026-12-24_1000' });
     await waitFor(() => expect(reads()).toBe(2));
-    // The same run on the next looks is nothing new.
+    // The same run on the next look is nothing new. The poll that always reads the drafts comes after six seconds.
+    const looks = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith('/api/status')).length;
+    const before = looks();
     await vi.advanceTimersByTimeAsync(1500);
-    await vi.advanceTimersByTimeAsync(1500);
+    expect(looks()).toBeGreaterThan(before);
     expect(reads()).toBe(2);
   });
 

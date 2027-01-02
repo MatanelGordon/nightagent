@@ -26,9 +26,11 @@ const sentence = 'After 1-moon-facts.md and 1-moon-reader.md';
 
 // The three renderings of one step: the Flow node, the List card and the phone card.
 function renderings(node: ChainNode) {
-  const flow = render(ChainNodeView, { id: node.id, data: { node, waits: waitsFor(node, nodes, edges) }, selected: false, standalone: true });
-  const list = render(ChainGraph, { label: 'Run', nodes, edges, lanes, initialView: 'list' });
-  const phone = render(ChainGraph, { label: 'Run', nodes, edges, lanes, initialView: 'flow' });
+  // The step stands in the graph as it was given, also when a test changed it.
+  const drawn = nodes.map((other) => other.id === node.id ? node : other);
+  const flow = render(ChainNodeView, { id: node.id, data: { node, waits: waitsFor(node, drawn, edges) }, selected: false, standalone: true });
+  const list = render(ChainGraph, { label: 'Run', nodes: drawn, edges, lanes, initialView: 'list' });
+  const phone = render(ChainGraph, { label: 'Run', nodes: drawn, edges, lanes, initialView: 'flow' });
   const item = (view: typeof list, name: string) => within(within(view.container).getByRole('list', { name })).getByRole('listitem', { name: new RegExp(`^${node.label}`) });
   return {
     flow: flow.container.querySelector<HTMLElement>('article')!,
