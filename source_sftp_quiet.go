@@ -30,9 +30,12 @@ var sftpRest = 10 * time.Minute
 // file decides alone when it is usable. One that is missing, or later than now by
 // more than a minute, would never get old, so the age of the run decides then:
 // the file had the text of the run when it was claimed, and it has it now.
+//
+// The time of the file must be one second older than sftpRest, because SFTP cuts
+// it to whole seconds (sftpIsQuiet). Our own clock for the age of the run does not.
 func sftpRested(changed, now time.Time, runAge time.Duration) bool {
 	if changed.Unix() > 0 && !changed.After(now.Add(time.Minute)) {
-		return !changed.After(now.Add(-sftpRest))
+		return !changed.After(now.Add(-sftpRest - time.Second))
 	}
 	return runAge >= sftpRest
 }
