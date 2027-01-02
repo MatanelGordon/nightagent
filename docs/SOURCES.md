@@ -418,7 +418,8 @@ step). A name, a size or a time never decides.
 
 Removing has 5 seconds at the end of a start, and half a second more for each
 prompt that the start took from an SFTP source, at most 30 seconds, so a slow
-link settles its prompts at the start that took them. What is not removed by
+link settles its prompts at the start that took them. When the service stops
+meanwhile, at most 5 seconds of that are left. What is not removed by
 then is settled at the next start, and it cannot run twice meanwhile, since it is
 out of the prompts folder.
 
@@ -459,7 +460,9 @@ no fault.
 
 A source that is switched off, read only or removed leaves its `.ran` files in
 their claim folders. They hold nothing back and nothing reads them, so a person
-may delete them once no upload is open.
+may delete them once no upload is open. Compare each one with the prompt in the
+run first: the rest of a late upload can be in it, and then its whole text never
+ran.
 
 Settling has half of the **Time limit**, and compares small files first. When that
 is not enough, such as for a large file on a slow link, the start goes on with the
@@ -489,7 +492,9 @@ remain:
 - **A marked file whose upload goes on.** The rest of an upload can arrive in a
   file that is marked `.ran`. The next start gives the whole text back under its
   name, and the later steps of its chain, which nothing held back, may have run
-  before it.
+  before it. When it is the original of a chain copy that stayed in the chain, the
+  whole text goes to `.nightagent/replaced` instead, and only the text of the copy
+  runs.
 - **A part that runs once.** An upload that stalls for more than 10 seconds just
   when a start looks is taken with the part of the text that is there, and that
   part runs. The whole text runs later: an extra run, not a lost prompt.
@@ -691,7 +696,9 @@ same folder holds those prompts, also after a crash. The owner settles them at
 its next start: a prompt that ran is removed, and one that did not is free
 again. If a prompt that ran cannot be removed, its claim stays, so it does not
 run again. A claim is for one exact prompt with its files: if you change
-either, it can run again.
+either, it can run again. The original of a prompt in the chain is an exception
+that is not fixed yet: when the copy has no files, files that you put beside the
+original later are removed with it, and no run has them.
 A claimed prompt is removed only when its text is one that the run recorded
 (`source_digest` of the step). If the run has another text of that name, such as
 an older one from the chain, the claim ends and the prompt stays in the inbox and
