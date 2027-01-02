@@ -33,6 +33,8 @@
   import SettingsAssistant from './SettingsAssistant.svelte';
   import { showTheme } from '../../lib/theme';
   import ThemePicker from './ThemePicker.svelte';
+  import InterfaceSwitch from '../../lib/interface/InterfaceSwitch.svelte';
+  import { chosenInterface, storedInterface } from '../../lib/interface';
 
   type Preset = { name: string; command: string[]; resume_command: string[]; resume_args: string[]; unattended?: string };
   type SettingsResponse = { values: SettingsValues; environment: Record<string, string>; harness_presets: Preset[]; restart_required?: boolean; etag: string };
@@ -415,6 +417,7 @@
           {#if section === 'folders' || folderState.paths}<div hidden={section !== 'folders'}><FoldersSettings bind:this={foldersPage} values={draft} {saved} environment={data.environment} {fieldError} onvalue={setValue} onstate={(state) => { if (state.blocked !== folderState.blocked || state.paths !== folderState.paths) folderState = state; }} /></div>{/if}
           {#if section === 'sources'}<SourcesSettings onready={() => sectionReady('sources')} onschedule={() => show('schedule')} />
           {:else if section === 'appearance'}<ThemePicker value={themeOf(draft)} saved={themeOf(saved)} lockedBy={data.environment['ui.theme'] ?? ''} onchange={(name) => setValue('ui.theme', name)} />
+            <div class="mt-8 max-w-[600px] border-t border-line pt-6"><InterfaceSwitch current={chosenInterface(window.location.search, storedInterface())} /></div>
           {:else if section === 'mcp'}<ConnectSettings values={draft.mcp ?? {}} changed={new Set([...changed].filter((key) => key.startsWith('mcp.')))} environment={data.environment} refused={fieldError?.key.startsWith('mcp.') ? fieldError : null} onchange={setValue} />
           {:else}
             {#if section === 'models'}<ModelsSettings view={modelsView} onview={showModelsView} onready={() => sectionReady('models')} />{/if}
