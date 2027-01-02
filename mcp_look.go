@@ -64,7 +64,7 @@ type lookArgs struct {
 
 var lookTool = &mcpTool{
 	name: "night_look", title: "Look at NightAgent",
-	about: `Read one thing. status: is a run active, what is queued, whether the working hours are open or when they open next. runs, run, step: progress and results; a failed step says why, and waits_for lane means that only a free lane is missing, and waits_for folder that a running step waits until its output folder answers. queue: the prompts of the chain, each with when it starts. sources, waiting: where prompts wait. history: search past prompts. prompt, answer, report: the text of one step, paged with offset. run may be "latest". Changes nothing.`,
+	about: `Read one thing. status: is a run active, what is queued, whether the working hours are open or when they open next. runs, run, step: progress and results; a failed step says why; waits_for lane: only a free lane is missing; waits_for folder: it runs, but its output folder does not answer. queue: the prompts of the chain, each with when it starts. sources, waiting: where prompts wait. history: search past prompts. prompt, answer, report: the text of one step, paged with offset. run may be "latest". Changes nothing.`,
 	args: map[string]any{
 		"what":      choiceArg("Default: status", lookNames()...),
 		"run":       textArg(`Run ID, or "latest"`),
